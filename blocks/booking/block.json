@@ -1,0 +1,45 @@
+{
+  "apiVersion": 3,
+  "name": "yatoon/booking",
+  "version": "4.4.2",
+  "title": "Yatoon Booking Form",
+  "category": "yatoon",
+  "icon": "calendar-alt",
+  "description": "The full multi-step appointment booking flow.",
+  "keywords": [
+    "booking",
+    "salon",
+    "appointment",
+    "yatoon"
+  ],
+  "textdomain": "yatoon-booking-system",
+  "attributes": {
+    "location_id": {
+      "type": "string",
+      "default": ""
+    },
+    "service_id": {
+      "type": "string",
+      "default": ""
+    },
+    "staff_id": {
+      "type": "string",
+      "default": ""
+    },
+    "category": {
+      "type": "string",
+      "default": ""
+    },
+    "mode": {
+      "type": "string",
+      "default": "standard"
+    }
+  },
+  "supports": {
+    "html": false,
+    "align": [
+      "wide",
+      "full"
+    ]
+  }
+}

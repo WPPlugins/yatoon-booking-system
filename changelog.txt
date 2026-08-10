@@ -1,0 +1,704 @@
+= 4.5.0 =
+* I18N: The booking flow is now translatable. Every user-facing string in the customer booking form, customer portal, manage-booking page, staff portal and service menu is wrapped for translation and resolved through wp_set_script_translations(). Previously these surfaces stayed English in every locale because the interactive flow is drawn in JavaScript and no script translations were ever registered.
+* I18N: Wrapped 1,789 hardcoded strings in admin and public templates, and regenerated the translation catalog from 1,442 to 3,122 strings.
+* I18N: Simplified and Traditional Chinese now cover the complete customer-facing path and all backend messages. Other bundled locales retain their existing translations and gained the new strings as untranslated entries.
+* I18N: Added Arabic and Hebrew catalogs and full right-to-left support. Mirrored stylesheets are generated for every bundled stylesheet and applied automatically when the site locale is right-to-left.
+* ACCESSIBILITY: The booking wizard announces step changes and errors to screen readers through dedicated live regions, and inactive steps are hidden from assistive technology.
+* SCHEMA: Removed all runtime schema changes. Three columns (services.is_featured, clients.loyalty_points, staff.portal_pin_lookup) were previously added by ALTER TABLE issued during page rendering, during every request, and from inside the unauthenticated staff login endpoint. All three are now applied once by guarded migrations. Sites that have not yet migrated degrade gracefully instead of erroring.
+* PERFORMANCE: Dropped four redundant indexes from the bookings table that were strict prefixes of wider composite indexes, reducing write cost on the busiest table in the plugin. The start_time index removal can be disabled with the yatoon_drop_redundant_start_time_index filter for sites with custom reporting queries.
+* SECURITY: Stripe webhooks are now deduplicated by event id. Stripe retries delivery over hours with valid signatures, so the signature timestamp tolerance did not prevent a retried payment_intent.succeeded from being processed twice.
+* SECURITY: Staff portal sessions now expire after two hours of inactivity instead of a fixed twelve, slide forward while in use, are capped at twelve hours absolute, and are bound to the signing-in device. Sessions issued by 4.4.x remain valid so staff are not signed out mid-shift by the update.
+* SECURITY: Backup restore no longer instantiates objects from serialized settings, closing a PHP object injection path reachable by an administrator restoring an archive from an untrusted source.
+* SECURITY: Fixed 65 unescaped output paths in admin and public templates, and replaced fourteen blanket phpcs:ignoreFile headers with a targeted ruleset so security sniffs run on every file. Those headers had been suppressing the security checks along with everything else.
+* OPERATIONS: The reliability screen now reports whether the site relies on WP-Cron and warns when scheduled jobs are overdue. WP-Cron only runs when a page is loaded, so reminders and waitlist checks can be late or skipped on a low-traffic site.
+* FIXED: The business hours screen no longer labels times with a hardcoded "(Indiana)"; it uses the site's configured timezone.
+* FIXED: Gift card expiry defaults now use the site timezone rather than the server clock.
+
+= 4.4.5 =
+* ADMIN SEARCH: Rebuilt topbar search as a complete Yatoon page/settings catalog, including runtime-registered menus, hidden tool pages, settings tabs, section aliases, Chinese keywords and relevance ranking; Pro-only destinations remain hidden.
+* ADMIN: Added an editable Priority number to each Staff profile. Smaller numbers sort first; a new employee left on Auto is placed last.
+* PRO: PayPal Checkout, restored Stripe deposit checkout, and configurable Any Staff strategies are included in the Pro package only.
+* PACKAGING: Removed the unreferenced yatoon-frontend-bundle.min.js build artifact.
+* RELEASE: Added the shared browser payment regression and package-asset gates used for Pro releases.
+* OPERATIONS: Added a visible Settings warning that multi-writer database clusters must route booking writes through one primary writer.
+* ADMIN SEARCH: Added searchable feature shortcuts and English/Chinese aliases for Staff Priority, business hours, booking policies and database concurrency; Pro-only shortcuts stay hidden in Free.
+* ADMIN SEARCH: Added a direct Complete Backup & Restore result for backup, restore, migration, snapshot, 备份 and 恢复 searches.
+* Polished the Step 4 multi-service summary, completed the verified customer Wallet, expanded live brand preview, and added release QA documentation and automated contracts.
+
+= 4.4.4 =
+* GROUP BOOKING: Adding another service for Me now returns to Add guests and services instead of collapsing the active group flow into single-person time selection.
+* UI: Unified typography, radii, control states, and primary-accent usage across booking, staff, customer, and admin surfaces.
+* BOOKING: Enlarged service photos, added a branded no-photo treatment, standardized card metadata and Add actions, and replaced the stray staff “Yes” marker with an accessible check indicator.
+* PORTALS: Added Customer Wallet and strengthened staff Today, Check in, Complete, and Checkout actions.
+* ADMIN: Regrouped navigation and aligned common tables, dialogs, cards, fields, and feedback states.
+* COPY: Removed malformed “Yes” success/status fragments across the product and restored the legacy `[square_booking]` shortcode alias.
+
+= 4.4.3 =
+* POST-REVIEW: Fixed Any staff being replaced in the browser with the first listed employee for every changed service. Any staff now reaches the server as an actual preference-free request, and a constrained-first backtracking assignment finds a qualified non-overlapping combination for the complete multi-person appointment.
+* POST-REVIEW: Fixed multi-person Square service changes treating parallel appointments as one serial timeline, which hid otherwise qualified staff and produced false availability failures. Each Square child now keeps its own internal cursor, all children can be changed with one Save, the full set is preflighted before any write, and compensating rollback restores earlier children if a later Square update fails.
+* POST-REVIEW: Added a replacement-set overlap guard so two simultaneous services in the same group cannot be assigned to one employee even though the group's old rows are excluded from conflict queries.
+* RELEASE: Added guarded legacy schema repair. Once the required 4.4.2-era columns are verified, subsequent requests issue zero legacy SHOW TABLES/SHOW COLUMNS probes while incomplete upgrades remain self-healing.
+* RELEASE: Added authenticated `yatoon/v1` REST endpoints for bookings, services, staff, locations, customers, group sessions, and attendee reporting. Local writes enforce availability server-side; Square/Vagaro scheduling stays externally authoritative.
+* RELEASE: Added optional staff-by-location/service assignments, location-specific weekly hours, and price overrides. Any Staff keeps the advertised base price after automatic assignment.
+* RELEASE: Added true capacity-based Local-mode group sessions with independent attendees, atomic seat reservation, cancellation tokens, schedule/resource checks, admin management, REST management, and `[yatoon_group_appointments]`.
+* RELEASE: Added a Feature Modules screen for disabling independent feature surfaces without changing the core booking engine.
+* RELEASE: Added refund ledger/schema compatibility and clear Pro upgrade handling for direct Square/Stripe provider refunds.
+* RELEASE: REST responses omit booking management/upload tokens and staff PIN hashes/lookups, and customer-directory reads require booking-management permission.
+* PACKAGING: Release archives use a runtime vendor allowlist and exclude all PHPUnit/Composer development dependencies.
+* POST-REVIEW: Added independent completion guards to the same-version notification and booking-timezone repairs. After the required columns/index exist, normal frontend, admin, AJAX, and Cron requests now return before issuing schema probes.
+* POST-REVIEW: Square location timezone resolution now reads its persisted last-known-good IANA timezone when the API is unavailable, and location/timezone failures are cached for five minutes to prevent repeated blocking HTTP calls during an outage.
+* POST-REVIEW: Restored the bundled Freemius SDK file to the unmodified vendor copy shared by Free and Pro; plugin-specific translations remain outside third-party code.
+* POST-REVIEW: Existing sites that update by replacing the plugin directory now self-repair missing Yatoon administrator capabilities, so Resources, Operations, reports, and delegated management screens no longer fail with a permission error when the activation hook was skipped.
+* POST-REVIEW: Fixed the Dashboard Waitlist shortcut pointing at an unregistered legacy page slug; it now opens the live waitlist screen.
+* POST-REVIEW: Business timezone resolution now follows the selected Yatoon location and, in Square mode, the Square Location IANA timezone; WordPress timezone is only the fallback for Local mode/unconfigured locations.
+* POST-REVIEW: Fixed newly generated manage-booking links expiring immediately when a blank/invalid settings save had persisted `yatoon_manage_token_days` as 0; server-side creation and refresh now enforce the documented 1–30 day range and fall back to 7 days.
+* POST-REVIEW: Fixed Google Calendar success links mixing a local RFC 3339 start with a UTC end and stripping negative-offset signs. Both boundaries are now emitted as UTC `Z` instants while `ctz` preserves the business display timezone.
+* POST-REVIEW: Existing 4.4.3 sites now self-repair missing `reminder_sent` / `review_requested` columns and indexes before reminder cron runs; this fixes an upgrade-order defect that caused repeated SQL errors on every request.
+* POST-REVIEW: Manage Booking and Customer Portal now honor each booking's frozen IANA timezone for display, cutoff checks, availability, cancellation, rescheduling, and notifications, even after the site timezone or active store changes.
+* POST-REVIEW: Multi-service appointments now reschedule as one transaction, preserve every service duration/staff/offset, and only offer slots that can fit the complete group. Portal cards likewise combine grouped rows into one appointment and one payable total.
+* POST-REVIEW: Square cancellation/rescheduling now fails closed: a remote API error leaves the local appointment unchanged instead of creating a split-brain booking.
+* POST-REVIEW: Restored tip, gift-card, and custom-field values in the cart submission payload. Checkout tips are stored once on the primary service row and the confirmation total now includes them.
+* POST-REVIEW: The final pre-confirmation sidebar now refreshes immediately when a tip is selected and includes that tip in its payable total, matching the server record and success receipt.
+* POST-REVIEW: Customer Portal falls back to accessible default title, instructions, and button labels when an older settings save persisted blank strings; the Book New action also falls back to the configured booking page.
+* POST-REVIEW: Cancelled Local/Square appointments remain visible in portal history but no longer inflate Visits or Total Spent.
+* POST-REVIEW: Replaced the obsolete Vagaro connector contract with the official regional Enterprise API V2 flow: Client ID/Secret token exchange, `accessToken` authentication, official availability/customer/appointment payloads, location-local appointment times, token refresh, and privacy-safe customer-ID mapping. Live Vagaro credentials are still required for account-level acceptance testing.
+* POST-REVIEW: Multi-location shortcodes now accept the documented `location` attribute as well as legacy `location_id`, localize the resolved location before the booking script runs, propagate it to AJAX, persist it on bookings, and use the resolved Square Location ID for creation.
+* POST-REVIEW: Browser clock formatting now uses `Intl.DateTimeFormat` with the business IANA timezone so future appointments remain correct across DST; fixed-offset WordPress sites retain a guarded offset fallback.
+* POST-REVIEW: Removed Square booking admin double-conversion by documenting and honoring the existing business-wall-clock storage contract, and added a frozen `booking_timezone` field for new/reconciled rows.
+* POST-REVIEW: Tax snapshots and payable totals now run through the same tax engine in Local, Square, and Vagaro booking paths. Added a service-level tax override editor and mixed-rate cart calculation.
+* POST-REVIEW: Operations invoice output now reads the stored net/tax/total snapshot instead of applying a second legacy tax rate. Multi-service tips are stored once and are no longer double-counted in generated orders.
+* POST-REVIEW: Corrected Square/customer-portal RFC 3339 query windows to convert to UTC before appending `Z`.
+* POST-REVIEW: Added business timezone, multi-location, Square location propagation, DST, and cross-platform tax regression coverage; repaired the PHPUnit XML comment that previously prevented the suite from starting.
+* Fixed the step 5 total row rendering into the wrong container. The page holds two .sbs-booking-summary panels (desktop sidebar and mobile), and jQuery's .append() clones a single element into every match -- so two elements ended up sharing the id sbs-step5-total and the populated one was the hidden copy. The visible panel therefore showed no total at all on the last screen before Confirm. The row is now bound to the visible panel and stale copies are cleared. This was the only duplicate id left on the page.
+* Fixed the cart card showing a mismatched end time such as "3:00 PM - 3:30 AM". The start came from the server already in salon time while the end was formatted with the visitor's clock, so the two halves of the same range disagreed whenever visitor and salon were in different timezones.
+* The booking-conflict message ("already booked until ...") now states the salon's time rather than the visitor's.
+* Removed a duplicate element id in the step 5 total row that could leave an empty copy in the page after navigating back into the step.
+* All customer-facing clock times now pass through a single formatter. Verified across seven salon/visitor timezone combinations including a half-hour offset and a range crossing midnight.
+* Extended the tax display to every screen that shows a total. The summary panel is rendered from five different places (step-by-step summary, two full-panel rebuilds, the step 5 checkout row, and the confirmation screen) and each wrote its own total, so earlier 4.4.3 builds fixed some and left others showing the pre-tax figure. All of them now go through one calculation.
+* Fixed the confirmation screen showing the wrong appointment time. It formatted the booking's UTC timestamp with the visitor's clock, so a 2:00 PM appointment at a UTC+8 salon was confirmed to a US visitor as "2:00 AM" -- on the one screen customers keep. Verified across six salon/visitor timezone combinations.
+* Rebuilt the minified frontend bundles from source rather than hand-patching them, so the shipped assets and the source can no longer drift apart.
+* The booking summary now shows the tax line and the amount actually payable. With tax-exclusive pricing the panel displayed the net service price while the server stored the gross one, so a customer confirmed $25.00 and was billed $27.50 -- directly under a panel promising "Review your total before confirming". The figure shown mirrors the server calculation exactly, including where rounding happens.
+* Fixed the new tax / VAT and invoice settings never persisting. The General settings screen has two save paths -- an AJAX handler that the "Save Settings" button actually calls, and an admin-post handler used as the no-JS fallback -- and 4.4.3 registered the new fields only in the second. The screen accepted the values, reported success, and discarded them; tax then appeared to be broken because the rate was always 0. Both handlers now know about the fields, and the AJAX one carries a comment so future settings are added to both.
+* Fixed booking-form buttons rendering with no text. Button labels used get_option( $name, $default ), but that default only applies when the option row is ABSENT -- once the settings page has been saved with a blank field the option exists as an empty string and is returned as-is. The service cards' Add button appeared as a plain coloured rectangle with no label and no accessible name for screen readers. The JS side already guarded these with a fallback, so the two paths disagreed; both now behave the same.
+* The US phone validator now explains which digits are wrong. Rejecting a number because the three digits after the area code start with 0 or 1 is correct (North American numbering plan) but the message just said "Invalid phone number format", leaving customers retyping the same number.
+* Fixed the booking calendar following the VISITOR's clock instead of the salon's. The date picker derived "today", the visible week, and the Today/Tomorrow shortcuts from the browser, so a customer in a different timezone from the salon opened the form on the wrong day -- on a UTC+8 salon viewed from the US the landing state was an immediate "This date has already passed". Time-of-day headings had the same fault: an 11:30 AM slot was filed under "Evening" and the whole afternoon under "Morning". All of these now follow the WordPress timezone, which is sent to the browser as a UTC offset so that sites configured without an Olson name work too. Found by testing a real install with the site set to UTC+8 and the browser in US Eastern.
+* Fixed the deposit_intent_id payment-reuse guard never installing. The column was added to the version-gated migration map, but that block is skipped once the stored schema version equals the current one -- so any site that had already run an earlier 4.4.3 build never got the column, and the follow-up migration then re-ran a failing ALTER on every page load. The migration is now self-contained: it creates its own column, normalises empty strings to NULL, and only then adds the unique index. Found on a live install; the schema version gate had silently closed.
+* Corrected the slot_guard documentation: the unique index rejects identical staff/start pairs but cannot express arbitrary interval overlap, so overlapping-but-different-start bookings rely on the application day lock. Multi-writer clusters must route booking writes to a single writer. (The previous note in the activator claimed the index had no such gap, contradicting the note in the AJAX controller.)
+* Square payment money handling now routes through guarded local helpers instead of calling the Stripe class directly. Eight call sites were previously unguarded, which would fatal in any build shipping Square without Stripe.
+* Added composer.json and made phpunit.xml.dist valid for PHPUnit 9, 10 and 11. The config previously used PHPUnit 10+ only elements, so the suite aborted on schema validation for anyone on 9.x, and there was no composer manifest to install PHPUnit from in the first place.
+* ADDED: Two-way Google Calendar sync. Previously sync was push-only -- Yatoon wrote appointments into Google Calendar but never read anything back, so a staff member who blocked out personal time in their own calendar was still offered to customers for that slot. Busy periods are now read via the freeBusy endpoint (opaque busy/free only, never event titles or details), cached, and enforced both when listing slots and at the moment of booking. Off by default; enable under Settings > Calendar and map each staff member to their calendar.
+* ADDED: Tax / VAT support. Configurable shop rate with per-service overrides, inclusive or exclusive pricing, a customisable label (VAT / GST / Sales Tax), and a tax registration number for invoices. Tax is calculated once when the booking is created and stored on the booking, so changing the rate later never alters what past bookings say was charged.
+* ADDED: PDF invoices. Sequential per-year numbering allocated under a lock so concurrent downloads cannot claim the same number, frozen on first issue so re-downloading returns the same document. Customer access is signed with the existing manage-booking token, so invoices cannot be enumerated by booking ID. New {invoice_link} and {tax_summary} email placeholders.
+* IMPROVED: The Growth Storefront now uses the Stripe Payment Element instead of the legacy Card Element. The backend already created PaymentIntents with automatic payment methods enabled, but the browser only ever rendered a card field, so iDEAL, Bancontact, SEPA, Klarna, Alipay and WeChat Pay were being offered by Stripe and then discarded. Redirect-based methods are now handled end to end.
+
+* SECURITY/CRITICAL: Fixed a double-booking race. The concurrency lock was keyed on start-minute plus service IDs rather than on the staff member's calendar, so two customers booking overlapping times with the same stylist but different services were never serialized against each other and both bookings were written. The lock is now taken on the calendar day(s) the booking touches and covers the whole select-staff / verify-availability / insert sequence.
+* CRITICAL: Added a generated slot_guard column with a UNIQUE index to reject identical staff/start duplicates. Arbitrary overlaps remain protected by the application day lock; multi-writer clusters must route booking writes through one database writer because MySQL GET_LOCK is node-local.
+* CRITICAL: Fixed the availability engine running in the wrong timezone. Sites configured with a raw UTC offset (Settings > General > "UTC+8" rather than a named city) have an empty timezone_string option, and the code fell back to a hardcoded America/New_York. Business hours, booked-slot overlap and slot validation were computed up to 13 hours away from the site's real time. All timezone resolution now goes through wp_timezone().
+* SECURITY: Fixed an unauthenticated CPU-exhaustion vector in the Staff Portal PIN login. Each attempt ran a bcrypt verification against every active staff member, so one request could consume seconds of CPU on a large team. Login now resolves the PIN through an indexed keyed-hash lookup and performs a single verification.
+* SECURITY: Staff Portal rate limiting no longer trusts the X-Forwarded-For or CF-Connecting-IP request headers, which any client can set. PIN lockouts could previously be bypassed by rotating the header value.
+* SECURITY: Staff PINs are now checked for collisions when saved. Because the portal authenticates on PIN alone, two staff sharing a PIN meant one of them silently signed in as the other. Default PIN length raised from 4 to 6 digits, and obvious sequences and repeated digits are rejected.
+* SECURITY: Deactivating a staff member now revokes their portal session immediately instead of leaving it valid for up to 12 hours, and a real sign-out endpoint was added.
+* SECURITY: OTP verification is now bound to the browser that received the code. The previous "verified" marker was a hash of the customer's own email/phone, so anyone who knew those details could skip verification entirely.
+* SECURITY: Public rate limiting is now atomic. The previous read-check-write sequence allowed a burst of simultaneous requests to consume a single unit of budget between them.
+* SECURITY: Added an hourly cap on outbound verification SMS to bound exposure to SMS pumping toll fraud, and reduced the unauthenticated design-photo upload limit from 10 MB to 4 MB.
+* FIXED: Stripe now charges in the store currency instead of always sending USD, with correct handling of zero-decimal currencies such as JPY and KRW (previously these would have been charged 100x the intended amount).
+* FIXED: Gift cards now reduce the booking amount due and redeem only the applied amount under a database row lock instead of draining the full balance without changing the order total.
+* FIXED: Square payment verification now checks exact amount and currency, handles zero-decimal currencies, and reuses deterministic idempotency keys on retries.
+* SECURITY: External payment references are unique at the database layer; Turnstile and activity-webhook secrets are encrypted at rest and legacy plaintext values migrate on admin access.
+* FIXED: Reminder and review scheduling now interprets stored booking times in the WordPress site timezone, including DST and raw UTC-offset configurations.
+* FIXED: Review links no longer write ratings on GET, preventing email security scanners from submitting customer reviews.
+* FIXED: Recurring bookings now validate business hours, breaks, time off, external busy periods and resources under a per-staff/day lock; remote-platform recurring creation is refused unless the platform can confirm every occurrence.
+* FIXED: Google Calendar sync placed every event at the wrong time. Local booking times were parsed without a timezone (so PHP's UTC default applied) and the event timezone fell back to UTC on offset-configured sites.
+* FIXED: The AI assistant's Chinese date and time-of-day keywords were corrupted by a GBK/UTF-8 encoding fault and could never match user input.
+* FIXED: Removed two "prevents double-booking" checks that only wrote a log line and continued. Local-mode conflicts are now enforced; Square-mode conflicts remain advisory, and the comments say so.
+* IMPROVED: Dates and times are now localized via wp_date() rather than PHP's date(), so month and day names follow the site language.
+* IMPROVED: Wrapped 245 additional user-facing strings for translation.
+* IMPROVED: Removed file-level suppression of the SQL-injection linter across 39 files so the check applies again; the remaining exemptions are per-line and justified.
+* DEVELOPMENT: Added a PHPUnit suite covering the concurrency, timezone, booking-status and currency logic, with regression tests pinned to each defect above.
+* Tested up to WordPress 7.1.
+
+= 4.4.2 =
+* Added retention, rebooking, cancellation/no-show, future revenue, staff utilization, commission, source, and estimated service-profit reporting with CSV and PDF exports.
+* Added dry-run-first migration/import for generic CSV, Bookly, and Amelia services, staff, and clients, with stable upserts and no source deletion.
+* Added Square resilience, 100k-client/300k-booking scale, accessibility, security-review, and independent-audit handoff gates and documentation.
+* Added complete public setup, Square, Local mode, migration, troubleshooting, recovery, compatibility, edition-comparison, and support/video-guide documentation.
+* Includes every 4.4.1 fix, including client sorting, past-only Last Visit, retained sort across search/paging, reduced mobile service-finder spacing, and the More-menu initialization race fix.
+
+= 4.4.1 =
+* Improved the mobile booking cart, responsive settings tables, iPhone form behavior, accessibility, and visual polish.
+* Added two-way client sorting by first name, visits, last visit, total spent, and loyalty; tightened the mobile category-to-search spacing.
+* Added per-service reference-photo uploads with progress, multi-guest separation, and Staff Portal previews.
+* Added a complete confirmation receipt with staff, service times, prices, directions, and calendar actions.
+* Strengthened service changes with qualified-staff choices, business-hour enforcement, Square verification, and final conflict checks.
+* Expanded Square health reporting, webhook status, recovery tools, translations, release checks, and upgrade documentation.
+
+= 4.4.0 =
+* Resolved Plugin Check findings for Block API v3, translation placeholder documentation, ICS feed escaping, plugin/readme naming, and documented real-time custom-table queries.
+* Complete service/variation catalog in customer appointment changes.
+* Prevent and repair duplicate Square service rows.
+* Seven-day integration health trend and copyable safe technical summary.
+* Stable Square update idempotency and public management security hardening.
+* WCAG focus, keyboard, dialog, reduced-motion, and admin consistency improvements.
+* Dedicated service-catalog and health-history modules plus expanded QA gates.
+
+* Added a final Change Services safety lock with business-hours, break, Closed Date, staff, shared-resource, and immediate pre-save validation.
+* Added Square sync and webhook health, failed-job recovery, upgrade snapshots, migration state, rollback controls, and privacy-safe diagnostics to Operations.
+* Split change-safety and release-safety responsibilities into dedicated modules and expanded responsive Operations UI components.
+* Added a repeatable multi-store staging validation kit for Square Calendar/POS workflows.
+
+* Fixed an ambiguous Square response reporting a successful service/staff reassignment as a pending salon confirmation; the plugin now verifies the live Square booking before creating a change request.
+* Fixed Manage Booking showing only the first service row's time instead of the complete multi-service appointment range.
+* Consolidated booking production assets into one CSS and one JavaScript bundle without sacrificing debug-mode component sources.
+* Added end-to-end browser flow, DST, request-throttle, Stripe/Square webhook-signature, large-data index, and packaging regressions.
+* Centralized public request guards and added scale-oriented booking indexes.
+* Unified keyboard, focus, long-text, translated label, dynamic dialog, and button behavior.
+
+= 4.3.9 =
+* Rebuilt production JavaScript and CSS after integrating the restored cross-browser category navigation.
+* Added repeatable release validation for syntax, package structure, tier identity, accessibility basics, and production assets.
+* Unified key interaction states and responsive behavior across booking, customer, staff, and admin surfaces.
+* Improved integration health checks, reduced-motion output, localization coverage, and release metadata consistency.
+
+= 4.3.7 =
+* Hardened Square webhook processing with durable event deduplication, current-state synchronization for out-of-order delivery, failure responses, and capped exponential retries.
+* Fixed the global database schema version so fresh installs and upgrades from 4.2.x, 4.3.3, 4.3.4, and 4.3.5 reliably run all current schema repairs.
+* Added automated release regression coverage for fresh installs, upgrades, booking lifecycle and integration contracts, timezone/DST boundaries, admin checkbox repaint behavior, and large-data performance.
+* Verified compatibility with WordPress 7.0.2, 6.9.5, and 6.8.6.
+
+= 4.3.3 =
+* Fixed (confirmed root cause via DevTools): the Services checkbox visual-delay issue was never a state/logic bug - the browser DevTools Elements panel confirmed the checkbox's checked state and the resulting "Selected: X" summary updated correctly every time, but the checkmark itself didn't visually render. The actual cause: each service row uses `display: grid` (for precise, responsive column widths) rather than being a plain table row, and Chromium-based browsers (Chrome, Edge) have a known rendering quirk where a native form control's own checked-state repaint can be deferred independently of its real state when it sits inside a grid/flex-repurposed table row. Took the checkbox fully out of the grid layout with absolute positioning so its rendering is no longer tied to the row's grid layout at all.
+* Fixed (rebuilt from scratch): after several attempted fixes for the Services checkbox visual-delay issue didn't resolve it even in a private browsing window in two different browsers, rebuilt the checkbox column to match the Clients list's checkbox exactly - a brand new class name (ruling out any leftover CSS targeting the old one), the checkbox's own column taken completely out of the row's flex layout (table-cell instead), and the same plain "change" event handling throughout (including the "select all" checkbox, which had been left on the older click-based pattern).
+* Fixed (actual root cause found): on Services and the Loyalty "Enable loyalty points" toggle, the checkbox sat inside a `display: flex` cell/row - a known category of browser bug where a native checkbox's own checked-state repaint can get deferred behind the flex container's layout recalculation until something else forces a repaint. Promoted the checkbox to its own compositing layer so its paint no longer depends on the flex parent's timing. Applied the same safety net to Bookings, Staff, and Messages as well, even though their tables don't use flex cells, since it can't hurt and the underlying browser behavior may still apply there.
+* Polish: added a defensive "force immediate repaint" nudge right after checking a row checkbox on Bookings, Services, Staff, Messages, and Clients, and after the Loyalty "Enable loyalty points" toggle - on pages with a lot of nested per-row content (avatars, badges, multi-line text), a browser can sometimes batch the checkbox's own visual update behind other layout work in the same row, making it look like nothing happened until the next click forces a repaint. This forces that repaint immediately instead of waiting for one. Also added the same full-row selection highlight already on Services/Bookings/Messages to the Staff list, since it wasn't there yet.
+* Fixed: checking a row checkbox on the Services list didn't visibly show as checked until clicking elsewhere - it used a `click` handler with `stopPropagation()` instead of the standard `change` event the other admin list pages (Waitlist, Resources, Catalog) already use correctly. Switched it to match.
+* Polish: added a full-row background highlight when a checkbox is checked on the Bookings and Messages lists (matching the Services list), so the selection is clearly visible even if there's ever a similar perception delay on the tiny checkbox itself.
+* Added: the Clients list didn't have any way to select or bulk-delete client profiles at all. Added row/select-all checkboxes and a "Delete Selected" action (this only removes the client profile - name, notes, tags, preferences - their booking history stays intact and unaffected).
+* Reduced the mobile booking page's left/right side margins by roughly another 30% based on a real device screenshot (the earlier bottom-whitespace report turned out to be caused by the site's own page-builder section settings, not the plugin).
+* Fixed: two genuine "missing translators comment" errors in the Service Menu widget's "Book [service name]" accessibility labels (the earlier Plugin Check run had reported these at the wrong line numbers because of the mixed-line-ending issue fixed just before it, which masked that they were real). Added the required translators comments.
+* Reviewed the remaining Plugin Check warnings (14 SQL table-name interpolation notices, 4 nonce-verification notices, plus the direct-query/no-caching notices already suppressed elsewhere in the codebase) individually rather than as a batch: all are legitimate, unavoidable patterns (table/column names can never go through `$wpdb->prepare()`'s value placeholders, and reading `$_GET['page']` to decide what to display isn't a state-changing action a nonce would protect) rather than real issues.
+* Fixed: Plugin Check flagged mixed line endings (a mix of Windows-style CRLF and Unix-style LF within the same file) in 8 files, which can cause unreliable diffs and linting results. Normalized all of them to a single consistent line ending.
+* Reviewed the remaining Plugin Check findings individually rather than dismissing them as a batch: the session-hardening `ini_set()` calls in the customer portal are a deliberate, necessary security measure (PHP has no alternative way to set those two directives, and removing them would weaken session-fixation/cookie-theft protection) - kept, with an explicit exemption comment explaining why. The other flagged items (a couple of translator-comment and escaping warnings, and reading `$_GET['page']` for page-identification/display purposes without a nonce) were spot-checked and confirmed to be genuine false positives - reading a GET parameter to decide what to render isn't a state-changing action a nonce would protect, and table/column names can never go through `$wpdb->prepare()`'s placeholders in the first place, so interpolating them is the only option.
+* Fixed: the official WordPress Plugin Check tool flagged two real issues. First, the Free package's plugin header still included a custom Update URI pointing at Freemius's update API - that's fine for the Pro package (which is sold and updated outside WordPress.org), but WordPress.org does not allow plugins hosted there to redirect their own update checks, so it's now removed from the Free package specifically (WordPress will check wordpress.org for updates instead, as normal for a plugin listed there). Second, readme.txt's "Tested up to" line had a patch-level version number (7.0.2) where WordPress.org only accepts major.minor (7.0).
+* Fixed: on the Free package, the plugin could show scary "package is incomplete, please reinstall the latest ZIP" error notices for Square/Vagaro/Google Calendar/Twilio even on a completely normal install. This happened because the code decided whether to load the Pro integration files based only on the site's license status, not on whether those files actually exist in the installed package - so a site whose Freemius license state showed "Pro" (e.g. left over from an earlier trial) but was running the Free build (which never includes those files at all) would try to load files that were never there. It now also checks that the Pro folder is actually present before attempting to use it, so the Free package always falls through cleanly to its own safe stand-ins instead of showing an error.
+* Fixed: the Free package's plugin name and description still said "Pro" in the WordPress admin plugin list, left over from building both editions from the same shared source. The Free package now shows its own correct name and description again.
+* Internal: Pro and Free are now built from a single shared codebase instead of two separately maintained trees, using the plugin's existing Freemius-based license check (already used for Square/Vagaro/Google Calendar/Twilio) to gate the one remaining code-level difference - the customer self-service "Change Services" feature, which now checks the site's license status directly (both on the server and by hiding the button/panel for non-Pro sites) instead of only existing in a separately maintained Pro file. The confirmation page's "manage this booking" link also now shows the right wording for each tier automatically. This does not change behavior for existing Pro or Free installs; it only means future fixes and improvements apply to both automatically instead of needing to be ported by hand each time.
+* Reviewed admin button styling across Services, Staff, Bookings, Calendar, Settings, Gift Cards, and Packages - all consistently use WordPress's own standard button classes, no changes needed.
+* Noted (not changed): several shades of gray and green are used interchangeably across admin pages for the same meaning (secondary text, success status). This is a real inconsistency worth a dedicated design pass with visual review, rather than a blind find-and-replace that could affect contrast in ways that aren't visible from code alone.
+* Polish: reduced excess whitespace on the mobile booking page. The initial attempt at this didn't actually show up on real devices because three separate, older `!important` rules elsewhere in the stylesheet were still setting different padding values for the exact same container at the same breakpoints - whichever one happened to win depended on unpredictable cascade order rather than a single clear source of truth. Consolidated all of them to agree on the same (smaller) values.
+* Fixed: the wp-admin "Staff Calendar" page used a slightly different query (matching by MySQL's DATE() function) than the Staff Portal uses (a precise start/end time range in the site's timezone) to decide which bookings belong to a given day. Changed it to use the exact same time-range approach as the Staff Portal, so both always show the same bookings for the same staff member and day.
+* Fixed: the wp-admin "Staff Calendar" page could show fewer appointments for a staff member than actually exist (the same underlying cause as the earlier multi-staff Square booking sync issue), because unlike the Staff Portal, this page never triggered a background sync check of its own - it only ever showed whatever was already in the local database. It now shares the same rate-limited auto-sync check the Staff Portal uses, so viewing this page also keeps the data current.
+* Polish: the staff portal's top bar "Refresh" and "Sign out" buttons used a bare letter ("R") and an abbreviated word ("Out") as their icon, the same issue previously fixed on the bottom navigation. Replaced both with proper icons matching the rest of the icon set.
+* Reviewed (no changes needed): the staff portal checkout flow (payment status updates, multi-service group payment sync, email/SMS/WhatsApp payment requests) and the rest of the admin pages (Bookings, Staff, Calendar, Settings, Gift Cards, Packages, Form Fields) for the same "button with no click handler" issue found and fixed in the Services list earlier in this version - none found elsewhere.
+* Fixed (root cause, finally): the "Reuse existing item" picker in Edit Service showing only one line per service with none of its own options grouped beneath it. Traced this with a live diagnostic build rather than guessing further: sites that had been running the plugin since before the `square_version` column was added to the service options table never actually got that column added to their database (the column only existed in the "brand new install" SQL, with no matching upgrade path for existing sites). Any query that referenced it - including this picker - failed with a silent "Unknown column" database error that WordPress swallows without showing anything, which looked exactly like "no options exist" even though the options were there all along. Added the missing upgrade repair (checked on every page load, not gated behind a version flag, so it can't be silently skipped again) so the column gets added automatically, and removed the plugin's own reliance on that column where it wasn't actually needed.
+* Fixed: bottom navigation label "Customers" was getting cut off to "CUSTOME..." on narrower phone screens; shortened to "Clients".
+* Fixed: the "Book again" button on the confirmation page rendered in all caps while the buttons next to it ("Add to calendar", "View My Appointments") did not, because it uses a `<button>` element that a generic button style was uppercasing and the others (plain links) weren't affected by that rule.
+* Fixed: "1 Booking(s) Confirmed!" and "Confirmation email(s) have been sent" always showed the literal "(s)" regardless of how many appointments were actually booked; these now say "Booking" vs "Bookings" and "email has" vs "emails have" correctly based on the real count.
+* Fixed: the "CHANGE SERVICES" button on the customer's Manage Booking page used a very low-contrast style (barely visible border, muted gray text) next to a solid, clearly visible "RESCHEDULE" button of equal importance - changed it to the same brand-colored outline style used elsewhere for secondary actions, so it reads clearly as a button on phone screens.
+
+= 4.3.2 =
+* Fixed: the "Reuse existing item" picker (when adding a service option) still didn't show each service's own options grouped underneath it, even after an earlier attempted fix in this same version - the server-side data was correctly interleaved, but every service's "whole service" entry shared one identical group label, which made the browser silently merge all of them back into a single combined group and push every service's own options to the very end anyway. Each service now gets its own group label, so its own options render directly beneath it as intended.
+* Fixed: the "Delete" button next to each service in the admin Services list had no click handler at all - it looked clickable but did nothing (only the checkbox-based "Delete Selected" bulk action actually worked). Wired it up to delete just that one service, with the same confirm/loading/toast pattern used elsewhere.
+* Polish: added clear "Saving order..." / "Order saved" feedback when reordering options inside "Edit Service", and "Deleting..." feedback on the option delete button, matching the loading-state pattern used by other Save buttons.
+* Polish: unified empty-state copy for a service with no options yet, so it consistently suggests what to do next (add one, or reuse an existing option from another service).
+* Added: the staff portal's schedule view now triggers a rate-limited background sync check of its own (about once every 90 seconds at most) when Square mode is active, instead of only fixing missing multi-staff bookings when someone remembers to click Sync Now in Settings or waits for the scheduled cron.
+* Fixed (correction): the previous fix in this same version for the non-working drag handle accidentally targeted the wrong table - the main admin Services list (which already had a working numeric Order column and was never broken) instead of the "Edit Service" popup's Service Options / Variations table, where the drag handle actually was. Reverted the main Services list back to its original, working drag-and-drop, and put the numeric-order fix where it belonged: the option rows inside "Edit Service" now have a small Order number instead of a drag handle. Also found and fixed why that drag handle never worked in the first place: the HTML for it was added by an earlier merge, but the matching JavaScript that would have made it draggable was missing entirely.
+* Fixed: the multi-staff Square booking sync fix earlier in this same version had a bug of its own - the "did this row already cover every remaining segment" check could never actually trigger, so the missing second staff member's appointment still silently failed to backfill. Rewrote the reconciliation logic to compute each Square booking's staff/service groups independently first, then match them to existing local rows and create any that are missing - this now reliably backfills already-affected bookings on the next sync (or Sync Now), as well as correctly splitting future multi-staff bookings from the moment they're synced.
+* Changed: simplified the staff portal's bottom navigation icons to bolder, single-shape icons (Today, Calendar, Customers, Checkout, Messages, More) that read cleanly at small size.
+* Fixed: a service option's display order could come out different on the customer booking page than in the admin Services list (most noticeable when two options for the same service had never been manually reordered, e.g. "With Gel Polish" showing before "With Regular Polish/No Polish" on the booking page while the admin list showed the opposite). The customer-facing and admin option queries now use the same, deterministic tie-break so both always agree.
+* Fixed: the customer "Manage My Booking" page could keep showing the pre-change service, staff, or time after a customer used Change Services, after a staff-made Square edit, or before the periodic Square sync had run. The page now re-checks the live Square booking every time it loads and pulls in any such changes immediately, instead of only checking for cancellations.
+* Fixed: Change Services no longer lets a customer pick a staff member from the full staff list, which could select someone who doesn't actually perform the newly chosen service and cause the change to fail. The appointment now keeps its original staff member whenever they can still perform the new service, and otherwise the server automatically assigns someone who can.
+* Fixed: the selected date, time slot, and calendar day all use a solid colored background with white text by design - a visual refresh pass had accidentally put a near-white background under that white text on the customer booking page, making the selected date hard to read. Reverted just that part of the refresh.
+* Security hardening (merged from 4.3.1): the staff portal's save/cancel/status-update/load-form endpoints, and the staff-portal loyalty balance lookup and reward redemption, now require a valid staff session token in addition to the existing nonce. Updated staff-portal.js to send that token on every one of those requests so this doesn't lock staff out of normal use.
+* Fixed a pre-existing bug (present before this update, unrelated to the above): the staff portal's client-search lookup inside the booking editor never sent the session token the server already required, so it always failed with "session expired."
+* Security hardening (merged from 4.3.1): the shared public rate limiter now also covers the customer manage-booking cancel/reschedule/change-services endpoints, recurring-appointment setup/cancel, storefront purchase confirmation, and Square/Stripe payment creation and preview.
+* UI: added a desktop step-summary accordion above the appointment sidebar summary on the Square booking form, with completed/current/locked states and click-to-return navigation, alongside a general visual refresh of the booking form, admin app shell, and admin cards/tables (merged from 4.3.1).
+* Fixed: add-on option pricing no longer gets added on top of the base service price; add-ons now show the exact price entered for them, matching how they're billed.
+* Compatibility: updated package metadata for WordPress 7.0.2.
+* Admin: WordPress security/update/plugin notices are no longer hidden inside the Yatoon admin screens; a quick link to them was added to the top bar.
+* Onboarding: the setup wizard's first screen is now focused on business details, hours, pages, and a test booking; Square/Vagaro/Google Calendar/SMS/payment credentials are entered later from Settings.
+* Packaging: rebuilt all minified JS/CSS assets and removed a stray byte-order-mark character from one of the booking form templates.
+
+= 4.3.0 =
+* New design system for portal and admin surfaces, with clearer admin information architecture.
+* Restored the 4.2.3 customer booking presentation, service cards, category jump navigation, spacing, and summary layout.
+* The complete service list stays visible; Read more retains its original text-link styling and now expands reliably.
+* Staff profile self-service with progress/retry feedback, collapsible admin groups, and accessibility improvements.
+* Improved admin navigation hover contrast and added comfortable spacing between the sidebar and page content.
+* OTP, session, privacy-tool, and PWA scope hardening.
+* Real production minification for CSS and JavaScript assets.
+
+= 4.2.2 =
+* Plugin Check cleanup for Pro package: shared Free/Pro escaping, i18n, gmdate, SQL-checker annotations, readme metadata, and packaging fixes.
+
+= 4.2.1 =
+* Security hardening: Square access token, Vagaro API key, Stripe secret/webhook keys, Twilio auth token, Square webhook signature key, and Google Calendar client secret/refresh token are now encrypted at rest in the database instead of stored as plain text, using AES-256-GCM (authenticated encryption - a tampered or truncated value is detected and rejected rather than silently decrypting into garbage). The encryption key is derived from the site's own WordPress salts, so no separate secret needs to be managed. This covers every known save path, including the Setup Wizard's Square/Vagaro connection steps and the "Save All Settings" bulk handler. Existing saved credentials (plain text or the initial CBC-based format) keep working with no migration step and are transparently upgraded to the new format the next time they're saved.
+* "Is this credential configured?" checks for Square, Stripe, and Google Calendar now read through the same decrypting path used elsewhere, for consistency.
+* Documented an object-cache caveat for OTP/rate-limit transients in docs/SECURITY_NOTES.md (matters mainly for multi-server/Redis-Memcached setups).
+* Fixed corrupted characters in the Spanish, Vietnamese, and Simplified Chinese translation files (a past save had mangled individual multi-byte characters, which could make the .po file fail to load entirely). Also brought all three languages fully up to date with the current 4.2.1 string list (Loyalty, Automations, Broadcasts, Square Payments, OTP, AI Assistant, Setup Wizard, and more) - Spanish, Vietnamese, and Simplified Chinese are now at 100% translation coverage (686/686 strings).
+* Fixed a pre-existing bad character in the admin Bookings list that could break the page's JavaScript.
+* Cleaned up leftover mojibake (a corrupted em dash) in this changelog's older entries.
+
+= 4.2.0 Square payment suite =
+* Hardened booking verification so email/SMS OTP settings are enforced server-side, not only in the browser.
+* Added an optional strict Cloudflare Turnstile mode for active bot-attack windows.
+* Refined Freemius-facing privacy, external-service, GPL, and Yatoon brand wording.
+* Added Square Web Payments support for Card, Apple Pay, Google Pay, Cash App Pay, and Square Gift Card checkout in Pro.
+* Customers can now pay through Square during booking, then the appointment continues through the existing Square appointment/POS sync flow.
+* Added Square Application ID, Square payment enablement, payment method selection, country code, and deposit/full-payment mode settings under Deposit / Pre-Payment.
+* Added setup guidance for Apple Pay domain registration, HTTPS/Safari requirements, Google Pay availability, US-only Cash App Pay, and Square seller gift cards.
+* Square payments are verified server-side before a booking is saved and recorded against the existing booking/order payment fields.
+
+= 4.1.3 =
+* Kept the professional 5-step booking flow and tightened the mobile first-screen spacing.
+* Added instant booking URL support for direct service, staff, and category links.
+* Added automatic soonest-opening search on the date/time step.
+* Slimmed mobile service cards so clients see more services before scrolling.
+* Improved checkout confidence messaging on the review step.
+
+= 4.1.2 =
+* Added a Loyalty / Rewards points program (left nav > Loyalty): clients earn points automatically once a visit is marked paid (points-per-dollar rate you set), and staff can redeem a configured reward (percent or fixed amount off) right from the Staff Portal checkout screen once a client has enough points. No separate customer sign-up needed - points track against the same phone/email already used for bookings.
+* Added Marketing Broadcasts (left nav > Broadcasts): send a one-off email or SMS to a segment of clients - everyone, clients who haven't visited in X days, clients who've booked a specific service, or a tag. Shows a live recipient count before sending, sends in small batches with a progress bar (safe to resume if interrupted), and keeps a history of past broadcasts. This is separate from the existing "Messages" inbox, which is for customers contacting the business, not the other way around.
+* Updated the bundled Freemius SDK to 2.13.4.
+
+= 4.1.1 =
+* Fixed multi-service visits not merging into one calendar card when the underlying booking rows didn't have a shared group link (older bookings, or edge cases in how they were created). The calendar now also merges rows that are unmistakably the same visit - same customer, same staff, and the exact same start time - as a fallback, so grouping works regardless of how or where the booking originated.
+
+= 4.1.0 =
+* CRITICAL FIX: bookings submitted through the website's booking form could silently fail to save ("Failed to save booking") because the bookings table was missing a database column (design_upload_token) that the booking-save code has referenced since 4.0.4. This did not affect bookings synced in from Square directly, only ones created via the booking form itself - which is why it could go unnoticed while the calendar still looked normal. The missing column is now added automatically on update, no manual action needed. Also added error logging so any future insert failures are recorded in debug.log with the actual database error instead of a generic message.
+* Added an independent admin app shell: a dedicated left navigation rail + top bar replacing the default WordPress admin chrome on Yatoon screens (grouped nav, quick search, "+ New Booking" quick-create), for a more SaaS-app feel. Includes "Back to WordPress Dashboard" and "View Site" escape-hatch links, and hides WordPress's native "Screen Options / Help" toggle tabs which otherwise floated oddly once the surrounding chrome changed.
+* Staff Portal calendar (Day/Agenda/Week/Today/Month views): bookings that share one visit (a customer with multiple services back-to-back, e.g. Gel Manicure + Pedicure) now display as a single merged card like Square does, instead of two separate same-name blocks. Opening it shows an itemized breakdown; Edit lets you pick which specific service to adjust.
+* Fixed: marking a multi-service visit as paid, arrived, completed, or no-show previously only updated the first service's row, leaving sibling services stuck showing the old status/payment. All services in the visit now update together.
+* Fixed a function-naming collision where the Today tab was silently showing whichever day was last selected elsewhere in the calendar instead of the actual current date.
+* Added an idle auto-lock to the Staff Portal: after a configurable period of inactivity (default 5 minutes, adjustable in Settings > Staff Portal Security, or disabled entirely), the screen returns to the PIN lock automatically so an unattended device doesn't stay signed in.
+* Documented the existing PIN security model in Settings (bcrypt-hashed PINs, progressive lockout after repeated wrong attempts, 12-hour session expiry).
+* Added mobile card-layout responsiveness to the Bookings admin table (previously required horizontal scrolling on phones; now collapses into stacked cards like the Services and Staff tables already did).
+* Added mobile "quick-jump" staff tabs to the admin Staff Calendar so switching between staff columns on a phone/tablet no longer requires scrolling past every other staff member's day.
+* Added a quick-jump anchor nav to the longest Settings sub-section (Platform & Booking Setup) so its several cards are easier to scan and jump between.
+* Added a new visual Automation builder (left nav > Automation): set up rules like "24 hours after a booking is still Pending, send an SMS reminder to confirm" without digging through scattered settings. Rules are shown as connected trigger -> action cards, can be reordered by drag, and tested with your most recent booking. Triggers: new booking, status changes to X, still-unconfirmed after X hours, X hours before/after the appointment. Actions: email customer, SMS customer, email the business.
+* Added a live color preview to Brand & Colors: adjusting the Primary/Secondary/Text color pickers now updates a live mockup of the booking page instantly.
+* Polished the customer booking page's step transitions and primary button interactions with smoother easing and subtle hover/press feedback.
+* Warmed up the Setup Wizard and Launch Checklist copy.
+* Consolidated overlapping admin CSS design-token systems for long-term consistency.
+
+= 4.0.5 =
+* Fixed: design/photo-upload highlight now actually appears in the Bookings admin list, the admin Staff Calendar, and every Staff Portal calendar view (it previously had no matching styles wired up).
+* Fixed: the design-upload highlight on colored Staff Portal timeline cards no longer makes the appointment text unreadable; it now uses an amber ring and a small photo badge instead of overwriting the card's background/text color.
+* Added the same photo-upload highlight to the Staff Portal "Today" view, which was previously missed.
+* Fixed PIN pad double-tap-to-zoom on the Staff Portal login screen (pinch-to-zoom still works).
+* Added a simplified "Month" calendar view to the Staff Portal for staff who only need to see their own schedule at a glance, with day-tap agenda and a detail sheet. This is now the default view for staff without multi-schedule permissions.
+* Added a "View details" button to admin Staff Calendar cards, opening a popup with full customer, service, payment, notes, and design-reference details.
+* Added a manual Duration (minutes) field to the Staff Portal appointment editor so appointment length can be adjusted independent of the service's default duration, similar to Square.
+* Fixed: appointments rescheduled directly in Square (time changed, not just status) were not being picked up by the booking sync - only status and staff reassignment were synced before. Reschedule times now sync correctly.
+* Added a Square webhook option (Settings > Sync Settings > Real-time Sync) so changes made directly in Square - reschedules, cancellations, no-shows - show up here within a second or two instead of waiting for the periodic sync interval, with a short debounce so bursts of events don't cause repeated API calls. The periodic sync still runs as a backup.
+
+= 4.0.4 =
+* Added a design-image filter and gallery viewer to the Bookings admin list so image-backed appointments can be reviewed in batches.
+* Added in-place full-size design image preview to the Staff Portal appointment detail view.
+* Hardened Pro design-reference uploads with attachment tokens, orphan cleanup, and limited image derivative generation.
+
+= 4.0.3 =
+* Added a compact search bar under the category tabs on the booking page so customers can quickly find a service by name or description.
+* Fixed Business Logo not saving in Brand & Colors (logo was written to the wrong option key and never appeared on the booking page, portal, or emails).
+* Fixed deleted/renamed service categories lingering forever in the Brand & Colors "Category Order & Names" list.
+
+= 4.0.2 =
+* Improved contrast for the Today command card in the owner dashboard.
+* Removed the duplicate horizontal scrollbar from the Staff table.
+* Reworded the customer design-image upload prompt to clearly request a reference photo showing the desired color, shape, or nail art.
+
+= 4.0.1 =
+* Rebased the Pro package on the known-working 3.6.0 booking flow.
+* Kept the existing Confirm Booking button and booking submission logic unchanged.
+* Fixed Just me appointments so they skip the group-only Add guests and services screen.
+* Tightened the mobile category tabs and More button spacing so the final tab is less likely to be clipped.
+* Made the customer self-service post-cancel buttons compact on mobile screens.
+* Added a backward-compatible Vagaro API loader for legacy AJAX paths.
+* Preserved Pro Freemius packaging and Square, Vagaro, Google Calendar, and Twilio integrations.
+
+= 3.6.0 =
+* Added a Today workspace with next-client and daily attention indicators.
+* Added Staff, Manager, and Owner presets with granular permission overrides.
+* Added staff time-off requests, manager approvals, and automatic schedule blocking.
+* Added client history, allergies, preferences, and recent notes to appointment details.
+* Added top employee tabs so mobile calendars show one staff schedule at a time.
+* Maintains compatibility with existing appointments, staff PINs, availability, shortcodes, and settings.
+
+= 3.5.0 =
+* Added a dedicated Yatoon admin shell and fixed right-edge clipping across plugin screens.
+* Refined the staff portal with Day, Week, and Agenda views plus a compact mobile workflow.
+* Added secure customer design-reference uploads for enabled services and Nail Art / Custom Design add-ons.
+* Design images now appear in booking administration, staff appointment details, and admin notifications.
+* Added global and per-service controls for customer image uploads.
+* Added reusable existing-item selection when creating service options, with shared Square or local IDs.
+* Improved the mobile booking progress header while retaining the original two-column staff cards.
+* Fixed visible encoding artifacts and strengthened service-schema repair during upgrades.
+* Maintains compatibility with existing bookings, shortcodes, services, staff, and settings from 3.4.0.
+
+= 3.4.0 =
+* Preserved the 3.3.20-3.3.29 Services admin fixes as the new release baseline.
+* Added a privacy-aware five-step activation funnel for opted-in Freemius installs.
+* Added anonymous event queuing, background delivery, retry limits, and local-only fallback.
+* Kept the database schema version pinned because this release has no table changes.
+
+= 3.3.29 =
+* Replaced the Services list status checkbox with a clear Active/Hidden status button so selection and visibility controls are no longer confused.
+* Widened the Edit Service modal, added an explicit close button, and prevented option action controls from being clipped.
+
+= 3.3.28 =
+* Made Service Options / Variations editable directly inside the Edit Service modal, including name, duration, price, and type.
+* Added per-option Save and Delete controls so add-ons no longer need to be deleted and recreated for small changes.
+
+= 3.3.27 =
+* Reworked the Services admin page into self-contained service rows that show key details without dragging right.
+* Disabled resizable-column behavior for the Services list so old saved column widths cannot squeeze the visible content.
+
+= 3.3.26 =
+* Reworked the Services admin list into a compact overview that fits common admin screens without hunting for far-right actions.
+* Added click-row-to-edit behavior so service details, categories, options, and add-ons are managed in the edit modal instead of a wide inline table.
+
+= 3.3.25 =
+* Moved Services admin management actions into the top toolbar: select one service, then Edit Selected, Add Add-on, or Delete Selected.
+* Hid the far-right row Actions column from the Services table so important controls no longer require horizontal scrolling.
+
+= 3.3.24 =
+* Fixed the Services admin table column initialization so Service Name no longer expands and pushes Duration, Price, Category, Status, and Actions off-screen.
+* Preserved resizable columns while applying practical default widths and a one-time reset of older saved oversized Services table widths.
+
+= 3.3.23 =
+* Refined the Services admin table so default columns start narrower while remaining resizable by the user.
+* Reset old saved Services table widths and made service selection update immediately on pointer down.
+
+= 3.3.22 =
+* Improved the Services admin table so key actions stay visible without horizontal hunting on desktop screens.
+* Made service row selection more reliable by increasing checkbox hit targets and allowing the checkbox cell to toggle selection.
+
+= 3.3.21 =
+* Improved the Services admin option editor with visible Save/Delete actions, Unsaved/Saved feedback, and clearer inline option management.
+* Fixed duplicate horizontal scrollbars on the Services admin table so option editing is easier to use.
+
+= 3.3.19 =
+* Stability: Free and Pro now load the same shared core before all business classes.
+* Upgrade safety: UI-only releases no longer rerun the full database schema migration.
+* Testing: Added automated shared-core, schema-upgrade, package parity, and WP-CLI smoke tests.
+* Onboarding: Added package-aware setup, optional demo data, automatic pages, and direct test booking.
+* Insights: Added a local activation funnel from activation through the first real booking.
+* UI: Balanced mobile booking-page endings while keeping Pro free of public attribution.
+
+= 3.3.18 =
+* Improved: Client profiles now surface VIP, upcoming booking, no-show, and unpaid signals directly in the client list.
+* Improved: Square no-show fee statuses are clearer across Staff Portal, admin calendar, and bookings.
+* Improved: Booking payment status labels now include no-show fee charged and waived states for cleaner operations.
+
+= 3.3.17 =
+* New: Added a Square-only no-show fee workflow for Staff Portal and admin calendar.
+* New: Staff can open Square, copy the Square booking ID, mark a no-show fee charged in Square, or waive the fee after marking an appointment No Show.
+* Improved: No-show appointments remain visible in operational calendar views so staff can finish the charge/waive decision.
+
+= 3.3.16 =
+* Refined mobile booking polish, admin clarity, license messaging, and package metadata for a cleaner production release.
+* Improved touch targets, focus states, and card spacing across the booking UI without changing existing workflows.
+
+= Changelog =
+
+= 3.3.20 =
+* Fixed Android/narrow-browser wrapping in option and add-on cards so long labels no longer collapse into vertical text.
+* Improved mobile booking container width and option-card spacing for a cleaner, less cramped layout.
+
+= 3.3.15 =
+* Final polish: mobile steps, service cards, category tabs, AI helper, and license/upgrade wording are cleaner and easier to scan.
+* Improved: Booking flow copy is clearer across group bookings, staff choice, appointment length, review, and mobile cart states.
+* Improved: Add guests and services review uses numbered guest labels and a consistent primary action style.
+* Improved: Time selection now uses an Edit Services action that returns customers to the service/guest review instead of defaulting to adding another service for Me.
+
+= 3.3.14 =
+* Improved: Group guest appointments now show the time range first and Reserved Time underneath, with guests clearly shown as starting together instead of implying sequential service order.
+
+= 3.3.12 =
+* New: Added separate mobile and desktop Popular Picks count controls with custom 1 to 12 item limits.
+* Improved: Reduced the spacing between service category tabs and the first category heading for a cleaner mobile storefront.
+* Improved: Popular Picks now adapts per screen size while keeping full, uncropped service cards.
+
+= 3.3.5 =
+* Improved: Popular Picks on mobile now uses complete service cards instead of a horizontal rail that can show a cropped second card.
+* Improved: Popular service cards now adapt to two-column mobile layouts and single-column ultra-narrow screens for a cleaner storefront feel.
+* New: Added a Brand Settings toggle to show or hide the Popular Picks section on the booking page.
+* Improved: Added a SaaS-style polish pass for admin cards, tables, forms, customer booking surfaces, and staff portal tap targets.
+* Fixed: Staff Portal calendar now loads the selected week instead of only today, so staff can view past and upcoming appointments.
+* Improved: Staff Portal More sheet now shows current Add Appointment, Customers, and All Schedules permission status.
+* Improved: Staff Portal bottom navigation now stays fixed to the screen bottom and adapts when all feature buttons are enabled.
+* Improved: Staff Portal multi-staff timeline is more compact and scannable on mobile, closer to a professional calendar app.
+
+= 3.3.4 =
+* Improved: Staff Portal now feels more like a native mobile app with icon-style navigation, compact top actions, clearer empty-day actions, richer timeline cards, and a more useful appointment detail sheet.
+* Improved: Owner Dashboard now opens with a daily command center focused on today's visits, unpaid appointments, and quick operational actions.
+* Improved: Customer booking pages received another mobile polish pass for quick date choices, no-availability actions, mobile cart bar, and success confirmation cards.
+* Improved: Staff Portal production assets were refreshed so minified CSS/JS builds load the same app polish.
+
+= 3.3.3 =
+* New: Added a customer-facing popular services rail so visitors can start from featured or commonly booked services faster.
+* New: Added booking highlight cards and quick date shortcuts for Today, Tomorrow, and This week.
+* Improved: Staff Portal now includes daily appointment insights, customer list insights, message templates, and a direct message action from appointment details.
+* Improved: Staff Portal calendar styling now better matches the Yatoon booking theme with a brighter app-like interface.
+* Improved: Saved Square, Vagaro, Stripe, Twilio, and Google secrets are now masked in admin forms and are not overwritten by blank credential fields.
+* New: Added Yatoon-specific capability names for future owner, manager, booking, service, staff, and report role delegation.
+* New: Added market positioning and security notes for launch, support, and customer evaluation.
+
+= 3.3.2 =
+* Improved: Booking pages in immersive mode now suppress common theme page titles and top spacing for a more app-like customer experience.
+* Improved: Mobile booking action bar is constrained inside the viewport with cleaner spacing, rounded edges, and safer small-screen button sizing.
+* Improved: Time selection, date cards, empty availability states, and calendar panels received another visual polish pass.
+* New: Added a one-click Staff Portal page creator in Settings so merchants can quickly create the staff mobile app page with [yatoon_staff_portal].
+* Improved: Setup readiness now tracks whether the Staff Portal page exists.
+
+= 3.3.1 =
+* Improved: Added a full experience polish pass across the customer booking flow, Staff Portal, Dashboard, Bookings, Services, settings cards, modals, and setup wizard.
+* Improved: Customer booking cards, category tabs, option choices, time slots, checkout panels, mobile cart bar, and form focus states now share a cleaner premium Yatoon visual system.
+* Improved: Staff Portal now feels more app-like with refined top bar, day tabs, calendar shell, client cards, bottom navigation, empty states, and checkout controls.
+* Improved: Admin screens now have more consistent SaaS-style cards, KPI panels, table surfaces, toolbar spacing, status badges, rounded controls, and modal styling.
+* Improved: Mobile spacing and touch targets were refined for a simpler, more practical booking and staff workflow.
+
+= 3.3.0 =
+* New: Staff Portal Checkout adds Square-focused in-person checkout helpers, including Open Square App, Open pay link, Copy pay link, and clearer mark-paid controls.
+* New: Added admin settings for Square Checkout URL, Square App URL, and a staff-facing Square checkout note.
+* Improved: Payment requests now prefer the Square Checkout URL when configured, then fall back to the generic Payment Request URL or manage-booking link.
+* Improved: Staff checkout messaging now better explains that Stripe/hosted links support online wallet payments, while NFC Tap to Pay is handled through Square App or a native Square SDK app.
+
+= 3.2.5 =
+* New: Staff Portal now supports Square-style owner-controlled calendar permissions for each PIN.
+* New: Authorized staff can add appointments, edit appointment time/service/staff/notes, cancel appointments, and search existing client profiles while booking.
+* Improved: Staff Portal now uses a Square-style mobile calendar timeline with staff columns, appointment blocks, and tap-to-create empty time slots.
+* New: Staff Portal adds Customers and Messages tabs with client list/search, client detail profiles, add/edit/delete client controls, Twilio SMS sending, and WhatsApp quick-open links.
+* New: Staff Portal adds a Checkout tab and appointment checkout sheet for marking in-person payments, Square POS/Tap to Pay payments, waived balances, and sending payment requests by email, SMS, or WhatsApp.
+* Improved: Staff Portal visual styling now follows the Yatoon booking brand instead of forcing a dark calendar theme.
+* Improved: Staff Portal appointment management now enforces server-side permission checks, staff schedule conflict checks, and Square create/update/cancel calls when the site is in Square mode.
+* Changed: Staff Portal cancellation preserves appointment history; hard delete remains limited to WordPress administrators.
+
+= 3.2.0 =
+* New: Staff Portal now supports owner-controlled calendar permissions for each PIN, including view-only access, all-staff schedule visibility, and status update permission.
+* Fixed: Pro Staff Portal status updates now use permission checks instead of the Free-version upgrade block, so authorized staff can mark arrived, no-show, or completed.
+* New: Completed the four-stage UI polish pass with a shared frontend and admin design layer for buttons, cards, forms, tables, modals, badges, toasts, empty states, and focus states.
+* Improved: Mobile booking flow now has more consistent service selection, time selection, cart bar, drawer, empty states, and checkout review styling.
+* Improved: Dashboard, Bookings, and Services admin screens now share a cleaner SaaS-style visual system with improved tables, toolbars, status badges, KPI cards, and dialogs.
+* Improved: Reduced more high-impact inline styling in booking and admin templates by moving presentation into the shared UI polish stylesheet.
+* Improved: Accessibility, keyboard focus, admin modal semantics, toast announcements, and privacy/external-resource presentation were refined.
+= 3.1.5 =
+* New: Added a premium booking flow refresh with a stronger venue hero, polished service list, sticky category navigation, and checkout-style summary sidebar.
+* Improved: Mobile booking now uses a more refined bottom cart bar and drawer treatment for a cleaner Fresha/Square-like experience.
+* Improved: Service cards, appointment type choices, AI helper, location banner, policy blocks, form fields, and success state have clearer spacing, depth, and selected states.
+* Improved: Reduced visual dependence on inline template styles by moving more presentation into the shared UI polish stylesheet.
+* Improved: Key booking hero strings are now localized for translation workflows.
+
+= 3.1.0 =
+* New: Added a unified UI polish layer for frontend booking pages and admin screens with more consistent cards, buttons, spacing, shadows, and mobile behavior.
+* New: Added modern admin toast notifications to replace disruptive browser alerts on Yatoon admin pages.
+* New: Added privacy controls for loading Google Fonts, international phone assets, and IP-based country detection.
+* Improved: Booking form service cards, selected states, summary panels, AI assistant block, success areas, and mobile cart drawer now feel more cohesive.
+* Improved: Key frontend labels such as Rating, Read more, and Show less are now localized.
+
+= 3.0.7 =
+* Improved: AI service recommendations now rank synced local availability by customer timing preferences such as today, tomorrow, morning, noon, afternoon, and evening without treating those preferences as hard limits.
+* Improved: AI availability guidance now clarifies that Square and Vagaro times are based on synced local availability data and must be confirmed in the booking form, avoiding extra live API calls during AI suggestions.
+
+= 3.0.6 =
+* Improved: Staff editor modal adapts to wider and narrower admin windows so blocked-time controls remain visible.
+* Fixed: Service order numbers are easier to read when they contain two or more digits.
+* Fixed: Dragging services saves the new visual order reliably instead of snapping back to the previous order.
+* Fixed: Long admin tables show a synced horizontal scrollbar so right-side columns remain reachable.
+* New: The AI privacy note under the customer input can be edited from the AI Assistant settings page.
+* Improved: AI service recommendations can use live staff assignments and upcoming availability snapshots when answering timing questions.
+* New: AI provider order and model choices can be configured for OpenAI, Google Gemini, and Anthropic.
+
+= 3.0.4 =
+* Improved: Staff photos and names open the staff profile editor directly, alongside the existing Edit action.
+* New: Staff profiles include photo upload/removal through the WordPress Media Library.
+* Improved: Blocked Times now use a simple date/time editor with all-day support instead of requiring formatted text rules.
+
+= 3.0.3 =
+* Improved: AI Assistant collapsed button keeps the merchant's custom title, size, color, and background controls.
+* Improved: Admin list tables keep long names and emails on one line with ellipsis instead of vertical wrapping.
+* New: Desktop admin list tables support drag-to-resize columns with saved widths per table.
+
+= 3.0.0 =
+* New: AI-ready booking experience for WordPress 7.0 AI Client.
+* New: Frontend AI service helper suggests clickable matching services from the salon's real service menu.
+* New: AI service description helper improves customer-facing service descriptions from the Services editor.
+* New: Pro adds AI reply drafts for Text Us messages, reviewed by staff before sending.
+* Improved: AI Assistant page explains provider priority when multiple WordPress Connectors are connected.
+* Improved: WordPress 6.9 and older remain fully compatible; AI actions show clear guidance when the AI Client is unavailable.
+* Improved: Dedicated AI Assistant admin page now shows AI switches, availability, and connector guidance.
+
+= 2.9.0 =
+* New: Beauty-focused booking templates: Clean, Beauty, and Luxury.
+* New: Launch Center preview action and setup readiness checks.
+* New: Admin-only Test Booking Mode for local booking flow validation.
+* Improved: Slimmer default admin menu with optional advanced tools.
+* Improved: Mobile booking flow polish and refreshed starter salon data.
+* Improved: Front-end style templates now apply consistently across booking views.
+* Improved: Local booking race protection and cached next-opening lookups.
+* Improved: Added official live demo links for easier customer evaluation.
+= 2.8.5 =
+* New: Services now include category management for renaming and deleting service categories.
+* New: Service category selection now supports existing-category dropdowns plus quick creation of new categories.
+* Improved: Add-on copying is now available directly from each service row.
+* Fix: Service-row Add Add-on can now create manual local add-ons even when no Square-backed source options exist.
+
+= 2.8.4 =
+* Fix: Square and Vagaro no-slot responses now use a safer message that explains the business may be closed or fully booked.
+* Fix: Square mode can read Square location hours when available, while keeping Square as the source of bookable time slots.
+
+= 2.8.3 =
+* Change: Removed separate plugin timezone controls; admin booking and calendar times now follow the WordPress site timezone.
+* Fix: Customer self-service cancellation now cancels the full multi-service appointment group and immediately removes it from staff calendars and availability.
+* Fix: Sidebar Confirm Booking button now performs the same checkout action as the main form button.
+* Fix: Sidebar Confirm Booking button now shows the same confirming state as the main form button after it is clicked.
+* Fix: Local multi-service bookings now normalize the whole group to the same auto-confirm status after creation.
+* Fix: Local business hours now calculate weekdays in the WordPress site timezone, preventing Sunday/Monday open and closed days from shifting.
+* Fix: Local-mode multi-service booking creation now uses the same staff-assignment search as availability display, preventing shown slots from failing at checkout due to a greedy Any staff assignment.
+* Fix: Removed old admin placeholder cancel handlers so cancelling a booking shows only the plugin's cancellation dialog.
+
+= 2.8.2 =
+* Fix: Local-mode multi-service availability now validates the entire cart before showing a time slot, including Me/guest timing, Any staff assignment, named staff, and existing bookings.
+
+= 2.8.1 =
+* Fix: Local-mode Bookings admin list now displays local WordPress timezone correctly instead of converting local records as UTC.
+* Fix: Frontend appointment summary no longer appends the slot check text ("Yes") to selected time labels.
+* Fix: Local-mode multi-service cart submission keeps one visible appointment as one booking request, preventing partial "appointment 2 failed" results.
+* Fix: Local-mode Any staff assignment now chooses a truly available eligible staff member at submit time.
+
+= 2.8.0 =
+This release brings the local-mode booking engine to full production quality. Salons that do not use Square or Vagaro now have a complete, reliable booking system — multi-service, multi-guest, conflict-safe — running entirely within WordPress with no external dependencies.
+
+**Local mode — now fully production-ready**
+
+* New: Local mode now supports multi-service bookings. Clients can add Acrylic Fill, Pedicure, and Gel Manicure in a single checkout, and the engine calculates a start time that fits the entire combined duration.
+* New: Local mode now supports group / guest bookings. A client can book services for herself and a guest simultaneously; each guest's services run in parallel from the same start time, and each person can have a different staff member.
+* New: Double-booking prevention in local mode. Before saving, the booking engine checks both the existing appointments database and the in-progress bookings within the same group submission, so no two services can be assigned to the same staff member at the same time — even in the same checkout session.
+* New: "Any staff" assignment in local mode. When a client selects Any Staff, the engine finds the first available technician for each service, respecting the service-staff assignment matrix and skipping staff who are already booked in that window.
+* New: Parallel vs. sequential timing in local mode. Services for the same guest are scheduled back-to-back (sequential); services for different guests in a group start at the same time (parallel) — matching the logic customers expect.
+* Fix: Confirmation emails now send correctly in local mode for both single and multi-service bookings, with all booked services listed in the email body.
+* Fix: Local mode bookings now trigger the admin notification, Twilio SMS confirmation, and the scheduled reminder / review-request emails — these were silently skipped in prior versions.
+* Fix: Booking start and end times are stored in the correct local WordPress timezone, so the admin list, staff portal, and confirmation emails all show the right time without UTC offset issues.
+
+**Booking confirmation page**
+
+* Fix: "Manage Appointment" links on the confirmation page now show the correct service name for each button when multiple services are booked by the same person. Previously, all buttons showed "Manage appointment for Me" regardless of which appointment they linked to — making it impossible to tell them apart.
+* Fix: The AJAX response for every booking path (local single, local multi, Square single, Square multi) now includes the service name, so the confirmation page can label each manage link correctly.
+* Fix: Square single-service booking response now includes `manage_url` directly. Previously only `manage_token` was returned; the URL had to be reconstructed client-side, which could silently break if the manage booking page URL changed.
+
+**Settings**
+
+* New: Auto-Confirm Bookings toggle in Settings — Hours. When ON (default), new bookings are immediately set to Confirmed — the existing behavior. When OFF, bookings start as Pending and must be manually approved in the Bookings list. Useful for salons that review requests before committing.
+
+
+= 2.7.8 =
+* New: Display Timezone setting under Business Identity — choose which timezone is used when showing appointment times in the admin booking list.
+
+
+= 2.7.7 =
+* Fix: Bookings now complete successfully. In 2.7.6 the phone validation helpers (`validateUSPhone`, `showPhoneError`) were defined inside a jQuery document-ready handler, which placed them outside the class's lexical scope. When the booking submit handler tried to call `validateUSPhone`, it threw a ReferenceError before the AJAX request was sent, leaving the button stuck on "Confirming your booking...". Helpers are now hoisted to the IIFE scope.
+
+= 2.7.6 =
+* Improved: Refined the mobile booking flow with shorter step labels, cleaner sticky cart actions, and full service descriptions restored in the service detail view.
+* Improved: Pick Time now lets customers switch staff from the appointment summary and refreshes available times immediately.
+* Improved: Service detail images now display fully on mobile instead of cropping important content.
+* Tweak: Review & Book now shows selected staff as read-only so customers use Edit for appointment changes.
+
+= 2.7.5 =
+* Tweak: Align Freemius initialization with the Menu & Online Ordering plugin so the pricing screen can render the Free and Pro plans consistently.
+
+= 2.7.4 =
+* Fix: Send the plugin-list Upgrade to Pro link directly to Freemius checkout to avoid confusing free users with the internal pricing table.
+* Tweak: Align the Freemius SDK initialization with the WordPress.org compliant setup used by the menu plugin.
+
+= 2.7.3 =
+* Fix: Added the missing Upgrade to Pro action link on the WordPress Plugins screen.
+
+= 2.7.2 =
+* Fix: Removed placeholder image file from assets
+* Fix: Staff limit now shown in admin UI before hitting the cap (disabled button + upgrade notice)
+
+= 2.7.1 =
+* Fix: Resolved Plugin Check warnings in class-yatoon-staff-portal.php (sanitization and unslash)
+* Updated: Plugin description
+
+= 2.7.0 =
+* New: Setup Wizard - guided 5-step onboarding for new installs
+* Fix: Appointment reminder and review request emails now actually send (cron was not registered)
+* Fix: Confirmation email now lists all services when multiple services are booked
+* Fix: Timezone now reads from WordPress site settings instead of a hardcoded fallback
+* Fix: Added database columns for reminder/review tracking on existing installs
+
+= 2.6.2 =
+* Improved: "Make Another Booking" button now clearly separated from action buttons with a divider line
+
+= 2.6.1 =
+* Fix: Business phone number now correctly appears in confirmation emails
+
+= 2.6.0 =
+* Fix: Booking confirmation no longer hangs - extended server timeout for booking submission
+* Fix: Business phone number now appears correctly in confirmation emails
+* Fix: "Make Another Booking" button now has proper spacing below the action buttons
+
+= 2.5.4 =
+* Fix: {business_phone} variable now correctly shows the phone number in confirmation emails
+
+= 2.5.3 =
+* Improved: "Make Another Booking" button spacing increased for a cleaner separation from the action buttons above
+
+= 2.5.2 =
+* Fix: Booking confirmation no longer hangs indefinitely - PHP execution time limit extended to prevent silent timeouts during booking submission
+* Fix: "Make Another Booking" button now appears on its own line below the action buttons for a cleaner layout
+
+= 2.5.1 =
+* Fix: Customer self-service cancel/reschedule (Manage Booking) now works in Square mode - token is generated for all booking platforms
+* Fix: Multi-service bookings now show correct service names in Staff Portal (booking_options populated on Square sync)
+* Fix: Appointment times display correctly across all browsers including Safari (Unix timestamp format)
+* Fix: Staff Portal day tabs now show text in correct color on all backgrounds
+* Fix: ZIP package folder name corrected to yatoon-booking-system for proper WordPress installation
+
+= 2.5.0 =
+* New: Staff Portal PWA - technicians can view their weekly schedule and manage appointment status from their phone. Add [yatoon_staff_portal] to any page, set a 4-digit PIN per staff member under Settings > Staff, and share the link. Installable as a home screen app on iOS and Android.
+* New: Set PIN button in Staff admin table - securely hashed, with brute-force rate limiting (10 attempts per 5 minutes per IP)
+
+= 2.4.0 =
+* New: Checkout Options - Gift Card and Coupon Code fields can now be individually toggled on/off in Settings > Checkout Options
+* New: Coupon Code now has an Apply button with real-time validation and discount preview at checkout
+* New: Multi-Location support - add unlimited locations under Yatoon Booking > Locations, each with its own address, description, phone, email, timezone, and accent color. Use [yatoon_booking location="2"] or [yatoon_booking location="downtown"] to scope a booking form to a specific location
+* Improved: Location banner shown on booking form when a specific location is selected via shortcode
+* Note: Pro users can assign a separate Square Location ID per location for independent live availability sync
+
+= 2.3.6 =
+* Fix: Removed "Checking availability..." indicator on service cards - availability is shown at the time selection step instead
+
+= 2.3.5 =
+* New: Multi-person booking gets a cleaner, more intuitive interface - each person's services are clearly grouped and easier to manage
+* Improved: No-availability message now shows the specific service name (single service) or total appointment count (multiple services) for clearer feedback
+* Improved: Service menu category tabs now sit closer to the first section heading for a tighter, more polished layout
+* Removed: "Checking availability..." indicator on service cards - availability is shown at the time selection step instead
+* Fix: Duplicate service modal - "Dismiss" button now closes the popup and keeps the client on the service menu instead of jumping to the time selection step
+* Fix: UP/DOWN reorder buttons now only appear when the same person has 2 or more services
+
+= 2.2.0 =
+* New: Apple-style service cards with hero image, rounded corners, soft shadow, and Book pill button
+* New: Star rating and review count on each service card
+* New: "Next Available" hint on service cards with green pulsing dot
+* New: Week/Month calendar in local mode replaces native date picker
+* Improved: Service card typography, padding, and selected-state ring
+
+= 2.1.2 =
+* New: International phone number support with country flag picker
+* New: Email OTP and SMS OTP verification before booking confirmation
+* New: Phone number optional toggle
+
+= 2.1.0 =
+* New: [yatoon_gallery] infinite-loop auto-scrolling photo carousel
+* New: [yatoon_catalog] service image card grid with popup booking
+* New: Custom booking form fields with drag-and-drop builder
+* New: Tip / gratuity at checkout
+* New: Star rating collection and Reviews admin page
+* New: Recurring appointments
+* New: Closed Dates manager
+* New: Redesigned dashboard with KPI cards and trend chart
+
+= 2.0.0 =
+* Initial public release

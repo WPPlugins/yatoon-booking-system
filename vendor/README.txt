@@ -1,0 +1,1 @@
+Freemius SDK placeholder

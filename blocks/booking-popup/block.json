@@ -1,0 +1,41 @@
+{
+  "apiVersion": 3,
+  "name": "yatoon/booking-popup",
+  "version": "4.4.2",
+  "title": "Yatoon Booking Popup",
+  "category": "yatoon",
+  "icon": "welcome-view-site",
+  "description": "A call-to-action button that opens an accessible booking dialog.",
+  "keywords": [
+    "booking",
+    "salon",
+    "appointment",
+    "yatoon"
+  ],
+  "textdomain": "yatoon-booking-system",
+  "attributes": {
+    "button_label": {
+      "type": "string",
+      "default": ""
+    },
+    "location_id": {
+      "type": "string",
+      "default": ""
+    },
+    "service_id": {
+      "type": "string",
+      "default": ""
+    },
+    "staff_id": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "supports": {
+    "html": false,
+    "align": [
+      "wide",
+      "full"
+    ]
+  }
+}

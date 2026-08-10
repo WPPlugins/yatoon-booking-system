@@ -1,0 +1,29 @@
+{
+  "apiVersion": 3,
+  "name": "yatoon/customer-portal",
+  "version": "4.4.2",
+  "title": "Yatoon Customer Portal",
+  "category": "yatoon",
+  "icon": "id",
+  "description": "Customer appointment lookup and self-service.",
+  "keywords": [
+    "booking",
+    "salon",
+    "appointment",
+    "yatoon"
+  ],
+  "textdomain": "yatoon-booking-system",
+  "attributes": {
+    "class": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "supports": {
+    "html": false,
+    "align": [
+      "wide",
+      "full"
+    ]
+  }
+}

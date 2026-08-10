@@ -1,0 +1,33 @@
+{
+  "apiVersion": 3,
+  "name": "yatoon/service-menu",
+  "version": "4.4.2",
+  "title": "Yatoon Service Menu",
+  "category": "yatoon",
+  "icon": "index-card",
+  "description": "A visual, categorized menu of services with booking buttons.",
+  "keywords": [
+    "booking",
+    "salon",
+    "appointment",
+    "yatoon"
+  ],
+  "textdomain": "yatoon-booking-system",
+  "attributes": {
+    "title": {
+      "type": "string",
+      "default": ""
+    },
+    "category": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "supports": {
+    "html": false,
+    "align": [
+      "wide",
+      "full"
+    ]
+  }
+}

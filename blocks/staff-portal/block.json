@@ -1,0 +1,24 @@
+{
+  "apiVersion": 3,
+  "name": "yatoon/staff-portal",
+  "version": "4.4.2",
+  "title": "Yatoon Staff Portal",
+  "category": "yatoon",
+  "icon": "groups",
+  "description": "The staff sign-in and schedule portal.",
+  "keywords": [
+    "booking",
+    "salon",
+    "appointment",
+    "yatoon"
+  ],
+  "textdomain": "yatoon-booking-system",
+  "attributes": {},
+  "supports": {
+    "html": false,
+    "align": [
+      "wide",
+      "full"
+    ]
+  }
+}

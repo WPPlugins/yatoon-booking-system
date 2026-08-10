@@ -1,0 +1,11 @@
+/*
+ * Yatoon booking frontend bundle entry.
+ * Keep component sources readable in development; the release build resolves
+ * these imports into one production stylesheet in the exact cascade order.
+ */
+@import "./frontend.css";
+@import "./apple-polish.css";
+@import "./yatoon-ui-polish.css";
+@import "./yatoon-design-system.css";
+@import "./yatoon-motion-polish.css";
+@import "./yatoon-category-bar-423-path16.css";

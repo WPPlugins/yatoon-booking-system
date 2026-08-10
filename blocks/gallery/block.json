@@ -1,0 +1,53 @@
+{
+  "apiVersion": 3,
+  "name": "yatoon/gallery",
+  "version": "4.4.2",
+  "title": "Yatoon Gallery",
+  "category": "yatoon",
+  "icon": "format-gallery",
+  "description": "A gallery of salon work, filterable by service or category.",
+  "keywords": [
+    "booking",
+    "salon",
+    "appointment",
+    "yatoon"
+  ],
+  "textdomain": "yatoon-booking-system",
+  "attributes": {
+    "service_id": {
+      "type": "string",
+      "default": ""
+    },
+    "category": {
+      "type": "string",
+      "default": ""
+    },
+    "limit": {
+      "type": "number",
+      "default": 50
+    },
+    "cols": {
+      "type": "number",
+      "default": 5
+    },
+    "mode": {
+      "type": "string",
+      "default": "grid"
+    },
+    "lightbox": {
+      "type": "boolean",
+      "default": true
+    },
+    "autoplay": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "supports": {
+    "html": false,
+    "align": [
+      "wide",
+      "full"
+    ]
+  }
+}
