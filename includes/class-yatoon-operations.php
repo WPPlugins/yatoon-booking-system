@@ -185,7 +185,7 @@ class YATOON_Operations {
         self::require_admin();
         check_admin_referer( 'yatoon_delete_workflow' );
         $id = sanitize_text_field( wp_unslash( $_GET['workflow_id'] ?? '' ) );
-        $rows = array_filter( (array) get_option( self::WORKFLOWS_OPTION, array() ), function( $row ) use ( $id ) {
+        $rows = array_filter( (array) get_option( self::WORKFLOWS_OPTION, array() ), function ( $row ) use ( $id ) {
             return ( $row['id'] ?? '' ) !== $id;
         } );
         update_option( self::WORKFLOWS_OPTION, array_values( $rows ), false );
@@ -315,7 +315,7 @@ class YATOON_Operations {
     public static function health_checks() {
         global $wpdb;
         $checks = array();
-        $add = function( $key, $label, $ok, $detail ) use ( &$checks ) {
+        $add = function ( $key, $label, $ok, $detail ) use ( &$checks ) {
             $checks[] = compact( 'key', 'label', 'ok', 'detail' );
         };
         $add( 'services', 'Services', (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active=1" ) > 0, 'At least one active service' );
@@ -362,7 +362,7 @@ class YATOON_Operations {
                 )
             );
         }
-        $secret = static function( $key ) {
+        $secret = static function ( $key ) {
             return class_exists( 'YATOON_Crypto' ) ? YATOON_Crypto::get_option( $key, '' ) : get_option( $key, '' );
         };
         $platform = sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) );
@@ -546,7 +546,9 @@ class YATOON_Operations {
     private static function render_reliability() {
         global $wpdb;
         $checks = self::health_checks();
-        $passed = count( array_filter( $checks, function( $check ) { return $check['ok']; } ) );
+        $passed = count( array_filter( $checks, function ( $check ) {
+ return $check['ok'];
+} ) );
         $sync_health = (array) get_option( 'yatoon_square_sync_health', array() );
         $webhook_health = (array) get_option( 'yatoon_square_webhook_health', array() );
         $migration = (array) get_option( 'yatoon_migration_status_v1', array() );
@@ -554,6 +556,7 @@ class YATOON_Operations {
         $trend = class_exists( 'YATOON_Health_History' ) ? YATOON_Health_History::summary( 7 ) : array( 'total' => 0, 'success' => 0, 'failed' => 0, 'retry' => 0, 'average_ms' => 0 );
         $technical_summary = class_exists( 'YATOON_Health_History' ) ? YATOON_Health_History::technical_summary( $checks ) : '';
         $failed_jobs = $wpdb->get_results( "SELECT id,job_type,status,attempts,last_error,available_at FROM {$wpdb->prefix}yatoon_jobs WHERE status IN ('failed','retry') ORDER BY id DESC LIMIT 10" );
+        self::render_recovery_grid( $wpdb, $failed_jobs, $migration );
         ?>
         <div class="yatoon-ops-kpis"><div><strong><?php echo esc_html( $passed . '/' . count( $checks ) ); ?></strong><span>checks passing</span></div><div><strong><?php echo esc_html( wp_next_scheduled( 'yatoon_send_reminders' ) ? human_time_diff( time(), wp_next_scheduled( 'yatoon_send_reminders' ) ) : 'Not scheduled' ); ?></strong><span>next reminder run</span></div><div><strong><?php echo esc_html( wp_timezone_string() ?: 'UTC' ); ?></strong><span>site timezone</span></div></div>
         <section class="yatoon-ops-panel"><div class="panel-title"><div><h2>System checks</h2><p>Issues here can stop appointments, reminders, or payments from working normally.</p></div><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_run_health_job' ); ?><input type="hidden" name="action" value="yatoon_run_health_job"><input type="hidden" name="health_job" value="reminders"><button class="button">Run reminders now</button></form></div>
@@ -573,6 +576,31 @@ class YATOON_Operations {
         <style>.yatoon-recovery-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}.yatoon-recovery-steps>div{padding:14px;border:1px solid #eaecf0;border-radius:10px;background:#f8fafc}.yatoon-recovery-steps strong,.yatoon-recovery-steps span{display:block}.yatoon-recovery-steps span{margin-top:5px;color:#667085;line-height:1.45}@media(max-width:782px){.yatoon-recovery-steps{grid-template-columns:1fr}}</style>
         <script>document.addEventListener('click',function(e){var b=e.target.closest('.yatoon-copy-summary');if(!b)return;var t=document.getElementById(b.getAttribute('data-target'));if(!t)return;t.select();t.setSelectionRange(0,t.value.length);var done=function(){var s=b.closest('.yatoon-ops-panel').querySelector('.yatoon-copy-status');if(s)s.textContent='Copied to clipboard.';};if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t.value).then(done);}else{document.execCommand('copy');done();}});</script>
         <?php self::styles(); ?>
+        <?php
+    }
+
+    private static function render_recovery_grid( $wpdb, $failed_jobs, $migration ) {
+        $stuck_payments = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE status<>'cancelled' AND payment_status IN ('pending','processing','failed') AND created_at < UTC_TIMESTAMP() - INTERVAL 15 MINUTE" );
+        $failed_sync = 0;
+        $failed_notifications = 0;
+        foreach ( $failed_jobs as $failed_job ) {
+            $job_type = strtolower( (string) $failed_job->job_type );
+            if ( false !== strpos( $job_type, 'sync' ) || false !== strpos( $job_type, 'square' ) || false !== strpos( $job_type, 'calendar' ) ) {
+                $failed_sync++;
+            }
+            if ( false !== strpos( $job_type, 'mail' ) || false !== strpos( $job_type, 'email' ) || false !== strpos( $job_type, 'sms' ) || false !== strpos( $job_type, 'notification' ) || false !== strpos( $job_type, 'reminder' ) ) {
+                $failed_notifications++;
+            }
+        }
+        $migration_ready = get_option( 'yatoon_schema_version', '' ) === YATOON_DB_VERSION && ! in_array( (string) ( $migration['status'] ?? '' ), array( 'backup_failed', 'restore_failed' ), true );
+        ?>
+        <section class="yatoon-ops-panel yatoon-recovery-center"><div class="panel-title"><div><h2><?php esc_html_e( 'Booking recovery center', 'yatoon-booking-system' ); ?></h2><p><?php esc_html_e( 'Recover payments, synchronization, notifications, and database upgrades without editing credentials or customer data.', 'yatoon-booking-system' ); ?></p></div></div><div class="yatoon-recovery-grid">
+            <article class="<?php echo $stuck_payments ? 'needs-attention' : 'is-ready'; ?>"><span class="dashicons dashicons-money-alt"></span><div><strong><?php esc_html_e( 'Payments', 'yatoon-booking-system' ); ?></strong><p><?php echo esc_html( $stuck_payments ? sprintf( _n( '%d payment needs review.', '%d payments need review.', $stuck_payments, 'yatoon-booking-system' ), $stuck_payments ) : __( 'No stuck payment states detected.', 'yatoon-booking-system' ) ); ?></p><a href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-bookings' ) ); ?>"><?php esc_html_e( 'Review bookings', 'yatoon-booking-system' ); ?></a></div></article>
+            <article class="<?php echo $failed_sync ? 'needs-attention' : 'is-ready'; ?>"><span class="dashicons dashicons-update"></span><div><strong><?php esc_html_e( 'Calendar and Square sync', 'yatoon-booking-system' ); ?></strong><p><?php echo esc_html( $failed_sync ? sprintf( _n( '%d failed sync job.', '%d failed sync jobs.', $failed_sync, 'yatoon-booking-system' ), $failed_sync ) : __( 'No failed sync jobs detected.', 'yatoon-booking-system' ) ); ?></p><a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-performance' ) ); ?>"><?php esc_html_e( 'Review and retry', 'yatoon-booking-system' ); ?></a></div></article>
+            <article class="<?php echo $failed_notifications ? 'needs-attention' : 'is-ready'; ?>"><span class="dashicons dashicons-email-alt"></span><div><strong><?php esc_html_e( 'Notifications', 'yatoon-booking-system' ); ?></strong><p><?php echo esc_html( $failed_notifications ? sprintf( _n( '%d notification job needs attention.', '%d notification jobs need attention.', $failed_notifications, 'yatoon-booking-system' ), $failed_notifications ) : __( 'No failed notification jobs detected.', 'yatoon-booking-system' ) ); ?></p><a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-booking-system&tab=email' ) ); ?>"><?php esc_html_e( 'Check notification settings', 'yatoon-booking-system' ); ?></a></div></article>
+            <article class="<?php echo $migration_ready ? 'is-ready' : 'needs-attention'; ?>"><span class="dashicons dashicons-database"></span><div><strong><?php esc_html_e( 'Database and upgrades', 'yatoon-booking-system' ); ?></strong><p><?php echo esc_html( $migration_ready ? __( 'Schema is current and recoverable.', 'yatoon-booking-system' ) : __( 'Migration or restore needs attention.', 'yatoon-booking-system' ) ); ?></p><a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-operations' ) ); ?>"><?php esc_html_e( 'Open upgrade protection', 'yatoon-booking-system' ); ?></a></div></article>
+        </div></section>
+        <style>.yatoon-recovery-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.yatoon-recovery-grid article{display:flex;gap:12px;min-width:0;padding:15px;border:1px solid #dfe3ea;border-radius:10px;background:#f8fafc}.yatoon-recovery-grid article>span{flex:none}.yatoon-recovery-grid article div{min-width:0}.yatoon-recovery-grid article p{margin:5px 0 9px;color:#667085;overflow-wrap:anywhere}.yatoon-recovery-grid .is-ready>span{color:#15803d}.yatoon-recovery-grid .needs-attention{border-color:#f0b849;background:#fffaf0}.yatoon-recovery-grid .needs-attention>span{color:#b45309}@media(max-width:1000px){.yatoon-recovery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:782px){.yatoon-recovery-grid{grid-template-columns:1fr}}</style>
         <?php
     }
 

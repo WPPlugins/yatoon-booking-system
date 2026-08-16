@@ -8,7 +8,8 @@
  *   [yatoon_booking location="downtown"] - by slug
  */
 
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class YATOON_Locations {
 
@@ -49,9 +50,9 @@ class YATOON_Locations {
         $add   = array(
             'slug'         => "varchar(255) NOT NULL DEFAULT ''",
             'email'        => "varchar(255) NOT NULL DEFAULT ''",
-            'description'  => "text",
+            'description'  => 'text',
             'color_accent' => "varchar(20) NOT NULL DEFAULT ''",
-            'is_default'   => "tinyint(1) NOT NULL DEFAULT 0",
+            'is_default'   => 'tinyint(1) NOT NULL DEFAULT 0',
         );
         foreach ( $add as $col => $def ) {
             if ( ! in_array( $col, $cols, true ) ) {
@@ -94,7 +95,8 @@ class YATOON_Locations {
 
     public static function ajax_save_location() {
         check_ajax_referer( 'yatoon_locations_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
+        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
+        }
 
         global $wpdb;
         $table = self::get_table();
@@ -112,7 +114,8 @@ class YATOON_Locations {
         $color_accent = sanitize_hex_color( wp_unslash( $_POST['color_accent'] ?? '' ) ) ?: '';
         $slug        = sanitize_title( $name );
 
-        if ( empty( $name ) ) wp_send_json_error( array( 'message' => __( 'Location name is required.', 'yatoon-booking-system' ) ) );
+        if ( empty( $name ) ) { wp_send_json_error( array( 'message' => __( 'Location name is required.', 'yatoon-booking-system' ) ) );
+        }
         if ( $timezone && ! in_array( $timezone, timezone_identifiers_list(), true ) ) {
             wp_send_json_error( array( 'message' => __( 'Please choose a valid IANA timezone.', 'yatoon-booking-system' ) ) );
         }
@@ -141,29 +144,33 @@ class YATOON_Locations {
 
     public static function ajax_delete_location() {
         check_ajax_referer( 'yatoon_locations_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) wp_send_json_error();
+        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        }
         global $wpdb;
         $id = absint( $_POST['id'] ?? 0 );
-        if ( ! $id ) wp_send_json_error( array( 'message' => __( 'Invalid ID.', 'yatoon-booking-system' ) ) );
+        if ( ! $id ) { wp_send_json_error( array( 'message' => __( 'Invalid ID.', 'yatoon-booking-system' ) ) );
+        }
         $wpdb->delete( self::get_table(), array( 'id' => $id ), array( '%d' ) ); // phpcs:ignore
         wp_send_json_success( array( 'message' => __( 'Location deleted.', 'yatoon-booking-system' ) ) );
     }
 
     public static function ajax_get_location() {
         check_ajax_referer( 'yatoon_locations_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) wp_send_json_error();
+        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        }
         global $wpdb;
         $id  = absint( $_POST['id'] ?? 0 );
         $loc = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_locations WHERE id = %d LIMIT 1", $id ) ); // phpcs:ignore
-        if ( $loc ) wp_send_json_success( $loc );
-        else        wp_send_json_error( array( 'message' => __( 'Not found.', 'yatoon-booking-system' ) ) );
+        if ( $loc ) { wp_send_json_success( $loc );
+        } else {        wp_send_json_error( array( 'message' => __( 'Not found.', 'yatoon-booking-system' ) ) );
+        }
     }
 
     // -- Admin page ------------------------------------------------------------
 
     public static function render_admin_page() {
-        if ( ! current_user_can( 'manage_options' ) ) return;
-        self::maybe_upgrade_table();
+        if ( ! current_user_can( 'manage_options' ) ) { return;
+        }
         $locations = self::get_all();
         $nonce     = wp_create_nonce( 'yatoon_locations_nonce' );
         $timezones = timezone_identifiers_list();

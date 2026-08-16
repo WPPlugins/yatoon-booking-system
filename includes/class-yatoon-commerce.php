@@ -21,8 +21,9 @@ class YATOON_Commerce {
     }
 
     public static function install_schema() {
-        $schema_revision = YATOON_DB_VERSION . '-refunds-v1';
-        if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) {
+
+        $schema_revision = YATOON_DB_VERSION . '-refunds-v2';
+if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) {
             return;
         }
         global $wpdb;
@@ -50,10 +51,11 @@ class YATOON_Commerce {
             updated_at datetime DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
             UNIQUE KEY source_key (source_key),
-            UNIQUE KEY order_number (order_number),
+            KEY order_number (order_number),
             KEY primary_booking_id (primary_booking_id),
             KEY status (status)
         ) {$charset};" );
+        self::ensure_order_number_uniqueness();
         dbDelta( "CREATE TABLE {$wpdb->prefix}yatoon_order_items (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             order_id bigint(20) NOT NULL,
@@ -104,8 +106,30 @@ class YATOON_Commerce {
             KEY parent_payment_id (parent_payment_id),
             UNIQUE KEY idempotency_key (idempotency_key)
         ) {$charset};" );
-        update_option( 'yatoon_commerce_schema', YATOON_DB_VERSION, false );
-        update_option( 'yatoon_commerce_schema_revision', $schema_revision, false );
+update_option( 'yatoon_commerce_schema', YATOON_DB_VERSION, false );
+update_option( 'yatoon_commerce_schema_revision', $schema_revision, false );
+    }
+
+    /** Add a non-conflicting uniqueness guarantee when legacy data permits. */
+    private static function ensure_order_number_uniqueness() {
+        global $wpdb;
+        $table = $wpdb->prefix . 'yatoon_orders';
+        $exists = $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = %s AND index_name = %s",
+                $table,
+                'yatoon_order_number_unique'
+            )
+        );
+        if ( $exists ) {
+            return;
+        }
+        $duplicate = $wpdb->get_var(
+            "SELECT order_number FROM `{$table}` WHERE order_number <> '' GROUP BY order_number HAVING COUNT(*) > 1 LIMIT 1"
+        );
+        if ( null === $duplicate ) {
+            $wpdb->query( "ALTER TABLE `{$table}` ADD UNIQUE KEY `yatoon_order_number_unique` (`order_number`)" );
+        }
     }
 
     public static function create_for_booking( $booking ) {
@@ -140,14 +164,16 @@ class YATOON_Commerce {
                 "SELECT b.*, s.name service_name FROM {$wpdb->prefix}yatoon_bookings b
                  LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.id=%d",
                 $booking_id
-            ) ) );
-        $subtotal = array_sum( array_map( function( $item ) {
+            ) ), );
+        $subtotal = array_sum( array_map( function ( $item ) {
+
             return max( 0, (float) $item->total_price - (float) ( $item->tip_amount ?? 0 ) );
-        }, $bookings ) );
-        $tip = array_sum( array_map( function( $item ) {
+}, $bookings ) );
+$tip = array_sum( array_map( function ( $item ) {
+
             return (float) ( $item->tip_amount ?? 0 );
-        }, $bookings ) );
-        $total = max( 0, $subtotal + $tip );
+}, $bookings ) );
+$total = max( 0, $subtotal + $tip );
         $wpdb->insert(
             $wpdb->prefix . 'yatoon_orders',
             array(
@@ -241,6 +267,7 @@ class YATOON_Commerce {
     }
 
     private static function insert_payment( $order_id, $booking_id, $type, $amount, $method, $provider, $reference, $note, $parent_payment_id = 0, $provider_status = '', $idempotency_key = '' ) {
+
         global $wpdb;
         $wpdb->insert(
             $wpdb->prefix . 'yatoon_payments',
@@ -260,7 +287,7 @@ class YATOON_Commerce {
                 'created_at' => current_time( 'mysql' ),
             )
         );
-        return (int) $wpdb->insert_id;
+return (int) $wpdb->insert_id;
     }
 
     private static function recalculate( $order_id ) {
@@ -327,25 +354,26 @@ class YATOON_Commerce {
     }
 
     public static function record_refund() {
+
         self::require_admin();
         check_admin_referer( 'yatoon_order_money' );
         $order_id = absint( $_POST['order_id'] ?? 0 );
         $amount = max( 0, (float) ( $_POST['amount'] ?? 0 ) );
         $method = sanitize_key( $_POST['method'] ?? 'manual' );
-        $notice = '';
-        if ( $order_id && $amount > 0 ) {
+$notice = '';
+if ( $order_id && $amount > 0 ) {
             if ( in_array( $method, array( 'square', 'stripe' ), true ) ) {
                 $result = self::process_provider_refund( $order_id, $amount, $method, $_POST['note'] ?? '' );
-                $notice = is_wp_error( $result ) ? $result->get_error_message() : __( 'The payment provider accepted the refund.', 'yatoon-booking-system' );
-            } else {
+$notice = is_wp_error( $result ) ? $result->get_error_message() : __( 'The payment provider accepted the refund.', 'yatoon-booking-system' );
+} else {
                 $available = self::refundable_amount( $order_id );
-                if ( $amount > $available + 0.00001 ) {
+if ( $amount > $available + 0.00001 ) {
                     $notice = __( 'Refund amount exceeds the remaining paid amount.', 'yatoon-booking-system' );
-                } else {
+} else {
                     self::insert_payment( $order_id, 0, 'refund', -$amount, $method, 'manual', $_POST['reference'] ?? '', $_POST['note'] ?? '', 0, 'recorded' );
-                    self::recalculate( $order_id );
-                    $notice = __( 'Manual refund recorded.', 'yatoon-booking-system' );
-                }
+self::recalculate( $order_id );
+$notice = __( 'Manual refund recorded.', 'yatoon-booking-system' );
+}
             }
         }
         wp_safe_redirect( add_query_arg( array(
@@ -353,19 +381,20 @@ class YATOON_Commerce {
             'order_id' => $order_id,
             'yatoon_notice' => $notice,
         ), admin_url( 'admin.php' ) ) );
-        exit;
-    }
+exit;
+}
 
     private static function refundable_amount( $order_id ) {
+
         global $wpdb;
-        $order = $wpdb->get_row( $wpdb->prepare( "SELECT paid_total,refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
-        return $order ? max( 0, (float) $order->paid_total - (float) $order->refunded_total ) : 0.0;
-    }
+$order = $wpdb->get_row( $wpdb->prepare( "SELECT paid_total,refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
+return $order ? max( 0, (float) $order->paid_total - (float) $order->refunded_total ) : 0.0;
+}
 
     public static function process_provider_refund( $order_id, $amount, $provider, $reason = '' ) {
+
         return new WP_Error( 'provider_refunds_pro_only', __( 'Direct Square and Stripe refunds require Yatoon Pro.', 'yatoon-booking-system' ) );
     }
-
     public static function render_admin() {
         self::require_admin();
         global $wpdb;

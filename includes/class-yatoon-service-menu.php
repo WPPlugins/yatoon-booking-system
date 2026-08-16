@@ -12,25 +12,16 @@ class YATOON_Service_Menu {
 
     public function __construct() {
         add_shortcode( 'yatoon_service_menu', array( $this, 'render' ) );
-        add_action( 'plugins_loaded', array( $this, 'maybe_migrate' ), 6 );
 
         add_action( 'wp_ajax_yatoon_toggle_featured',    array( $this, 'ajax_toggle_featured' ) );
         add_action( 'wp_ajax_yatoon_save_menu_settings', array( $this, 'ajax_save_menu_settings' ) );
         add_action( 'wp_ajax_yatoon_save_cat_order',     array( $this, 'ajax_save_cat_order' ) );
     }
 
-    /* -- DB migration: add is_featured column ----------------------- */
-    public function maybe_migrate() {
-        global $wpdb;
-        $col = $wpdb->get_var( "SHOW COLUMNS FROM {$wpdb->prefix}yatoon_services LIKE 'is_featured'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-        if ( ! $col ) {
-            $wpdb->query( "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN is_featured TINYINT(1) DEFAULT 0 AFTER is_active" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-        }
-    }
-
     /* -- Enqueue assets only when the shortcode is rendered ---------- */
     public function enqueue() {
-        if ( is_admin() ) return;
+        if ( is_admin() ) { return;
+        }
         wp_enqueue_style(
             'yatoon-service-menu',
             SBS_PLUGIN_URL . 'assets/css/service-menu' . YATOON_ASSET_SUFFIX . '.css',
@@ -128,10 +119,10 @@ class YATOON_Service_Menu {
 
         $category_filter = sanitize_text_field( $atts['category'] );
         if ( '' !== $category_filter ) {
-            $services = array_values( array_filter( $services, static function( $service ) use ( $category_filter ) {
+            $services = array_values( array_filter( $services, static function ( $service ) use ( $category_filter ) {
                 return 0 === strcasecmp( trim( (string) $service->category ), trim( $category_filter ) );
             } ) );
-            $featured = array_values( array_filter( $featured, static function( $service ) use ( $category_filter ) {
+            $featured = array_values( array_filter( $featured, static function ( $service ) use ( $category_filter ) {
                 return 0 === strcasecmp( trim( (string) $service->category ), trim( $category_filter ) );
             } ) );
         }

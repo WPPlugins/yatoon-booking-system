@@ -123,9 +123,9 @@ class YATOON_AI {
         if ( $business_phone ) {
             $prompt .= "Business phone: {$business_phone}\n";
         }
-        $prompt .= "Customer name: " . sanitize_text_field( $msg->name ) . "\n";
+        $prompt .= 'Customer name: ' . sanitize_text_field( $msg->name ) . "\n";
         $prompt .= "Customer message:\n" . sanitize_textarea_field( $msg->message ) . "\n\n";
-        $prompt .= "Keep it under 120 words. Sound warm and professional. Do not promise a booking time, price, refund, diagnosis, or medical/safety outcome. If the question needs staff confirmation, say the team will confirm.";
+        $prompt .= 'Keep it under 120 words. Sound warm and professional. Do not promise a booking time, price, refund, diagnosis, or medical/safety outcome. If the question needs staff confirmation, say the team will confirm.';
 
         $text = $this->generate_text( $prompt, 'You write short customer-service reply drafts for a salon booking team.' );
         if ( is_wp_error( $text ) ) {
@@ -207,7 +207,7 @@ class YATOON_AI {
     private function pick_likely_services( $need, $services, $limit = 6 ) {
         $need_lc = mb_strtolower( wp_strip_all_tags( (string) $need ) );
         $terms = preg_split( '/[^\p{L}\p{N}]+/u', $need_lc, -1, PREG_SPLIT_NO_EMPTY );
-        $terms = array_values( array_filter( array_unique( (array) $terms ), function( $term ) {
+        $terms = array_values( array_filter( array_unique( (array) $terms ), function ( $term ) {
             return mb_strlen( $term ) >= 3;
         } ) );
 
@@ -232,7 +232,7 @@ class YATOON_AI {
             }
         }
 
-        usort( $scored, function( $a, $b ) {
+        usort( $scored, function ( $a, $b ) {
             return $b['score'] <=> $a['score'];
         } );
 
@@ -240,7 +240,7 @@ class YATOON_AI {
             return array_slice( $services, 0, $limit );
         }
 
-        return array_map( function( $item ) {
+        return array_map( function ( $item ) {
             return $item['service'];
         }, array_slice( $scored, 0, $limit ) );
     }
@@ -411,14 +411,14 @@ class YATOON_AI {
             }
         }
 
-        usort( $candidates, function( $a, $b ) {
+        usort( $candidates, function ( $a, $b ) {
             if ( $a['score'] === $b['score'] ) {
                 return $a['ts'] <=> $b['ts'];
             }
             return $a['score'] <=> $b['score'];
         } );
 
-        return array_map( function( $item ) {
+        return array_map( function ( $item ) {
             return $item['opening'];
         }, array_slice( $candidates, 0, $limit ) );
     }

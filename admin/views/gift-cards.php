@@ -7,7 +7,7 @@ $table_gc = $wpdb->prefix . 'yatoon_gift_cards';
 $table_tx = $wpdb->prefix . 'yatoon_gift_card_transactions';
 
 $filter  = sanitize_key($_GET['status'] ?? 'all');
-$where   = $filter !== 'all' ? $wpdb->prepare("WHERE status = %s", $filter) : '';
+$where   = $filter !== 'all' ? $wpdb->prepare('WHERE status = %s', $filter) : '';
 $cards   = $wpdb->get_results("SELECT * FROM $table_gc $where ORDER BY created_at DESC LIMIT 100");
 
 $stats = $wpdb->get_row("SELECT
@@ -73,7 +73,7 @@ $nonce = wp_create_nonce('yatoon_gift_cards');
 <!-- Left: card list -->
 <div>
     <div class="ygc-tabs">
-        <?php foreach(['all'=>'All','active'=>'Active','used'=>'Used Up','void'=>'Voided','expired'=>'Expired'] as $slug=>$label):
+        <?php foreach(array('all'=>'All','active'=>'Active','used'=>'Used Up','void'=>'Voided','expired'=>'Expired') as $slug=>$label):
             $active = $filter === $slug ? 'active' : ''; ?>
         <a class="ygc-tab <?php echo esc_attr( $active ); ?>" href="?page=yatoon-gift-cards&status=<?php echo esc_attr($slug);?>"><?php echo esc_html($label);?></a>
         <?php endforeach;?>
@@ -87,7 +87,7 @@ $nonce = wp_create_nonce('yatoon_gift_cards');
             <thead><tr><th><?php esc_html_e( 'Code', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Recipient', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Balance', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Expires', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Actions', 'yatoon-booking-system' ); ?></th></tr></thead>
             <tbody>
             <?php foreach ($cards as $gc):
-                $pct = $gc->initial_amount > 0 ? round(($gc->balance / $gc->initial_amount) * 100) : 0;
+                $pct = $gc->initial_amount > 0 ? round(( $gc->balance / $gc->initial_amount ) * 100) : 0;
                 $exp_str = $gc->expires_at ? yatoon_format_local('M j, Y', $gc->expires_at) : '-';
                 $is_expired = $gc->expires_at && strtotime($gc->expires_at) < time();
                 $display_status = $is_expired && $gc->status === 'active' ? 'expired' : $gc->status;
@@ -133,7 +133,7 @@ $nonce = wp_create_nonce('yatoon_gift_cards');
                 <label><?php esc_html_e( 'Amount ($) *', 'yatoon-booking-system' ); ?></label>
                 <input type="number" id="ygc-amount" min="1" step="0.01" placeholder="50.00">
                 <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
-                    <?php foreach([25,50,75,100,150,200] as $amt):?>
+                    <?php foreach(array(25,50,75,100,150,200) as $amt):?>
                     <button type="button" class="button button-small ygc-preset-btn" data-val="<?php echo esc_attr( $amt ); ?>">$<?php echo esc_html( $amt ); ?></button>
                     <?php endforeach;?>
                 </div>

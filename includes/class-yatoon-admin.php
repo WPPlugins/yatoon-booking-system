@@ -5,10 +5,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class YATOON_Admin {
-    
+
     private $square_api;
 
-    private function csv_cell($value) {
+    private function csv_cell( $value ) {
         if ($value === null) {
             return '';
         }
@@ -22,13 +22,13 @@ class YATOON_Admin {
         return $value;
     }
 
-    private function csv_row($values) {
+    private function csv_row( $values ) {
         return array_map(array($this, 'csv_cell'), $values);
     }
-    
+
     public function __construct() {
         $this->square_api = new YATOON_Square_API();
-        
+
         add_action('admin_menu', array($this, 'add_admin_menu'));
         add_action('admin_post_yatoon_wizard_save',    array($this, 'handle_wizard_save'));
         add_action('admin_post_yatoon_dismiss_wizard', array($this, 'handle_wizard_dismiss'));
@@ -172,11 +172,13 @@ class YATOON_Admin {
     /**
      * Reschedule cron job when interval changes
      */
-    public function reschedule_cron($old_value, $new_value) {
+    public function reschedule_cron( $old_value, $new_value ) {
         // Only reschedule if auto sync is actually enabled
-        if ( ! get_option('yatoon_auto_sync_enabled', '1') ) return;
+        if ( ! get_option('yatoon_auto_sync_enabled', '1') ) { return;
+        }
         $valid = array('5min','15min','hourly','daily','weekly','monthly');
-        if ( ! in_array($new_value, $valid, true) ) return;
+        if ( ! in_array($new_value, $valid, true) ) { return;
+        }
         $timestamp = wp_next_scheduled('yatoon_sync_square_data');
         if ($timestamp) {
             wp_unschedule_event($timestamp, 'yatoon_sync_square_data');
@@ -187,7 +189,7 @@ class YATOON_Admin {
     /**
      * Schedule or unschedule cron when auto sync toggle changes
      */
-    public function reschedule_cron_on_toggle($old_value, $new_value) {
+    public function reschedule_cron_on_toggle( $old_value, $new_value ) {
         $timestamp = wp_next_scheduled('yatoon_sync_square_data');
         if ($timestamp) {
             wp_unschedule_event($timestamp, 'yatoon_sync_square_data');
@@ -197,7 +199,7 @@ class YATOON_Admin {
             wp_schedule_event(time(), $interval, 'yatoon_sync_square_data');
         }
     }
-    
+
     /**
      * Add admin menu
      * PRO menu items - show Pro: in Free version
@@ -225,8 +227,8 @@ class YATOON_Admin {
         add_submenu_page( 'yatoon-booking-system', 'Clients', 'Clients', 'manage_options', 'yatoon-clients', array($this, 'display_clients_page') );
         add_submenu_page( 'yatoon-booking-system', 'Services', 'Services', 'manage_options', 'sbs-services', array($this, 'display_services_page') );
         add_submenu_page( 'yatoon-booking-system', 'Staff', 'Staff', 'manage_options', 'sbs-staff', array($this, 'display_staff_page') );
-        add_submenu_page( 'yatoon-booking-system', 'Reports', 'Reports', 'manage_options', 'yatoon-reports', array($this, 'display_reports_page') );
-        add_submenu_page( 'yatoon-booking-system', 'AI Assistant', 'AI Assistant', 'manage_options', 'yatoon-ai-assistant', array($this, 'display_ai_assistant_page') );
+        if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'insights' ) ) { add_submenu_page( 'yatoon-booking-system', 'Reports', 'Reports', 'manage_options', 'yatoon-reports', array($this, 'display_reports_page') ); }
+        if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) ) { add_submenu_page( 'yatoon-booking-system', 'AI Assistant', 'AI Assistant', 'manage_options', 'yatoon-ai-assistant', array($this, 'display_ai_assistant_page') ); }
         add_submenu_page( 'yatoon-booking-system', 'Add-ons', 'Add-ons', 'manage_options', 'yatoon-addons', array($this, 'display_addons_page') );
         add_submenu_page( 'yatoon-booking-system', 'Brand & Colors', 'Brand & Colors' . $lock, 'manage_options', 'sbs-brand', array($this, 'display_brand_page') );
         add_submenu_page( 'yatoon-booking-system', 'Settings', 'Settings', 'manage_options', 'yatoon-booking-system', array($this, 'display_settings_page') );
@@ -248,13 +250,13 @@ class YATOON_Admin {
         add_submenu_page( $advanced_parent, 'Blacklist', 'Blacklist', 'manage_options', 'sbs-blacklist', array($this, 'display_blacklist_page') );
 
         // -- PRO menu (shown with Pro: in Free) -------------
-        add_submenu_page( $advanced_parent, 'SMS Notifications',   'SMS Notifications'   . $lock, 'manage_options', 'sbs-sms-pro',     array($this, 'display_sms_pro_page') );
-        add_submenu_page( $advanced_parent, 'Google Calendar',     'Google Calendar'     . $lock, 'manage_options', 'sbs-gcal-pro',    array($this, 'display_gcal_pro_page') );
-        add_submenu_page( $advanced_parent, 'Deposit & Prepay',    'Deposit & Prepay'    . $lock, 'manage_options', 'yatoon-deposit-pro',   array($this, 'display_deposit_pro_page') );
-        add_submenu_page( $advanced_parent, 'No-show Tracking',   'No-show Tracking'    . $lock, 'manage_options', 'yatoon-noshow-pro',    array($this, 'display_noshow_pro_page') );
-        add_submenu_page( $advanced_parent, 'Waitlist Auto-notify','Waitlist Auto-notify'. $lock, 'manage_options', 'yatoon-waitlist-pro',  array($this, 'display_waitlist_pro_page') );
+        add_submenu_page( $advanced_parent, 'SMS Notifications',   'SMS Notifications' . $lock, 'manage_options', 'sbs-sms-pro',     array($this, 'display_sms_pro_page') );
+        add_submenu_page( $advanced_parent, 'Google Calendar',     'Google Calendar' . $lock, 'manage_options', 'sbs-gcal-pro',    array($this, 'display_gcal_pro_page') );
+        add_submenu_page( $advanced_parent, 'Deposit & Prepay',    'Deposit & Prepay' . $lock, 'manage_options', 'yatoon-deposit-pro',   array($this, 'display_deposit_pro_page') );
+        add_submenu_page( $advanced_parent, 'No-show Tracking',   'No-show Tracking' . $lock, 'manage_options', 'yatoon-noshow-pro',    array($this, 'display_noshow_pro_page') );
+        add_submenu_page( $advanced_parent, 'Waitlist Auto-notify','Waitlist Auto-notify' . $lock, 'manage_options', 'yatoon-waitlist-pro',  array($this, 'display_waitlist_pro_page') );
     }
-    
+
     /**
      * Register settings
      */
@@ -265,7 +267,7 @@ class YATOON_Admin {
         // Hook wp_redirect as early as possible so we catch options.php's redirect
         if ( ! empty( $_POST['option_page'] ) && 'yatoon_settings' === sanitize_key( wp_unslash( $_POST['option_page'] ) ) ) {
             $tab = ! empty( $_POST['yatoon_return_tab'] ) ? sanitize_key( wp_unslash( $_POST['yatoon_return_tab'] ) ) : 'general';
-            add_filter( 'wp_redirect', function( $location ) use ( $tab ) {
+            add_filter( 'wp_redirect', function ( $location ) use ( $tab ) {
                 if ( strpos( $location, 'settings-updated' ) !== false || strpos( $location, 'options.php' ) !== false ) {
                     return admin_url( 'admin.php?page=yatoon-booking-system&tab=' . $tab . '&settings-updated=true' );
                 }
@@ -279,7 +281,8 @@ class YATOON_Admin {
 
     private function save_options( $keys, $nonce_action, $checkboxes = array() ) {
         check_admin_referer( $nonce_action );
-        if ( ! current_user_can( 'manage_options' ) ) wp_die( 'Forbidden' );
+        if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Forbidden' );
+        }
 
         $protected_empty_keys = array(
             'yatoon_square_access_token',
@@ -399,7 +402,8 @@ class YATOON_Admin {
             // 4.4.3
             'yatoon_tax_enabled', 'yatoon_tax_prices_include', 'yatoon_invoice_enabled',
         ) );
-        if ( class_exists( 'YATOON_Cron' ) ) YATOON_Cron::maybe_reschedule_booking_sync();
+        if ( class_exists( 'YATOON_Cron' ) ) { YATOON_Cron::maybe_reschedule_booking_sync();
+        }
     }
 
     public function handle_save_ai_settings() {
@@ -579,7 +583,7 @@ class YATOON_Admin {
         ) );
     }
 
-    public function sanitize_setting($value) {
+    public function sanitize_setting( $value ) {
         if (is_array($value)) {
             return array_map(array($this, 'sanitize_setting'), $value);
         }
@@ -591,7 +595,7 @@ class YATOON_Admin {
         return sanitize_textarea_field(wp_unslash($value));
     }
 
-    public function sanitize_service_id_list($value) {
+    public function sanitize_service_id_list( $value ) {
         if (!is_array($value)) {
             $value = explode(',', (string) $value);
         }
@@ -633,7 +637,9 @@ class YATOON_Admin {
         register_setting('yatoon_settings', 'sbs_business_website', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_book_new_url', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_portal_url', array('sanitize_callback' => array($this, 'sanitize_setting')));
-        register_setting('yatoon_settings', 'sbs_category_order', array('type'=>'array','sanitize_callback'=>function($v){return is_array($v)?array_map('intval',$v):array();}));
+        register_setting('yatoon_settings', 'sbs_category_order', array('type'=>'array','sanitize_callback'=>function ( $v ) {
+return is_array($v)?array_map('intval',$v):array();
+},));
         register_setting('yatoon_brand_settings', 'yatoon_category_order', array('sanitize_callback' => 'sanitize_textarea_field'));
         register_setting('yatoon_settings', 'yatoon_show_portal_banner', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_portal_banner_prompt', array('sanitize_callback' => array($this, 'sanitize_setting')));
@@ -734,7 +740,7 @@ class YATOON_Admin {
         register_setting('yatoon_settings', 'yatoon_square_no_show_fee_note',    array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_stripe_webhook_secret',  array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_square_webhook_signature_key', array('sanitize_callback' => 'sanitize_text_field'));
-        
+
         // Brand settings
         register_setting('yatoon_brand_settings', 'yatoon_business_name', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_brand_settings', 'yatoon_business_logo', array('sanitize_callback' => array($this, 'sanitize_setting')));
@@ -846,17 +852,17 @@ class YATOON_Admin {
         register_setting('yatoon_brand_settings', 'sbs_confirm_single_btn_bg_color', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_brand_settings', 'sbs_confirm_single_btn_radius', array('sanitize_callback' => 'absint'));
     }
-    
+
     /**
      * Enqueue admin scripts
      */
-    public function enqueue_admin_scripts($hook) {
+    public function enqueue_admin_scripts( $hook ) {
         $page_slug = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
-        $is_booking_page = class_exists('YATOON_App_Shell') ? YATOON_App_Shell::is_booking_admin_page() : (strpos($page_slug, 'sbs-') === 0 || $page_slug === 'yatoon-booking-system');
+        $is_booking_page = class_exists('YATOON_App_Shell') ? YATOON_App_Shell::is_booking_admin_page() : ( strpos($page_slug, 'sbs-') === 0 || $page_slug === 'yatoon-booking-system' );
         if (!$is_booking_page) {
             return;
         }
-        
+
         $min_admin = ( ! defined('SCRIPT_DEBUG') || ! SCRIPT_DEBUG ) && file_exists( SBS_PLUGIN_DIR . 'assets/css/admin.min.css' ) ? '.min' : '';
         $shell_asset_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-app-shell' . YATOON_ASSET_SUFFIX . '.css';
         $ux_asset_file    = SBS_PLUGIN_DIR . 'assets/js/yatoon-ux' . YATOON_ASSET_SUFFIX . '.js';
@@ -881,15 +887,15 @@ class YATOON_Admin {
                 'noResultsText' => __('No matching pages.', 'yatoon-booking-system'),
             ));
         }
-        
+
         // Load WordPress media library (needed for logo upload)
         wp_enqueue_media();
-        
+
         // Services and Brand pages require jQuery UI Sortable
         if (strpos($hook, 'sbs-services') !== false || strpos($hook, 'sbs-brand') !== false || strpos($hook, 'yatoon-automations') !== false) {
             wp_enqueue_script('jquery-ui-sortable');
         }
-        
+
         wp_localize_script('sbs-admin-js', 'sbsAdmin', array(
             'ajax_url' => admin_url('admin-ajax.php'),
             'nonce' => wp_create_nonce('yatoon_admin_nonce'),
@@ -898,10 +904,10 @@ class YATOON_Admin {
                 'confirm_delete' => __('Are you sure you want to delete this item?', 'yatoon-booking-system'),
                 'sync_success' => __('Sync completed successfully!', 'yatoon-booking-system'),
                 'sync_error' => __('Sync failed. Please check your settings.', 'yatoon-booking-system'),
-            )
+            ),
         ));
     }
-    
+
     public function display_wizard_page() {
         include SBS_PLUGIN_DIR . 'admin/views/setup-wizard.php';
     }
@@ -970,10 +976,13 @@ class YATOON_Admin {
     }
 
     public function show_wizard_notice() {
-        if ( '1' === get_option( 'yatoon_wizard_dismissed', '0' ) || '1' === get_option( 'yatoon_wizard_done', '0' ) ) return;
-        if ( class_exists( 'YATOON_App_Shell' ) && YATOON_App_Shell::is_booking_admin_page() ) return;
+        if ( '1' === get_option( 'yatoon_wizard_dismissed', '0' ) || '1' === get_option( 'yatoon_wizard_done', '0' ) ) { return;
+        }
+        if ( class_exists( 'YATOON_App_Shell' ) && YATOON_App_Shell::is_booking_admin_page() ) { return;
+        }
         $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-        if ( ! $screen || 'dashboard' !== (string) $screen->id ) return;
+        if ( ! $screen || 'dashboard' !== (string) $screen->id ) { return;
+        }
         echo '<div class="notice notice-info" style="border-left-color:#2563eb;padding:12px 16px;display:flex;align-items:center;gap:14px;">';
         echo '<div><strong>' . esc_html__( 'Finish setting up Yatoon Booking', 'yatoon-booking-system' ) . '</strong><br><span>' . esc_html__( 'Create your booking pages and test the customer flow in a few minutes.', 'yatoon-booking-system' ) . '</span></div>';
         echo '<a class="button button-primary" href="' . esc_url( admin_url( 'admin.php?page=yatoon-setup-wizard' ) ) . '">' . esc_html__( 'Open setup wizard', 'yatoon-booking-system' ) . '</a>';
@@ -981,7 +990,8 @@ class YATOON_Admin {
     }
 
     public function handle_wizard_save() {
-        if ( !current_user_can( 'manage_options' ) ) wp_die( esc_html__( 'You are not allowed to manage booking settings.', 'yatoon-booking-system' ) );
+        if ( !current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You are not allowed to manage booking settings.', 'yatoon-booking-system' ) );
+        }
         check_admin_referer( 'yatoon_wizard_save', 'yatoon_wizard_nonce' );
         $step = max( 1, min( 4, absint( $_POST['wizard_step'] ?? 1 ) ) );
         $skip = !empty( $_POST['skip_step'] );
@@ -989,7 +999,8 @@ class YATOON_Admin {
         if ( !$skip && 1 === $step ) {
             $phone = sanitize_text_field( wp_unslash( $_POST['yatoon_business_phone'] ?? '' ) );
             update_option( 'yatoon_business_name', sanitize_text_field( wp_unslash( $_POST['yatoon_business_name'] ?? '' ) ) );
-            update_option( 'yatoon_business_phone', $phone ); update_option( 'sbs_business_phone', $phone );
+            update_option( 'yatoon_business_phone', $phone );
+update_option( 'sbs_business_phone', $phone );
             update_option( 'yatoon_contact_email', sanitize_email( wp_unslash( $_POST['yatoon_contact_email'] ?? '' ) ) );
             update_option( 'yatoon_business_address', sanitize_text_field( wp_unslash( $_POST['yatoon_business_address'] ?? '' ) ) );
             update_option( 'yatoon_business_website', esc_url_raw( wp_unslash( $_POST['yatoon_business_website'] ?? '' ) ) );
@@ -1000,19 +1011,35 @@ class YATOON_Admin {
             update_option( 'yatoon_onboarding_import_choice', $import_choice );
             $open_import = 'import' === $import_choice;
             $platform = sanitize_key( wp_unslash( $_POST['yatoon_active_platform'] ?? 'local' ) );
-            if ( !in_array( $platform, array( 'local','square','vagaro' ), true ) ) $platform = 'local';
-            update_option( 'yatoon_active_platform', $platform ); update_option( 'yatoon_platform', $platform );
+            if ( !in_array( $platform, array( 'local','square','vagaro' ), true ) ) { $platform = 'local';
+            }
+            update_option( 'yatoon_active_platform', $platform );
+update_option( 'yatoon_platform', $platform );
+            // Fresh installs start lean. When the wizard selects Square,
+            // advance the untouched Local profile to the tested Square
+            // single-store profile. Upgraded/custom sites are never changed.
+            if ( class_exists( 'YATOON_Feature_Modules' )
+                && 'square' === $platform
+                && 'local' === YATOON_Feature_Modules::current_profile()
+                && YATOON_VERSION === (string) get_option( YATOON_Feature_Modules::PROFILE_VERSION_OPTION, '' )
+            ) {
+                YATOON_Feature_Modules::apply_profile( 'square_single', true );
+            }
             if ( 'square' === $platform ) {
-                if ( !empty( $_POST['yatoon_square_access_token'] ) ) YATOON_Crypto::update_option( 'yatoon_square_access_token', sanitize_text_field( wp_unslash( $_POST['yatoon_square_access_token'] ) ) );
+                if ( !empty( $_POST['yatoon_square_access_token'] ) ) { YATOON_Crypto::update_option( 'yatoon_square_access_token', sanitize_text_field( wp_unslash( $_POST['yatoon_square_access_token'] ) ) );
+                }
                 update_option( 'yatoon_square_location_id', sanitize_text_field( wp_unslash( $_POST['yatoon_square_location_id'] ?? '' ) ) );
             } elseif ( 'vagaro' === $platform ) {
-                if ( !empty( $_POST['yatoon_vagaro_api_key'] ) ) YATOON_Crypto::update_option( 'yatoon_vagaro_api_key', sanitize_text_field( wp_unslash( $_POST['yatoon_vagaro_api_key'] ) ) );
-                if ( !empty( $_POST['yatoon_vagaro_client_secret'] ) ) YATOON_Crypto::update_option( 'yatoon_vagaro_client_secret', sanitize_text_field( wp_unslash( $_POST['yatoon_vagaro_client_secret'] ) ) );
+                if ( !empty( $_POST['yatoon_vagaro_api_key'] ) ) { YATOON_Crypto::update_option( 'yatoon_vagaro_api_key', sanitize_text_field( wp_unslash( $_POST['yatoon_vagaro_api_key'] ) ) );
+                }
+                if ( !empty( $_POST['yatoon_vagaro_client_secret'] ) ) { YATOON_Crypto::update_option( 'yatoon_vagaro_client_secret', sanitize_text_field( wp_unslash( $_POST['yatoon_vagaro_client_secret'] ) ) );
+                }
                 update_option( 'yatoon_vagaro_region', strtolower( sanitize_key( wp_unslash( $_POST['yatoon_vagaro_region'] ?? '' ) ) ) );
                 update_option( 'yatoon_vagaro_business_id', sanitize_text_field( wp_unslash( $_POST['yatoon_vagaro_business_id'] ?? '' ) ) );
             }
             if ( !$open_import && 'demo' === sanitize_key( wp_unslash( $_POST['yatoon_starter_mode'] ?? 'blank' ) ) ) {
-                YATOON_Activator::seed_starter_data(); update_option( 'yatoon_starter_data_seeded', 'selected' );
+                YATOON_Activator::seed_starter_data( sanitize_key( wp_unslash( $_POST['yatoon_starter_industry'] ?? 'nail' ) ) );
+update_option( 'yatoon_starter_data_seeded', 'selected' );
             } else { update_option( 'yatoon_starter_data_seeded', 'skipped' ); }
             $this->record_onboarding_milestone_step( 'mode_selected' );
         } elseif ( !$skip && 3 === $step ) {
@@ -1029,7 +1056,8 @@ class YATOON_Admin {
             if ( !empty( $_POST['yatoon_create_support_pages'] ) ) {
                 $this->ensure_shortcode_page( 'yatoon_manage_booking_page_id', __( 'Manage Your Appointment', 'yatoon-booking-system' ), '[yatoon_manage_booking]' );
                 $portal_page_id = $this->ensure_shortcode_page( 'yatoon_customer_portal_page_id', __( 'My Appointments', 'yatoon-booking-system' ), '[yatoon_customer_portal]' );
-                if ( $portal_page_id ) update_option( 'yatoon_portal_url', get_permalink( $portal_page_id ) );
+                if ( $portal_page_id ) { update_option( 'yatoon_portal_url', get_permalink( $portal_page_id ) );
+                }
             }
             $color = sanitize_hex_color( wp_unslash( $_POST['yatoon_primary_color'] ?? '' ) );
             update_option( 'yatoon_primary_color', $color ? $color : '#ec4899' );
@@ -1037,19 +1065,24 @@ class YATOON_Admin {
             update_option( 'yatoon_wizard_done', '1' );
             $this->record_onboarding_milestone_step( 'booking_page_ready' );
             $this->record_onboarding_milestone_step( 'wizard_completed' );
-            if ( $booking_page_id ) update_option( 'yatoon_onboarding_booking_page_url', get_permalink( $booking_page_id ) );
+            if ( $booking_page_id ) { update_option( 'yatoon_onboarding_booking_page_url', get_permalink( $booking_page_id ) );
+            }
         }
         if ( $open_import ) {
             wp_safe_redirect( admin_url( 'admin.php?page=yatoon-import&from=wizard' ) );
             exit;
         }
-        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-setup-wizard&wizard_step=' . ( 4 === $step ? 5 : $step + 1 ) ) ); exit;
+        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-setup-wizard&wizard_step=' . ( 4 === $step ? 5 : $step + 1 ) ) );
+exit;
     }
 
     public function handle_wizard_dismiss() {
-        if ( !current_user_can( 'manage_options' ) ) wp_die( esc_html__( 'You are not allowed to manage booking settings.', 'yatoon-booking-system' ) );
-        check_admin_referer( 'yatoon_dismiss_wizard' ); update_option( 'yatoon_wizard_dismissed', '1' );
-        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-booking-system' ) ); exit;
+        if ( !current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You are not allowed to manage booking settings.', 'yatoon-booking-system' ) );
+        }
+        check_admin_referer( 'yatoon_dismiss_wizard' );
+update_option( 'yatoon_wizard_dismissed', '1' );
+        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-booking-system' ) );
+exit;
     }
 
     public function handle_start_test_booking() {
@@ -1086,8 +1119,8 @@ class YATOON_Admin {
         $last_month_start = gmdate('Y-m-01', strtotime('-1 month', current_time('timestamp')));
         $last_month_end   = gmdate('Y-m-t', strtotime('-1 month', current_time('timestamp')));
 
-        $service_count = (int) yatoon_db_get_var("SELECT COUNT(*) FROM " . $services_table . " WHERE is_active = 1");
-        $staff_count   = (int) yatoon_db_get_var("SELECT COUNT(*) FROM " . $staff_table . " WHERE is_active = 1 AND is_bookable = 1");
+        $service_count = (int) yatoon_db_get_var('SELECT COUNT(*) FROM ' . $services_table . ' WHERE is_active = 1');
+        $staff_count   = (int) yatoon_db_get_var('SELECT COUNT(*) FROM ' . $staff_table . ' WHERE is_active = 1 AND is_bookable = 1');
         $booking_page_id = (int) get_option('yatoon_booking_page_id', 0);
         $booking_page_ok = $booking_page_id > 0 && get_post_status($booking_page_id) === 'publish';
         $booking_preview_url = $booking_page_ok ? get_permalink($booking_page_id) : '';
@@ -1142,7 +1175,7 @@ class YATOON_Admin {
                 'url'   => admin_url('admin.php?page=sbs-notifications'),
             ),
         );
-        $setup_ready_count = count(array_filter($setup_checklist, function($item) {
+        $setup_ready_count = count(array_filter($setup_checklist, function ( $item ) {
             return !empty($item['ok']);
         }));
 
@@ -1151,8 +1184,8 @@ class YATOON_Admin {
                     SUM(CASE WHEN status IN ('pending','confirmed','ACCEPTED') THEN 1 ELSE 0 END) AS today_active,
                     SUM(CASE WHEN payment_status IS NULL OR payment_status = 'unpaid' THEN 1 ELSE 0 END) AS today_unpaid,
                     SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS today_revenue
-             FROM " . $bookings_table . "
-             WHERE DATE(start_time) = %s",
+             FROM " . $bookings_table . '
+             WHERE DATE(start_time) = %s',
             $today
         ));
 
@@ -1161,15 +1194,15 @@ class YATOON_Admin {
             "SELECT COUNT(id) AS total_bookings,
                     SUM(CASE WHEN status = 'no_show' THEN 1 ELSE 0 END) AS no_show_count,
                     SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' AND status != 'no_show' THEN total_price ELSE 0 END) AS revenue
-             FROM " . $bookings_table . "
-             WHERE start_time >= %s AND start_time < %s",
+             FROM " . $bookings_table . '
+             WHERE start_time >= %s AND start_time < %s',
             $month_start . ' 00:00:00',
             $now_mysql
         ));
 
         // Last month revenue for comparison
         $last_month_revenue = yatoon_db_get_var($wpdb->prepare(
-            "SELECT SUM(total_price) FROM " . $bookings_table . "
+            'SELECT SUM(total_price) FROM ' . $bookings_table . "
              WHERE start_time >= %s AND start_time <= %s
                AND status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' AND status != 'no_show'",
             $last_month_start . ' 00:00:00',
@@ -1181,36 +1214,36 @@ class YATOON_Admin {
             "SELECT DATE(start_time) AS day,
                     COUNT(id) AS bookings,
                     SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' AND status != 'no_show' THEN total_price ELSE 0 END) AS revenue
-             FROM " . $bookings_table . "
+             FROM " . $bookings_table . '
              WHERE start_time >= DATE_SUB(%s, INTERVAL 6 DAY) AND start_time < DATE_ADD(%s, INTERVAL 1 DAY)
              GROUP BY DATE(start_time)
-             ORDER BY day ASC",
+             ORDER BY day ASC',
             $today,
             $today
         ));
 
         // No-show risk clients (3+ no-shows)
         $noshow_risk_clients = yatoon_db_get_var(
-            "SELECT COUNT(DISTINCT customer_email) FROM " . $bookings_table . "
+            'SELECT COUNT(DISTINCT customer_email) FROM ' . $bookings_table . "
              WHERE status = 'no_show' AND customer_email != ''
              GROUP BY customer_email HAVING COUNT(*) >= 3"
         );
 
         $today_bookings = yatoon_db_get_results($wpdb->prepare(
-            "SELECT b.*, s.name AS service_name, st.name AS staff_name
-             FROM " . $bookings_table . " b
-             LEFT JOIN " . $services_table . " s ON b.service_id = s.id
-             LEFT JOIN " . $staff_table . " st ON b.staff_id = st.id
+            'SELECT b.*, s.name AS service_name, st.name AS staff_name
+             FROM ' . $bookings_table . ' b
+             LEFT JOIN ' . $services_table . ' s ON b.service_id = s.id
+             LEFT JOIN ' . $staff_table . ' st ON b.staff_id = st.id
              WHERE DATE(b.start_time) = %s
              ORDER BY b.start_time ASC
-             LIMIT 20",
+             LIMIT 20',
             $today
         ));
 
         $todo_unpaid = yatoon_db_get_results(
-            "SELECT b.id, b.customer_name, b.customer_email, b.customer_phone, b.start_time, b.total_price, s.name AS service_name
-             FROM " . $bookings_table . " b
-             LEFT JOIN " . $services_table . " s ON b.service_id = s.id
+            'SELECT b.id, b.customer_name, b.customer_email, b.customer_phone, b.start_time, b.total_price, s.name AS service_name
+             FROM ' . $bookings_table . ' b
+             LEFT JOIN ' . $services_table . " s ON b.service_id = s.id
              WHERE (b.payment_status IS NULL OR b.payment_status = 'unpaid')
                AND b.status NOT LIKE 'cancelled%'
                AND b.status NOT LIKE 'CANCELLED%'
@@ -1220,9 +1253,9 @@ class YATOON_Admin {
         );
 
         $todo_recall = yatoon_db_get_results($wpdb->prepare(
-            "SELECT c.customer_name, c.customer_email, c.customer_phone, MAX(b.start_time) AS last_visit, COUNT(b.id) AS visit_count
-             FROM " . $clients_table . " c
-             INNER JOIN " . $bookings_table . " b ON (b.customer_phone = c.customer_phone OR b.customer_email = c.customer_email)
+            'SELECT c.customer_name, c.customer_email, c.customer_phone, MAX(b.start_time) AS last_visit, COUNT(b.id) AS visit_count
+             FROM ' . $clients_table . ' c
+             INNER JOIN ' . $bookings_table . " b ON (b.customer_phone = c.customer_phone OR b.customer_email = c.customer_email)
              WHERE b.status NOT LIKE 'cancelled%%'
                AND b.status NOT LIKE 'CANCELLED%%'
                AND b.status != 'DECLINED'
@@ -1246,7 +1279,7 @@ class YATOON_Admin {
         if (!current_user_can('manage_options')) {
             return;
         }
-        
+
         include SBS_PLUGIN_DIR . 'admin/views/settings.php';
     }
 
@@ -1257,7 +1290,7 @@ class YATOON_Admin {
 
         include SBS_PLUGIN_DIR . 'admin/views/ai-assistant.php';
     }
-    
+
     /**
      * Display services page
      */
@@ -1265,12 +1298,12 @@ class YATOON_Admin {
         if (!current_user_can('manage_options')) {
             return;
         }
-        
+
         global $wpdb;
         $table_name = esc_sql( $wpdb->prefix . 'yatoon_services' );
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $services = yatoon_db_get_results("SELECT * FROM " . $table_name . " ORDER BY sort_order ASC, name ASC");
+        $services = yatoon_db_get_results('SELECT * FROM ' . $table_name . ' ORDER BY sort_order ASC, name ASC');
 
         include SBS_PLUGIN_DIR . 'admin/views/services.php';
     }
@@ -1286,7 +1319,7 @@ class YATOON_Admin {
         global $wpdb;
         $table_name = esc_sql( $wpdb->prefix . 'yatoon_staff' );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $staff = yatoon_db_get_results("SELECT * FROM " . $table_name . " ORDER BY sort_order ASC, name ASC");
+        $staff = yatoon_db_get_results('SELECT * FROM ' . $table_name . ' ORDER BY sort_order ASC, name ASC');
 
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
         $yatoon_staff_is_pro    = class_exists( 'YATOON_License' ) && YATOON_License::is_pro();
@@ -1314,17 +1347,17 @@ class YATOON_Admin {
 
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $bookings = yatoon_db_get_results("
+        $bookings = yatoon_db_get_results('
             SELECT
                 b.*,
                 s.name as service_name,
                 st.name as staff_name,
                 c.id as client_id
-            FROM " . $table_bookings . " b
-            LEFT JOIN " . $table_services . " s ON b.service_id = s.id
-            LEFT JOIN " . $table_staff . " st ON b.staff_id = st.id
-            LEFT JOIN " . $table_clients . " c ON c.id = (
-                SELECT c2.id FROM " . $table_clients . " c2
+            FROM ' . $table_bookings . ' b
+            LEFT JOIN ' . $table_services . ' s ON b.service_id = s.id
+            LEFT JOIN ' . $table_staff . ' st ON b.staff_id = st.id
+            LEFT JOIN ' . $table_clients . ' c ON c.id = (
+                SELECT c2.id FROM ' . $table_clients . " c2
                 WHERE (c2.customer_email != '' AND c2.customer_email = b.customer_email)
                    OR (c2.customer_phone != '' AND c2.customer_phone = b.customer_phone)
                 ORDER BY c2.updated_at DESC LIMIT 1
@@ -1332,7 +1365,7 @@ class YATOON_Admin {
             ORDER BY b.start_time DESC
             LIMIT 100
         ");
-        
+
         include SBS_PLUGIN_DIR . 'admin/views/bookings.php';
     }
 
@@ -1360,7 +1393,7 @@ class YATOON_Admin {
         $hidden_staff_raw = get_option( 'yatoon_calendar_hidden_staff', '' );
         $hidden_staff_ids = array_filter( array_map( 'intval', explode( ',', $hidden_staff_raw ) ) );
         if ( ! empty( $hidden_staff_ids ) ) {
-            $staff = array_values( array_filter( $staff, function( $s ) use ( $hidden_staff_ids ) {
+            $staff = array_values( array_filter( $staff, function ( $s ) use ( $hidden_staff_ids ) {
                 return ! in_array( intval( $s->id ), $hidden_staff_ids, true );
             } ) );
         }
@@ -1431,8 +1464,8 @@ class YATOON_Admin {
                 SUM(CASE WHEN payment_status IS NULL OR payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
                 SUM(CASE WHEN payment_status = 'paid_square_pos' THEN total_price ELSE 0 END) AS paid_square_pos_total,
                 SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS scheduled_revenue
-             FROM " . $bookings_table . "
-             WHERE DATE(start_time) BETWEEN %s AND %s",
+             FROM " . $bookings_table . '
+             WHERE DATE(start_time) BETWEEN %s AND %s',
             $date_from, $date_to
         ));
 
@@ -1444,8 +1477,8 @@ class YATOON_Admin {
                 SUM(CASE WHEN status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
                 SUM(CASE WHEN payment_status IS NULL OR payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
                 SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS scheduled_revenue
-             FROM " . $bookings_table . "
-             WHERE DATE(start_time) = %s",
+             FROM " . $bookings_table . '
+             WHERE DATE(start_time) = %s',
             $today
         ));
 
@@ -1454,12 +1487,12 @@ class YATOON_Admin {
                     COUNT(b.id) AS booking_count,
                     SUM(CASE WHEN b.status IN ('completed','COMPLETED') THEN 1 ELSE 0 END) AS completed_count,
                     SUM(b.total_price) AS total_revenue
-             FROM " . $bookings_table . " b
-             LEFT JOIN " . $services_table . " s ON b.service_id = s.id
+             FROM " . $bookings_table . ' b
+             LEFT JOIN ' . $services_table . ' s ON b.service_id = s.id
              WHERE DATE(b.start_time) BETWEEN %s AND %s
              GROUP BY b.service_id, s.name
              ORDER BY booking_count DESC, total_revenue DESC
-             LIMIT 10",
+             LIMIT 10',
             $date_from, $date_to
         ));
 
@@ -1469,16 +1502,16 @@ class YATOON_Admin {
                     SUM(CASE WHEN b.status IN ('completed','COMPLETED') THEN 1 ELSE 0 END) AS completed_count,
                     SUM(CASE WHEN b.status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
                     SUM(b.total_price) AS total_revenue
-             FROM " . $bookings_table . " b
-             LEFT JOIN " . $staff_table . " st ON b.staff_id = st.id
+             FROM " . $bookings_table . ' b
+             LEFT JOIN ' . $staff_table . ' st ON b.staff_id = st.id
              WHERE DATE(b.start_time) BETWEEN %s AND %s
              GROUP BY b.staff_id, st.name
              ORDER BY booking_count DESC, total_revenue DESC
-             LIMIT 10",
+             LIMIT 10',
             $date_from, $date_to
         ));
 
-        $range_days = max(1, (int) ((strtotime($date_to) - strtotime($date_from)) / DAY_IN_SECONDS) + 1);
+        $range_days = max(1, (int) ( ( strtotime($date_to) - strtotime($date_from) ) / DAY_IN_SECONDS ) + 1);
         $staff_capacity_minutes = $range_days * 8 * 60;
         $staff_utilization = yatoon_db_get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             "SELECT st.name,
@@ -1490,12 +1523,12 @@ class YATOON_Admin {
                     END) AS booked_minutes,
                     SUM(CASE WHEN b.status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
                     SUM(b.total_price) AS total_revenue
-             FROM " . $staff_table . " st
-             LEFT JOIN " . $bookings_table . " b ON b.staff_id = st.id AND DATE(b.start_time) BETWEEN %s AND %s
+             FROM " . $staff_table . ' st
+             LEFT JOIN ' . $bookings_table . ' b ON b.staff_id = st.id AND DATE(b.start_time) BETWEEN %s AND %s
              WHERE st.is_active = 1
              GROUP BY st.id, st.name
              ORDER BY booked_minutes DESC, booking_count DESC
-             LIMIT 12",
+             LIMIT 12',
             $date_from,
             $date_to
         ));
@@ -1506,11 +1539,11 @@ class YATOON_Admin {
                     SUM(CASE WHEN status IN ('completed','COMPLETED') THEN 1 ELSE 0 END) AS completed_count,
                     SUM(CASE WHEN status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
                     SUM(total_price) AS total_revenue
-             FROM " . $bookings_table . "
+             FROM " . $bookings_table . '
              WHERE DATE(start_time) BETWEEN %s AND %s
              GROUP BY DATE(start_time)
              ORDER BY booking_date DESC
-            LIMIT 31",
+            LIMIT 31',
             $date_from, $date_to
         ));
 
@@ -1537,8 +1570,8 @@ class YATOON_Admin {
         $risk_cutoff     = gmdate( 'Y-m-d H:i:s', strtotime( '-60 days', current_time( 'timestamp' ) ) );
 
         $upcoming_7_days = (int) yatoon_db_get_var( $wpdb->prepare(
-            "SELECT COUNT(id)
-             FROM " . $bookings_table . "
+            'SELECT COUNT(id)
+             FROM ' . $bookings_table . "
              WHERE start_time >= %s
                AND start_time < %s
                AND status IN ('pending','confirmed','ACCEPTED')",
@@ -1547,10 +1580,10 @@ class YATOON_Admin {
         ) );
 
         $unpaid_followups = yatoon_db_get_results(
-            "SELECT b.id, b.customer_name, b.customer_phone, b.customer_email, b.start_time, b.total_price, b.payment_status,
+            'SELECT b.id, b.customer_name, b.customer_phone, b.customer_email, b.start_time, b.total_price, b.payment_status,
                     s.name AS service_name
-             FROM " . $bookings_table . " b
-             LEFT JOIN " . $services_table . " s ON b.service_id = s.id
+             FROM ' . $bookings_table . ' b
+             LEFT JOIN ' . $services_table . " s ON b.service_id = s.id
              WHERE (b.payment_status IS NULL OR b.payment_status = 'unpaid')
                AND b.status NOT LIKE 'cancelled%'
                AND b.status NOT LIKE 'CANCELLED%'
@@ -1560,11 +1593,11 @@ class YATOON_Admin {
         );
 
         $upcoming_bookings = yatoon_db_get_results( $wpdb->prepare(
-            "SELECT b.id, b.customer_name, b.customer_phone, b.customer_email, b.start_time, b.total_price,
+            'SELECT b.id, b.customer_name, b.customer_phone, b.customer_email, b.start_time, b.total_price,
                     s.name AS service_name, st.name AS staff_name
-             FROM " . $bookings_table . " b
-             LEFT JOIN " . $services_table . " s ON b.service_id = s.id
-             LEFT JOIN " . $staff_table . " st ON b.staff_id = st.id
+             FROM ' . $bookings_table . ' b
+             LEFT JOIN ' . $services_table . ' s ON b.service_id = s.id
+             LEFT JOIN ' . $staff_table . " st ON b.staff_id = st.id
              WHERE b.start_time >= %s
                AND b.start_time < %s
                AND b.status IN ('pending','confirmed','ACCEPTED')
@@ -1576,12 +1609,12 @@ class YATOON_Admin {
 
         $clients_table = esc_sql( $wpdb->prefix . 'yatoon_clients' );
         $at_risk_clients = yatoon_db_get_results( $wpdb->prepare(
-            "SELECT c.customer_name, c.customer_email, c.customer_phone,
+            'SELECT c.customer_name, c.customer_email, c.customer_phone,
                     MAX(b.start_time) AS last_visit,
                     COUNT(b.id) AS visit_count,
                     SUM(b.total_price) AS lifetime_value
-             FROM " . $clients_table . " c
-             INNER JOIN " . $bookings_table . " b
+             FROM ' . $clients_table . ' c
+             INNER JOIN ' . $bookings_table . " b
                 ON (b.customer_phone = c.customer_phone OR b.customer_email = c.customer_email)
              WHERE b.status NOT LIKE %s
                AND b.status NOT LIKE %s
@@ -1601,7 +1634,7 @@ class YATOON_Admin {
 
         include SBS_PLUGIN_DIR . 'admin/views/reports.php';
     }
-    
+
     /**
      * Display sync log page
      */
@@ -1609,13 +1642,13 @@ class YATOON_Admin {
         if (!current_user_can('manage_options')) {
             return;
         }
-        
+
         $logs = get_option('yatoon_sync_logs', array());
         $logs = array_slice(array_reverse($logs), 0, 50);
-        
+
         include SBS_PLUGIN_DIR . 'admin/views/sync-log.php';
     }
-    
+
     /**
      * Display contact messages page
      */
@@ -1623,23 +1656,25 @@ class YATOON_Admin {
         if (!current_user_can('manage_options')) {
             return;
         }
-        
+
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_contact_messages' );
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $messages = yatoon_db_get_results("SELECT * FROM " . $table . " ORDER BY created_at DESC LIMIT 100");
+        $messages = yatoon_db_get_results('SELECT * FROM ' . $table . ' ORDER BY created_at DESC LIMIT 100');
 
         include SBS_PLUGIN_DIR . 'admin/views/messages.php';
     }
 
     public function display_notifications_page() {
-        if ( ! current_user_can( 'manage_options' ) ) return;
+        if ( ! current_user_can( 'manage_options' ) ) { return;
+        }
         require_once YATOON_PLUGIN_DIR . 'admin/views/notifications.php';
     }
 
     public function display_clients_page() {
-        if ( ! current_user_can( 'manage_options' ) ) return;
+        if ( ! current_user_can( 'manage_options' ) ) { return;
+        }
         require_once YATOON_PLUGIN_DIR . 'admin/views/clients.php';
     }
 
@@ -1652,48 +1687,53 @@ class YATOON_Admin {
         $table = esc_sql( $wpdb->prefix . 'yatoon_waitlist' );
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $waitlist = yatoon_db_get_results("
+        $waitlist = yatoon_db_get_results('
             SELECT w.*, s.name as service_name, st.name as staff_name
-            FROM " . $table . " w
+            FROM ' . $table . " w
             LEFT JOIN {$wpdb->prefix}yatoon_services s ON w.service_id = s.id
             LEFT JOIN {$wpdb->prefix}yatoon_staff st ON w.staff_id = st.id
             WHERE w.status = 'active'
             ORDER BY w.created_at DESC
         ");
-        
+
         include SBS_PLUGIN_DIR . 'admin/views/waitlist.php';
     }
 
     public function display_gift_cards_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         global $wpdb;
         include SBS_PLUGIN_DIR . 'admin/views/gift-cards.php';
     }
 
     public function ajax_create_gift_card() {
         check_ajax_referer('yatoon_gift_cards', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
-        if (!class_exists('YATOON_License') || !YATOON_License::is_pro()) wp_send_json_error(array('message' => __( 'Gift Cards', 'yatoon-booking-system' )));
+        if (!current_user_can('manage_options')) { wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        }
+        if (!class_exists('YATOON_License') || !YATOON_License::is_pro()) { wp_send_json_error(array('message' => __( 'Gift Cards', 'yatoon-booking-system' )));
+        }
 
         global $wpdb;
         $table_gc = esc_sql( $wpdb->prefix . 'yatoon_gift_cards' );
         $table_tx = esc_sql( $wpdb->prefix . 'yatoon_gift_card_transactions' );
 
         $amount = max(0.01, floatval($_POST['amount'] ?? 0));
-        if ($amount <= 0) wp_send_json_error(array('message' => __( 'Invalid amount', 'yatoon-booking-system' )));
+        if ($amount <= 0) { wp_send_json_error(array('message' => __( 'Invalid amount', 'yatoon-booking-system' )));
+        }
 
         // Generate or validate code
         $custom_code = strtoupper(preg_replace('/[^A-Z0-9-]/', '', sanitize_text_field(wp_unslash($_POST['custom_code'] ?? ''))));
         if ($custom_code) {
-            $exists = yatoon_db_get_var($wpdb->prepare("SELECT id FROM " . $table_gc . " WHERE code = %s", $custom_code));
-            if ($exists) wp_send_json_error(array('message' => __( 'This code is already in use. Please choose another.', 'yatoon-booking-system' )));
+            $exists = yatoon_db_get_var($wpdb->prepare('SELECT id FROM ' . $table_gc . ' WHERE code = %s', $custom_code));
+            if ($exists) { wp_send_json_error(array('message' => __( 'This code is already in use. Please choose another.', 'yatoon-booking-system' )));
+            }
             $code = $custom_code;
         } else {
             do {
                 $code = strtoupper(substr(md5(uniqid(wp_rand(), true)), 0, 4))
                       . '-' . strtoupper(substr(md5(uniqid(wp_rand(), true)), 0, 4))
                       . '-' . strtoupper(substr(md5(uniqid(wp_rand(), true)), 0, 4));
-            } while (yatoon_db_get_var($wpdb->prepare("SELECT id FROM " . $table_gc . " WHERE code = %s", $code)));
+            } while (yatoon_db_get_var($wpdb->prepare('SELECT id FROM ' . $table_gc . ' WHERE code = %s', $code)));
         }
 
         $expires   = sanitize_text_field(wp_unslash($_POST['expires'] ?? ''));
@@ -1734,7 +1774,7 @@ class YATOON_Admin {
         wp_send_json_success(array('code' => $code, 'id' => $gc_id));
     }
 
-    private function send_gift_card_email($code, $amount, $rec_name, $rec_email, $message, $expires) {
+    private function send_gift_card_email( $code, $amount, $rec_name, $rec_email, $message, $expires ) {
         $business  = get_option('yatoon_business_name', get_bloginfo('name'));
         $primary   = get_option('yatoon_primary_color', '#C2185B');
         $first     = $rec_name ? explode(' ', $rec_name)[0] : 'there';
@@ -1761,8 +1801,10 @@ class YATOON_Admin {
 
     public function ajax_void_gift_card() {
         check_ajax_referer('yatoon_gift_cards', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
-        if (!class_exists('YATOON_License') || !YATOON_License::is_pro()) wp_send_json_error(array('message' => __( 'Gift Cards', 'yatoon-booking-system' )));
+        if (!current_user_can('manage_options')) { wp_send_json_error();
+        }
+        if (!class_exists('YATOON_License') || !YATOON_License::is_pro()) { wp_send_json_error(array('message' => __( 'Gift Cards', 'yatoon-booking-system' )));
+        }
         global $wpdb;
         yatoon_db_update($wpdb->prefix . 'yatoon_gift_cards', array('status' => 'void'), array('id' => absint($_POST['id'] ?? 0)));
         wp_send_json_success();
@@ -1770,8 +1812,10 @@ class YATOON_Admin {
 
     public function ajax_get_gift_card_history() {
         check_ajax_referer('yatoon_gift_cards', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
-        if (!class_exists('YATOON_License') || !YATOON_License::is_pro()) wp_send_json_error(array('message' => __( 'Gift Cards', 'yatoon-booking-system' )));
+        if (!current_user_can('manage_options')) { wp_send_json_error();
+        }
+        if (!class_exists('YATOON_License') || !YATOON_License::is_pro()) { wp_send_json_error(array('message' => __( 'Gift Cards', 'yatoon-booking-system' )));
+        }
         global $wpdb;
         $id  = absint($_POST['id'] ?? 0);
         $txs = yatoon_db_get_results($wpdb->prepare(
@@ -1786,11 +1830,12 @@ class YATOON_Admin {
         if ( function_exists( 'yatoon_public_rate_limit' ) ) {
             yatoon_public_rate_limit( 'gift_card_validate', 8, 10 );
         }
-        if (!class_exists('YATOON_License') || !YATOON_License::is_pro()) wp_send_json_error(array('message' => __( 'Gift Cards', 'yatoon-booking-system' )));
+        if (!class_exists('YATOON_License') || !YATOON_License::is_pro()) { wp_send_json_error(array('message' => __( 'Gift Cards', 'yatoon-booking-system' )));
+        }
         global $wpdb;
         $code  = strtoupper(sanitize_text_field(wp_unslash($_POST['code'] ?? '')));
         $table = esc_sql( $wpdb->prefix . 'yatoon_gift_cards' );
-        $gc    = yatoon_db_get_row($wpdb->prepare("SELECT * FROM " . $table . " WHERE code = %s LIMIT 1", $code));
+        $gc    = yatoon_db_get_row($wpdb->prepare('SELECT * FROM ' . $table . ' WHERE code = %s LIMIT 1', $code));
 
         // Keep invalid-card responses indistinguishable so this endpoint cannot be used as a card-number oracle.
         if ( ! $gc || 'active' !== $gc->status || ( $gc->expires_at && strtotime( $gc->expires_at ) < time() ) || floatval( $gc->balance ) <= 0 ) {
@@ -1809,14 +1854,16 @@ class YATOON_Admin {
     }
 
     public function display_form_fields_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         global $wpdb;
         $fields = yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_form_fields ORDER BY sort_order ASC, id ASC");
         include SBS_PLUGIN_DIR . 'admin/views/form-fields.php';
     }
 
     public function display_packages_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         $is_pro = class_exists('YATOON_License') && YATOON_License::is_pro();
         if (!$is_pro) {
             self::render_pro_gate('Service Packages', 'Sell pre-paid session bundles (e.g. Buy 5 manicures, get 1 free). Clients redeem sessions at booking. Requires an active Pro license.');
@@ -1832,15 +1879,18 @@ class YATOON_Admin {
 
     public function ajax_save_form_field() {
         check_ajax_referer('yatoon_form_fields', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
+        if (!current_user_can('manage_options')) { wp_send_json_error();
+        }
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_form_fields' );
         $id    = absint($_POST['id'] ?? 0);
         $label = sanitize_text_field(wp_unslash($_POST['label'] ?? ''));
-        if (!$label) wp_send_json_error(array('message' => __( 'Label required', 'yatoon-booking-system' )));
+        if (!$label) { wp_send_json_error(array('message' => __( 'Label required', 'yatoon-booking-system' )));
+        }
         $type    = sanitize_key($_POST['type'] ?? 'text');
         $allowed = array('text','textarea','select','checkbox','radio','url');
-        if (!in_array($type, $allowed, true)) $type = 'text';
+        if (!in_array($type, $allowed, true)) { $type = 'text';
+        }
         $field_key   = 'cf_' . sanitize_key(preg_replace('/[^a-z0-9]+/', '_', strtolower($label)));
         $placeholder = sanitize_text_field(wp_unslash($_POST['placeholder'] ?? ''));
         $options     = sanitize_textarea_field(wp_unslash($_POST['options'] ?? ''));
@@ -1848,7 +1898,7 @@ class YATOON_Admin {
         if ($id > 0) {
             yatoon_db_update($table, compact('label','type','field_key','placeholder','options','required'), array('id' => $id));
         } else {
-            $max = intval(yatoon_db_get_var("SELECT MAX(sort_order) FROM " . $table . ""));
+            $max = intval(yatoon_db_get_var('SELECT MAX(sort_order) FROM ' . $table . ''));
             yatoon_db_insert($table, array('label'=>$label,'type'=>$type,'field_key'=>$field_key,'placeholder'=>$placeholder,'options'=>$options,'required'=>$required,'sort_order'=>$max+1,'is_active'=>1));
         }
         wp_send_json_success();
@@ -1856,7 +1906,8 @@ class YATOON_Admin {
 
     public function ajax_delete_form_field() {
         check_ajax_referer('yatoon_form_fields', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
+        if (!current_user_can('manage_options')) { wp_send_json_error();
+        }
         global $wpdb;
         yatoon_db_delete($wpdb->prefix . 'yatoon_form_fields', array('id' => absint($_POST['id'] ?? 0)));
         wp_send_json_success();
@@ -1864,7 +1915,8 @@ class YATOON_Admin {
 
     public function ajax_toggle_form_field() {
         check_ajax_referer('yatoon_form_fields', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
+        if (!current_user_can('manage_options')) { wp_send_json_error();
+        }
         global $wpdb;
         yatoon_db_update($wpdb->prefix . 'yatoon_form_fields', array('is_active' => intval($_POST['is_active'] ?? 0)), array('id' => absint($_POST['id'] ?? 0)));
         wp_send_json_success();
@@ -1872,12 +1924,14 @@ class YATOON_Admin {
 
     public function ajax_reorder_form_fields() {
         check_ajax_referer('yatoon_form_fields', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
+        if (!current_user_can('manage_options')) { wp_send_json_error();
+        }
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_form_fields' );
         $ids   = array_map('absint', explode(',', sanitize_text_field(wp_unslash($_POST['order'] ?? ''))));
         foreach ($ids as $i => $id) {
-            if ($id) yatoon_db_update($table, array('sort_order' => $i), array('id' => $id));
+            if ($id) { yatoon_db_update($table, array('sort_order' => $i), array('id' => $id));
+            }
         }
         wp_send_json_success();
     }
@@ -1886,8 +1940,10 @@ class YATOON_Admin {
 
     public function ajax_save_package() {
         check_ajax_referer('yatoon_packages', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
-        if (!(class_exists('YATOON_License') && YATOON_License::is_pro())) wp_send_json_error(array('message' => __( 'Pro required', 'yatoon-booking-system' )));
+        if (!current_user_can('manage_options')) { wp_send_json_error();
+        }
+        if (!( class_exists('YATOON_License') && YATOON_License::is_pro() )) { wp_send_json_error(array('message' => __( 'Pro required', 'yatoon-booking-system' )));
+        }
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_packages' );
         $id    = absint($_POST['id'] ?? 0);
@@ -1900,7 +1956,8 @@ class YATOON_Admin {
             'expiry_days'    => max(30, intval($_POST['expiry_days'] ?? 180)),
             'is_active'      => 1,
         );
-        if (!$data['name']) wp_send_json_error(array('message' => __( 'Name required', 'yatoon-booking-system' )));
+        if (!$data['name']) { wp_send_json_error(array('message' => __( 'Name required', 'yatoon-booking-system' )));
+        }
         if ($id > 0) { yatoon_db_update($table, $data, array('id' => $id)); }
         else { yatoon_db_insert($table, $data); }
         wp_send_json_success();
@@ -1908,7 +1965,8 @@ class YATOON_Admin {
 
     public function ajax_delete_package() {
         check_ajax_referer('yatoon_packages', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
+        if (!current_user_can('manage_options')) { wp_send_json_error();
+        }
         global $wpdb;
         yatoon_db_delete($wpdb->prefix . 'yatoon_packages', array('id' => absint($_POST['id'] ?? 0)));
         wp_send_json_success();
@@ -1916,14 +1974,16 @@ class YATOON_Admin {
 
     public function ajax_toggle_package() {
         check_ajax_referer('yatoon_packages', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error();
+        if (!current_user_can('manage_options')) { wp_send_json_error();
+        }
         global $wpdb;
         yatoon_db_update($wpdb->prefix . 'yatoon_packages', array('is_active' => intval($_POST['is_active'] ?? 0)), array('id' => absint($_POST['id'] ?? 0)));
         wp_send_json_success();
     }
 
     public function display_catalog_settings_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         if (isset($_POST['yatoon_catalog_save']) && check_admin_referer('yatoon_catalog_settings')) {
             update_option('yatoon_catalog_cols',          sanitize_text_field($_POST['catalog_cols'] ?? '3'));
             update_option('yatoon_catalog_show_price',    isset($_POST['show_price']) ? '1' : '0');
@@ -1949,17 +2009,20 @@ class YATOON_Admin {
     }
 
     public function display_reviews_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         include SBS_PLUGIN_DIR . 'admin/views/reviews.php';
     }
 
     public function display_recurring_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         include SBS_PLUGIN_DIR . 'admin/views/recurring.php';
     }
 
     public function display_closed_dates_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
 
         $saved_msg = '';
         if (isset($_POST['yatoon_closed_dates_save']) && check_admin_referer('yatoon_closed_dates_save')) {
@@ -1976,7 +2039,8 @@ class YATOON_Admin {
     }
 
     public function display_blacklist_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
 
         // Save if form submitted
         if (isset($_POST['yatoon_blacklist_save']) && check_admin_referer('yatoon_blacklist_save')) {
@@ -2111,12 +2175,14 @@ class YATOON_Admin {
                 <table class="form-table" style="max-width:800px;">
                     <tr>
                         <th scope="row">Enable</th>
-                        <td><label><input type="checkbox" name="yatoon_phone_lookup_enabled" value="1" <?php checked($phone_lookup_enabled, true); disabled(!$twilio_ready); ?>> Reject bookings with an invalid or non-existent phone number</label></td>
+                        <td><label><input type="checkbox" name="yatoon_phone_lookup_enabled" value="1" <?php checked($phone_lookup_enabled, true);
+disabled(!$twilio_ready); ?>> Reject bookings with an invalid or non-existent phone number</label></td>
                     </tr>
                     <tr>
                         <th scope="row">Block VOIP numbers</th>
                         <td>
-                            <label><input type="checkbox" name="yatoon_phone_lookup_block_voip" value="1" <?php checked($phone_lookup_block_voip, true); disabled(!$twilio_ready); ?>> Also reject burner/VOIP numbers (e.g. Google Voice, TextNow)</label>
+                            <label><input type="checkbox" name="yatoon_phone_lookup_block_voip" value="1" <?php checked($phone_lookup_block_voip, true);
+disabled(!$twilio_ready); ?>> Also reject burner/VOIP numbers (e.g. Google Voice, TextNow)</label>
                             <p class="description">Optional - this line-type check carries a small per-lookup fee from Twilio (a fraction of a cent). Leave off if you just want basic validity checking, which is free.</p>
                         </td>
                     </tr>
@@ -2152,9 +2218,10 @@ class YATOON_Admin {
         <?php
     }
 
-    
+
     public function display_deposit_pro_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         if (function_exists('ybs_is_pro') && ybs_is_pro()) {
             $_GET['tab'] = 'deposit';
             include SBS_PLUGIN_DIR . 'admin/views/settings.php';
@@ -2167,7 +2234,8 @@ class YATOON_Admin {
     }
 
     public function display_noshow_pro_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         if (function_exists('ybs_is_pro') && ybs_is_pro()) {
             include SBS_PLUGIN_DIR . 'admin/views/settings.php';
             return;
@@ -2179,7 +2247,8 @@ class YATOON_Admin {
     }
 
     public function display_waitlist_pro_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         if (function_exists('ybs_is_pro') && ybs_is_pro()) {
             include SBS_PLUGIN_DIR . 'admin/views/waitlist.php';
             return;
@@ -2191,7 +2260,8 @@ class YATOON_Admin {
     }
 
     public function display_brand_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         if (!function_exists('ybs_is_pro') || !ybs_is_pro()) {
             self::render_pro_gate('Brand & Colors', 'Custom branding, logo styling, and advanced visual controls stay in Pro.');
             return;
@@ -2201,7 +2271,8 @@ class YATOON_Admin {
     }
 
     public function display_sms_pro_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         if (!function_exists('ybs_is_pro') || !ybs_is_pro()) {
             self::render_pro_gate('SMS Notifications', 'SMS reminders and Twilio delivery require an active Pro license.');
             return;
@@ -2213,7 +2284,8 @@ class YATOON_Admin {
     }
 
     public function display_gcal_pro_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         if (!function_exists('ybs_is_pro') || !ybs_is_pro()) {
             self::render_pro_gate('Google Calendar', 'Google Calendar sync requires an active Pro license.');
             return;
@@ -2224,7 +2296,8 @@ class YATOON_Admin {
     }
 
     public function display_staff_crud_pro_page() {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options')) { return;
+        }
         if (!function_exists('ybs_is_pro') || !ybs_is_pro()) {
             self::render_pro_gate('Manual Staff Management', 'Advanced staff controls require an active Pro license.');
             return;
@@ -2246,7 +2319,8 @@ class YATOON_Admin {
      * Handle Business Hours form save
      */
     public function handle_save_business_hours() {
-        if (!current_user_can('manage_options')) wp_die('Permission denied');
+        if (!current_user_can('manage_options')) { wp_die('Permission denied');
+        }
         check_admin_referer('yatoon_save_business_hours');
 
         $hours_raw = isset($_POST['hours']) ? $_POST['hours'] : array();
@@ -2313,7 +2387,7 @@ class YATOON_Admin {
                         <div style="background:#fff;padding:16px;border-right:1px solid #e5e7eb;">
                             <p style="margin:0 0 12px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;">FREE</p>
                             <?php
-                            $free_items = [
+                            $free_items = array(
                                 '✓ Local WordPress booking',
                                 '✓ Customer booking page',
                                 '✓ Email confirmations',
@@ -2324,17 +2398,17 @@ class YATOON_Admin {
                                 '— Square online payments',
                                 '— SMS reminders',
                                 '— Deposits and no-show automation',
-                            ];
+                            );
                             foreach ($free_items as $item) {
                                 $color = strpos($item, '✓') === 0 ? '#374151' : '#9ca3af';
-                                echo '<p style="margin:0 0 6px;font-size:13px;color:'.$color.';">' . esc_html($item) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+                                echo '<p style="margin:0 0 6px;font-size:13px;color:' . $color . ';">' . esc_html($item) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
                             }
                             ?>
                         </div>
                         <div style="background:linear-gradient(160deg,#fdf2f8,#f5f3ff);padding:16px;">
                             <p style="margin:0 0 12px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#ec4899;">PRO *</p>
                             <?php
-                            $pro_items = [
+                            $pro_items = array(
                                 '✓ Everything in Free',
                                 '✓ Square Appointments sync',
                                 '✓ Square online payments',
@@ -2345,7 +2419,7 @@ class YATOON_Admin {
                                 '✓ No-show workflows',
                                 '✓ Advanced brand controls',
                                 '✓ Priority support',
-                            ];
+                            );
                             foreach ($pro_items as $item) {
                                 echo '<p style="margin:0 0 6px;font-size:13px;color:#374151;font-weight:500;">' . esc_html($item) . '</p>';
                             }
@@ -2375,34 +2449,34 @@ class YATOON_Admin {
      */
     public function ajax_test_connection() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_send_json_error(array('message' => __('Permission denied', 'yatoon-booking-system')));
         }
         if (!function_exists('ybs_is_pro') || !ybs_is_pro()) {
             wp_send_json_error(array('message' => __( 'Square sync requires an active Pro license.', 'yatoon-booking-system' )));
         }
-        
+
         $api = new YATOON_Square_API();
         $result = $api->test_connection();
-        
+
         if (is_array($result) && isset($result['success'])) {
             if ($result['success']) {
                 wp_send_json_success(array(
                     'message' => $result['message'],
-                    'locations' => isset($result['locations']) ? $result['locations'] : array()
+                    'locations' => isset($result['locations']) ? $result['locations'] : array(),
                 ));
             } else {
                 wp_send_json_error(array(
                     'message' => isset($result['error']) ? $result['error'] : __('Connection failed', 'yatoon-booking-system'),
-                    'details' => isset($result['error_code']) ? $result['error_code'] : ''
+                    'details' => isset($result['error_code']) ? $result['error_code'] : '',
                 ));
             }
         } else {
             wp_send_json_error(array('message' => __('Connection test failed. Please check your credentials.', 'yatoon-booking-system')));
         }
     }
-    
+
     /**
      * AJAX: sync now
      */
@@ -2444,7 +2518,7 @@ class YATOON_Admin {
                 update_option('yatoon_last_sync', time());
                 wp_send_json_success(array(
                     'message' => __('Sync completed successfully!', 'yatoon-booking-system'),
-                    'data' => $result
+                    'data' => $result,
                 ));
             } else {
                 wp_send_json_error(array('message' => __('Sync failed. Check the Sync Log tab for details.', 'yatoon-booking-system')));
@@ -2454,17 +2528,17 @@ class YATOON_Admin {
             wp_send_json_error(array('message' => 'Sync error: ' . $e->getMessage()));
         }
     }
-    
+
     /**
      * AJAX: delete service
      */
     public function ajax_delete_service() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_send_json_error(array('message' => __('Permission denied', 'yatoon-booking-system')));
         }
-        
+
         $service_ids = array();
         if (isset($_POST['service_ids']) && is_array($_POST['service_ids'])) {
             $service_ids = array_map('intval', wp_unslash($_POST['service_ids']));
@@ -2477,7 +2551,7 @@ class YATOON_Admin {
         if (empty($service_ids)) {
             wp_send_json_error(array('message' => __('Invalid service ID', 'yatoon-booking-system')));
         }
-        
+
         global $wpdb;
         $services_table       = esc_sql( $wpdb->prefix . 'yatoon_services' );
         $options_table        = esc_sql( $wpdb->prefix . 'yatoon_service_options' );
@@ -2491,7 +2565,7 @@ class YATOON_Admin {
 
             $result = yatoon_db_delete($services_table, array('id' => $service_id), array('%d')); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             if ($result) {
-                $deleted++;
+                ++$deleted;
             }
         }
 
@@ -2508,7 +2582,7 @@ class YATOON_Admin {
             wp_send_json_error(array('message' => __('Failed to delete service', 'yatoon-booking-system')));
         }
     }
-    
+
     /**
      * AJAX: Save general settings - bypasses options.php redirect issues
      */
@@ -2649,7 +2723,7 @@ class YATOON_Admin {
         );
         foreach ( $text_opts as $opt ) {
             if ( array_key_exists($opt, $_POST) ) {
-                $raw_value = wp_unslash($_POST[$opt]);
+                $raw_value = wp_unslash($_POST[ $opt ]);
                 $value = ( substr($opt, -6) === '_color' || substr($opt, -7) === '_colour' )
                     ? sanitize_hex_color($raw_value)
                     : sanitize_text_field($raw_value);
@@ -2667,7 +2741,7 @@ class YATOON_Admin {
         // Textarea fields (allow line breaks)
         foreach ( array('yatoon_policy_text', 'yatoon_consent_text') as $opt ) {
             if ( array_key_exists($opt, $_POST) ) {
-                update_option($opt, sanitize_textarea_field(wp_unslash($_POST[$opt])));
+                update_option($opt, sanitize_textarea_field(wp_unslash($_POST[ $opt ])));
             }
         }
 
@@ -2737,21 +2811,22 @@ class YATOON_Admin {
             'yatoon_ai_service_helper_enabled', 'yatoon_ai_reply_drafts_enabled',
         );
         foreach ( $checkboxes as $opt ) {
-            update_option($opt, !empty($_POST[$opt]) ? '1' : '');
+            update_option($opt, !empty($_POST[ $opt ]) ? '1' : '');
         }
 
-        if ( class_exists('YATOON_Cron') ) YATOON_Cron::maybe_reschedule_booking_sync();
+        if ( class_exists('YATOON_Cron') ) { YATOON_Cron::maybe_reschedule_booking_sync();
+        }
 
         wp_send_json_success(array('message' => __( 'Settings saved!', 'yatoon-booking-system' )));
     }
 
     public function ajax_update_option() {
         check_ajax_referer('yatoon_option', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_send_json_error('Permission denied');
         }
-        
+
         $option_id      = isset($_POST['option_id'])      ? intval($_POST['option_id'])          : 0;
         $name           = isset($_POST['name'])           ? sanitize_text_field( wp_unslash( $_POST['name'] ) )   : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash
         $price          = isset($_POST['price'])          ? floatval($_POST['price'])             : 0;
@@ -2768,10 +2843,9 @@ class YATOON_Admin {
 
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_service_options' );
-        $badge_columns = yatoon_db_get_col("SHOW COLUMNS FROM `" . $table . "` LIKE 'badge_label'");
+        $badge_columns = yatoon_db_get_col('SHOW COLUMNS FROM `' . $table . "` LIKE 'badge_label'");
         if (empty($badge_columns)) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            yatoon_db_query("ALTER TABLE `" . $table . "` ADD COLUMN badge_label varchar(50) DEFAULT '' AFTER group_name");
+            wp_send_json_error( __( 'The database upgrade is incomplete. Open Yatoon Operations and retry migrations.', 'yatoon-booking-system' ) );
         }
 
         // If price_modifier not sent, compute it from the service base price.
@@ -2781,8 +2855,8 @@ class YATOON_Admin {
         if ($price_modifier === null) {
             // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
             $row = yatoon_db_get_row($wpdb->prepare(
-                "SELECT o.service_id, o.group_name, s.price as base_price
-                 FROM " . $table . " o
+                'SELECT o.service_id, o.group_name, s.price as base_price
+                 FROM ' . $table . " o
                  JOIN {$wpdb->prefix}yatoon_services s ON s.id = o.service_id
                  WHERE o.id = %d", $option_id
             ));
@@ -2821,7 +2895,7 @@ class YATOON_Admin {
             wp_send_json_error('Failed to update option: ' . $wpdb->last_error);
         }
     }
-    
+
     /**
      * AJAX: get staff service list
      */
@@ -2865,7 +2939,7 @@ class YATOON_Admin {
         $table = esc_sql( $wpdb->prefix . 'yatoon_service_options' );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $options = yatoon_db_get_results($wpdb->prepare(
-            "SELECT * FROM " . $table . " WHERE service_id = %d ORDER BY sort_order, id",
+            'SELECT * FROM ' . $table . ' WHERE service_id = %d ORDER BY sort_order, id',
             $service_id
         ));
         wp_send_json_success(array('options' => $options));
@@ -2929,9 +3003,11 @@ class YATOON_Admin {
         foreach ( $options_by_service as $service_id => $service_options ) {
             $already_included = false;
             foreach ( (array) $services as $service ) {
-                if ( intval( $service->service_id ) === intval( $service_id ) ) { $already_included = true; break; }
+                if ( intval( $service->service_id ) === intval( $service_id ) ) { $already_included = true;
+break; }
             }
-            if ( $already_included ) continue;
+            if ( $already_included ) { continue;
+            }
             foreach ( $service_options as $option ) {
                 $items[] = array(
                     'key'              => 'option:' . intval($option->option_id),
@@ -3004,22 +3080,11 @@ class YATOON_Admin {
             }
         }
 
-        // One-time fix: drop UNIQUE constraint on square_id so same ID can be shared across services
-        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $idx = yatoon_db_get_results("SHOW INDEX FROM " . $table . " WHERE Key_name = 'square_id' AND Non_unique = 0");
-        if (!empty($idx)) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            yatoon_db_query("ALTER TABLE `" . $table . "` DROP INDEX square_id");
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            yatoon_db_query("ALTER TABLE `" . $table . "` ADD INDEX square_id (square_id)");
-        }
-
         // Check for duplicate square_id within THIS service only
         if ($square_id) {
             // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
             $exists = yatoon_db_get_var($wpdb->prepare(
-                "SELECT id FROM " . $table . " WHERE service_id = %d AND square_id = %s LIMIT 1",
+                'SELECT id FROM ' . $table . ' WHERE service_id = %d AND square_id = %s LIMIT 1',
                 $service_id, $square_id
             ));
             if ($exists) {
@@ -3091,12 +3156,12 @@ class YATOON_Admin {
         if (!current_user_can('manage_options')) {
             wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
         }
-        
+
         $staff_id = isset($_POST['staff_id']) ? intval($_POST['staff_id']) : 0;
         if (!$staff_id) {
             wp_send_json_error(array('message' => __( 'Invalid staff ID', 'yatoon-booking-system' )));
         }
-        
+
         global $wpdb;
         $services_table = esc_sql( $wpdb->prefix . 'yatoon_services' );
         $staff_services_table = esc_sql( $wpdb->prefix . 'yatoon_staff_services' );
@@ -3105,17 +3170,19 @@ class YATOON_Admin {
             wp_send_json_error(array('message' => __( 'Services table is missing. Please reactivate Yatoon once to rebuild tables.', 'yatoon-booking-system' )));
         }
 
-        $service_columns = yatoon_db_get_col("SHOW COLUMNS FROM " . $services_table . "", 0); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $service_columns = yatoon_db_get_col('SHOW COLUMNS FROM ' . $services_table . '', 0); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $select = array('id', 'name');
         $select[] = in_array('price', $service_columns, true) ? 'price' : '0 AS price';
         $where = in_array('is_active', $service_columns, true) ? 'WHERE is_active = 1' : '';
         $order = array();
-        if (in_array('category', $service_columns, true)) $order[] = 'category';
-        if (in_array('sort_order', $service_columns, true)) $order[] = 'sort_order';
+        if (in_array('category', $service_columns, true)) { $order[] = 'category';
+        }
+        if (in_array('sort_order', $service_columns, true)) { $order[] = 'sort_order';
+        }
         $order[] = 'name';
 
         $services = yatoon_db_get_results(
-            'SELECT ' . implode(', ', $select) . " FROM " . $services_table . " " . $where . " ORDER BY " . implode(', ', $order)
+            'SELECT ' . implode(', ', $select) . ' FROM ' . $services_table . ' ' . $where . ' ORDER BY ' . implode(', ', $order)
         ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
         if ($wpdb->last_error) {
             wp_send_json_error(array('message' => 'Could not load services: ' . $wpdb->last_error));
@@ -3124,21 +3191,21 @@ class YATOON_Admin {
         $assigned_ids = array();
         $staff_services_exists = yatoon_db_get_var($wpdb->prepare('SHOW TABLES LIKE %s', $staff_services_table));
         if ($staff_services_exists === $staff_services_table) {
-            $assigned_ids = yatoon_db_get_col($wpdb->prepare("
+            $assigned_ids = yatoon_db_get_col($wpdb->prepare('
                 SELECT service_id
-                FROM " . $staff_services_table . "
+                FROM ' . $staff_services_table . '
                 WHERE staff_id = %d
-            ", $staff_id)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            ', $staff_id)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         }
-        
+
         // Mark assigned services
         foreach ($services as $service) {
             $service->assigned = in_array((string) $service->id, array_map('strval', (array) $assigned_ids), true);
         }
-        
+
         wp_send_json_success(array('services' => $services));
     }
-    
+
     /**
      * AJAX: update staff service list
      */
@@ -3148,60 +3215,60 @@ class YATOON_Admin {
         if (!current_user_can('manage_options')) {
             wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
         }
-        
+
         $staff_id = isset($_POST['staff_id']) ? intval($_POST['staff_id']) : 0;
         $service_ids = isset($_POST['service_ids']) ? array_map('intval', $_POST['service_ids']) : array();
-        
+
         if (!$staff_id) {
             wp_send_json_error(array('message' => __( 'Invalid staff ID', 'yatoon-booking-system' )));
         }
-        
+
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_staff_services' );
-        
+
         // Delete all old associations
         yatoon_db_delete($table, array('staff_id' => $staff_id)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-        
+
         // Insert new associations
         foreach ($service_ids as $service_id) {
             yatoon_db_insert($table, array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
                 'staff_id' => $staff_id,
-                'service_id' => $service_id
+                'service_id' => $service_id,
             ));
         }
-        
+
         wp_send_json_success(array(
             'message' => __( 'Services updated successfully', 'yatoon-booking-system' ),
-            'count' => count($service_ids)
+            'count' => count($service_ids),
         ));
     }
-    
+
     /**
      * AJAX: bulk delete bookings
      */
     public function ajax_delete_bookings() {
         check_ajax_referer('yatoon_delete_bookings', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_send_json_error('Permission denied');
         }
-        
+
         $booking_ids = isset($_POST['booking_ids']) ? array_map('intval', $_POST['booking_ids']) : array();
-        
+
         if (empty($booking_ids)) {
             wp_send_json_error('No bookings selected');
         }
-        
+
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
         $deleted = yatoon_db_query($wpdb->prepare( // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            "DELETE FROM `" . $table . "` WHERE id IN (" . implode(',', array_fill(0, count($booking_ids), '%d')) . ")", // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- table names use $wpdb->prefix
+            'DELETE FROM `' . $table . '` WHERE id IN (' . implode(',', array_fill(0, count($booking_ids), '%d')) . ')', // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- table names use $wpdb->prefix
             $booking_ids
         ));
-        
+
         if ($deleted !== false) {
             wp_send_json_success(array(
-                'message' => sprintf('%d booking(s) deleted successfully', $deleted)
+                'message' => sprintf('%d booking(s) deleted successfully', $deleted),
             ));
         } else {
             wp_send_json_error('Failed to delete bookings');
@@ -3229,18 +3296,18 @@ class YATOON_Admin {
 
         // Find the group_id of this booking so we can delete all siblings in the same multi-service group
         $booking = yatoon_db_get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            $wpdb->prepare("SELECT group_id FROM `" . $table . "` WHERE id = %d", $id)
+            $wpdb->prepare('SELECT group_id FROM `' . $table . '` WHERE id = %d', $id)
         );
 
         if ($booking && !empty($booking->group_id)) {
             // Delete all bookings in the same multi-service group
             $deleted = yatoon_db_query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                $wpdb->prepare("DELETE FROM `" . $table . "` WHERE group_id = %s", $booking->group_id)
+                $wpdb->prepare('DELETE FROM `' . $table . '` WHERE group_id = %s', $booking->group_id)
             );
         } else {
             // Single-service booking
             $deleted = yatoon_db_query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                $wpdb->prepare("DELETE FROM `" . $table . "` WHERE id = %d", $id)
+                $wpdb->prepare('DELETE FROM `' . $table . '` WHERE id = %d', $id)
             );
         }
 
@@ -3256,37 +3323,37 @@ class YATOON_Admin {
      */
     public function ajax_export_bookings() {
         check_ajax_referer('yatoon_export_bookings', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_die('Permission denied');
         }
-        
+
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $bookings = yatoon_db_get_results("SELECT * FROM " . $table . " ORDER BY created_at DESC");
+        $bookings = yatoon_db_get_results('SELECT * FROM ' . $table . ' ORDER BY created_at DESC');
 
         if (empty($bookings)) {
             wp_die('No bookings to export');
         }
-        
+
         // SetCSV headers
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename=bookings-' . gmdate('Y-m-d') . '.csv');
-        
+
         $output = fopen('php://output', 'w');
-        
+
         // Write BOM for Excel compatibility
-        fprintf($output, chr(0xEF).chr(0xBB).chr(0xBF));
-        
+        fprintf($output, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
         // Write header row
         fputcsv($output, array(
-            'ID', 'Customer Name', 'Email', 'Phone', 
-            'Service', 'Staff', 'Date', 'Time', 
-            'Duration', 'Price', 'Status', 'Created At'
+            'ID', 'Customer Name', 'Email', 'Phone',
+            'Service', 'Staff', 'Date', 'Time',
+            'Duration', 'Price', 'Status', 'Created At',
         ));
-        
+
         // Write data rows
         foreach ($bookings as $booking) {
             fputcsv($output, $this->csv_row(array(
@@ -3301,65 +3368,66 @@ class YATOON_Admin {
                 $booking->duration_minutes,
                 $booking->total_price,
                 $booking->status,
-                $booking->created_at
+                $booking->created_at,
             )));
         }
-        
+
         fclose($output); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
         exit;
     }
-    
+
     /**
      * AJAX: bulk delete waitlist
      */
     public function ajax_delete_waitlist() {
         check_ajax_referer('yatoon_delete_waitlist', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_send_json_error('Permission denied');
         }
-        
+
         $ids = isset($_POST['ids']) ? array_map('intval', $_POST['ids']) : array();
-        
+
         if (empty($ids)) {
             wp_send_json_error('No items selected');
         }
-        
+
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_waitlist' );
         $deleted = yatoon_db_query($wpdb->prepare( // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            "DELETE FROM `" . $table . "` WHERE id IN (" . implode(',', array_fill(0, count($ids), '%d')) . ")", // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- table names use $wpdb->prefix
+            'DELETE FROM `' . $table . '` WHERE id IN (' . implode(',', array_fill(0, count($ids), '%d')) . ')', // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- table names use $wpdb->prefix
             $ids
         ));
-        
+
         wp_send_json_success(array('message' => "$deleted item(s) deleted"));
     }
-    
+
     /**
      * AJAX: export waitlist
      */
     public function ajax_export_waitlist() {
         check_ajax_referer('yatoon_export_waitlist', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_die('Permission denied');
         }
-        
+
         global $wpdb;
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $items = yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_waitlist ORDER BY created_at DESC");
 
-        if (empty($items)) wp_die('No data');
-        
+        if (empty($items)) { wp_die('No data');
+        }
+
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename=waitlist-' . gmdate('Y-m-d') . '.csv');
-        
+
         $output = fopen('php://output', 'w');
-        fprintf($output, chr(0xEF).chr(0xBB).chr(0xBF));
-        
+        fprintf($output, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
         fputcsv($output, array('ID', 'Name', 'Email', 'Phone', 'Service', 'Staff', 'Date', 'Flexible Dates', 'Flexible Times', 'Notes', 'Created'));
-        
+
         foreach ($items as $item) {
             fputcsv($output, $this->csv_row(array(
                 $item->id,
@@ -3372,10 +3440,10 @@ class YATOON_Admin {
                 $item->flexible_dates ? 'Yes' : 'No',
                 $item->flexible_times ? 'Yes' : 'No',
                 $item->notes,
-                $item->created_at
+                $item->created_at,
             )));
         }
-        
+
         fclose($output); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
         exit;
     }
@@ -3417,20 +3485,20 @@ class YATOON_Admin {
                     SUM(CASE WHEN status LIKE 'cancelled%%' OR status LIKE 'CANCELLED%%' OR status = 'DECLINED' THEN 1 ELSE 0 END) AS cancelled_count,
                     SUM(CASE WHEN payment_status IS NULL OR payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
                     SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS scheduled_revenue
-             FROM " . $bookings_table . "
-             WHERE DATE(start_time) BETWEEN %s AND %s",
+             FROM " . $bookings_table . '
+             WHERE DATE(start_time) BETWEEN %s AND %s',
             $date_from,
             $date_to
         ) );
 
         $top_services = yatoon_db_get_results( $wpdb->prepare(
-            "SELECT s.name, COUNT(b.id) AS booking_count, SUM(b.total_price) AS total_revenue
-             FROM " . $bookings_table . " b
-             LEFT JOIN " . $services_table . " s ON b.service_id = s.id
+            'SELECT s.name, COUNT(b.id) AS booking_count, SUM(b.total_price) AS total_revenue
+             FROM ' . $bookings_table . ' b
+             LEFT JOIN ' . $services_table . ' s ON b.service_id = s.id
              WHERE DATE(b.start_time) BETWEEN %s AND %s
              GROUP BY b.service_id, s.name
              ORDER BY booking_count DESC, total_revenue DESC
-             LIMIT 50",
+             LIMIT 50',
             $date_from,
             $date_to
         ) );
@@ -3439,12 +3507,12 @@ class YATOON_Admin {
             "SELECT st.name, COUNT(b.id) AS booking_count,
                     SUM(CASE WHEN b.status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
                     SUM(b.total_price) AS total_revenue
-             FROM " . $bookings_table . " b
-             LEFT JOIN " . $staff_table . " st ON b.staff_id = st.id
+             FROM " . $bookings_table . ' b
+             LEFT JOIN ' . $staff_table . ' st ON b.staff_id = st.id
              WHERE DATE(b.start_time) BETWEEN %s AND %s
              GROUP BY b.staff_id, st.name
              ORDER BY booking_count DESC, total_revenue DESC
-             LIMIT 50",
+             LIMIT 50',
             $date_from,
             $date_to
 	        ) );
@@ -3461,12 +3529,12 @@ class YATOON_Admin {
         fputcsv( $output, array( 'Summary' ) );
         fputcsv( $output, array( 'Bookings', 'Completed', 'No Shows', 'Cancelled', 'Unpaid', 'Scheduled Revenue' ) );
 	        fputcsv( $output, array(
-            intval( $summary->total_bookings ?? 0 ),
-            intval( $summary->completed_count ?? 0 ),
-            intval( $summary->no_show_count ?? 0 ),
-            intval( $summary->cancelled_count ?? 0 ),
-            intval( $summary->unpaid_count ?? 0 ),
-            number_format( (float) ( $summary->scheduled_revenue ?? 0 ), 2, '.', '' ),
+				intval( $summary->total_bookings ?? 0 ),
+				intval( $summary->completed_count ?? 0 ),
+				intval( $summary->no_show_count ?? 0 ),
+				intval( $summary->cancelled_count ?? 0 ),
+				intval( $summary->unpaid_count ?? 0 ),
+				number_format( (float) ( $summary->scheduled_revenue ?? 0 ), 2, '.', '' ),
 	        ) );
 	        if ( $advanced ) {
 	            fputcsv( $output, array() );
@@ -3559,7 +3627,7 @@ class YATOON_Admin {
         global $wpdb;
         $id = intval($_POST['id'] ?? 0);
         $table = esc_sql( $wpdb->prefix . 'yatoon_waitlist' );
-        $item = yatoon_db_get_row($wpdb->prepare("SELECT * FROM `" . $table . "` WHERE id = %d", $id));
+        $item = yatoon_db_get_row($wpdb->prepare('SELECT * FROM `' . $table . '` WHERE id = %d', $id));
         if (!$item || empty($item->customer_email)) {
             wp_send_json_error(array('message' => __( 'Waitlist request or email not found.', 'yatoon-booking-system' )));
         }
@@ -3597,7 +3665,8 @@ class YATOON_Admin {
      */
     public function ajax_save_client_notes() {
         check_ajax_referer( 'yatoon_client_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) wp_send_json_error();
+        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        }
 
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_clients' );
@@ -3635,7 +3704,8 @@ class YATOON_Admin {
      */
     public function ajax_delete_clients() {
         check_ajax_referer( 'yatoon_client_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
+        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
+        }
 
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_clients' );
@@ -3660,11 +3730,13 @@ class YATOON_Admin {
      */
     public function ajax_get_client() {
         check_ajax_referer( 'yatoon_client_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) wp_send_json_error();
+        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        }
 
         global $wpdb;
         $id = isset( $_POST['id'] ) ? intval( $_POST['id'] ) : 0;
-        if ( ! $id ) wp_send_json_error();
+        if ( ! $id ) { wp_send_json_error();
+        }
 
         $client = yatoon_db_get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id = %d",
@@ -3715,24 +3787,24 @@ class YATOON_Admin {
      */
     public function ajax_delete_messages() {
         check_ajax_referer('yatoon_delete_messages', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_send_json_error('Permission denied');
         }
-        
+
         $ids = isset($_POST['ids']) ? array_map('intval', $_POST['ids']) : array();
-        
+
         if (empty($ids)) {
             wp_send_json_error('No messages selected');
         }
-        
+
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_contact_messages' );
         $deleted = yatoon_db_query($wpdb->prepare( // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            "DELETE FROM `" . $table . "` WHERE id IN (" . implode(',', array_fill(0, count($ids), '%d')) . ")", // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- table names use $wpdb->prefix
+            'DELETE FROM `' . $table . '` WHERE id IN (' . implode(',', array_fill(0, count($ids), '%d')) . ')', // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- table names use $wpdb->prefix
             $ids
         ));
-        
+
         wp_send_json_success(array('message' => "$deleted message(s) deleted"));
     }
 
@@ -3814,7 +3886,8 @@ class YATOON_Admin {
 
     public function ajax_get_admin_reschedule_slots() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        if (!current_user_can('manage_options')) { wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        }
 
         $booking_id = isset($_POST['booking_id']) ? absint($_POST['booking_id']) : 0;
         $staff_id   = isset($_POST['staff_id']) ? absint($_POST['staff_id']) : 0;
@@ -3838,7 +3911,7 @@ class YATOON_Admin {
             : array();
 
         wp_send_json_success(array(
-            'slots' => array_map(function($slot) {
+            'slots' => array_map(function ( $slot ) {
                 return array(
                     'display'  => $slot['display'] ?? '',
                     'datetime' => $slot['datetime'] ?? '',
@@ -3849,7 +3922,8 @@ class YATOON_Admin {
 
     public function ajax_admin_reschedule_booking() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        if (!current_user_can('manage_options')) { wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        }
 
         if (get_option('yatoon_active_platform', 'local') !== 'local') {
             wp_send_json_error(array('message' => __( 'Drag reschedule is available for Local booking mode. Update Square/Vagaro appointments in the source calendar, then sync.', 'yatoon-booking-system' )));
@@ -3886,7 +3960,7 @@ class YATOON_Admin {
             wp_send_json_error(array('message' => __( 'Invalid date or time.', 'yatoon-booking-system' )));
         }
 
-        $duration_min = max(1, intval((strtotime($booking->end_time) - strtotime($booking->start_time)) / 60));
+        $duration_min = max(1, intval(( strtotime($booking->end_time) - strtotime($booking->start_time) ) / 60));
         $end_dt       = clone $start_dt;
         $end_dt->modify("+{$duration_min} minutes");
 
@@ -3951,20 +4025,24 @@ class YATOON_Admin {
 
     public function ajax_save_calendar_staff_filter() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error('Permission denied');
+        if (!current_user_can('manage_options')) { wp_send_json_error('Permission denied');
+        }
         $raw = isset($_POST['hidden_staff']) ? sanitize_text_field(wp_unslash($_POST['hidden_staff'])) : '';
         // Validate: only digits and commas
-        if ($raw !== '' && !preg_match('/^[\d,]+$/', $raw)) wp_send_json_error('Invalid input');
+        if ($raw !== '' && !preg_match('/^[\d,]+$/', $raw)) { wp_send_json_error('Invalid input');
+        }
         update_option('yatoon_calendar_hidden_staff', $raw);
         wp_send_json_success();
     }
 
     public function ajax_save_calendar_timezone() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error('Permission denied');
+        if (!current_user_can('manage_options')) { wp_send_json_error('Permission denied');
+        }
         $tz = isset($_POST['timezone']) ? sanitize_text_field(wp_unslash($_POST['timezone'])) : '';
         // Validate against known PHP timezone identifiers
-        if (!in_array($tz, timezone_identifiers_list(), true)) wp_send_json_error('Invalid timezone');
+        if (!in_array($tz, timezone_identifiers_list(), true)) { wp_send_json_error('Invalid timezone');
+        }
         update_option('yatoon_calendar_timezone', $tz);
         wp_send_json_success();
     }
@@ -4020,7 +4098,7 @@ class YATOON_Admin {
         yatoon_db_update(
             $wpdb->prefix . 'yatoon_bookings',
             array(
-                'payment_note' => trim(($booking->payment_note ? $booking->payment_note . "\n" : '') . 'Payment request sent ' . current_time('mysql')),
+                'payment_note' => trim(( $booking->payment_note ? $booking->payment_note . "\n" : '' ) . 'Payment request sent ' . current_time('mysql')),
                 'payment_updated_at' => current_time('mysql'),
             ),
             array('id' => $booking_id),
@@ -4077,32 +4155,33 @@ class YATOON_Admin {
         }
         wp_send_json_error(array('message' => $result['message'] ?? 'Test failed.'));
     }
-    
+
     /**
      * AJAX: export messages
      */
     public function ajax_export_messages() {
         check_ajax_referer('yatoon_export_messages', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_die('Permission denied');
         }
-        
+
         global $wpdb;
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $messages = yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_contact_messages ORDER BY created_at DESC");
 
-        if (empty($messages)) wp_die('No messages');
-        
+        if (empty($messages)) { wp_die('No messages');
+        }
+
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename=messages-' . gmdate('Y-m-d') . '.csv');
-        
+
         $output = fopen('php://output', 'w');
-        fprintf($output, chr(0xEF).chr(0xBB).chr(0xBF));
-        
+        fprintf($output, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
         fputcsv($output, array('ID', 'Name', 'Phone', 'Message', 'IP', 'Created'));
-        
+
         foreach ($messages as $msg) {
             fputcsv($output, $this->csv_row(array(
                 $msg->id,
@@ -4110,52 +4189,52 @@ class YATOON_Admin {
                 $msg->phone,
                 $msg->message,
                 $msg->ip_address,
-                $msg->created_at
+                $msg->created_at,
             )));
         }
-        
+
         fclose($output); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
         exit;
     }
-    
+
     /**
      * AJAX: Get Service
      */
     public function ajax_get_service() {
         check_ajax_referer('yatoon_service', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_send_json_error('Permission denied');
         }
-        
+
         $service_id = intval($_POST['service_id']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-        
+
         global $wpdb;
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         $service = yatoon_db_get_row($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id = %d",
             $service_id
         ));
-        
+
         if ($service) {
             wp_send_json_success($service);
         } else {
             wp_send_json_error('Service not found');
         }
     }
-    
+
     /**
      * AJAX: Save Service (Add or Update)
      */
     public function ajax_save_service() {
         check_ajax_referer('yatoon_service', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_send_json_error('Permission denied');
         }
-        
+
         $id = isset($_POST['id']) ? intval($_POST['id']) : 0;
-        
+
         global $wpdb;
 
         $name = sanitize_text_field( wp_unslash( $_POST['name'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
@@ -4177,36 +4256,27 @@ class YATOON_Admin {
         $buffer_before_min = isset($_POST['buffer_before_min']) ? max(0, intval($_POST['buffer_before_min'])) : 0;
         $buffer_after_min = isset($_POST['buffer_after_min']) ? max(0, intval($_POST['buffer_after_min'])) : 0;
         $min_lead_time_min = isset($_POST['min_lead_time_min']) ? max(0, intval($_POST['min_lead_time_min'])) : 0;
-        
+
         if (empty($name) || $duration <= 0 || $price < 0) {
             wp_send_json_error('Invalid data: name, duration, and price are required');
         }
-        
+
         $table = esc_sql( $wpdb->prefix . 'yatoon_services' );
 
         $design_column_exists = (bool) yatoon_db_get_var(
             $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'allow_design_upload' )
         );
         if (!$design_column_exists) {
-            yatoon_db_query(
-                "ALTER TABLE `{$table}`
-                 ADD COLUMN allow_design_upload tinyint(1) DEFAULT 0 AFTER allow_staff_select"
-            );
-            $design_column_exists = (bool) yatoon_db_get_var(
-                $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'allow_design_upload' )
-            );
+            wp_send_json_error( __( 'The database upgrade is incomplete. Open Yatoon Operations and retry migrations.', 'yatoon-booking-system' ) );
         }
-        if (!$design_column_exists) {
-            wp_send_json_error('Could not add the design upload setting to the services table. Please check the database user ALTER permission.');
-        }
-        
+
         $data = array(
             'name' => $name,
             'description' => $description,
             'duration_minutes' => $duration,
-	            'price' => $price,
-	            'tax_rate' => $tax_rate,
-	            'estimated_cost' => $estimated_cost,
+			'price' => $price,
+			'tax_rate' => $tax_rate,
+			'estimated_cost' => $estimated_cost,
             'category' => $category,
             'image_url' => $image_url,
             'is_active' => $is_active,
@@ -4218,9 +4288,9 @@ class YATOON_Admin {
             'buffer_before_min' => $buffer_before_min,
             'buffer_after_min' => $buffer_after_min,
             'min_lead_time_min' => $min_lead_time_min,
-            'updated_at' => current_time('mysql')
+            'updated_at' => current_time('mysql'),
         );
-        
+
         if ($id > 0) {
             // Update existing service
             $result = yatoon_db_update(
@@ -4235,12 +4305,12 @@ class YATOON_Admin {
             // Insert new service
             $data['square_id'] = 'custom_' . time();
             $data['created_at'] = current_time('mysql');
-            
+
             // Get max sort_order
             // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            $max_order = yatoon_db_get_var("SELECT MAX(sort_order) FROM " . $table . "");
-            $data['sort_order'] = ($max_order ? $max_order : 0) + 1;
+            $max_order = yatoon_db_get_var('SELECT MAX(sort_order) FROM ' . $table . '');
+            $data['sort_order'] = ( $max_order ? $max_order : 0 ) + 1;
 
             $result = yatoon_db_insert($table, $data);
             $message = 'Service created successfully';
@@ -4330,12 +4400,14 @@ class YATOON_Admin {
 
     public function ajax_save_service_images() {
         check_ajax_referer('yatoon_service', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error('Permission denied');
+        if (!current_user_can('manage_options')) { wp_send_json_error('Permission denied');
+        }
 
         $service_id = absint($_POST['service_id'] ?? 0);
-        if (!$service_id) wp_send_json_error('Missing service ID');
+        if (!$service_id) { wp_send_json_error('Missing service ID');
+        }
 
-        $images = isset($_POST['images']) ? (array)$_POST['images'] : array();
+        $images = isset($_POST['images']) ? (array) $_POST['images'] : array();
 
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_service_images' );
@@ -4346,7 +4418,8 @@ class YATOON_Admin {
         foreach ($images as $i => $img) {
             $url     = esc_url_raw(wp_unslash($img['url'] ?? ''));
             $caption = sanitize_text_field(wp_unslash($img['caption'] ?? ''));
-            if (!$url) continue;
+            if (!$url) { continue;
+            }
             yatoon_db_insert($table, array(
                 'service_id' => $service_id,
                 'image_url'  => $url,
@@ -4360,41 +4433,43 @@ class YATOON_Admin {
 
     public function ajax_get_service_images() {
         check_ajax_referer('yatoon_service', 'nonce');
-        if (!current_user_can('manage_options')) wp_send_json_error('Permission denied');
+        if (!current_user_can('manage_options')) { wp_send_json_error('Permission denied');
+        }
 
         $service_id = absint($_GET['service_id'] ?? $_POST['service_id'] ?? 0);
-        if (!$service_id) wp_send_json_success(array('images' => array()));
+        if (!$service_id) { wp_send_json_success(array('images' => array()));
+        }
 
         global $wpdb;
         $table  = esc_sql( $wpdb->prefix . 'yatoon_service_images' );
         $images = yatoon_db_get_results($wpdb->prepare(
-            "SELECT id, image_url, caption, sort_order FROM " . $table . " WHERE service_id = %d ORDER BY sort_order ASC",
+            'SELECT id, image_url, caption, sort_order FROM ' . $table . ' WHERE service_id = %d ORDER BY sort_order ASC',
             $service_id
         ));
 
         wp_send_json_success(array('images' => $images));
     }
-    
+
     /**
      * AJAX: Toggle Service Active Status
      */
     public function ajax_toggle_service() {
         check_ajax_referer('yatoon_service', 'nonce');
-        
+
         if (!current_user_can('manage_options')) {
             wp_send_json_error('Permission denied');
         }
-        
+
         $service_id = intval($_POST['service_id']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
         $is_active = intval($_POST['is_active']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-        
+
         global $wpdb;
         $result = yatoon_db_update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             $wpdb->prefix . 'yatoon_services',
             array('is_active' => $is_active),
             array('id' => $service_id)
         );
-        
+
         if ($result !== false) {
             wp_send_json_success();
         } else {
@@ -4406,8 +4481,8 @@ class YATOON_Admin {
      * Display service menu admin page
      */
     public function display_service_menu_page() {
-        if ( ! current_user_can( 'manage_options' ) ) return;
+        if ( ! current_user_can( 'manage_options' ) ) { return;
+        }
         include YATOON_PLUGIN_DIR . 'admin/views/service-menu.php';
     }
-
 }

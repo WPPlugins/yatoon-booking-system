@@ -75,7 +75,7 @@ class YATOON_Backup_Migration {
 		try {
 			$path     = self::validated_zip_upload();
 			$manifest = self::read_manifest( $path );
-			$preview  = ! empty( $_POST['preview_only'] );
+			$preview  = ! empty( $_POST['preview_only'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- authorize() verifies this action before any request data is read.
 			if ( $preview ) {
 				$rows = array_sum( wp_list_pluck( (array) $manifest['tables'], 'rows' ) );
 				$message = sprintf(
@@ -87,7 +87,7 @@ class YATOON_Backup_Migration {
 					count( (array) ( $manifest['media'] ?? array() ) )
 				);
 			} else {
-				if ( empty( $_POST['confirm_replace'] ) ) {
+				if ( empty( $_POST['confirm_replace'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- authorize() verifies this action before any request data is read.
 					throw new RuntimeException( __( 'Confirm that Restore may replace current Yatoon data.', 'yatoon-booking-system' ) );
 				}
 				$result  = self::restore_archive( $path, $manifest );
@@ -299,10 +299,11 @@ class YATOON_Backup_Migration {
 	}
 
 	private static function validated_zip_upload() {
-		if ( empty( $_FILES['backup_file']['tmp_name'] ) || ! is_uploaded_file( $_FILES['backup_file']['tmp_name'] ) ) {
+		// Upload paths cannot be text-sanitized; the authenticated caller and the ZIP structure, size, path, and manifest checks below validate this array.
+		$file = isset( $_FILES['backup_file'] ) ? $_FILES['backup_file'] : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( empty( $file['tmp_name'] ) || ! is_uploaded_file( $file['tmp_name'] ) ) {
 			throw new RuntimeException( __( 'Choose a Yatoon backup ZIP.', 'yatoon-booking-system' ) );
 		}
-		$file = $_FILES['backup_file'];
 		if ( UPLOAD_ERR_OK !== (int) $file['error'] || (int) $file['size'] <= 0 || (int) $file['size'] > self::MAX_ARCHIVE_BYTES ) {
 			throw new RuntimeException( __( 'The backup ZIP could not be read or is larger than 256 MB.', 'yatoon-booking-system' ) );
 		}

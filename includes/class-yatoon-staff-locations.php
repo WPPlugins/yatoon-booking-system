@@ -2,7 +2,8 @@
 /**
  * Staff × location assignments, service eligibility, price overrides and hours.
  */
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class YATOON_Staff_Locations {
     const SCHEMA = '4.4.3-staff-locations-v1';
@@ -15,7 +16,8 @@ class YATOON_Staff_Locations {
     }
 
     public static function install_schema() {
-        if ( get_option( 'yatoon_staff_locations_schema', '' ) === self::SCHEMA ) return;
+        if ( get_option( 'yatoon_staff_locations_schema', '' ) === self::SCHEMA ) { return;
+        }
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $charset = $wpdb->get_charset_collate();
@@ -38,7 +40,8 @@ class YATOON_Staff_Locations {
     }
 
     public static function staff_has_rules( $staff_id ) {
-        if ( class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( 'staff_locations' ) ) return false;
+        if ( class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( 'staff_locations' ) ) { return false;
+        }
         global $wpdb;
         static $cache = array();
         $staff_id = absint( $staff_id );
@@ -50,8 +53,11 @@ class YATOON_Staff_Locations {
 
     public static function rule_for( $staff_id, $service_id, $location_id ) {
         global $wpdb;
-        $staff_id = absint( $staff_id ); $service_id = absint( $service_id ); $location_id = absint( $location_id );
-        if ( ! $staff_id || ! $location_id || ! self::staff_has_rules( $staff_id ) ) return null;
+        $staff_id = absint( $staff_id );
+$service_id = absint( $service_id );
+$location_id = absint( $location_id );
+        if ( ! $staff_id || ! $location_id || ! self::staff_has_rules( $staff_id ) ) { return null;
+        }
         return $wpdb->get_row( $wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_staff_location_rules
              WHERE staff_id=%d AND location_id=%d AND service_id IN (0,%d)
@@ -62,23 +68,31 @@ class YATOON_Staff_Locations {
 
     /** Legacy sites with no rule for a staff member remain unrestricted. */
     public static function is_assigned( $staff_id, $service_id, $location_id ) {
-        if ( ! absint( $location_id ) || ! self::staff_has_rules( $staff_id ) ) return true;
+        if ( ! absint( $location_id ) || ! self::staff_has_rules( $staff_id ) ) { return true;
+        }
         $rule = self::rule_for( $staff_id, $service_id, $location_id );
         return $rule && ! empty( $rule->is_active );
     }
 
     public static function allows( $staff_id, $service_id, $location_id, $start = null, $end = null ) {
-        if ( ! self::is_assigned( $staff_id, $service_id, $location_id ) ) return false;
+        if ( ! self::is_assigned( $staff_id, $service_id, $location_id ) ) { return false;
+        }
         $rule = self::rule_for( $staff_id, $service_id, $location_id );
-        if ( ! $rule || ! $start || ! $end || empty( $rule->hours_json ) ) return true;
+        if ( ! $rule || ! $start || ! $end || empty( $rule->hours_json ) ) { return true;
+        }
         $hours = json_decode( $rule->hours_json, true );
-        if ( ! is_array( $hours ) ) return true;
+        if ( ! is_array( $hours ) ) { return true;
+        }
         $day = strtolower( $start->format( 'D' ) );
         $day_rule = $hours[ $day ] ?? null;
-        if ( ! is_array( $day_rule ) || empty( $day_rule['open'] ) ) return false;
-        $start_hm = $start->format( 'H:i' ); $end_hm = $end->format( 'H:i' );
-        if ( $start_hm < ( $day_rule['start'] ?? '00:00' ) || $end_hm > ( $day_rule['end'] ?? '23:59' ) ) return false;
-        if ( ! empty( $day_rule['break_start'] ) && ! empty( $day_rule['break_end'] ) && $start_hm < $day_rule['break_end'] && $end_hm > $day_rule['break_start'] ) return false;
+        if ( ! is_array( $day_rule ) || empty( $day_rule['open'] ) ) { return false;
+        }
+        $start_hm = $start->format( 'H:i' );
+$end_hm = $end->format( 'H:i' );
+        if ( $start_hm < ( $day_rule['start'] ?? '00:00' ) || $end_hm > ( $day_rule['end'] ?? '23:59' ) ) { return false;
+        }
+        if ( ! empty( $day_rule['break_start'] ) && ! empty( $day_rule['break_end'] ) && $start_hm < $day_rule['break_end'] && $end_hm > $day_rule['break_start'] ) { return false;
+        }
         return true;
     }
 
@@ -88,20 +102,25 @@ class YATOON_Staff_Locations {
     }
 
     public static function filter_staff( array $staff, $service_id, $location_id ) {
-        if ( ! absint( $location_id ) ) return $staff;
-        return array_values( array_filter( $staff, function( $member ) use ( $service_id, $location_id ) {
+        if ( ! absint( $location_id ) ) { return $staff;
+        }
+        return array_values( array_filter( $staff, function ( $member ) use ( $service_id, $location_id ) {
             return empty( $member->id ) || self::is_assigned( $member->id, $service_id, $location_id );
         } ) );
     }
 
     public static function filter_slots( array $slots, $staff_id, $service_id, $location_id, $duration, $date = '' ) {
-        if ( ! absint( $staff_id ) || ! absint( $location_id ) ) return $slots;
+        if ( ! absint( $staff_id ) || ! absint( $location_id ) ) { return $slots;
+        }
         $tz = function_exists( 'yatoon_timezone' ) ? yatoon_timezone( $location_id ) : wp_timezone();
-        return array_values( array_filter( $slots, function( $slot ) use ( $staff_id, $service_id, $location_id, $duration, $date, $tz ) {
+        return array_values( array_filter( $slots, function ( $slot ) use ( $staff_id, $service_id, $location_id, $duration, $date, $tz ) {
             $raw = $slot['start_at'] ?? ( $date && ! empty( $slot['time'] ) ? $date . ' ' . $slot['time'] : '' );
-            if ( ! $raw ) return true;
+            if ( ! $raw ) { return true;
+            }
             try {
-                $start = new DateTime( $raw, $tz ); $end = clone $start; $end->modify( '+' . max( 1, absint( $duration ) ) . ' minutes' );
+                $start = new DateTime( $raw, $tz );
+$end = clone $start;
+$end->modify( '+' . max( 1, absint( $duration ) ) . ' minutes' );
                 return self::allows( $staff_id, $service_id, $location_id, $start, $end );
             } catch ( Exception $e ) { return false; }
         } ) );
@@ -112,7 +131,8 @@ class YATOON_Staff_Locations {
     }
 
     private static function require_admin() {
-        if ( ! current_user_can( 'yatoon_manage_staff' ) && ! current_user_can( 'manage_options' ) ) wp_die( esc_html__( 'You do not have permission to manage staff locations.', 'yatoon-booking-system' ) );
+        if ( ! current_user_can( 'yatoon_manage_staff' ) && ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You do not have permission to manage staff locations.', 'yatoon-booking-system' ) );
+        }
     }
 
     private static function normalize_hours_from_post() {
@@ -122,14 +142,18 @@ class YATOON_Staff_Locations {
             $end = sanitize_text_field( wp_unslash( $_POST['hours'][ $day ]['end'] ?? '17:00' ) );
             $break_start = sanitize_text_field( wp_unslash( $_POST['hours'][ $day ]['break_start'] ?? '' ) );
             $break_end = sanitize_text_field( wp_unslash( $_POST['hours'][ $day ]['break_end'] ?? '' ) );
-            foreach ( array( &$start, &$end, &$break_start, &$break_end ) as &$value ) if ( $value && ! preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $value ) ) $value = '';
+            foreach ( array( &$start, &$end, &$break_start, &$break_end ) as &$value ) { if ( $value && ! preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $value ) ) { $value = '';
+            }
+            }
             $hours[ $day ] = array( 'open' => empty( $_POST['hours'][ $day ]['open'] ) ? 0 : 1, 'start' => $start ?: '09:00', 'end' => $end ?: '17:00', 'break_start' => $break_start, 'break_end' => $break_end );
         }
         return $hours;
     }
 
     public static function save_rule() {
-        self::require_admin(); check_admin_referer( 'yatoon_save_staff_location_rule' ); global $wpdb;
+        self::require_admin();
+check_admin_referer( 'yatoon_save_staff_location_rule' );
+global $wpdb;
         $id = absint( $_POST['rule_id'] ?? 0 );
         $price_raw = sanitize_text_field( wp_unslash( $_POST['price_override'] ?? '' ) );
         $data = array(
@@ -142,20 +166,26 @@ class YATOON_Staff_Locations {
             'updated_at' => current_time( 'mysql' ),
         );
         if ( $data['staff_id'] && $data['location_id'] ) {
-            if ( $id ) $wpdb->update( $wpdb->prefix . 'yatoon_staff_location_rules', $data, array( 'id' => $id ) );
-            else { $data['created_at'] = current_time( 'mysql' ); $wpdb->replace( $wpdb->prefix . 'yatoon_staff_location_rules', $data ); }
+            if ( $id ) { $wpdb->update( $wpdb->prefix . 'yatoon_staff_location_rules', $data, array( 'id' => $id ) );
+            } else { $data['created_at'] = current_time( 'mysql' );
+$wpdb->replace( $wpdb->prefix . 'yatoon_staff_location_rules', $data ); }
         }
-        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-staff-locations' ) ); exit;
+        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-staff-locations' ) );
+exit;
     }
 
     public static function delete_rule() {
-        self::require_admin(); check_admin_referer( 'yatoon_delete_staff_location_rule' ); global $wpdb;
+        self::require_admin();
+check_admin_referer( 'yatoon_delete_staff_location_rule' );
+global $wpdb;
         $wpdb->delete( $wpdb->prefix . 'yatoon_staff_location_rules', array( 'id' => absint( $_GET['rule_id'] ?? 0 ) ) );
-        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-staff-locations' ) ); exit;
+        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-staff-locations' ) );
+exit;
     }
 
     public static function render_admin() {
-        self::require_admin(); global $wpdb;
+        self::require_admin();
+global $wpdb;
         $edit_id = absint( $_GET['rule_id'] ?? 0 );
         $rule = $edit_id ? $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff_location_rules WHERE id=%d", $edit_id ) ) : null;
         $hours = $rule ? json_decode( $rule->hours_json, true ) : YATOON_Business_Hours::get_default_hours();

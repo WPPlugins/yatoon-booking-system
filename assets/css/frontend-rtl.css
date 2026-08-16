@@ -899,8 +899,8 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-week-prev,
 .sbs-week-next {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     background: #fff;
     border: 1px solid var(--border-color);
     border-radius: 50%;
@@ -2772,7 +2772,7 @@ details summary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 36px;
+    min-height: 44px;
     padding: 8px 18px;
     background: var(--apple-surface);
     border: 1px solid rgba(0,0,0,.10);
@@ -9013,3 +9013,177 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .yatoon-booking-dialog-close{position:absolute;top:8px;left:12px;width:36px;height:36px;border:0;border-radius:50%;background:#f1f5f9;color:#0f172a;font-size:28px;line-height:1;cursor:pointer}
 body:has(.yatoon-booking-dialog[open]){overflow:hidden}
 @media(max-width:600px){.yatoon-booking-dialog{width:100vw;height:100dvh;max-height:none;margin:0;border-radius:0}.yatoon-booking-dialog-close{position:fixed;z-index:3}}
+
+/* 4.5.3 checkout totals: keep labels, amounts, and duration on stable rows. */
+.sbs-booking-container .sbs-checkout-totals {
+    display: grid;
+    width: 100%;
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 2px solid #e5e7eb;
+}
+.sbs-booking-container .sbs-checkout-total-primary,
+.sbs-booking-container .sbs-checkout-total-duration,
+.sbs-booking-container .sbs-checkout-total-adjustment {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 12px;
+}
+.sbs-booking-container .sbs-checkout-total-primary strong {
+    color: #111827;
+    font-size: 15px;
+    font-weight: 800;
+}
+.sbs-booking-container .sbs-checkout-total-amount {
+    color: var(--primary-color, #ec4899);
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.2;
+    white-space: nowrap;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+.sbs-booking-container .sbs-checkout-total-duration {
+    padding-top: 7px;
+    border-top: 1px solid #eef0f3;
+    color: #647084;
+    font-size: 12px;
+    line-height: 1.35;
+}
+.sbs-booking-container .sbs-checkout-total-duration span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.sbs-booking-container .sbs-checkout-total-duration strong {
+    color: #374151;
+    font-weight: 700;
+    white-space: nowrap;
+    text-align: end;
+}
+.sbs-booking-container .sbs-checkout-total-adjustment {
+    color: #6b7280;
+    font-size: 13px;
+}
+.sbs-booking-container .sbs-checkout-total-note {
+    color: #8b95a7;
+    font-size: 11px;
+    line-height: 1.35;
+    text-align: end;
+}
+.sbs-booking-container .sbs-checkout-totals-compact {
+    margin: 0 0 14px;
+    padding-top: 0;
+    border-top: 0;
+}
+.sbs-booking-container .sbs-cart-summary-totals {
+    margin-top: 16px;
+}
+
+/* 4.5.3 final booking-flow edge polish. */
+.sbs-booking-container :is(.sbs-booking-main,.sbs-booking-sidebar,.sbs-summary-copy,.sbs-summary-item,.sbs-cart-item,.sbs-checkout-totals) {
+    min-width: 0;
+}
+.sbs-booking-container :is(.sbs-summary-copy span,.sbs-service-name,.sbs-staff-name,.sbs-cart-item-name,.sbs-error-message,.sbs-alert,.sbs-notice) {
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+.sbs-booking-container .sbs-summary-total,
+.sbs-booking-container .sbs-checkout-total-row,
+.sbs-booking-container .sbs-checkout-total-duration {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 12px;
+}
+.sbs-booking-container :is(input,select,textarea) {
+    scroll-margin-block: 120px;
+}
+.sbs-booking-container :is(.sbs-error-message,.sbs-alert-error,[role="alert"]) {
+    line-height: 1.45;
+}
+@media (max-width: 480px) {
+    .sbs-booking-container :is(input,select,textarea) { font-size: 16px !important; }
+    .sbs-booking-container .sbs-booking-sidebar { padding-inline: 14px; }
+    .sbs-booking-container :is(.sbs-summary-total,.sbs-checkout-total-row,.sbs-checkout-total-duration) { column-gap: 8px; }
+}
+@media (forced-colors: active) {
+    .sbs-booking-container :is(.sbs-btn,.sbs-time-slot,.sbs-service-item,[role="alert"]) { border: 1px solid CanvasText !important; }
+}
+
+/* 4.5.4: persistent, duplicate-safe recovery after a failed confirmation. */
+.sbs-booking-recovery {
+    margin: 18px 0;
+    padding: 18px;
+    color: #7f1d1d;
+    background: #fff7ed;
+    border: 1px solid #fdba74;
+    border-right: 4px solid #dc2626;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(127, 29, 29, .08);
+}
+.sbs-booking-recovery h3 { margin: 0 0 8px; color: #7f1d1d; font-size: 18px; }
+.sbs-booking-recovery p { margin: 7px 0; }
+.sbs-booking-recovery-guidance { color: #78350f; }
+.sbs-booking-recovery-reference { color: #475569; font-size: 12px; }
+.sbs-booking-recovery-reference code { user-select: all; font-weight: 800; }
+.sbs-booking-recovery-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
+.sbs-booking-recovery-actions button {
+    min-height: 42px;
+    padding: 9px 14px;
+    cursor: pointer;
+    color: #fff;
+    background: #111827;
+    border: 1px solid #111827;
+    border-radius: 8px;
+    font: inherit;
+    font-weight: 750;
+}
+.sbs-booking-recovery-actions .sbs-booking-recovery-copy { color: #334155; background: #fff; border-color: #cbd5e1; }
+.sbs-booking-recovery-actions button:focus-visible { outline: 3px solid #fb7185; outline-offset: 2px; }
+@media (max-width: 480px) {
+    .sbs-booking-recovery-actions { display: grid; }
+    .sbs-booking-recovery-actions button { width: 100%; }
+}
+
+/* 4.5.4 final mobile, long-content and keyboard accessibility pass. */
+.sbs-booking-container :is(.sbs-service-item,.sbs-staff-item,.sbs-cart-item,.sbs-summary-item,.sbs-checkout-totals) > * {
+    min-width: 0;
+}
+.sbs-booking-container :is(.sbs-service-name,.sbs-service-description,.sbs-option-name,.sbs-staff-name,.sbs-cart-item-name,.sbs-booking-recovery p) {
+    overflow-wrap: anywhere;
+}
+.sbs-booking-container :is(button,[role="button"],input[type="checkbox"],input[type="radio"]) {
+    touch-action: manipulation;
+}
+.sbs-booking-container :is(.sbs-btn,.sbs-time-slot,.sbs-booking-recovery-actions button):focus-visible,
+.sbs-booking-container :is(input,select,textarea):focus-visible {
+    outline: 3px solid var(--primary-color, #ec4899) !important;
+    outline-offset: 3px;
+}
+.sbs-booking-recovery:focus { outline: 3px solid #dc2626; outline-offset: 3px; }
+.sbs-booking-container .sbs-navigation-buttons { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+@media (max-width: 640px) {
+    .sbs-booking-container :is(.sbs-btn,.sbs-time-slot,.sbs-booking-recovery-actions button) { min-height: 44px; }
+    body.yatoon-booking-keyboard-open #sbs-mobile-cart-bar { display: none !important; }
+    body.yatoon-booking-keyboard-open .sbs-booking-container .sbs-navigation-buttons { position: static !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sbs-booking-container *,
+    .sbs-booking-container *::before,
+    .sbs-booking-container *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+    }
+}
+/* 4.5.5 accessibility hotfix: WCAG-sized primary touch targets. */
+.sbs-booking-container .sbs-cat-tab,
+.sbs-booking-container .sbs-category-tab,
+.sbs-booking-container .sbs-book-btn,
+.sbs-booking-container .sbs-week-prev,
+.sbs-booking-container .sbs-week-next {
+    min-height: 44px;
+}

@@ -7,13 +7,13 @@ $table   = $wpdb->prefix . 'yatoon_reviews';
 $filter  = isset($_GET['status']) ? sanitize_key($_GET['status']) : 'all';
 $is_pro  = class_exists('YATOON_License') && YATOON_License::is_pro();
 
-$where   = $filter !== 'all' ? $wpdb->prepare("WHERE status = %s", $filter) : '';
+$where   = $filter !== 'all' ? $wpdb->prepare('WHERE status = %s', $filter) : '';
 $reviews = $wpdb->get_results("SELECT * FROM $table $where ORDER BY created_at DESC LIMIT 100");
 
 $counts = $wpdb->get_results("SELECT status, COUNT(*) as n FROM $table GROUP BY status");
 $count_map = array('all' => 0);
-foreach ((array)$counts as $row) {
-    $count_map[$row->status] = intval($row->n);
+foreach ((array) $counts as $row) {
+    $count_map[ $row->status ] = intval($row->n);
     $count_map['all'] += intval($row->n);
 }
 
@@ -85,11 +85,11 @@ $nonce = wp_create_nonce('yatoon_admin_nonce');
     <?php
     $tab_labels = array('all' => 'All', 'submitted' => 'Awaiting', 'approved' => 'Approved', 'rejected' => 'Rejected', 'pending' => 'Not yet submitted');
     foreach ($tab_labels as $slug => $label):
-        $n = $count_map[$slug] ?? 0;
+        $n = $count_map[ $slug ] ?? 0;
         $active = $filter === $slug ? 'active' : '';
     ?>
     <a class="yr-tab <?php echo esc_attr( $active ); ?>" href="?page=yatoon-reviews&status=<?php echo esc_attr($slug); ?>">
-        <?php echo esc_html($label); ?> <?php if ($n) echo '<span style="color:#9ca3af;">(' . esc_html( $n ) . ')</span>'; ?>
+        <?php echo esc_html($label); ?> <?php if ($n) { echo '<span style="color:#9ca3af;">(' . esc_html( $n ) . ')</span>';} ?>
     </a>
     <?php endforeach; ?>
 </div>
@@ -120,7 +120,7 @@ $nonce = wp_create_nonce('yatoon_admin_nonce');
         </div>
         <div class="yr-meta">
             <?php echo esc_html($r->service_name ?: ''); ?>
-            <?php if ($r->service_name && $date_str) echo ' · '; ?>
+            <?php if ($r->service_name && $date_str) { echo ' · ';} ?>
             <?php echo esc_html($date_str); ?>
         </div>
         <?php if ($r->review_text): ?>
@@ -143,7 +143,8 @@ $nonce = wp_create_nonce('yatoon_admin_nonce');
         <span style="font-size:12px;color:#9ca3af;">#<?php echo esc_html($r->id); ?></span>
     </div>
 </div>
-<?php endforeach; endif; ?>
+<?php endforeach;
+endif; ?>
 </div>
 
 <?php if (!$is_pro): ?>

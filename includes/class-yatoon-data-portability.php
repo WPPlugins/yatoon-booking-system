@@ -262,7 +262,7 @@ class YATOON_Data_Portability {
 		$zip->addFromString(
 			'README.txt',
 			"Yatoon Booking portable export\r\n" .
-			"Created: " . gmdate( 'Y-m-d H:i:s' ) . " UTC\r\n\r\n" .
+			'Created: ' . gmdate( 'Y-m-d H:i:s' ) . " UTC\r\n\r\n" .
 			"This archive contains UTF-8 CSV files for services, options, staff, staff/service assignments, clients, appointments, appointment options, and locations.\r\n" .
 			"Security-sensitive tokens, credentials, payment-provider IDs, signatures, and webhook data are intentionally excluded.\r\n" .
 			"Client and appointment files contain personal information. Store this archive securely.\r\n" .
@@ -358,7 +358,7 @@ class YATOON_Data_Portability {
 				$rows   = self::read_csv_upload();
 				$result = self::import_rows( $source, $entity, $rows, $dry_run );
 			} elseif ( in_array( $source, array( 'bookly', 'amelia' ), true ) ) {
-				$entities = array_intersect( array_map( 'sanitize_key', (array) ( $_POST['entities'] ?? array() ) ), array( 'services', 'staff', 'clients' ) );
+				$entities = array_intersect( array_map( 'sanitize_key', (array) wp_unslash( $_POST['entities'] ?? array() ) ), array( 'services', 'staff', 'clients' ) );
 				$result   = self::import_native_source( $source, $entities, $dry_run );
 			} else {
 				throw new RuntimeException( __( 'Unknown import source.', 'yatoon-booking-system' ) );
@@ -385,10 +385,11 @@ class YATOON_Data_Portability {
 	}
 
 	private static function read_csv_upload() {
-		if ( empty( $_FILES['import_file']['tmp_name'] ) || ! is_uploaded_file( $_FILES['import_file']['tmp_name'] ) ) {
+		// Upload paths cannot be text-sanitized; the authenticated caller and the structural, size, MIME, and CSV checks below validate this array.
+		$file = isset( $_FILES['import_file'] ) ? $_FILES['import_file'] : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( empty( $file['tmp_name'] ) || ! is_uploaded_file( $file['tmp_name'] ) ) {
 			throw new RuntimeException( __( 'Choose a CSV file to continue.', 'yatoon-booking-system' ) );
 		}
-		$file = $_FILES['import_file'];
 		if ( UPLOAD_ERR_OK !== (int) $file['error'] || (int) $file['size'] > self::MAX_FILE_BYTES ) {
 			throw new RuntimeException( __( 'The CSV could not be read or is larger than 5 MB.', 'yatoon-booking-system' ) );
 		}

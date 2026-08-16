@@ -1,3 +1,45 @@
+= 4.5.5 =
+* Added a 42-handler AJAX nonce/state and capability regression contract plus a documented OAuth-state exception.
+* Clarified automatic snapshots for upgrades from every older recorded schema version and external-provider dependency boundaries.
+* Added persisted booking-attempt references and request locks to prevent duplicate appointments after timeouts and customer retries.
+* Made multi-service local persistence atomic and added clear recovery for uncertain saves.
+* Removed per-request schema inspection and verified the new reference lookup index during migration.
+
+= 4.5.4 =
+* Restored review cards correctly after refresh and guarded checkout back-navigation.
+* Prevented mixed-language AM/PM markers inside appointment time ranges.
+* Fixed MySQL 8 upgrade snapshots for generated booking-table columns and hardened restore compatibility.
+* Fixed legacy Commerce order-number index migration conflicts.
+* Clarified performance diagnostics with detailed-sample counts, neutral collecting states, and action-specific slow thresholds.
+* Fixed intermittent Square Any Staff confirmation failures by carrying the verified team-member assignment from availability into final validation.
+* Added customer-safe recovery actions and privacy-safe support references for booking failures.
+* Expanded Square acceptance, activation diagnostics, immutable packaging, and performance-tail release gates.
+
+= 4.5.3 =
+* Added tested Square single-store, Square multi-store, Local lean, and Complete runtime profiles with a one-click configuration screen.
+* New installs start lean while upgrades enter a compatibility profile that preserves every explicit module choice and all previous behavior.
+* Disabled modules now skip their PHP files, hooks, REST routes, cron jobs, menus, and search results while retaining their stored data.
+* Optional WooCommerce, Stripe, PayPal, Zoom, webhooks, dynamic pricing, and Outlook code now loads only when configured, handling a callback, or opening Yatoon settings.
+* Square mode no longer loads Stripe.js when Square Online Payments is active, even if stale Stripe deposit settings remain in the database.
+* Added runtime-profile regression contracts and release gates for upgrade preservation, Square-only dependencies, and conditional loading.
+
+= 4.5.2 =
+* Corrected all first-party dbDelta schemas to use WordPress-compatible CREATE TABLE syntax and advanced the same-version migration manifest so existing 4.5.2 installs are rechecked.
+* Polished checkout totals so price and appointment length stay aligned in narrow sidebars and mobile drawers, including RTL layouts.
+* Rebuilt production booking assets from the audited source and added release-time source/bundle integrity gates.
+* Hardened server-authoritative multi-service pricing verification and added regression coverage for sequential guest services.
+* Added release automation, performance budgets, broader compatibility contracts, and ZIP-level validation.
+* Added nail, hair, massage, medical-spa, and tattoo starter catalogs to the setup wizard.
+* Standardized all bundled gettext and JavaScript catalogs on the 4.5.2 translation pipeline.
+
+= 4.5.1 =
+* Added native Bricks, Beaver Builder, and Divi booking-surface adapters alongside Gutenberg and Elementor.
+* Added a schema manifest revision for reliable upgrades between 4.5.1 release-candidate builds.
+* Replaced per-request schema DDL with a locked and verified versioned migration manifest.
+* Added broader privacy redaction and removed customer contact details from diagnostic messages.
+* Corrected Free licensing flags, product naming, locale counts, and release metadata.
+* Added reproducible release validation and machine-readable translation coverage.
+
 = 4.5.0 =
 * I18N: The booking flow is now translatable. Every user-facing string in the customer booking form, customer portal, manage-booking page, staff portal and service menu is wrapped for translation and resolved through wp_set_script_translations(). Previously these surfaces stayed English in every locale because the interactive flow is drawn in JavaScript and no script translations were ever registered.
 * I18N: Wrapped 1,789 hardcoded strings in admin and public templates, and regenerated the translation catalog from 1,442 to 3,122 strings.

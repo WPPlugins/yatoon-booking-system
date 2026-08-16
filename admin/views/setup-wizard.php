@@ -22,6 +22,7 @@ $yatoon_import_choice = in_array( $yatoon_import_choice, array( 'fresh', 'import
 .yw-launch-head{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:22px}
 .yw-launch-head h1{margin:0 0 6px;font-size:26px;line-height:1.2;color:#111827}
 .yw-launch-head p{margin:0;color:#64748b;font-size:14px}
+.yw-launch-step{display:block;margin-top:5px;color:#475569;font-size:12px;font-weight:700}
 .yw-launch-tier{display:inline-flex;padding:6px 10px;border:1px solid #dbe2ea;border-radius:999px;background:#fff;color:#475569;font-size:12px;font-weight:700}
 .yw-launch-progress{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
 .yw-launch-progress span{height:5px;border-radius:999px;background:#dbe2ea}
@@ -52,13 +53,14 @@ $yatoon_import_choice = in_array( $yatoon_import_choice, array( 'fresh', 'import
     <div>
         <h1><?php esc_html_e( "Let's get your booking page live", 'yatoon-booking-system' ); ?></h1>
         <p><?php esc_html_e( 'A few quick steps, and clients can start booking with you today.', 'yatoon-booking-system' ); ?></p>
+        <span class="yw-launch-step"><?php echo esc_html( sprintf( __( 'Step %1$d of 4 - about %2$d minutes remaining', 'yatoon-booking-system' ), min( $yatoon_wizard_step, 4 ), max( 1, 5 - min( $yatoon_wizard_step, 4 ) ) ) ); ?></span>
     </div>
     <span class="yw-launch-tier"><?php echo esc_html( $yatoon_is_pro_package ? __( 'Pro package', 'yatoon-booking-system' ) : __( 'Free local booking', 'yatoon-booking-system' ) ); ?></span>
 </div>
 
-<div class="yw-launch-progress" aria-label="<?php esc_attr_e( 'Setup progress', 'yatoon-booking-system' ); ?>">
+<div class="yw-launch-progress" role="progressbar" aria-label="<?php esc_attr_e( 'Setup progress', 'yatoon-booking-system' ); ?>" aria-valuemin="1" aria-valuemax="4" aria-valuenow="<?php echo esc_attr( min( $yatoon_wizard_step, 4 ) ); ?>">
     <?php for ( $yatoon_progress_index = 1; $yatoon_progress_index <= 4; $yatoon_progress_index++ ) : ?>
-        <span class="<?php echo $yatoon_progress_index <= min( $yatoon_wizard_step, 4 ) ? 'is-done' : ''; ?>"></span>
+        <span aria-hidden="true" class="<?php echo $yatoon_progress_index <= min( $yatoon_wizard_step, 4 ) ? 'is-done' : ''; ?>"></span>
     <?php endfor; ?>
 </div>
 
@@ -69,10 +71,15 @@ $yatoon_import_choice = in_array( $yatoon_import_choice, array( 'fresh', 'import
     $yatoon_staff_count = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 AND is_bookable = 1" );
     $yatoon_booking_page_id = absint( get_option( 'yatoon_booking_page_id', 0 ) );
     $yatoon_booking_page_url = $yatoon_booking_page_id ? get_permalink( $yatoon_booking_page_id ) : '';
-    $yatoon_launch_ready = $yatoon_service_count > 0 && $yatoon_staff_count > 0 && $yatoon_booking_page_url;
+    $yatoon_square_required = $yatoon_is_pro_package && 'square' === $yatoon_platform;
+    $yatoon_square_token = class_exists( 'YATOON_Crypto' ) ? YATOON_Crypto::get_option( 'yatoon_square_access_token', '' ) : get_option( 'yatoon_square_access_token', '' );
+    $yatoon_square_ready = ! $yatoon_square_required || ( $yatoon_square_token && get_option( 'yatoon_square_location_id', '' ) );
+    $yatoon_onboarding_milestones = (array) get_option( 'yatoon_onboarding_milestones', array() );
+    $yatoon_test_complete = ! empty( $yatoon_onboarding_milestones['first_test_booking'] ) || ! empty( $yatoon_onboarding_milestones['first_real_booking'] );
+    $yatoon_launch_ready = $yatoon_service_count > 0 && $yatoon_staff_count > 0 && $yatoon_booking_page_url && $yatoon_square_ready;
     ?>
     <section class="yw-launch-card">
-        <h2><?php echo esc_html( $yatoon_launch_ready ? __( 'Your booking flow is ready to test', 'yatoon-booking-system' ) : __( 'Complete the last launch items', 'yatoon-booking-system' ) ); ?></h2>
+        <h2><?php echo esc_html( $yatoon_launch_ready ? __( 'Your five-minute launch checklist is ready', 'yatoon-booking-system' ) : __( 'Complete the last launch items', 'yatoon-booking-system' ) ); ?></h2>
         <p class="yw-launch-sub"><?php echo esc_html( $yatoon_launch_ready ? __( 'Open the customer page and place one test booking before sharing the link.', 'yatoon-booking-system' ) : __( 'Add at least one service and one bookable staff member, then return to the launch center.', 'yatoon-booking-system' ) ); ?></p>
         <div class="yw-launch-ready">
             <div class="yw-launch-ready-row"><span class="yw-launch-status <?php echo esc_attr( $yatoon_service_count ? '' : 'is-missing' ); ?>"><?php if ( $yatoon_service_count ) : ?>&#10003;<?php else : ?>!<?php endif; ?></span><strong><?php
@@ -84,13 +91,15 @@ $yatoon_import_choice = in_array( $yatoon_import_choice, array( 'fresh', 'import
                 echo esc_html( sprintf( _n( '%d bookable staff member', '%d bookable staff members', $yatoon_staff_count, 'yatoon-booking-system' ), $yatoon_staff_count ) );
             ?></strong></div>
             <div class="yw-launch-ready-row"><span class="yw-launch-status <?php echo esc_attr( $yatoon_booking_page_url ? '' : 'is-missing' ); ?>"><?php if ( $yatoon_booking_page_url ) : ?>&#10003;<?php else : ?>!<?php endif; ?></span><strong><?php echo esc_html( $yatoon_booking_page_url ? __( 'Booking page created', 'yatoon-booking-system' ) : __( 'Booking page needs attention', 'yatoon-booking-system' ) ); ?></strong></div>
+            <?php if ( $yatoon_square_required ) : ?><div class="yw-launch-ready-row"><span class="yw-launch-status <?php echo esc_attr( $yatoon_square_ready ? '' : 'is-missing' ); ?>"><?php if ( $yatoon_square_ready ) : ?>&#10003;<?php else : ?>!<?php endif; ?></span><strong><?php echo esc_html( $yatoon_square_ready ? __( 'Square account and location connected', 'yatoon-booking-system' ) : __( 'Connect Square and choose a location', 'yatoon-booking-system' ) ); ?></strong><?php if ( ! $yatoon_square_ready ) : ?><a class="yw-launch-btn" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-booking-system&tab=sync' ) ); ?>"><?php esc_html_e( 'Connect Square', 'yatoon-booking-system' ); ?></a><?php endif; ?></div><?php endif; ?>
+            <div class="yw-launch-ready-row"><span class="yw-launch-status <?php echo esc_attr( $yatoon_test_complete ? '' : 'is-missing' ); ?>"><?php if ( $yatoon_test_complete ) : ?>&#10003;<?php else : ?>!<?php endif; ?></span><strong><?php echo esc_html( $yatoon_test_complete ? __( 'Booking flow tested successfully', 'yatoon-booking-system' ) : __( 'One test booking still required', 'yatoon-booking-system' ) ); ?></strong></div>
         </div>
         <div class="yw-launch-actions">
             <a class="yw-launch-btn" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-dashboard' ) ); ?>"><?php esc_html_e( 'Open launch center', 'yatoon-booking-system' ); ?></a>
             <div class="yw-launch-actions-right">
                 <?php if ( !$yatoon_service_count ) : ?><a class="yw-launch-btn" href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-services' ) ); ?>"><?php esc_html_e( 'Add services', 'yatoon-booking-system' ); ?></a><?php endif; ?>
                 <?php if ( !$yatoon_staff_count ) : ?><a class="yw-launch-btn" href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-staff' ) ); ?>"><?php esc_html_e( 'Add staff', 'yatoon-booking-system' ); ?></a><?php endif; ?>
-                <?php if ( $yatoon_launch_ready ) : ?><a class="yw-launch-btn yw-launch-btn-primary" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_start_test_booking' ), 'yatoon_start_test_booking' ) ); ?>"><?php esc_html_e( 'Start test booking', 'yatoon-booking-system' ); ?></a><?php endif; ?>
+                <?php if ( $yatoon_launch_ready && ! $yatoon_test_complete ) : ?><a class="yw-launch-btn yw-launch-btn-primary" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_start_test_booking' ), 'yatoon_start_test_booking' ) ); ?>"><?php esc_html_e( 'Start test booking', 'yatoon-booking-system' ); ?></a><?php elseif ( $yatoon_booking_page_url ) : ?><a class="yw-launch-btn yw-launch-btn-primary" href="<?php echo esc_url( $yatoon_booking_page_url ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'View booking page', 'yatoon-booking-system' ); ?></a><?php endif; ?>
             </div>
         </div>
     </section>
@@ -115,13 +124,14 @@ $yatoon_import_choice = in_array( $yatoon_import_choice, array( 'fresh', 'import
     <?php elseif ( 2 === $yatoon_wizard_step ) : ?>
         <h2><?php esc_html_e( 'Choose how to start', 'yatoon-booking-system' ); ?></h2>
         <p class="yw-launch-sub"><?php esc_html_e( 'Nothing is added to your service or staff lists unless you choose demo content.', 'yatoon-booking-system' ); ?></p>
-        <span class="yw-launch-label"><?php esc_html_e( 'Starter content', 'yatoon-booking-system' ); ?></span>
-        <div class="yw-launch-choice-grid">
+        <span class="yw-launch-label" id="yw-starter-content-label"><?php esc_html_e( 'Starter content', 'yatoon-booking-system' ); ?></span>
+        <div class="yw-launch-choice-grid" role="radiogroup" aria-labelledby="yw-starter-content-label">
             <label class="yw-launch-choice"><input type="radio" name="yatoon_starter_mode" value="blank" checked><span><strong><?php esc_html_e( 'Start with my own data', 'yatoon-booking-system' ); ?></strong><small><?php esc_html_e( 'Best for a live business. Your lists stay empty until you add or sync data.', 'yatoon-booking-system' ); ?></small></span></label>
             <label class="yw-launch-choice"><input type="radio" name="yatoon_starter_mode" value="demo"><span><strong><?php esc_html_e( 'Add demo services', 'yatoon-booking-system' ); ?></strong><small><?php esc_html_e( 'Adds two sample staff members and three services for a quick test.', 'yatoon-booking-system' ); ?></small></span></label>
+            <label class="yw-launch-field"><?php esc_html_e( 'Demo business type', 'yatoon-booking-system' ); ?><select name="yatoon_starter_industry"><option value="nail"><?php esc_html_e( 'Nail salon', 'yatoon-booking-system' ); ?></option><option value="hair"><?php esc_html_e( 'Hair salon', 'yatoon-booking-system' ); ?></option><option value="massage"><?php esc_html_e( 'Massage studio', 'yatoon-booking-system' ); ?></option><option value="medspa"><?php esc_html_e( 'Medical spa', 'yatoon-booking-system' ); ?></option><option value="tattoo"><?php esc_html_e( 'Tattoo studio', 'yatoon-booking-system' ); ?></option></select></label>
         </div>
-        <span class="yw-launch-label"><?php esc_html_e( 'Bring your existing business data', 'yatoon-booking-system' ); ?></span>
-        <div class="yw-launch-choice-grid">
+        <span class="yw-launch-label" id="yw-import-label"><?php esc_html_e( 'Bring your existing business data', 'yatoon-booking-system' ); ?></span>
+        <div class="yw-launch-choice-grid" role="radiogroup" aria-labelledby="yw-import-label">
             <label class="yw-launch-choice"><input type="radio" name="yatoon_import_choice" value="fresh" <?php checked( $yatoon_import_choice, 'fresh' ); ?>><span><strong><?php esc_html_e( 'No, start fresh', 'yatoon-booking-system' ); ?></strong><small><?php esc_html_e( 'Continue setup and add services, staff, and clients yourself.', 'yatoon-booking-system' ); ?></small></span></label>
             <label class="yw-launch-choice"><input type="radio" name="yatoon_import_choice" value="import" <?php checked( $yatoon_import_choice, 'import' ); ?>><span><strong><?php esc_html_e( 'Yes — import from Bookly, Amelia, Square, or CSV', 'yatoon-booking-system' ); ?></strong><small><?php esc_html_e( 'Import services, staff, and clients from Bookly, Amelia, or a CSV export. Square users can connect and sync their catalog.', 'yatoon-booking-system' ); ?></small></span></label>
         </div>

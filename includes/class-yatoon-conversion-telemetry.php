@@ -65,7 +65,7 @@ final class YATOON_Conversion_Telemetry {
         if ( empty( $queue ) || !function_exists( 'yatoon_fs' ) || !self::can_send( yatoon_fs() ) || wp_next_scheduled( self::CRON_HOOK ) ) {
             return;
         }
-        wp_schedule_single_event( current_time( 'timestamp', true ) + max( 60, absint( $delay ) ), self::CRON_HOOK );
+        wp_schedule_single_event( time() + max( 60, absint( $delay ) ), self::CRON_HOOK );
     }
 
     private static function can_send( $freemius ) {
@@ -125,7 +125,7 @@ final class YATOON_Conversion_Telemetry {
                 continue;
             }
 
-            $attempts++;
+            ++$attempts;
             if ( $attempts >= 3 ) {
                 $failed[ $milestone ] = current_time( 'mysql' );
                 unset( $queue[ $milestone ] );

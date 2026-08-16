@@ -102,7 +102,7 @@ class YATOON_Calendar_Links {
         );
 
         $site_tz      = yatoon_timezone( isset( $booking->location_id ) ? $booking->location_id : null );
-        $site_tz_name = $site_tz->getName();
+$site_tz_name = $site_tz->getName();
         $parse_local_datetime = static function ( $value ) use ( $site_tz ) {
             $dt = DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', (string) $value, $site_tz );
             if ( $dt instanceof DateTimeImmutable ) {

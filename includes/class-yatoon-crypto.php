@@ -26,7 +26,8 @@
  * - No prefix (legacy) - plain text from before this class existed.
  *   Returned as-is; also upgraded to v2 on next save.
  */
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class YATOON_Crypto {
 
@@ -54,6 +55,8 @@ class YATOON_Crypto {
             'yatoon_zoom_client_secret',
             'yatoon_google_cal_client_secret',
             'yatoon_google_cal_refresh_token',
+            'yatoon_ms_graph_client_secret',
+            'yatoon_ms_graph_refresh_token',
             'yatoon_turnstile_secret_key',
             'yatoon_webhook_secret',
         );

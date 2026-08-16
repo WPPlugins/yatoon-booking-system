@@ -9,18 +9,18 @@ $services_table = $wpdb->prefix . 'yatoon_services';
 $service_id    = intval($atts['service_id'] ?? 0);
 $category      = sanitize_text_field($atts['category'] ?? '');
 $limit         = max(1, min(200, intval($atts['limit'] ?? 50)));
-$mode          = in_array($atts['mode'] ?? 'grid', array('grid','slider'), true) ? ($atts['mode'] ?? 'grid') : 'grid';
+$mode          = in_array($atts['mode'] ?? 'grid', array('grid','slider'), true) ? ( $atts['mode'] ?? 'grid' ) : 'grid';
 $cols          = max(2, min(8, intval($atts['cols'] ?? 5)));
 $gap           = max(2, min(24, intval($atts['gap'] ?? 6)));
 $ratio         = sanitize_text_field($atts['ratio'] ?? '1/1'); // aspect ratio e.g. 1/1, 4/3, 3/4
 $mobile_height = sanitize_text_field($atts['mobile_height'] ?? ''); // e.g. 480px, overrides ratio on mobile
-$autoplay      = ($atts['autoplay'] ?? '1') === '1';
+$autoplay      = ( $atts['autoplay'] ?? '1' ) === '1';
 $interval      = max(2000, intval($atts['interval'] ?? 3500));
-$show_captions = ($atts['captions'] ?? '0') === '1';
-$show_dots     = ($atts['dots'] ?? '1') === '1';
-$show_arrows   = ($atts['arrows'] ?? '1') === '1';
+$show_captions = ( $atts['captions'] ?? '0' ) === '1';
+$show_dots     = ( $atts['dots'] ?? '1' ) === '1';
+$show_arrows   = ( $atts['arrows'] ?? '1' ) === '1';
 $height        = sanitize_text_field($atts['height'] ?? '460px');
-$lightbox      = ($atts['lightbox'] ?? '1') === '1'; // grid: click to enlarge
+$lightbox      = ( $atts['lightbox'] ?? '1' ) === '1'; // grid: click to enlarge
 $book_label    = sanitize_text_field($atts['book_label'] ?? get_option('yatoon_catalog_book_label', 'Book Now'));
 $booking_page  = get_option('yatoon_booking_page_url', '');
 $primary_color = get_option('yatoon_primary_color', '#C2185B');
@@ -58,15 +58,17 @@ if ($service_id) {
 // Fallback: service cover images if no gallery images uploaded
 if (empty($images)) {
     $where_extra = '';
-    if ($service_id)  $where_extra = $wpdb->prepare(" AND id = %d", $service_id);
-    elseif ($category) $where_extra = $wpdb->prepare(" AND category = %s", $category);
+    if ($service_id) {  $where_extra = $wpdb->prepare(' AND id = %d', $service_id);
+    } elseif ($category) { $where_extra = $wpdb->prepare(' AND category = %s', $category);
+    }
     $rows = $wpdb->get_results("SELECT id AS service_id_val, name AS service_name, category, image_url FROM $services_table WHERE is_active = 1 AND image_url != '' $where_extra ORDER BY is_featured DESC, sort_order ASC LIMIT $limit");
-    $images = array_map(function($s) {
-        return (object)['image_url'=>$s->image_url,'service_name'=>$s->service_name,'category'=>$s->category,'caption'=>'','service_id_val'=>$s->service_id_val];
-    }, (array)$rows);
+    $images = array_map(function ( $s ) {
+        return (object) array('image_url'=>$s->image_url,'service_name'=>$s->service_name,'category'=>$s->category,'caption'=>'','service_id_val'=>$s->service_id_val);
+    }, (array) $rows);
 }
 
-if (empty($images)) return '';
+if (empty($images)) { return '';
+}
 
 $uid = 'yg' . uniqid();
 ?>

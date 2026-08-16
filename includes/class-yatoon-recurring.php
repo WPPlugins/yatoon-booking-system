@@ -66,12 +66,11 @@ class YATOON_Recurring {
 
         if (!$booking) {
             wp_send_json_error(array('message' => __( 'Booking not found.', 'yatoon-booking-system' )));
-        }
+}
 
         if (get_option('yatoon_active_platform', 'local') !== 'local') {
             wp_send_json_error(array('message' => __( 'Recurring appointments can only be created in Local mode because external platforms must confirm every future slot.', 'yatoon-booking-system' )));
         }
-
         // Don't duplicate series
         $existing_series = $wpdb->get_var($wpdb->prepare(
             "SELECT series_id FROM $recurring_table WHERE booking_id = %d LIMIT 1", $booking_id
@@ -99,23 +98,22 @@ class YATOON_Recurring {
 
         // Calculate duration
         $recur_tz  = yatoon_timezone();
-        $base_start = new DateTimeImmutable($booking->start_time, $recur_tz);
-        $base_end   = new DateTimeImmutable($booking->end_time, $recur_tz);
-        $duration   = $base_end->getTimestamp() - $base_start->getTimestamp();
-
+$base_start = new DateTimeImmutable($booking->start_time, $recur_tz);
+$base_end   = new DateTimeImmutable($booking->end_time, $recur_tz);
+$duration   = $base_end->getTimestamp() - $base_start->getTimestamp();
         $created = 0;
         $failed  = 0;
 
         for ($i = 2; $i <= $total_count; $i++) {
-            $weeks_offset = ($i - 1) * $frequency_weeks;
+            $weeks_offset = ( $i - 1 ) * $frequency_weeks;
             $recur_start_dt = $base_start->modify("+{$weeks_offset} weeks");
-            $recur_end_dt   = $recur_start_dt->modify("+{$duration} seconds");
-            $new_start      = $recur_start_dt->format('Y-m-d H:i:s');
-            $new_end        = $recur_end_dt->format('Y-m-d H:i:s');
-            $lock_name      = 'yatoon_recur_' . md5($booking->staff_id . '|' . $recur_start_dt->format('Y-m-d'));
-            $has_lock       = (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock_name)) === 1;
-            if (!$has_lock) { $failed++; continue; }
-
+$recur_end_dt   = $recur_start_dt->modify("+{$duration} seconds");
+$new_start      = $recur_start_dt->format('Y-m-d H:i:s');
+$new_end        = $recur_end_dt->format('Y-m-d H:i:s');
+$lock_name      = 'yatoon_recur_' . md5($booking->staff_id . '|' . $recur_start_dt->format('Y-m-d'));
+$has_lock       = (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock_name)) === 1;
+if (!$has_lock) { ++$failed;
+continue; }
             // Check basic availability (no existing booking for same staff/time)
             $conflict = $wpdb->get_var($wpdb->prepare(
                 "SELECT id FROM $bookings_table
@@ -133,31 +131,34 @@ class YATOON_Recurring {
             if (!$conflict && class_exists('YATOON_Business_Hours')) {
                 if (YATOON_Business_Hours::has_staff_time_off_conflict($booking->staff_id, $recur_start_dt, $recur_end_dt, $recur_tz)) {
                     $conflict = true;
-                }
+}
                 $day_hours = YATOON_Business_Hours::get_day_hours($recur_start_dt->format('Y-m-d'));
-                if (!$day_hours) {
+if (!$day_hours) {
                     $conflict = true;
-                } else {
-                    $open  = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . ($day_hours['start'] ?? '09:00'), $recur_tz);
-                    $close = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . ($day_hours['end'] ?? '17:00'), $recur_tz);
-                    if ($recur_start_dt < $open || $recur_end_dt > $close) $conflict = true;
+} else {
+                    $open  = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . ( $day_hours['start'] ?? '09:00' ), $recur_tz);
+$close = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . ( $day_hours['end'] ?? '17:00' ), $recur_tz);
+if ($recur_start_dt < $open || $recur_end_dt > $close) { $conflict = true;
+                }
                     if (!empty($day_hours['break_start']) && !empty($day_hours['break_end'])) {
                         $break_start = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . $day_hours['break_start'], $recur_tz);
-                        $break_end   = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . $day_hours['break_end'], $recur_tz);
-                        if ($recur_start_dt < $break_end && $recur_end_dt > $break_start) $conflict = true;
+$break_end   = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . $day_hours['break_end'], $recur_tz);
+if ($recur_start_dt < $break_end && $recur_end_dt > $break_start) { $conflict = true;
+                }
                     }
                 }
-                if (YATOON_Business_Hours::has_external_busy_conflict($booking->staff_id, $recur_start_dt, $recur_end_dt)) $conflict = true;
+                if (YATOON_Business_Hours::has_external_busy_conflict($booking->staff_id, $recur_start_dt, $recur_end_dt)) { $conflict = true;
+                }
             }
 
-            if (!$conflict && class_exists('YATOON_Resources') && !YATOON_Resources::is_available($booking->service_id, $recur_start_dt, $recur_end_dt)) $conflict = true;
+            if (!$conflict && class_exists('YATOON_Resources') && !YATOON_Resources::is_available($booking->service_id, $recur_start_dt, $recur_end_dt)) { $conflict = true;
+                }
 
             if ($conflict) {
                 $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
-                $failed++;
-                continue;
+++$failed;
+continue;
             }
-
             // Create the booking
             $manage_token_new = wp_generate_password(32, false);
             yatoon_db_insert($bookings_table, array(
@@ -176,17 +177,16 @@ class YATOON_Recurring {
             ));
 
             $new_booking_id = $wpdb->insert_id;
-            if (!$new_booking_id) {
+if (!$new_booking_id) {
                 $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
-                $failed++;
-                continue;
-            }
+++$failed;
+continue;
+}
 
             $option_ids = $wpdb->get_col($wpdb->prepare("SELECT option_id FROM {$wpdb->prefix}yatoon_booking_options WHERE booking_id = %d", $booking_id));
-            foreach ($option_ids as $option_id) {
+foreach ($option_ids as $option_id) {
                 $wpdb->insert($wpdb->prefix . 'yatoon_booking_options', array('booking_id' => $new_booking_id, 'option_id' => absint($option_id)));
             }
-
             // Record in recurring table
             $wpdb->insert($recurring_table, array(
                 'series_id'       => $series_id,
@@ -217,16 +217,15 @@ class YATOON_Recurring {
                 'notes'         => '',
             ));
 
-            $created++;
-            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
+            ++$created;
+$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
         }
-
         wp_send_json_success(array(
             'series_id' => $series_id,
             'created'   => $created,
             'failed'    => $failed,
-            'message'   => $created . ' future appointment' . ($created !== 1 ? 's' : '') . ' scheduled!'
-                         . ($failed ? ' ' . $failed . ' slot(s) were unavailable and skipped.' : ''),
+            'message'   => $created . ' future appointment' . ( $created !== 1 ? 's' : '' ) . ' scheduled!'
+                         . ( $failed ? ' ' . $failed . ' slot(s) were unavailable and skipped.' : '' ),
         ));
     }
 
@@ -285,7 +284,7 @@ class YATOON_Recurring {
 
         wp_send_json_success(array(
             'cancelled' => count($future),
-            'message'   => count($future) . ' future appointment' . (count($future) !== 1 ? 's' : '') . ' cancelled.',
+            'message'   => count($future) . ' future appointment' . ( count($future) !== 1 ? 's' : '' ) . ' cancelled.',
         ));
     }
 
@@ -293,7 +292,7 @@ class YATOON_Recurring {
     // Hook: booking cancelled - mark recurring entry
     // -------------------------------------------------------------------------
 
-    public function handle_booking_cancelled($booking_id) {
+    public function handle_booking_cancelled( $booking_id ) {
         global $wpdb;
         $wpdb->update(
             $wpdb->prefix . 'yatoon_recurring',

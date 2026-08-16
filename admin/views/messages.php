@@ -66,7 +66,7 @@
                         </a>
                     </td>
                     <td>
-                        <?php 
+                        <?php
                         $fullMessage = $msg->message; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         $trimmed = wp_trim_words($fullMessage, 15); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         $isTrimmed = strlen($fullMessage) > strlen($trimmed); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
@@ -202,7 +202,7 @@ jQuery(document).ready(function($) {
         
         $.post(ajaxurl, {
             action: 'yatoon_delete_messages',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_delete_messages") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_delete_messages') ); ?>',
             ids: selected
         }, function(resp) {
             if (resp.success) {
@@ -221,7 +221,7 @@ jQuery(document).ready(function($) {
     });
     
     $('#sbs-export-messages').on('click', function() {
-        window.location.href = ajaxurl + '?action=yatoon_export_messages&nonce=<?php echo esc_html( wp_create_nonce("yatoon_export_messages") ); ?>';
+        window.location.href = ajaxurl + '?action=yatoon_export_messages&nonce=<?php echo esc_html( wp_create_nonce('yatoon_export_messages') ); ?>';
     });
 
     $('.yatoon-ai-draft-btn').on('click', function() {
@@ -233,7 +233,7 @@ jQuery(document).ready(function($) {
 
         $.post(ajaxurl, {
             action: 'yatoon_ai_message_reply',
-            nonce: '<?php echo esc_js(wp_create_nonce("yatoon_ai_message_reply")); ?>',
+            nonce: '<?php echo esc_js(wp_create_nonce('yatoon_ai_message_reply')); ?>',
             message_id: id
         }, function(resp) {
             if (resp && resp.success && resp.data && resp.data.reply) {

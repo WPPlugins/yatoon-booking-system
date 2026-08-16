@@ -9,7 +9,8 @@
  *
  * [FREE]
  */
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class YATOON_Vagaro_API {
 
@@ -50,6 +51,8 @@ class YATOON_Vagaro_API {
         );
     }
 
-    public static function is_configured() { return false; }
-    public function is_enabled()           { return false; }
+    public static function is_configured() {
+ return false; }
+    public function is_enabled() {
+ return false; }
 }

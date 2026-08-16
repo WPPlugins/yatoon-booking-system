@@ -3,7 +3,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 $active_platform = get_option('yatoon_active_platform', 'local');
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-$is_square_mode  = ($active_platform === 'square');
+$is_square_mode  = ( $active_platform === 'square' );
 ?>
 <div class="wrap sbs-admin-page sbs-staff-page">
     <style>
@@ -214,7 +214,7 @@ $is_square_mode  = ($active_platform === 'square');
                     </td>
                     <td>
                         <?php
-                        $portal_permissions = array_filter(array_map('trim', explode(',', (string) ($member->portal_permissions ?? 'view_schedule'))));
+                        $portal_permissions = array_filter(array_map('trim', explode(',', (string) ( $member->portal_permissions ?? 'view_schedule' ))));
                         $permission_labels  = array();
                         if (in_array('view_all_schedules', $portal_permissions, true)) {
                             $permission_labels[] = 'All schedules';
@@ -1013,7 +1013,7 @@ jQuery(function($){
 
         $.post(ajaxurl, {
             action: 'yatoon_toggle_staff_bookable',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_toggle_staff") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_toggle_staff') ); ?>',
             staff_id: staffId,
             bookable: val
         }, function(resp){
@@ -1081,7 +1081,7 @@ jQuery(function($){
         const $btn = $(this).prop('disabled', true).text('Saving...');
         $.post(ajaxurl, {
             action:   'yatoon_set_staff_pin',
-            nonce:    '<?php echo esc_js( wp_create_nonce( "yatoon_set_staff_pin" ) ); ?>',
+            nonce:    '<?php echo esc_js( wp_create_nonce( 'yatoon_set_staff_pin' ) ); ?>',
             staff_id: _pinStaffId,
             pin:      pin,
         }, function(resp) {

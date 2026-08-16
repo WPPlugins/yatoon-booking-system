@@ -130,13 +130,15 @@ class YATOON_Insights {
     public static function booking_created( $booking ) {
         $booking_id = absint( is_array( $booking ) ? ( $booking['booking_id'] ?? $booking['id'] ?? 0 ) : ( $booking->id ?? 0 ) );
         $timezone = self::request_timezone();
-        $location_id = absint( $_POST['yatoon_location_id'] ?? 0 );
+        $location_id = absint( wp_unslash( $_POST['yatoon_location_id'] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- booking_created fires only after the booking request has been authorized upstream.
         if ( $booking_id && ( $timezone || $location_id ) ) {
             global $wpdb;
             $data = array();
             $format = array();
-            if ( $timezone ) { $data['client_timezone'] = $timezone; $format[] = '%s'; }
-            if ( $location_id ) { $data['location_id'] = $location_id; $format[] = '%d'; }
+            if ( $timezone ) { $data['client_timezone'] = $timezone;
+$format[] = '%s'; }
+            if ( $location_id ) { $data['location_id'] = $location_id;
+$format[] = '%d'; }
             $wpdb->update( $wpdb->prefix . 'yatoon_bookings', $data, array( 'id' => $booking_id ), $format, array( '%d' ) );
             $group_id = $wpdb->get_var( $wpdb->prepare( "SELECT group_booking_id FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
             if ( $group_id ) {
@@ -155,7 +157,7 @@ class YATOON_Insights {
     }
 
     private static function request_timezone() {
-        $timezone = isset( $_POST['client_timezone'] ) ? sanitize_text_field( wp_unslash( $_POST['client_timezone'] ) ) : '';
+        $timezone = isset( $_POST['client_timezone'] ) ? sanitize_text_field( wp_unslash( $_POST['client_timezone'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- callers are either the authorized booking hook or nonce-verified AJAX handler.
         return in_array( $timezone, timezone_identifiers_list(), true ) ? $timezone : '';
     }
 
@@ -200,7 +202,7 @@ class YATOON_Insights {
         if ( ! in_array( $event, $allowed, true ) ) {
             wp_send_json_error( array( 'message' => __( 'Invalid funnel event.', 'yatoon-booking-system' ) ), 400 );
         }
-        $session = preg_replace( '/[^a-f0-9]/', '', strtolower( (string) wp_unslash( $_POST['session_hash'] ?? '' ) ) );
+        $session = preg_replace( '/[^a-f0-9]/', '', sanitize_key( wp_unslash( $_POST['session_hash'] ?? '' ) ) );
         if ( strlen( $session ) < 16 ) {
             wp_send_json_error( array( 'message' => __( 'Invalid session.', 'yatoon-booking-system' ) ), 400 );
         }
@@ -210,9 +212,9 @@ class YATOON_Insights {
             array(
                 'session_hash'   => substr( $session, 0, 64 ),
                 'event'          => $event,
-                'service_id'     => absint( $_POST['service_id'] ?? 0 ) ?: null,
-                'staff_id'       => absint( $_POST['staff_id'] ?? 0 ) ?: null,
-                'location_id'    => absint( $_POST['location_id'] ?? 0 ) ?: null,
+                'service_id'     => absint( wp_unslash( $_POST['service_id'] ?? 0 ) ) ?: null,
+                'staff_id'       => absint( wp_unslash( $_POST['staff_id'] ?? 0 ) ) ?: null,
+                'location_id'    => absint( wp_unslash( $_POST['location_id'] ?? 0 ) ) ?: null,
                 'error_code'     => sanitize_key( wp_unslash( $_POST['error_code'] ?? '' ) ),
                 'client_timezone'=> self::request_timezone(),
                 'created_at'     => current_time( 'mysql' ),
@@ -260,7 +262,8 @@ class YATOON_Insights {
         <div class="wrap"><h1><?php esc_html_e( 'Insights & Reliability', 'yatoon-booking-system' ); ?></h1>
         <h2><?php esc_html_e( '30-day booking funnel', 'yatoon-booking-system' ); ?></h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px"><?php foreach ( $events as $event ) : ?><div style="background:#fff;border:1px solid #dcdcde;border-radius:10px;padding:16px"><strong><?php echo esc_html( ucwords( str_replace( '_', ' ', $event ) ) ); ?></strong><div style="font-size:26px"><?php echo esc_html( $counts[ $event ] ); ?></div></div><?php endforeach; ?></div>
         <h2><?php esc_html_e( 'Calendar subscription', 'yatoon-booking-system' ); ?></h2><p><?php esc_html_e( 'Paste a read-only feed URL into Apple Calendar, Google Calendar, Outlook, or a phone calendar. Regenerating the token immediately revokes every previous URL.', 'yatoon-booking-system' ); ?></p><p><label><?php esc_html_e( 'Business feed', 'yatoon-booking-system' ); ?><br><input class="large-text code" readonly value="<?php echo esc_attr( $business_feed ); ?>"></label></p>
-        <?php foreach ( $staff as $person ) : $staff_token = hash_hmac( 'sha256', 'staff:' . $person->id, $token ); $url = add_query_arg( array( 'yatoon_ics_feed' => $staff_token, 'staff_id' => $person->id ), home_url( '/' ) ); ?><p><label><?php echo esc_html( $person->name ); ?><br><input class="large-text code" readonly value="<?php echo esc_attr( $url ); ?>"></label></p><?php endforeach; ?>
+        <?php foreach ( $staff as $person ) : $staff_token = hash_hmac( 'sha256', 'staff:' . $person->id, $token );
+$url = add_query_arg( array( 'yatoon_ics_feed' => $staff_token, 'staff_id' => $person->id ), home_url( '/' ) ); ?><p><label><?php echo esc_html( $person->name ); ?><br><input class="large-text code" readonly value="<?php echo esc_attr( $url ); ?>"></label></p><?php endforeach; ?>
         <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_regenerate_ics_token' ); ?><input type="hidden" name="action" value="yatoon_regenerate_ics_token"><button class="button"><?php esc_html_e( 'Revoke and regenerate calendar URLs', 'yatoon-booking-system' ); ?></button></form>
         <h2><?php esc_html_e( 'Due for a return visit', 'yatoon-booking-system' ); ?></h2><p><?php esc_html_e( 'Calculated from each service’s recommended rebook interval in Compensation & Stock.', 'yatoon-booking-system' ); ?></p><table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Customer', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Service', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Last visit', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Days since', 'yatoon-booking-system' ); ?></th></tr></thead><tbody><?php foreach ( $recall as $row ) : ?><tr><td><?php echo esc_html( $row->customer_name ); ?><br><a href="mailto:<?php echo esc_attr( $row->customer_email ); ?>"><?php echo esc_html( $row->customer_email ); ?></a></td><td><?php echo esc_html( $row->service_name ); ?></td><td><?php echo esc_html( $row->last_visit ); ?></td><td><?php echo esc_html( $row->days_since ); ?></td></tr><?php endforeach; ?></tbody></table>
         <h2><?php esc_html_e( 'Recent audit activity', 'yatoon-booking-system' ); ?></h2><table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Time', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Event', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Message', 'yatoon-booking-system' ); ?></th></tr></thead><tbody><?php foreach ( $audits as $row ) : ?><tr><td><?php echo esc_html( $row->created_at ); ?></td><td><code><?php echo esc_html( $row->event ); ?></code></td><td><?php echo esc_html( $row->message ); ?></td></tr><?php endforeach; ?></tbody></table>
@@ -320,7 +323,7 @@ class YATOON_Insights {
     }
 
     private static function ics_escape( $value ) {
-        return str_replace( array( "\\", ";", ",", "\r\n", "\r", "\n" ), array( "\\\\", "\\;", "\\,", "\\n", "\\n", "\\n" ), (string) $value );
+        return str_replace( array( '\\', ';', ',', "\r\n", "\r", "\n" ), array( '\\\\', '\\;', '\\,', "\\n", "\\n", "\\n" ), (string) $value );
     }
 
     public static function cli_dst_test() {

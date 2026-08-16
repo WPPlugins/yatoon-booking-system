@@ -1,0 +1,58 @@
+{
+  "version": "4.5.5",
+  "generated_at": "2026-08-13T00:00:00Z",
+  "distribution": "focused-maintained-locales",
+  "source_language": "en_US",
+  "native_review_note": "Technical and contextual review is not native-speaker certification.",
+  "locales": {
+    "zh_CN": {
+      "total": 2980,
+      "translated": 2980,
+      "technical_percent": 100.0,
+      "review_status": "maintainer-reviewed Chinese",
+      "tier": "free"
+    },
+    "zh_SG": {
+      "total": 2980,
+      "translated": 2980,
+      "technical_percent": 100.0,
+      "review_status": "maintainer-reviewed Chinese",
+      "tier": "free"
+    },
+    "zh_TW": {
+      "total": 2980,
+      "translated": 2980,
+      "technical_percent": 100.0,
+      "review_status": "maintainer-reviewed Chinese",
+      "tier": "free"
+    },
+    "zh_HK": {
+      "total": 2980,
+      "translated": 2980,
+      "technical_percent": 100.0,
+      "review_status": "maintainer-reviewed Chinese",
+      "tier": "free"
+    },
+    "es_ES": {
+      "total": 2980,
+      "translated": 2980,
+      "technical_percent": 100.0,
+      "review_status": "WordPress Current translations plus contextual product review; native review welcome",
+      "tier": "free"
+    },
+    "es_MX": {
+      "total": 2980,
+      "translated": 2980,
+      "technical_percent": 100.0,
+      "review_status": "WordPress Current translations plus contextual product review; native review welcome",
+      "tier": "free"
+    },
+    "vi": {
+      "total": 2980,
+      "translated": 2980,
+      "technical_percent": 100.0,
+      "review_status": "WordPress translation memory plus contextual product review; native review required",
+      "tier": "free"
+    }
+  }
+}

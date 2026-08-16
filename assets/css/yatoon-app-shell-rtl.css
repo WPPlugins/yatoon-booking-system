@@ -193,7 +193,7 @@ body.yatoon-app-shell-on .yatoon-app-nav a.is-active:hover{ color: var(--yapp-ac
   padding: 0 32px 0 14px; font-size: 13px; box-shadow: none;
 }
 .yatoon-app-search input:focus{ background: #fff; border-color: var(--yapp-accent); }
-.yatoon-app-search .dashicons{
+.yatoon-app-search > .dashicons{
   position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
   color: var(--yapp-muted); font-size: 16px; width: 16px; height: 16px;
 }
@@ -369,7 +369,7 @@ body.yatoon-app-shell-on .yatoon-app-nav a.is-active:hover{ color: var(--yapp-ac
   padding: 0 32px 0 14px; font-size: 13px; box-shadow: none;
 }
 .yatoon-app-search input:focus{ background: #fff; border-color: var(--yapp-accent); }
-.yatoon-app-search .dashicons{
+.yatoon-app-search > .dashicons{
   position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
   color: var(--yapp-muted); font-size: 16px; width: 16px; height: 16px;
 }
@@ -385,6 +385,10 @@ body.yatoon-app-shell-on .yatoon-app-nav a.is-active:hover{ color: var(--yapp-ac
   padding: 9px 12px; font-size: 13px; color: var(--yapp-ink-soft); text-decoration: none;
 }
 .yatoon-app-search-results a:hover{ background: var(--yapp-surface-2); }
+.yatoon-app-search-results a .dashicons{
+  position: static; flex: 0 0 16px; transform: none;
+  color: var(--yapp-muted); font-size: 16px; width: 16px; height: 16px;
+}
 .yatoon-app-search-empty{ padding: 14px 12px; font-size: 12.5px; color: var(--yapp-muted); }
 
 .yatoon-app-topbar-spacer{ flex: 1; }

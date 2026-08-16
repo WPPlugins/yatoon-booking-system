@@ -1,8 +1,10 @@
 <?php
 
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 // $portal_data is set by YATOON_Staff_Portal::render_shortcode()
-if ( ! isset( $portal_data ) ) $portal_data = array();
+if ( ! isset( $portal_data ) ) { $portal_data = array();
+}
 $pin_length = in_array( (int) get_option( 'yatoon_staff_pin_length', 4 ), array( 4, 6 ), true ) ? (int) get_option( 'yatoon_staff_pin_length', 4 ) : 4;
 $staff_portal_path = wp_parse_url( get_permalink(), PHP_URL_PATH );
 $staff_portal_scope = trailingslashit( $staff_portal_path ? $staff_portal_path : '/' );

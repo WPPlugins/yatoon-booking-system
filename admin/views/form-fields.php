@@ -84,7 +84,8 @@ $nonce  = wp_create_nonce('yatoon_form_fields');
                         <button type="button" class="yff-btn yff-btn-del yff-delete-btn" data-id="<?php echo esc_attr($f->id); ?>"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></button>
                     </div>
                 </div>
-                <?php endforeach; endif; ?>
+                <?php endforeach;
+endif; ?>
             </div>
         </div>
     </div>

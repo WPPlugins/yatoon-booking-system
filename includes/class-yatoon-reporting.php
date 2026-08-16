@@ -121,9 +121,11 @@ final class YATOON_Reporting {
 			'cancellation_rate' => $total ? round( (int) $base->cancelled_count * 100 / $total, 1 ) : 0,
 			'no_show_rate' => $total ? round( (int) $base->no_show_count * 100 / $total, 1 ) : 0,
 			'gross_revenue' => (float) ( $base->gross_revenue ?? 0 ),
-			'supply_cost_total' => array_sum( array_map( static function ( $row ) { return (float) $row->supply_cost; }, (array) $service_profit ) ),
+			'supply_cost_total' => array_sum( array_map( static function ( $row ) {
+			return (float) $row->supply_cost; }, (array) $service_profit ) ),
 			'commission_total' => $commission,
-			'contribution_after_commission' => max( 0, (float) ( $base->gross_revenue ?? 0 ) - $commission - array_sum( array_map( static function ( $row ) { return (float) $row->supply_cost; }, (array) $service_profit ) ) ),
+			'contribution_after_commission' => max( 0, (float) ( $base->gross_revenue ?? 0 ) - $commission - array_sum( array_map( static function ( $row ) {
+			return (float) $row->supply_cost; }, (array) $service_profit ) ) ),
 			'future_bookings_30' => (int) ( $future->booking_count ?? 0 ),
 			'future_revenue_30' => (float) ( $future->revenue ?? 0 ),
 			'sources' => $source_rows,

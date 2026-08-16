@@ -18,7 +18,8 @@
  * Set the page URL in Settings -> Email -> Manage Booking Page.
  */
 
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class Yatoon_Manage_Booking {
 
@@ -227,7 +228,8 @@ class Yatoon_Manage_Booking {
      */
     private function get_booking_by_token( $token ) {
         global $wpdb;
-        if ( empty( $token ) || strlen( $token ) < 40 ) return null;
+        if ( empty( $token ) || strlen( $token ) < 40 ) { return null;
+        }
 
         $token   = sanitize_text_field( $token );
         $booking = yatoon_db_get_row( $wpdb->prepare(
@@ -241,9 +243,11 @@ class Yatoon_Manage_Booking {
             $token
         ) );
 
-        if ( ! $booking ) return null;
+        if ( ! $booking ) { return null;
+        }
         $is_cancelled = $this->is_cancelled_status( $booking->status );
-        if ( ! $is_cancelled && $booking->manage_token_expires && strtotime( $booking->manage_token_expires ) < time() ) return null;
+        if ( ! $is_cancelled && $booking->manage_token_expires && strtotime( $booking->manage_token_expires ) < time() ) { return null;
+        }
         // Already cancelled appointments stay viewable so customers are not left at a dead link.
         return $booking;
     }
@@ -355,7 +359,7 @@ class Yatoon_Manage_Booking {
         $response = $this->fetch_external_booking_response( $platform, $external_booking_id );
 
         if ( is_wp_error( $response ) ) {
-            error_log( '[Yatoon] Manage booking external status refresh failed for ' . $platform . ' booking ' . $external_booking_id . ': ' . $response->get_error_message() );
+            yatoon_safe_log( 'Manage booking external status refresh failed for ' . $platform . ': ' . $response->get_error_message() );
             return '';
         }
 
@@ -388,7 +392,7 @@ class Yatoon_Manage_Booking {
         foreach ( array_keys( $external_ids ) as $external_id ) {
             $external_response = $this->fetch_external_booking_response( $platform, $external_id );
             if ( is_wp_error( $external_response ) ) {
-                error_log( '[Yatoon] Manage booking external status refresh failed for ' . $platform . ' booking ' . $external_id . ': ' . $external_response->get_error_message() );
+                yatoon_safe_log( 'Manage booking external status refresh failed for ' . $platform . ': ' . $external_response->get_error_message() );
                 continue;
             }
             $external_status = $this->extract_external_booking_status( $external_response, $platform );
@@ -506,10 +510,12 @@ class Yatoon_Manage_Booking {
         $labels = array();
         foreach ( (array) $options as $option ) {
             $name = trim( (string) ( $option->name ?? '' ) );
-            if ( $name === '' || 0 === strcasecmp( $name, trim( (string) $service_name ) ) ) continue;
+            if ( $name === '' || 0 === strcasecmp( $name, trim( (string) $service_name ) ) ) { continue;
+            }
             $is_addon = 0 === strcasecmp( trim( (string) ( $option->group_name ?? '' ) ), 'Add-on' )
                 || preg_match( '/(?:custom\s*design|nail\s*art)/i', $name );
-            if ( $is_addon ) $labels[] = $name;
+            if ( $is_addon ) { $labels[] = $name;
+            }
         }
         return array_values( array_unique( $labels ) );
     }
@@ -518,7 +524,8 @@ class Yatoon_Manage_Booking {
 
     public function enqueue_assets() {
         $token = $this->get_request_token();
-        if ( empty( $token ) ) return;
+        if ( empty( $token ) ) { return;
+        }
         $manage_js_rel  = '../assets/js/manage-booking' . YATOON_ASSET_SUFFIX . '.js';
         $manage_css_rel = '../assets/css/manage-booking' . YATOON_ASSET_SUFFIX . '.css';
         $manage_js_path = plugin_dir_path( __FILE__ ) . $manage_js_rel;
@@ -671,7 +678,7 @@ class Yatoon_Manage_Booking {
                                         <input type="checkbox" class="yatoon-cancel-item" value="<?php echo esc_attr( intval( $group_item->id ) ); ?>" checked>
                                         <span>
                                 <?php endif; ?>
-                                <?php echo esc_html( ($idx + 1) . '. ' . ( $group_item->service_name ?? '-' ) ); ?>
+                                <?php echo esc_html( ( $idx + 1 ) . '. ' . ( $group_item->service_name ?? '-' ) ); ?>
                                 <?php if ( $addon_labels ) : ?>
                                     <?php echo esc_html( ' + ' . implode( ' + ', $addon_labels ) ); ?>
                                 <?php endif; ?>
@@ -708,7 +715,7 @@ class Yatoon_Manage_Booking {
                 <?php elseif ( ! $can_cancel && $min_hours > 0 ) : ?>
                     <div class="yatoon-manage-notice yatoon-notice-warning">
                         <?php /* translators: %s: Minimum notice in hours. */ printf( esc_html__( 'Changes must be made at least %s hour(s) before your appointment. Please call us directly.', 'yatoon-booking-system' ), esc_html( (string) $min_hours ) ); ?>
-                        <?php if ( $business_phone ) echo ' <a href="tel:' . esc_attr( $business_phone ) . '">' . esc_html( $business_phone ) . '</a>'; ?>
+                        <?php if ( $business_phone ) { echo ' <a href="tel:' . esc_attr( $business_phone ) . '">' . esc_html( $business_phone ) . '</a>';} ?>
                     </div>
                 <?php else : ?>
 
@@ -888,7 +895,8 @@ class Yatoon_Manage_Booking {
             }
             foreach ( (array) ( $profiles['team_member_booking_profiles'] ?? array() ) as $profile ) {
                 $profile_ids = array_map( 'strval', (array) ( $profile['service_variation_ids'] ?? array() ) );
-                if ( $profile_ids ) $has_explicit_profile_assignments = true;
+                if ( $profile_ids ) { $has_explicit_profile_assignments = true;
+                }
                 $profiles_by_staff[ (string) ( $profile['team_member_id'] ?? '' ) ] = array_fill_keys( $profile_ids, true );
             }
             $day_start = ( clone $cursor )->setTime( 0, 0 )->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s\Z' );
@@ -903,25 +911,31 @@ class Yatoon_Manage_Booking {
                 }
                 $live_bookings = array_merge( $live_bookings, (array) ( $live['bookings'] ?? array() ) );
                 $live_cursor = (string) ( $live['cursor'] ?? '' );
-                $live_pages++;
+                ++$live_pages;
             } while ( $live_cursor && $live_pages < 10 );
-            $own_square_ids = array_fill_keys( array_filter( array_map( static function( $row ) { return (string) ( $row->square_booking_id ?? '' ); }, $rows ) ), true );
+            $own_square_ids = array_fill_keys( array_filter( array_map( static function ( $row ) {
+ return (string) ( $row->square_booking_id ?? '' );
+}, $rows ) ), true );
             foreach ( $live_bookings as $live_booking ) {
-                if ( isset( $own_square_ids[ (string) ( $live_booking['id'] ?? '' ) ] ) || in_array( strtoupper( (string) ( $live_booking['status'] ?? '' ) ), array( 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SELLER', 'DECLINED', 'NO_SHOW' ), true ) || empty( $live_booking['start_at'] ) ) continue;
-                try { $live_cursor = new DateTime( $live_booking['start_at'] ); } catch ( Exception $e ) { continue; }
+                if ( isset( $own_square_ids[ (string) ( $live_booking['id'] ?? '' ) ] ) || in_array( strtoupper( (string) ( $live_booking['status'] ?? '' ) ), array( 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SELLER', 'DECLINED', 'NO_SHOW' ), true ) || empty( $live_booking['start_at'] ) ) { continue;
+                }
+                try { $live_cursor = new DateTime( $live_booking['start_at'] );
+} catch ( Exception $e ) { continue; }
                 foreach ( (array) ( $live_booking['appointment_segments'] ?? array() ) as $segment ) {
                     $duration = max( 1, absint( $segment['duration_minutes'] ?? 0 ) );
                     $live_end = ( clone $live_cursor )->modify( "+{$duration} minutes" );
                     $square_staff_id = (string) ( $segment['team_member_id'] ?? '' );
-                    if ( $square_staff_id ) $square_busy[ $square_staff_id ][] = array( clone $live_cursor, $live_end );
+                    if ( $square_staff_id ) { $square_busy[ $square_staff_id ][] = array( clone $live_cursor, $live_end );
+                    }
                     $live_cursor = clone $live_end;
                 }
             }
         }
 
         $active_by_id = array();
-        foreach ( $rows as $row ) $active_by_id[ absint( $row->id ) ] = $row;
-        $square_ids = array_values( array_unique( array_filter( array_map( static function( $row ) {
+        foreach ( $rows as $row ) { $active_by_id[ absint( $row->id ) ] = $row;
+        }
+        $square_ids = array_values( array_unique( array_filter( array_map( static function ( $row ) {
             return ! empty( $row->square_booking_id ) ? (string) $row->square_booking_id : '';
         }, $rows ) ) ) );
         $is_split_square = 'square' === $platform && count( $square_ids ) > 1;
@@ -929,9 +943,11 @@ class Yatoon_Manage_Booking {
         if ( $is_split_square ) {
             foreach ( $rows as $row ) {
                 $source_id = (string) ( $row->square_booking_id ?? '' );
-                if ( '' === $source_id || isset( $square_cursors[ $source_id ] ) ) continue;
+                if ( '' === $source_id || isset( $square_cursors[ $source_id ] ) ) { continue;
+                }
                 $source_start = $this->parse_booking_datetime( $row->start_time, $tz );
-                if ( $source_start ) $square_cursors[ $source_id ] = $source_start;
+                if ( $source_start ) { $square_cursors[ $source_id ] = $source_start;
+                }
             }
         }
         $result = array();
@@ -950,8 +966,9 @@ class Yatoon_Manage_Booking {
             $end = ( clone $item_start )->modify( '+' . max( 1, absint( $service->duration_minutes ) ) . ' minutes' );
             if ( class_exists( 'YATOON_Change_Service_Safety' ) && ! YATOON_Change_Service_Safety::within_open_hours( $item_start, $end ) ) {
                 $result[] = array( 'index' => $index, 'staff' => array(), 'message' => __( 'This service would go past business hours or overlap a break. Choose a shorter service, remove another service, or reschedule first.', 'yatoon-booking-system' ) );
-                if ( $is_split_square && $source_id ) $square_cursors[ $source_id ] = clone $end;
-                else $cursor = clone $end;
+                if ( $is_split_square && $source_id ) { $square_cursors[ $source_id ] = clone $end;
+                } else { $cursor = clone $end;
+                }
                 continue;
             }
             $staff_rows = yatoon_db_get_results( $wpdb->prepare(
@@ -970,26 +987,32 @@ class Yatoon_Manage_Booking {
             }
             $available = array();
             foreach ( (array) $staff_rows as $staff ) {
-                if ( ! $this->staff_window_available( absint( $staff->id ), $item_start, $end, $rows ) ) continue;
+                if ( ! $this->staff_window_available( absint( $staff->id ), $item_start, $end, $rows ) ) { continue;
+                }
                 if ( 'square' === $platform ) {
                     $sq_staff = (string) ( $staff->square_id ?? '' );
                     $variation = (string) ( $service->selected_option_square_id ?? '' );
-                    if ( ! $sq_staff || ! $variation ) continue;
+                    if ( ! $sq_staff || ! $variation ) { continue;
+                    }
                     // Older/limited Square booking-profile responses can omit
                     // service_variation_ids. Treat an explicit non-empty list
                     // as authoritative, but do not turn missing metadata into
                     // a false "this employee cannot do the service" result.
                     $profile_variations = $profiles_by_staff[ $sq_staff ] ?? array();
                     $locally_assigned = $this->staff_can_do_service( absint( $staff->id ), absint( $service->id ) );
-                    if ( $has_explicit_profile_assignments && ! isset( $profile_variations[ $variation ] ) ) continue;
-                    if ( ! $has_explicit_profile_assignments && ! $locally_assigned ) continue;
+                    if ( $has_explicit_profile_assignments && ! isset( $profile_variations[ $variation ] ) ) { continue;
+                    }
+                    if ( ! $has_explicit_profile_assignments && ! $locally_assigned ) { continue;
+                    }
                     $busy = false;
                     foreach ( (array) ( $square_busy[ $sq_staff ] ?? array() ) as $window ) {
                         $candidate_start = ( clone $item_start )->setTimezone( new DateTimeZone( 'UTC' ) );
                         $candidate_end = ( clone $end )->setTimezone( new DateTimeZone( 'UTC' ) );
-                        if ( $window[0] < $candidate_end && $window[1] > $candidate_start ) { $busy = true; break; }
+                        if ( $window[0] < $candidate_end && $window[1] > $candidate_start ) { $busy = true;
+break; }
                     }
-                    if ( $busy ) continue;
+                    if ( $busy ) { continue;
+                    }
                     // list_bookings() above is the authoritative conflict set
                     // after excluding every Square booking in this customer
                     // group. search_availability() cannot express that
@@ -1003,8 +1026,9 @@ class Yatoon_Manage_Booking {
                 'staff'   => $available,
                 'message' => $available ? '' : __( 'No qualified staff member is free for this service at that time. Choose Any staff, another service, or reschedule first.', 'yatoon-booking-system' ),
             );
-            if ( $is_split_square && $source_id ) $square_cursors[ $source_id ] = clone $end;
-            else $cursor = clone $end;
+            if ( $is_split_square && $source_id ) { $square_cursors[ $source_id ] = clone $end;
+            } else { $cursor = clone $end;
+            }
         }
         wp_send_json_success( array( 'rows' => $result, 'source' => 'square' === $platform ? 'square_live' : 'local_live' ) );
     }
@@ -1054,7 +1078,7 @@ class Yatoon_Manage_Booking {
                     /* translators: %d: Minimum notice in hours. */
                     __( 'Changes must be made at least %d hour(s) in advance. Please call us directly.', 'yatoon-booking-system' ),
                     $min_hours
-                ) ) );
+                ), ) );
             }
         }
 
@@ -1101,7 +1125,7 @@ class Yatoon_Manage_Booking {
             wp_send_json_error( array( 'message' => __( 'Please choose at least one service.', 'yatoon-booking-system' ) ) );
         }
 
-        $square_ids = array_values( array_unique( array_filter( array_map( static function( $row ) {
+        $square_ids = array_values( array_unique( array_filter( array_map( static function ( $row ) {
             return ! empty( $row->square_booking_id ) ? (string) $row->square_booking_id : '';
         }, $rows ) ) ) );
         $is_split_square = $platform === 'square' && count( $square_ids ) > 1;
@@ -1112,9 +1136,11 @@ class Yatoon_Manage_Booking {
         if ( $is_split_square ) {
             foreach ( $rows as $row ) {
                 $source_id = (string) ( $row->square_booking_id ?? '' );
-                if ( '' === $source_id || isset( $square_cursors[ $source_id ] ) ) continue;
+                if ( '' === $source_id || isset( $square_cursors[ $source_id ] ) ) { continue;
+                }
                 $source_start = $this->parse_booking_datetime( $row->start_time, $local_tz );
-                if ( $source_start ) $square_cursors[ $source_id ] = $source_start;
+                if ( $source_start ) { $square_cursors[ $source_id ] = $source_start;
+                }
             }
         }
         foreach ( $requested as $idx => $request_item ) {
@@ -1133,7 +1159,8 @@ class Yatoon_Manage_Booking {
             $entry_start = clone $cursor;
             if ( $is_split_square && $existing ) {
                 $source_id = (string) ( $existing->square_booking_id ?? '' );
-                if ( $source_id && isset( $square_cursors[ $source_id ] ) ) $entry_start = clone $square_cursors[ $source_id ];
+                if ( $source_id && isset( $square_cursors[ $source_id ] ) ) { $entry_start = clone $square_cursors[ $source_id ];
+                }
             }
             $duration = max( 1, intval( $service->duration_minutes ) );
             $end = ( clone $entry_start )->modify( "+{$duration} minutes" );
@@ -1154,8 +1181,9 @@ class Yatoon_Manage_Booking {
                 'source_square_booking_id' => (string) ( $existing->square_booking_id ?? '' ),
                 'square_booking_id'        => (string) ( $existing->square_booking_id ?? '' ),
             );
-            if ( $is_split_square && ! empty( $source_id ) ) $square_cursors[ $source_id ] = clone $end;
-            else $cursor = clone $end;
+            if ( $is_split_square && ! empty( $source_id ) ) { $square_cursors[ $source_id ] = clone $end;
+            } else { $cursor = clone $end;
+            }
         }
 
         $prepared = $this->assign_staff_to_prepared_services( $prepared, $rows, 'square' === $platform );
@@ -1178,7 +1206,8 @@ class Yatoon_Manage_Booking {
         if ( $platform === 'square' && ! empty( $square_ids ) ) {
             if ( count( $square_ids ) > 1 ) {
                 $rows_by_square = array();
-                foreach ( $rows as $row ) $rows_by_square[ (string) $row->square_booking_id ][] = $row;
+                foreach ( $rows as $row ) { $rows_by_square[ (string) $row->square_booking_id ][] = $row;
+                }
                 $prepared_by_square = array();
                 foreach ( $prepared as $entry ) {
                     $source_id = (string) ( $entry['source_square_booking_id'] ?? '' );
@@ -1190,7 +1219,8 @@ class Yatoon_Manage_Booking {
                 }
                 $changed_square_ids = array();
                 foreach ( $prepared_by_square as $source_id => $source_prepared ) {
-                    if ( ! $this->services_change_is_noop( $source_prepared, $rows_by_square[ $source_id ] ) ) $changed_square_ids[] = $source_id;
+                    if ( ! $this->services_change_is_noop( $source_prepared, $rows_by_square[ $source_id ] ) ) { $changed_square_ids[] = $source_id;
+                    }
                 }
                 if ( empty( $changed_square_ids ) ) {
                     YATOON_Change_Service_Safety::release( $change_lock );
@@ -1227,7 +1257,8 @@ class Yatoon_Manage_Booking {
                             ? array_merge( $applied_square_plans, array( $plan ) )
                             : $applied_square_plans;
                         foreach ( array_reverse( $rollback_plans ) as $rollback_plan ) {
-                            if ( ! $this->rollback_square_change_plan( $rollback_plan ) ) $rollback_ok = false;
+                            if ( ! $this->rollback_square_change_plan( $rollback_plan ) ) { $rollback_ok = false;
+                            }
                         }
                         if ( ! $rollback_ok ) {
                             $this->save_change_request_and_notify( $booking, $rows, $prepared, $sync_result->get_error_message() );
@@ -1262,7 +1293,8 @@ class Yatoon_Manage_Booking {
                 if ( is_array( $sync_result ) && ! empty( $sync_result['square_booking_id'] ) ) {
                     $square_booking_id_for_save = (string) $sync_result['square_booking_id'];
                 }
-                foreach ( $prepared as &$prepared_entry ) $prepared_entry['square_booking_id'] = $square_booking_id_for_save;
+                foreach ( $prepared as &$prepared_entry ) { $prepared_entry['square_booking_id'] = $square_booking_id_for_save;
+                }
                 unset( $prepared_entry );
             }
         } elseif ( $platform === 'vagaro' && ! empty( $square_ids ) ) {
@@ -1341,15 +1373,18 @@ class Yatoon_Manage_Booking {
     }
 
     private function square_staff_ids_for_variation( $variation_id ) {
-        if ( ! $variation_id || ! class_exists( 'YATOON_Square_API' ) ) return null;
+        if ( ! $variation_id || ! class_exists( 'YATOON_Square_API' ) ) { return null;
+        }
         $api = new YATOON_Square_API();
         $response = $api->get_team_member_booking_profiles();
-        if ( is_wp_error( $response ) ) return null;
+        if ( is_wp_error( $response ) ) { return null;
+        }
         $has_assignments = false;
         $allowed = array();
         foreach ( (array) ( $response['team_member_booking_profiles'] ?? array() ) as $profile ) {
             $ids = array_map( 'strval', (array) ( $profile['service_variation_ids'] ?? array() ) );
-            if ( ! $ids ) continue;
+            if ( ! $ids ) { continue;
+            }
             $has_assignments = true;
             if ( in_array( (string) $variation_id, $ids, true ) && ! empty( $profile['team_member_id'] ) ) {
                 $allowed[ (string) $profile['team_member_id'] ] = true;
@@ -1368,8 +1403,9 @@ class Yatoon_Manage_Booking {
         global $wpdb;
 
         $allowed_square_staff = $allow_square_preferred ? $this->square_staff_ids_for_variation( $variation_id ) : null;
-        $is_eligible = function( $staff ) use ( $allowed_square_staff, $service_id ) {
-            if ( is_array( $allowed_square_staff ) ) return isset( $allowed_square_staff[ (string) ( $staff->square_id ?? '' ) ] );
+        $is_eligible = function ( $staff ) use ( $allowed_square_staff, $service_id ) {
+            if ( is_array( $allowed_square_staff ) ) { return isset( $allowed_square_staff[ (string) ( $staff->square_id ?? '' ) ] );
+            }
             return $this->staff_can_do_service( absint( $staff->id ?? 0 ), $service_id );
         };
         $candidates = array();
@@ -1408,7 +1444,9 @@ class Yatoon_Manage_Booking {
             $fallback = yatoon_db_get_results(
                 "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 AND is_bookable = 1 ORDER BY sort_order ASC, name ASC"
             );
-            foreach ( (array) $fallback as $staff ) if ( $is_eligible( $staff ) ) $candidates[] = $staff;
+            foreach ( (array) $fallback as $staff ) { if ( $is_eligible( $staff ) ) { $candidates[] = $staff;
+            }
+            }
         }
 
         $seen = array();
@@ -1463,7 +1501,8 @@ class Yatoon_Manage_Booking {
         if ( false === $assigned ) {
             return new WP_Error( 'staff_assignment_conflict', __( 'The selected services cannot be covered by the available staff at the same time. Choose a specific employee for one service, shorten the services, or reschedule.', 'yatoon-booking-system' ) );
         }
-        foreach ( $assigned as $index => $staff ) $prepared[ $index ]['staff'] = $staff;
+        foreach ( $assigned as $index => $staff ) { $prepared[ $index ]['staff'] = $staff;
+        }
         return $prepared;
     }
 
@@ -1479,7 +1518,7 @@ class Yatoon_Manage_Booking {
 
     private function staff_window_available( $staff_id, DateTime $start, DateTime $end, array $group_rows ) {
         global $wpdb;
-        $group_ids = array_map( static function( $row ) {
+        $group_ids = array_map( static function ( $row ) {
             return intval( $row->id );
         }, $group_rows );
         $exclude_sql = '';
@@ -1536,7 +1575,7 @@ class Yatoon_Manage_Booking {
             return array();
         }
 
-        $exclude_ids = array_map( static function( $row ) {
+        $exclude_ids = array_map( static function ( $row ) {
             return intval( $row->id );
         }, $rows );
         $slots = Yatoon_Business_Hours::get_available_slots_for_date(
@@ -1551,7 +1590,7 @@ class Yatoon_Manage_Booking {
             return $slots;
         }
 
-        return array_values( array_filter( $slots, function( $slot ) use ( $rows, $base_old, $tz ) {
+        return array_values( array_filter( $slots, function ( $slot ) use ( $rows, $base_old, $tz ) {
             $new_base = $this->parse_booking_datetime( $slot['datetime'] ?? '', $tz );
             if ( ! $new_base ) {
                 return false;
@@ -1796,14 +1835,15 @@ class Yatoon_Manage_Booking {
             }
         }
 
-        return array_filter( $payload, static function( $value ) {
+        return array_filter( $payload, static function ( $value ) {
             return $value !== '' && $value !== null;
         } );
     }
 
     /** Final live Square conflict check, excluding every booking changed in this save. */
     private function square_staff_windows_free( $square_api, array $prepared, $current_square_booking_ids ) {
-        if ( empty( $prepared ) || ! method_exists( $square_api, 'list_bookings' ) ) return true;
+        if ( empty( $prepared ) || ! method_exists( $square_api, 'list_bookings' ) ) { return true;
+        }
         $first = clone $prepared[0]['start'];
         $last = clone $prepared[ count( $prepared ) - 1 ]['end'];
         $range_start = ( clone $first )->setTime( 0, 0 )->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s\Z' );
@@ -1818,7 +1858,7 @@ class Yatoon_Manage_Booking {
             }
             $bookings = array_merge( $bookings, (array) ( $response['bookings'] ?? array() ) );
             $cursor = (string) ( $response['cursor'] ?? '' );
-            $pages++;
+            ++$pages;
         } while ( $cursor && $pages < 10 );
 
         $requested = array();
@@ -1833,9 +1873,12 @@ class Yatoon_Manage_Booking {
         }
         $excluded_square_ids = array_fill_keys( array_filter( array_map( 'strval', (array) $current_square_booking_ids ) ), true );
         foreach ( $bookings as $booking ) {
-            if ( isset( $excluded_square_ids[ (string) ( $booking['id'] ?? '' ) ] ) ) continue;
-            if ( in_array( strtoupper( (string) ( $booking['status'] ?? '' ) ), array( 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SELLER', 'DECLINED', 'NO_SHOW' ), true ) || empty( $booking['start_at'] ) ) continue;
-            try { $busy_start = new DateTime( $booking['start_at'] ); } catch ( Exception $e ) { continue; }
+            if ( isset( $excluded_square_ids[ (string) ( $booking['id'] ?? '' ) ] ) ) { continue;
+            }
+            if ( in_array( strtoupper( (string) ( $booking['status'] ?? '' ) ), array( 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SELLER', 'DECLINED', 'NO_SHOW' ), true ) || empty( $booking['start_at'] ) ) { continue;
+            }
+            try { $busy_start = new DateTime( $booking['start_at'] );
+} catch ( Exception $e ) { continue; }
             foreach ( (array) ( $booking['appointment_segments'] ?? array() ) as $segment ) {
                 $busy_end = ( clone $busy_start )->modify( '+' . max( 1, absint( $segment['duration_minutes'] ?? 0 ) ) . ' minutes' );
                 $staff_square_id = (string) ( $segment['team_member_id'] ?? '' );
@@ -1966,9 +2009,11 @@ class Yatoon_Manage_Booking {
             $segments[] = $this->clean_square_segment_for_update( $segment );
         }
 
-        if ( empty( $exclude_square_ids ) ) $exclude_square_ids = array( $square_booking_id );
+        if ( empty( $exclude_square_ids ) ) { $exclude_square_ids = array( $square_booking_id );
+        }
         $live_safety = $this->square_staff_windows_free( $square_api, $prepared, $exclude_square_ids );
-        if ( is_wp_error( $live_safety ) ) return $live_safety;
+        if ( is_wp_error( $live_safety ) ) { return $live_safety;
+        }
 
         $start_utc = ( clone $start_dt )->setTimezone( new DateTimeZone( 'UTC' ) );
         $idempotency_key = 'yatoon-change-' . substr( hash( 'sha256', $square_booking_id . '|' . $start_utc->format( 'c' ) . '|' . wp_json_encode( $segments ) ), 0, 48 );
@@ -2043,12 +2088,15 @@ class Yatoon_Manage_Booking {
         $original = (array) ( $plan['original_booking'] ?? array() );
         $original_segments = array();
         foreach ( (array) ( $original['appointment_segments'] ?? array() ) as $segment ) {
-            if ( is_array( $segment ) ) $original_segments[] = $this->clean_square_segment_for_update( $segment );
+            if ( is_array( $segment ) ) { $original_segments[] = $this->clean_square_segment_for_update( $segment );
+            }
         }
-        if ( empty( $original['start_at'] ) || empty( $original_segments ) ) return false;
+        if ( empty( $original['start_at'] ) || empty( $original_segments ) ) { return false;
+        }
 
         $current = $square_api->get_booking( $square_booking_id );
-        if ( is_wp_error( $current ) || empty( $current['booking'] ) ) return false;
+        if ( is_wp_error( $current ) || empty( $current['booking'] ) ) { return false;
+        }
         $current_version = isset( $current['booking']['version'] ) ? intval( $current['booking']['version'] ) : null;
         $idempotency_key = 'yatoon-rollback-' . substr( hash( 'sha256', $square_booking_id . '|' . $original['start_at'] . '|' . wp_json_encode( $original_segments ) ), 0, 46 );
         $response = $square_api->update_booking(
@@ -2105,31 +2153,7 @@ class Yatoon_Manage_Booking {
 
     private function ensure_change_requests_table() {
         global $wpdb;
-
-        $table = $wpdb->prefix . 'yatoon_change_requests';
-        yatoon_db_query(
-            "CREATE TABLE IF NOT EXISTS {$table} (
-                id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-                booking_id bigint(20) unsigned NOT NULL DEFAULT 0,
-                group_booking_id varchar(64) DEFAULT '',
-                square_booking_id varchar(255) DEFAULT '',
-                customer_name varchar(255) DEFAULT '',
-                customer_email varchar(255) DEFAULT '',
-                customer_phone varchar(64) DEFAULT '',
-                request_type varchar(64) DEFAULT 'change_services',
-                status varchar(32) DEFAULT 'pending',
-                old_data longtext,
-                requested_data longtext,
-                error_message text,
-                created_at datetime DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (id),
-                KEY booking_id (booking_id),
-                KEY square_booking_id (square_booking_id),
-                KEY status (status)
-            ) {$wpdb->get_charset_collate()}"
-        );
-
-        return $table;
+        return $wpdb->prefix . 'yatoon_change_requests';
     }
 
     private function save_change_request_and_notify( $booking, array $old_rows, array $prepared, $error_message = '' ) {
@@ -2138,7 +2162,7 @@ class Yatoon_Manage_Booking {
         $table = $this->ensure_change_requests_table();
         $lines = $this->format_change_request_lines( $old_rows, $prepared );
 
-        $old_data = array_map( static function( $row ) {
+        $old_data = array_map( static function ( $row ) {
             return array(
                 'booking_id' => intval( $row->id ),
                 'service_id' => intval( $row->service_id ),
@@ -2150,7 +2174,7 @@ class Yatoon_Manage_Booking {
             );
         }, $old_rows );
 
-        $requested_data = array_map( static function( $entry ) {
+        $requested_data = array_map( static function ( $entry ) {
             return array(
                 'booking_id' => intval( $entry['booking_id'] ?? 0 ),
                 'service_id' => intval( $entry['service']->id ?? 0 ),
@@ -2420,7 +2444,7 @@ class Yatoon_Manage_Booking {
             $rows_to_cancel = $active_rows;
         }
 
-        $selected_ids = array_map( static function( $row ) {
+        $selected_ids = array_map( static function ( $row ) {
             return intval( $row->id );
         }, $rows_to_cancel );
 
@@ -2455,7 +2479,7 @@ class Yatoon_Manage_Booking {
                     /* translators: %d: Minimum cancellation notice in hours. */
                     __( 'Cancellations must be made at least %d hour(s) in advance. Please call us directly.', 'yatoon-booking-system' ),
                     $min_hours
-                ) ) );
+                ), ) );
             }
         }
 
@@ -2484,7 +2508,7 @@ class Yatoon_Manage_Booking {
                     }
                     $cancel_resp = $square_api->cancel_booking( $row_to_cancel->square_booking_id, $version );
                     if ( is_wp_error( $cancel_resp ) ) {
-                        error_log( '[Yatoon] Square cancel failed for booking ' . $row_to_cancel->id . ': ' . $cancel_resp->get_error_message() );
+                        yatoon_safe_log( 'Square cancel failed for booking ' . $row_to_cancel->id . ': ' . $cancel_resp->get_error_message() );
                         wp_send_json_error( array(
                             'message' => __( 'Square could not cancel this appointment. Nothing was changed locally; please try again or contact us for help.', 'yatoon-booking-system' ),
                         ) );
@@ -2661,7 +2685,7 @@ class Yatoon_Manage_Booking {
                 $version
             );
             if ( is_wp_error( $update_resp ) ) {
-                error_log( '[Yatoon] Square reschedule failed for booking ' . $booking->id . ': ' . $update_resp->get_error_message() );
+                yatoon_safe_log( 'Square reschedule failed for booking ' . $booking->id . ': ' . $update_resp->get_error_message() );
                 wp_send_json_error( array(
                     'message' => __( 'Square could not reschedule this appointment. Nothing was changed locally; please try again or contact us for help.', 'yatoon-booking-system' ),
                 ) );
@@ -2745,7 +2769,8 @@ class Yatoon_Manage_Booking {
     // --- Admin notifications -------------------------------------------------
 
     private function notify_admin_cancel( $booking ) {
-        if ( get_option( 'yatoon_manage_notify_admin_cancel', '1' ) !== '1' ) return;
+        if ( get_option( 'yatoon_manage_notify_admin_cancel', '1' ) !== '1' ) { return;
+        }
         $admin_email   = get_option( 'yatoon_contact_email', get_option( 'admin_email' ) );
         $business_name = get_option( 'yatoon_business_name', get_bloginfo( 'name' ) );
         $local_tz      = $this->get_booking_timezone( $booking );
@@ -2768,7 +2793,8 @@ class Yatoon_Manage_Booking {
     }
 
     private function notify_admin_reschedule( $booking, $old_start ) {
-        if ( get_option( 'yatoon_manage_notify_admin_reschedule', '1' ) !== '1' ) return;
+        if ( get_option( 'yatoon_manage_notify_admin_reschedule', '1' ) !== '1' ) { return;
+        }
         $admin_email   = get_option( 'yatoon_contact_email', get_option( 'admin_email' ) );
         $business_name = get_option( 'yatoon_business_name', get_bloginfo( 'name' ) );
         $local_tz      = $this->get_booking_timezone( $booking );

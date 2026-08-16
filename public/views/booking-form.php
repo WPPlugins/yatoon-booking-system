@@ -144,13 +144,13 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                     $categories[] = $service->category; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 }
             }
-            
+
             // Sort categories by admin-configured order
             $co_saved = get_option('yatoon_category_order', array()); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
             if (!empty($co_saved) && is_array($co_saved)) {
-                usort($categories, function($a, $b) use ($co_saved) {
-                    $ia = isset($co_saved[$a]) ? intval($co_saved[$a]) : 999;
-                    $ib = isset($co_saved[$b]) ? intval($co_saved[$b]) : 999;
+                usort($categories, function ( $a, $b ) use ( $co_saved ) {
+                    $ia = isset($co_saved[ $a ]) ? intval($co_saved[ $a ]) : 999;
+                    $ib = isset($co_saved[ $b ]) ? intval($co_saved[ $b ]) : 999;
                     return $ia - $ib;
                 });
             }
@@ -188,9 +188,9 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                         );
                         if (is_array($yatoon_rating_rows)) {
                             foreach ($yatoon_rating_rows as $yatoon_rating_row) {
-                                $yatoon_ratings_map[$yatoon_rating_row->service_name] = array(
-                                    'avg'   => round((float)$yatoon_rating_row->avg_rating, 1),
-                                    'count' => (int)$yatoon_rating_row->rating_count,
+                                $yatoon_ratings_map[ $yatoon_rating_row->service_name ] = array(
+                                    'avg'   => round((float) $yatoon_rating_row->avg_rating, 1),
+                                    'count' => (int) $yatoon_rating_row->rating_count,
                                 );
                             }
                         }
@@ -199,7 +199,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 ?>
                     <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
                     <?php foreach ($services as $service) :
-                        $yatoon_service_rating = $yatoon_ratings_map[$service->name] ?? null;
+                        $yatoon_service_rating = $yatoon_ratings_map[ $service->name ] ?? null;
                     ?>
                         <div class="sbs-service-item ybs-svc-card has-hero-image<?php echo empty($service->image_url) ? ' ybs-svc-card-placeholder' : ''; ?>"
                              data-service-id="<?php echo esc_attr($service->id); ?>" 
@@ -259,25 +259,25 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                                         </div>
                                     <?php endif; ?>
                                     <div class="sbs-service-price-row">
-                                        <?php 
+                                        <?php
                                         $min_price = $service->price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                                         $max_price = $service->price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                        
+
                                         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                                         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                                         $service_options = yatoon_db_get_results($wpdb->prepare(
                                             "SELECT price_modifier FROM {$wpdb->prefix}yatoon_service_options WHERE service_id = %d",
                                             $service->id
                                         ));
-                                        
+
                                         if (!empty($service_options)) {
                                             foreach ($service_options as $opt) { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                                                 $option_price = $service->price + $opt->price_modifier; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                                if ($option_price < $min_price) $min_price = $option_price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                                if ($option_price > $max_price) $max_price = $option_price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                            }
+                                                if ($option_price < $min_price) { $min_price = $option_price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+                                                }                                                if ($option_price > $max_price) { $max_price = $option_price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+                                                }                                            }
                                         }
-                                        
+
                                         if ($min_price == $max_price) {
                                             echo '<span class="sbs-service-price">$' . number_format($service->price, 0) . '</span>';
                                         } else {
@@ -452,7 +452,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                     <?php if ($yatoon_phone_mode === 'us_only'): ?>
                         <input type="tel" id="sbs-customer-phone" name="customer_phone"
                                placeholder="(555) 000-0000"
-                               <?php if($yatoon_phone_required) echo 'required'; ?>>
+                               <?php if($yatoon_phone_required) { echo 'required';} ?>>
                     <?php else: ?>
                         <div id="sbs-phone-intl-wrap" style="display:flex;align-items:stretch;gap:0;">
                             <input type="hidden" id="sbs-customer-phone" name="customer_phone">
@@ -460,7 +460,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                                    autocomplete="tel"
                                    placeholder="<?php echo $yatoon_phone_mode==='intl_picker' ? esc_attr__('Phone number','yatoon-booking-system') : ''; ?>"
                                    style="flex:1;"
-                                   <?php if($yatoon_phone_required) echo 'required'; ?>>
+                                   <?php if($yatoon_phone_required) { echo 'required';} ?>>
                         </div>
                         <script>
                         document.addEventListener('DOMContentLoaded',function(){

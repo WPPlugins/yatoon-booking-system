@@ -81,7 +81,7 @@ if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true
         
         <div class="sbs-services-list">
             <?php if (!empty($services)) : ?>
-                <?php foreach ($services as $service) : 
+                <?php foreach ($services as $service) :
                     $category = $service->category ?: 'Featured';
                     // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                     $has_options = $wpdb->get_var($wpdb->prepare(

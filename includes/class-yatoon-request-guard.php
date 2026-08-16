@@ -70,7 +70,7 @@ class YATOON_Request_Guard {
         $key     = self::rate_limit_key( $scope, $contact );
         $limit   = max( 1, (int) $limit );
         $window  = max( 1, (int) $minutes ) * MINUTE_IN_SECONDS;
-        $count   = self::consume( $key, $window );
+        $count   = self::consume_counter( $key, $window );
 
         if ( $count > $limit ) {
             wp_send_json_error( array(
@@ -91,7 +91,7 @@ class YATOON_Request_Guard {
      * @param int    $window Seconds until the counter resets.
      * @return int The value AFTER this request is counted (starts at 1).
      */
-    private static function consume( $key, $window ) {
+    public static function consume_counter( $key, $window ) {
         // Fast path: a real object cache gives us atomic add/incr.
         if ( wp_using_ext_object_cache() ) {
             $group = 'yatoon_rate_limit';
@@ -100,7 +100,11 @@ class YATOON_Request_Guard {
             }
             $count = wp_cache_incr( $key, 1, $group );
             // incr returns false if the entry expired between add and incr.
-            return ( false === $count ) ? 1 : (int) $count;
+            if ( false === $count ) {
+                wp_cache_add( $key, 1, $group, $window );
+                return 1;
+            }
+            return (int) $count;
         }
 
         // Fallback: lean on the UNIQUE index over wp_options.option_name.
@@ -131,5 +135,18 @@ class YATOON_Request_Guard {
         wp_cache_delete( $option, 'options' );
 
         return (int) get_option( $option, 1 );
+    }
+
+    public static function counter_value( $key ) {
+        if ( wp_using_ext_object_cache() ) {
+            return (int) wp_cache_get( $key, 'yatoon_rate_limit' );
+        }
+        $value = get_transient( $key );
+        return is_numeric( $value ) ? (int) $value : 0;
+    }
+
+    public static function reset_counter( $key ) {
+        wp_cache_delete( $key, 'yatoon_rate_limit' );
+        delete_transient( $key );
     }
 }

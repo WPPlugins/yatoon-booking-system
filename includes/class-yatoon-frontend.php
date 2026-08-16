@@ -178,7 +178,7 @@ class YATOON_Frontend {
 
         return $preloaded;
     }
-    
+
     /**
      * Enqueue frontend scripts
      */
@@ -246,10 +246,10 @@ class YATOON_Frontend {
         $ui_polish_ver     = file_exists($ui_polish_file) ? SBS_VERSION . '.' . filemtime($ui_polish_file) : SBS_VERSION;
 
         $final_style_handle = 'yatoon-motion-polish';
-        if ( ! $is_debug && file_exists( SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-bundle.min.css' ) ) {
-            $bundle_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-bundle.min.css';
-            wp_enqueue_style( 'sbs-frontend-css', SBS_PLUGIN_URL . 'assets/css/yatoon-booking-bundle.min.css', array(), SBS_VERSION . '.' . filemtime( $bundle_file ) );
-            $final_style_handle = 'sbs-frontend-css';
+        if ( ! $is_debug && file_exists( SBS_PLUGIN_DIR . 'assets/css/frontend.min.css' ) ) {
+            wp_enqueue_style( 'sbs-frontend-css', SBS_PLUGIN_URL . 'assets/css/frontend.min.css', array(), $frontend_css_ver );
+            wp_enqueue_style( 'yatoon-category-bar-423', SBS_PLUGIN_URL . 'assets/css/yatoon-category-bar-423-path16.min.css', array('sbs-frontend-css'), $category_bar_css_ver );
+            $final_style_handle = 'yatoon-category-bar-423';
         } else {
             wp_enqueue_style('sbs-frontend-css', SBS_PLUGIN_URL . 'assets/css/frontend' . $min_css . '.css', array(), $frontend_css_ver);
             wp_enqueue_style('yatoon-apple-polish', SBS_PLUGIN_URL . 'assets/css/apple-polish' . YATOON_ASSET_SUFFIX . '.css', array('sbs-frontend-css'), $apple_polish_ver);
@@ -311,9 +311,9 @@ class YATOON_Frontend {
             'clean'  => array('#2563eb', '#1d4ed8', '#eff6ff', '#111827', '#2563eb', '#111827'),
             'luxury' => array('#92722a', '#78591e', '#fdf8ee', '#1a1109', '#92722a', '#92722a'),
         );
-        if (isset($template_palettes[$booking_template])) {
-            list($primary, $secondary, $banner_bg, $text, $price_color, $heading_color) = $template_palettes[$booking_template];
-            $banner_text    = $booking_template === 'luxury' ? '#5c4414' : ($booking_template === 'clean' ? '#1e40af' : '#9d174d');
+        if (isset($template_palettes[ $booking_template ])) {
+            list($primary, $secondary, $banner_bg, $text, $price_color, $heading_color) = $template_palettes[ $booking_template ];
+            $banner_text    = $booking_template === 'luxury' ? '#5c4414' : ( $booking_template === 'clean' ? '#1e40af' : '#9d174d' );
             $banner_btn     = $primary;
             $textus_bg      = $primary;
             $readmore_color = get_option('sbs_readmore_color', get_option('yatoon_readmore_color', $primary));
@@ -426,18 +426,18 @@ class YATOON_Frontend {
         $font_stack  = 'system-ui, -apple-system, sans-serif';
         $font_import = '';
         $load_google_fonts = get_option('yatoon_load_google_fonts', '1') === '1';
-        if ($load_google_fonts && isset($all_gfonts[$font]) && $all_gfonts[$font][0]) {
-            $font_stack  = "'" . $all_gfonts[$font][0] . "', sans-serif";
-            $font_import = "@import url('https://fonts.googleapis.com/css2?family=" . $all_gfonts[$font][1] . "&display=swap');";
+        if ($load_google_fonts && isset($all_gfonts[ $font ]) && $all_gfonts[ $font ][0]) {
+            $font_stack  = "'" . $all_gfonts[ $font ][0] . "', sans-serif";
+            $font_import = "@import url('https://fonts.googleapis.com/css2?family=" . $all_gfonts[ $font ][1] . "&display=swap');";
         }
 
         // Heading font
         $hfont_stack  = "'Bebas Neue', sans-serif";
         $hfont_import = $load_google_fonts ? "@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap');" : '';
-        if (isset($all_gfonts[$heading_font])) {
-            if ($load_google_fonts && $all_gfonts[$heading_font][0]) {
-                $hfont_stack  = "'" . $all_gfonts[$heading_font][0] . "', sans-serif";
-                $hfont_import = "@import url('https://fonts.googleapis.com/css2?family=" . $all_gfonts[$heading_font][1] . "&display=swap');";
+        if (isset($all_gfonts[ $heading_font ])) {
+            if ($load_google_fonts && $all_gfonts[ $heading_font ][0]) {
+                $hfont_stack  = "'" . $all_gfonts[ $heading_font ][0] . "', sans-serif";
+                $hfont_import = "@import url('https://fonts.googleapis.com/css2?family=" . $all_gfonts[ $heading_font ][1] . "&display=swap');";
             } else {
                 $hfont_stack  = 'system-ui, -apple-system, sans-serif';
                 $hfont_import = '';
@@ -445,11 +445,11 @@ class YATOON_Frontend {
         }
 
         // -- Resolve font stack for each button separately -------------------
-        function yatoon_resolve_font($key, &$all_gfonts, $load_google_fonts = true) {
-            if ($load_google_fonts && isset($all_gfonts[$key]) && $all_gfonts[$key][0]) {
+        function yatoon_resolve_font( $key, &$all_gfonts, $load_google_fonts = true ) {
+            if ($load_google_fonts && isset($all_gfonts[ $key ]) && $all_gfonts[ $key ][0]) {
                 return array(
-                    "'" . $all_gfonts[$key][0] . "', sans-serif",
-                    "@import url('https://fonts.googleapis.com/css2?family=" . $all_gfonts[$key][1] . "&display=swap');"
+                    "'" . $all_gfonts[ $key ][0] . "', sans-serif",
+                    "@import url('https://fonts.googleapis.com/css2?family=" . $all_gfonts[ $key ][1] . "&display=swap');",
                 );
             }
             return array('inherit', '');
@@ -469,11 +469,11 @@ class YATOON_Frontend {
         // the browser has to fetch and parse the stylesheet containing it
         // before it can even start the next font fetch. A single <link> lets
         // the browser discover and fetch fonts in parallel, much earlier.
-        $font_keys_needed = array_unique(array_filter([
+        $font_keys_needed = array_unique(array_filter(array(
             $font, $heading_font,
             $add_btn_font_key, $back_btn_font_key, $cont_btn_font_key,
             $more_btn_font_key, $more2_btn_font_key, $more3_btn_font_key, $conf_btn_font_key,
-        ]));
+        )));
         $font_families_needed = array();
         if ( $load_google_fonts ) {
             foreach ( $font_keys_needed as $fk ) {
@@ -487,7 +487,8 @@ class YATOON_Frontend {
             // Google Fonts CSS2 API accepts repeated family= params in one
             // request, e.g. ?family=Inter:wght@400;700&family=Bebas+Neue
             $gfonts_url = 'https://fonts.googleapis.com/css2?' . implode( '&', array_map(
-                function ( $fam ) { return 'family=' . str_replace( '%2B', '+', rawurlencode( $fam ) ); },
+                function ( $fam ) {
+ return 'family=' . str_replace( '%2B', '+', rawurlencode( $fam ) ); },
                 $font_families_needed
             ) ) . '&display=swap';
             wp_enqueue_style( 'yatoon-google-fonts', $gfonts_url, array(), null );
@@ -730,7 +731,6 @@ class YATOON_Frontend {
         wp_add_inline_style('sbs-frontend-css', $custom_css);
         wp_add_inline_style( $final_style_handle, $btn_overrides_css );
 
-
         // Button labels for JS rendering
         $btn_labels = array(
             'add'            => sanitize_text_field($add_btn_label)  ?: 'Add',
@@ -757,6 +757,7 @@ class YATOON_Frontend {
             'turnstileEnabled'  => get_option('yatoon_turnstile_enabled', '0') === '1' && !empty(get_option('yatoon_turnstile_site_key')),
             'turnstileSiteKey'  => get_option('yatoon_turnstile_site_key', ''),
             'siteTimezone'      => $booking_timezone->getName(),
+            'enhancementCssUrl' => esc_url_raw( SBS_PLUGIN_URL . 'assets/css/yatoon-booking-enhancements.min' . ( is_rtl() ? '-rtl' : '' ) . '.css' ),
             // 4.4.3: tax so the summary can show what the customer will
             // actually be charged. Without this the panel showed the net price
             // while the server stored the gross one -- on a tax-exclusive shop
@@ -860,7 +861,7 @@ class YATOON_Frontend {
                 'show_less'        => __('Show less', 'yatoon-booking-system'),
                 'rating'           => __('Rating', 'yatoon-booking-system'),
                 'checking_availability' => __('Checking availability...', 'yatoon-booking-system'),
-            )
+            ),
         ));
 
         // Load Stripe.js only when deposit is enabled (Pro)
@@ -881,11 +882,11 @@ class YATOON_Frontend {
             wp_enqueue_script('yatoon-square-web-payments', $square_sdk, array(), null, true);
         }
     }
-    
+
     /**
      * Booking shortcode
      */
-    public function booking_shortcode($atts) {
+    public function booking_shortcode( $atts ) {
         yatoon_record_onboarding_milestone( 'booking_page_opened' );
         $atts = shortcode_atts(array(
             'location'    => '', // Documented public attribute; kept alongside legacy location_id.
@@ -907,13 +908,13 @@ class YATOON_Frontend {
         }
         $this->render_frontend_assets();
         $this->localize_booking_context( $yatoon_location );
-        
+
         ob_start();
         $this->render_booking_form($atts, $yatoon_location);
         return ob_get_clean();
     }
 
-    public function catalog_shortcode($atts) {
+    public function catalog_shortcode( $atts ) {
         $atts = shortcode_atts(array(
             'category' => '',
             'limit'    => 50,
@@ -924,7 +925,7 @@ class YATOON_Frontend {
         return ob_get_clean();
     }
 
-    public function gallery_shortcode($atts) {
+    public function gallery_shortcode( $atts ) {
         $atts = shortcode_atts(array(
             'service_id' => 0,
             'category'   => '',
@@ -947,7 +948,7 @@ class YATOON_Frontend {
         include SBS_PLUGIN_DIR . 'public/views/gallery.php';
         return ob_get_clean();
     }
-    
+
     /**
      * Render booking form
      */
@@ -967,7 +968,7 @@ class YATOON_Frontend {
         );
     }
 
-    private function render_booking_form($atts, $resolved_location = null) {
+    private function render_booking_form( $atts, $resolved_location = null ) {
         global $wpdb;
 
         // -- Resolve location --------------------------------------------------
@@ -982,7 +983,7 @@ class YATOON_Frontend {
             WHERE is_active = 1
             ORDER BY sort_order ASC, name ASC
         ");
-        
+
         // Use Square-style form
         include SBS_PLUGIN_DIR . 'public/views/booking-form-square.php';
     }

@@ -296,7 +296,7 @@ class YATOON_Editor_Integrations {
                     'keywords'        => array( 'yatoon', 'booking', 'salon', 'appointment' ),
                     'attributes'      => $attributes,
                     'supports'        => array( 'html' => false, 'align' => array( 'wide', 'full' ) ),
-                    'render_callback' => function( $block_atts ) use ( $surface ) {
+                    'render_callback' => function ( $block_atts ) use ( $surface ) {
                         $shortcode = self::build_shortcode( $surface['shortcode'], $surface['atts'], $block_atts );
                         return do_shortcode( $shortcode );
                     },
@@ -538,34 +538,44 @@ function yatoon_define_elementor_widget_classes() {
 
     // phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound -- tiny named subclasses, one per surface; all real logic lives in the base class above.
     class YATOON_Elementor_Widget_booking extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'booking' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'booking' ); }
     }
     class YATOON_Elementor_Widget_service_menu extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'service-menu' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'service-menu' ); }
     }
     class YATOON_Elementor_Widget_gallery extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'gallery' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'gallery' ); }
     }
     class YATOON_Elementor_Widget_catalog extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'catalog' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'catalog' ); }
     }
     class YATOON_Elementor_Widget_reviews extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'reviews' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'reviews' ); }
     }
     class YATOON_Elementor_Widget_staff_portal extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'staff-portal' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'staff-portal' ); }
     }
     class YATOON_Elementor_Widget_customer_portal extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'customer-portal' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'customer-portal' ); }
     }
     class YATOON_Elementor_Widget_growth_storefront extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'growth-storefront' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'growth-storefront' ); }
     }
     class YATOON_Elementor_Widget_manage_booking extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'manage-booking' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'manage-booking' ); }
     }
     class YATOON_Elementor_Widget_booking_popup extends YATOON_Elementor_Widget_Base {
-        protected function surface() { return YATOON_Editor_Integrations::surfaces_by_slug( 'booking-popup' ); }
+        protected function surface() {
+ return YATOON_Editor_Integrations::surfaces_by_slug( 'booking-popup' ); }
     }
     // phpcs:enable
 }

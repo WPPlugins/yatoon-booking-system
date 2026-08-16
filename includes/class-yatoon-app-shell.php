@@ -151,6 +151,16 @@ class YATOON_App_Shell {
 			array( 'slug' => 'yatoon-form-fields', 'label' => 'Form Fields', 'icon' => 'dashicons-feedback' ),
 			array( 'slug' => 'yatoon-setup-wizard', 'label' => 'Setup Wizard', 'icon' => 'dashicons-controls-play' ),
 		);
+		$module_enabled = static function ( $module ) {
+			return ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( $module );
+		};
+		if ( ! $module_enabled( 'resources' ) ) { $catalog_items = array_values( array_filter( $catalog_items, static function ( $item ) { return 'yatoon-resources' !== $item['slug']; } ) ); }
+		if ( ! $module_enabled( 'insights' ) ) { $growth_items = array_values( array_filter( $growth_items, static function ( $item ) { return 'yatoon-reports' !== $item['slug']; } ) ); $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-performance' !== $item['slug']; } ) ); }
+		if ( ! $module_enabled( 'ai' ) ) { $growth_items = array_values( array_filter( $growth_items, static function ( $item ) { return 'yatoon-ai-assistant' !== $item['slug']; } ) ); }
+		if ( ! $module_enabled( 'data_tools' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-import' !== $item['slug']; } ) ); }
+		if ( ! $module_enabled( 'commerce' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-orders' !== $item['slug']; } ) ); }
+		if ( ! $module_enabled( 'operations' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-operations' !== $item['slug']; } ) ); }
+		if ( ! $module_enabled( 'notifications' ) ) { $settings_items = array_values( array_filter( $settings_items, static function ( $item ) { return 'sbs-notifications' !== $item['slug']; } ) ); }
 		if ( $is_pro ) {
 			$people_items[] = array( 'slug' => 'yatoon-loyalty', 'label' => 'Loyalty', 'icon' => 'dashicons-awards' );
 			$catalog_items[] = array( 'slug' => 'yatoon-packages', 'label' => 'Packages', 'icon' => 'dashicons-archive' );
@@ -356,8 +366,16 @@ class YATOON_App_Shell {
 			array( 'Broadcasts', 'yatoon-broadcasts', 'dashicons-megaphone', 'campaign bulk email sms marketing 群发 营销 活动', true ),
 		);
 		$index = array();
+		$module_pages = array(
+			'yatoon-reports'=>'insights', 'yatoon-performance'=>'insights', 'yatoon-insights'=>'insights', 'yatoon-salon-operations'=>'insights',
+			'yatoon-ai-assistant'=>'ai', 'yatoon-import'=>'data_tools', 'yatoon-orders'=>'commerce', 'yatoon-operations'=>'operations',
+			'yatoon-resources'=>'resources', 'yatoon-staff-locations'=>'staff_locations', 'yatoon-group-sessions'=>'group_appointments', 'sbs-notifications'=>'notifications',
+		);
 		foreach ( $pages as $page ) {
-			if ( ! empty( $page[4] ) && ! $is_pro ) continue;
+			if ( ! empty( $page[4] ) && ! $is_pro ) { continue;
+            }
+			if ( isset( $module_pages[ $page[1] ] ) && class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( $module_pages[ $page[1] ] ) ) { continue;
+			}
 			$index[] = array(
 				'label' => $page[0], 'url' => admin_url( 'admin.php?page=' . $page[1] ),
 				'icon' => $page[2], 'keywords' => strtolower( $page[0] . ' ' . $page[1] . ' ' . $page[3] ),
@@ -384,10 +402,13 @@ class YATOON_App_Shell {
 			array( 'Staff Settings', 'staff_crud', '', 'staff employee profile schedule 员工设置 员工资料' ),
 		);
 		foreach ( $settings as $setting ) {
-			if ( ! empty( $setting[4] ) && ! $is_pro ) continue;
+			if ( ! empty( $setting[4] ) && ! $is_pro ) { continue;
+            }
 			$url = admin_url( 'admin.php?page=yatoon-booking-system&tab=' . $setting[1] );
-			if ( '' !== $setting[2] ) $url .= '&section=' . $setting[2];
-			if ( ! empty( $setting[5] ) ) $url .= '#' . $setting[5];
+			if ( '' !== $setting[2] ) { $url .= '&section=' . $setting[2];
+            }
+			if ( ! empty( $setting[5] ) ) { $url .= '#' . $setting[5];
+            }
 			$index[] = array( 'label' => $setting[0], 'url' => $url, 'icon' => 'dashicons-admin-settings', 'keywords' => strtolower( $setting[0] . ' ' . $setting[3] ) );
 		}
 		return $index;
@@ -420,10 +441,13 @@ class YATOON_App_Shell {
 		foreach ( (array) $submenu as $entries ) {
 			foreach ( (array) $entries as $entry ) {
 				$slug = isset( $entry[2] ) ? (string) $entry[2] : '';
-				if ( strpos( $slug, 'yatoon-' ) !== 0 && strpos( $slug, 'sbs-' ) !== 0 && 'yatoon-booking-system' !== $slug ) continue;
-				if ( ! $runtime_is_pro && in_array( $slug, $pro_only_slugs, true ) ) continue;
+				if ( strpos( $slug, 'yatoon-' ) !== 0 && strpos( $slug, 'sbs-' ) !== 0 && 'yatoon-booking-system' !== $slug ) { continue;
+                }
+				if ( ! $runtime_is_pro && in_array( $slug, $pro_only_slugs, true ) ) { continue;
+                }
 				$capability = isset( $entry[1] ) ? (string) $entry[1] : 'manage_options';
-				if ( function_exists( 'current_user_can' ) && ! current_user_can( $capability ) ) continue;
+				if ( function_exists( 'current_user_can' ) && ! current_user_can( $capability ) ) { continue;
+                }
 				$label = trim( wp_strip_all_tags( (string) ( $entry[0] ?? $slug ) ) );
 				$index[] = array( 'label' => $label, 'url' => admin_url( 'admin.php?page=' . $slug ), 'icon' => 'dashicons-admin-generic', 'keywords' => strtolower( $label . ' ' . $slug ) );
 			}
@@ -478,7 +502,7 @@ class YATOON_App_Shell {
 		);
 
 		if ( ! ( function_exists( 'ybs_is_pro' ) && ybs_is_pro() && is_dir( YATOON_PLUGIN_DIR . 'includes/pro' ) ) ) {
-			$feature_index = array_values( array_filter( $feature_index, static function( $feature ) {
+			$feature_index = array_values( array_filter( $feature_index, static function ( $feature ) {
 				return 'Payment gateways' !== $feature['label'] && 'Any Staff assignment' !== $feature['label'];
 			} ) );
 		}

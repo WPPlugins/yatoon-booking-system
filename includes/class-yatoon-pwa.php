@@ -10,7 +10,8 @@
  *  - SW proxy endpoint (serves sw-admin.js from /wp-admin/ scope)
  *  - Push notification subscription endpoint (future use)
  */
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class YATOON_PWA {
 
@@ -40,7 +41,8 @@ class YATOON_PWA {
      * Inject PWA <meta> + <link> tags into booking pages only.
      */
     public function booking_pwa_meta() {
-        if ( ! $this->is_booking_page() ) return;
+        if ( ! $this->is_booking_page() ) { return;
+        }
 
         $name        = esc_attr( get_bloginfo( 'name' ) . ' - Book Now' );
         $color       = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
@@ -62,7 +64,8 @@ class YATOON_PWA {
      * Register and boot the customer-side Service Worker.
      */
     public function booking_register_sw() {
-        if ( ! $this->is_booking_page() ) return;
+        if ( ! $this->is_booking_page() ) { return;
+        }
 
         $sw_url = esc_url( home_url( '/yatoon-booking-sw.js' ) );
         $scope  = esc_url( $this->get_booking_scope() );
@@ -89,7 +92,8 @@ class YATOON_PWA {
      * Inject PWA <meta> + <link> tags into Yatoon admin pages only.
      */
     public function admin_pwa_meta() {
-        if ( ! $this->is_yatoon_admin_page() ) return;
+        if ( ! $this->is_yatoon_admin_page() ) { return;
+        }
 
         $name     = esc_attr( get_bloginfo( 'name' ) . ' - Yatoon Admin' );
         $color    = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
@@ -112,7 +116,8 @@ class YATOON_PWA {
      * The SW file must be served from /wp-admin/ to get that scope.
      */
     public function admin_register_sw() {
-        if ( ! $this->is_yatoon_admin_page() ) return;
+        if ( ! $this->is_yatoon_admin_page() ) { return;
+        }
 
         // SW is proxied at /wp-admin/?yatoon_admin_sw=1
         $sw_url    = esc_url( admin_url( '?yatoon_admin_sw=1' ) );
@@ -147,7 +152,8 @@ class YATOON_PWA {
      */
     public function serve_admin_sw_proxy() {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        if ( ! isset( $_GET['yatoon_admin_sw'] ) ) return;
+        if ( ! isset( $_GET['yatoon_admin_sw'] ) ) { return;
+        }
         if ( ! current_user_can( 'manage_options' ) ) {
             wp_die( 'Forbidden', 403 );
         }
@@ -180,7 +186,8 @@ class YATOON_PWA {
 
     public function serve_pwa_files() {
         $file = get_query_var( 'yatoon_pwa_file' );
-        if ( ! $file ) return;
+        if ( ! $file ) { return;
+        }
 
         $site_name    = html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES, 'UTF-8' );
         $primary      = get_option( 'yatoon_primary_color', '#ec4899' );
@@ -263,7 +270,8 @@ class YATOON_PWA {
         register_rest_route( 'yatoon/v1', '/pwa/subscribe', array(
             'methods'             => 'POST',
             'callback'            => array( $this, 'rest_save_push_subscription' ),
-            'permission_callback' => function() { return current_user_can( 'manage_options' ); },
+            'permission_callback' => function () {
+			return current_user_can( 'manage_options' ); },
             'args'                => array(
                 'endpoint' => array( 'required' => true, 'sanitize_callback' => 'esc_url_raw' ),
                 'keys'     => array( 'required' => true ),
@@ -273,7 +281,8 @@ class YATOON_PWA {
         register_rest_route( 'yatoon/v1', '/pwa/unsubscribe', array(
             'methods'             => 'POST',
             'callback'            => array( $this, 'rest_remove_push_subscription' ),
-            'permission_callback' => function() { return current_user_can( 'manage_options' ); },
+            'permission_callback' => function () {
+			return current_user_can( 'manage_options' ); },
         ) );
     }
 
@@ -300,7 +309,7 @@ class YATOON_PWA {
 
         $subscriptions = get_user_meta( $user_id, 'yatoon_push_subscriptions', true );
         if ( is_array( $subscriptions ) ) {
-            $subscriptions = array_filter( $subscriptions, function( $s ) use ( $endpoint ) {
+            $subscriptions = array_filter( $subscriptions, function ( $s ) use ( $endpoint ) {
                 return $s['endpoint'] !== $endpoint;
             } );
             update_user_meta( $user_id, 'yatoon_push_subscriptions', array_values( $subscriptions ) );
@@ -314,10 +323,12 @@ class YATOON_PWA {
     // ════════════════════════════════════════════════════════════════════════
 
     private function is_booking_page() {
-        if ( ! is_singular() ) return false;
+        if ( ! is_singular() ) { return false;
+        }
 
         $queried_id = get_queried_object_id();
-        if ( ! $queried_id ) return false;
+        if ( ! $queried_id ) { return false;
+        }
 
         // Preferred: match against the page ID saved in settings. This works
         // regardless of how the page was built (Brizy, Elementor, classic
@@ -333,7 +344,8 @@ class YATOON_PWA {
         // Fallback: literal shortcode text or a Gutenberg block in post_content
         // (classic editor pages, or block-editor pages not yet linked in settings).
         global $post;
-        if ( ! $post ) return false;
+        if ( ! $post ) { return false;
+        }
         if ( has_shortcode( $post->post_content, 'yatoon_booking' )
             || has_shortcode( $post->post_content, 'yatoon_customer_portal' )
             || has_shortcode( $post->post_content, 'yatoon_manage_booking' ) ) {
@@ -374,7 +386,8 @@ class YATOON_PWA {
     }
 
     private function is_yatoon_admin_page() {
-        if ( ! is_admin() ) return false;
+        if ( ! is_admin() ) { return false;
+        }
         return class_exists( 'YATOON_App_Shell' ) && YATOON_App_Shell::is_booking_admin_page();
     }
 
@@ -389,7 +402,8 @@ class YATOON_PWA {
         $admins = get_users( array( 'role__in' => array( 'administrator' ) ) );
         foreach ( $admins as $admin ) {
             $subscriptions = get_user_meta( $admin->ID, 'yatoon_push_subscriptions', true );
-            if ( ! is_array( $subscriptions ) || empty( $subscriptions ) ) continue;
+            if ( ! is_array( $subscriptions ) || empty( $subscriptions ) ) { continue;
+            }
             foreach ( $subscriptions as $sub ) {
                 // Push sending requires a server-side VAPID library (web-push-php).
                 // Subscriptions are stored here; actual sending is done via the

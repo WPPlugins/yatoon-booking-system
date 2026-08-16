@@ -7,9 +7,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 class YATOON_Cron {
-    
+
     private $square_api;
-    
+
     public function __construct() {
         $this->square_api = new YATOON_Square_API();
 
@@ -92,7 +92,7 @@ class YATOON_Cron {
      * Check active waitlist requests and notify when a matching opening appears.
      * This is intentionally notification-only; it never creates or holds bookings.
      */
-    public function check_waitlist_availability($limit = 25) {
+    public function check_waitlist_availability( $limit = 25 ) {
         if (get_option('yatoon_waitlist_auto_notify', '1') !== '1') {
             return array('checked' => 0, 'notified' => 0, 'skipped' => 'disabled');
         }
@@ -113,7 +113,7 @@ class YATOON_Cron {
         $checked = 0;
         $notified = 0;
         foreach ((array) $items as $item) {
-            $checked++;
+            ++$checked;
             $match = $this->find_waitlist_opening($item);
             if (!$match) {
                 continue;
@@ -133,14 +133,14 @@ class YATOON_Cron {
                     array('%d', '%s', '%s', '%s', '%s'),
                     array('%d')
                 );
-                $notified++;
+                ++$notified;
             }
         }
 
         return array('checked' => $checked, 'notified' => $notified);
     }
 
-    private function find_waitlist_opening($item) {
+    private function find_waitlist_opening( $item ) {
         $dates = $this->get_waitlist_candidate_dates($item->preferred_date, !empty($item->flexible_dates));
         foreach ($dates as $date) {
             $slots = YATOON_Business_Hours::generate_slots($date, intval($item->service_id), intval($item->staff_id));
@@ -157,7 +157,7 @@ class YATOON_Cron {
         return false;
     }
 
-    private function get_waitlist_candidate_dates($preferred_date, $flexible) {
+    private function get_waitlist_candidate_dates( $preferred_date, $flexible ) {
         $dates = array();
         $base_ts = strtotime($preferred_date . ' 12:00:00');
         if (!$base_ts) {
@@ -167,7 +167,7 @@ class YATOON_Cron {
         $offsets = $flexible ? array(0, 1, -1, 2, -2, 3, -3) : array(0);
         $today = current_time('Y-m-d');
         foreach ($offsets as $offset) {
-            $date = gmdate('Y-m-d', strtotime(($offset >= 0 ? '+' : '') . $offset . ' days', $base_ts));
+            $date = gmdate('Y-m-d', strtotime(( $offset >= 0 ? '+' : '' ) . $offset . ' days', $base_ts));
             if ($date >= $today && !in_array($date, $dates, true)) {
                 $dates[] = $date;
             }
@@ -176,7 +176,7 @@ class YATOON_Cron {
         return $dates;
     }
 
-    private function waitlist_time_matches($time, $preferred_time, $flexible) {
+    private function waitlist_time_matches( $time, $preferred_time, $flexible ) {
         if ($flexible || empty($preferred_time) || $preferred_time === 'any') {
             return true;
         }
@@ -187,18 +187,18 @@ class YATOON_Cron {
             'afternoon'      => array(12 * 60, 16 * 60),
             'late_afternoon' => array(16 * 60, 19 * 60),
         );
-        if (!isset($windows[$preferred_time])) {
+        if (!isset($windows[ $preferred_time ])) {
             return true;
         }
-        return $minutes >= $windows[$preferred_time][0] && $minutes < $windows[$preferred_time][1];
+        return $minutes >= $windows[ $preferred_time ][0] && $minutes < $windows[ $preferred_time ][1];
     }
 
-    private function time_to_minutes($time) {
+    private function time_to_minutes( $time ) {
         $parts = explode(':', $time);
-        return (intval($parts[0] ?? 0) * 60) + intval($parts[1] ?? 0);
+        return ( intval($parts[0] ?? 0) * 60 ) + intval($parts[1] ?? 0);
     }
 
-    private function send_waitlist_opening_notice($item, $match) {
+    private function send_waitlist_opening_notice( $item, $match ) {
         $business_name = get_option('yatoon_business_name', get_bloginfo('name'));
         $business_email = get_option('yatoon_business_email', get_option('admin_email'));
         $booking_url = get_option('yatoon_book_new_url', '');
@@ -237,7 +237,7 @@ class YATOON_Cron {
 
         return (bool) $sent_customer;
     }
-    
+
     /**
      * Sync Square data to WordPress
      */
@@ -251,16 +251,16 @@ class YATOON_Cron {
         $log_entry = array(
             'timestamp' => current_time('mysql'),
             'status' => 'started',
-            'details' => array()
+            'details' => array(),
         );
-        
+
         try {
             // Sync locations
             yatoon_safe_log('SBS Sync: starting sync_locations');
             $locations_result = $this->sync_locations();
             $log_entry['details']['locations'] = $locations_result;
             yatoon_safe_log('SBS Sync: sync_locations done');
-            
+
             // Sync services
             yatoon_safe_log('SBS Sync: starting sync_services');
             $services_result = $this->sync_services();
@@ -277,26 +277,26 @@ class YATOON_Cron {
                 }
                 yatoon_safe_log('SBS Sync: validate_and_fix done');
             } catch (\Throwable $e) {
-                yatoon_safe_log("SBS Sync: variation ID validation failed: " . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+                yatoon_safe_log('SBS Sync: variation ID validation failed: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
             }
-            
+
             // Sync staff
             yatoon_safe_log('SBS Sync: starting sync_staff');
             $staff_result = $this->sync_staff();
             $log_entry['details']['staff'] = $staff_result;
             yatoon_safe_log('SBS Sync: sync_staff done');
-            
+
             // Sync recent bookings
             yatoon_safe_log('SBS Sync: starting sync_recent_bookings');
             $bookings_result = $this->sync_recent_bookings();
             $log_entry['details']['bookings'] = $bookings_result;
             yatoon_safe_log('SBS Sync: sync_recent_bookings done');
-            
+
             $log_entry['status'] = 'completed';
             $this->save_log($log_entry);
-            
+
             return $log_entry;
-            
+
         } catch (\Throwable $e) {
             $log_entry['status'] = 'failed';
             $log_entry['error'] = $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine();
@@ -305,22 +305,22 @@ class YATOON_Cron {
             return false;
         }
     }
-    
+
     /**
      * Sync locations
      */
     private function sync_locations() {
         global $wpdb;
         $table_name = $wpdb->prefix . 'yatoon_locations';
-        
+
         $response = $this->square_api->get_locations();
-        
+
         if (is_wp_error($response)) {
             throw new Exception('Failed to fetch locations: ' . esc_html( $response->get_error_message() ));
         }
-        
+
         $count = 0;
-        
+
         if (isset($response['locations']) && is_array($response['locations'])) {
             foreach ($response['locations'] as $location) {
                 $data = array(
@@ -331,25 +331,25 @@ class YATOON_Cron {
                     'timezone' => isset($location['timezone']) ? $location['timezone'] : '',
                     'is_active' => isset($location['status']) && $location['status'] === 'ACTIVE' ? 1 : 0,
                 );
-                
+
                 $existing = $wpdb->get_var($wpdb->prepare(
                     "SELECT id FROM $table_name WHERE square_id = %s",
                     $location['id']
                 ));
-                
+
                 if ($existing) {
                     $wpdb->update($table_name, $data, array('id' => $existing));
                 } else {
                     $wpdb->insert($table_name, $data);
                 }
-                
-                $count++;
+
+                ++$count;
             }
         }
-        
+
         return array('synced' => $count);
     }
-    
+
     /**
      * Sync services
      */
@@ -377,10 +377,10 @@ class YATOON_Cron {
         if (isset($response['objects'])) {
             foreach ($response['objects'] as $obj) {
                 if ($obj['type'] === 'CATEGORY' && isset($obj['category_data']['name'])) {
-                    $category_map[$obj['id']] = $obj['category_data']['name'];
+                    $category_map[ $obj['id'] ] = $obj['category_data']['name'];
                 }
                 if ($obj['type'] === 'IMAGE' && isset($obj['image_data']['url'])) {
-                    $image_map[$obj['id']] = $obj['image_data']['url'];
+                    $image_map[ $obj['id'] ] = $obj['image_data']['url'];
                 }
             }
         }
@@ -393,12 +393,14 @@ class YATOON_Cron {
 
         if (isset($response['objects']) && is_array($response['objects'])) {
             foreach ($response['objects'] as $object) {
-                if ($object['type'] !== 'ITEM') continue;
+                if ($object['type'] !== 'ITEM') { continue;
+                }
 
                 $item_data   = $object['item_data'];
                 $is_bookable = isset($item_data['product_type']) &&
                                $item_data['product_type'] === 'APPOINTMENTS_SERVICE';
-                if (!$is_bookable) continue;
+                if (!$is_bookable) { continue;
+                }
 
                 // Parse category name
                 $category_name = '';
@@ -406,8 +408,8 @@ class YATOON_Cron {
                 if (isset($item_data['categories']) && is_array($item_data['categories'])) {
                     foreach ($item_data['categories'] as $cat) {
                         $cid = isset($cat['id']) ? $cat['id'] : '';
-                        if ($cid && isset($category_map[$cid])) {
-                            $category_name = $category_map[$cid];
+                        if ($cid && isset($category_map[ $cid ])) {
+                            $category_name = $category_map[ $cid ];
                             break;
                         }
                     }
@@ -415,18 +417,20 @@ class YATOON_Cron {
                 // Older Square API: category_id is a string
                 if (empty($category_name) && isset($item_data['category_id'])) {
                     $cid = $item_data['category_id'];
-                    $category_name = isset($category_map[$cid]) ? $category_map[$cid] : $cid;
+                    $category_name = isset($category_map[ $cid ]) ? $category_map[ $cid ] : $cid;
                 }
 
                 // Parse image URL
                 $image_url = '';
                 if (isset($item_data['image_ids']) && !empty($item_data['image_ids'])) {
                     $fid = $item_data['image_ids'][0];
-                    if (isset($image_map[$fid])) $image_url = $image_map[$fid];
+                    if (isset($image_map[ $fid ])) { $image_url = $image_map[ $fid ];
+                    }
                 }
                 if (empty($image_url) && isset($item_data['image_id'])) {
                     $fid = $item_data['image_id'];
-                    if (isset($image_map[$fid])) $image_url = $image_map[$fid];
+                    if (isset($image_map[ $fid ])) { $image_url = $image_map[ $fid ];
+                    }
                 }
 
                 // Default values
@@ -434,8 +438,10 @@ class YATOON_Cron {
                 $price    = 0;
                 if (isset($item_data['variations']) && !empty($item_data['variations'])) {
                     $vd = $item_data['variations'][0]['item_variation_data'];
-                    if (isset($vd['service_duration']))       $duration = intval($vd['service_duration'] / 60000);
-                    if (isset($vd['price_money']['amount']))  $price    = $vd['price_money']['amount'] / 100;
+                    if (isset($vd['service_duration'])) {       $duration = intval($vd['service_duration'] / 60000);
+                    }
+                    if (isset($vd['price_money']['amount'])) {  $price    = $vd['price_money']['amount'] / 100;
+                    }
                 }
 
                 $service_data = array(
@@ -459,7 +465,7 @@ class YATOON_Cron {
                     $wpdb->insert($table_services, $service_data);
                     $service_id = $wpdb->insert_id;
                 }
-                $services_count++;
+                ++$services_count;
 
                 // Sync variations (options)
                 if (isset($item_data['variations']) && is_array($item_data['variations'])) {
@@ -499,7 +505,7 @@ class YATOON_Cron {
                             "SELECT id, group_name FROM $table_options WHERE square_id = %s AND service_id = %d", $variation['id'], $service_id
                         ));
                         $is_addon_opt = $existing_opt_row && isset($existing_opt_row->group_name) && $existing_opt_row->group_name === 'Add-on';
-                        $sq_variation_price = isset($vd['price_money']['amount']) ? ($vd['price_money']['amount'] / 100) : 0;
+                        $sq_variation_price = isset($vd['price_money']['amount']) ? ( $vd['price_money']['amount'] / 100 ) : 0;
 
                         $option_data = array(
                             'service_id'       => $service_id,
@@ -508,14 +514,14 @@ class YATOON_Cron {
                             'duration_minutes' => $var_duration,
                             'price_modifier'   => $is_addon_opt
                                                   ? $sq_variation_price
-                                                  : ($sq_variation_price - $service_data['price']),
+                                                  : ( $sq_variation_price - $service_data['price'] ),
                         );
                         if ($existing_opt_row) {
                             $wpdb->update($table_options, $option_data, array('id' => $existing_opt_row->id));
                         } else {
                             $wpdb->insert($table_options, $option_data);
                         }
-                        $options_count++;
+                        ++$options_count;
                     }
                 }
             }
@@ -523,7 +529,7 @@ class YATOON_Cron {
 
         return array('services' => $services_count, 'options' => $options_count);
     }
-    
+
     /**
      * Sync staff
      */
@@ -531,18 +537,18 @@ class YATOON_Cron {
         global $wpdb;
         $table_name = $wpdb->prefix . 'yatoon_staff';
         $table_staff_services = $wpdb->prefix . 'yatoon_staff_services';
-        
+
         // ① Get booking profiles (which staff allow online booking + which services)
         $profiles_resp = $this->square_api->get_team_member_booking_profiles();
         $bookable_ids  = array(); // square_id => true
         $staff_service_map = array(); // square_staff_id => [square_service_ids]
-        
+
         if ( !is_wp_error($profiles_resp) && isset($profiles_resp['team_member_booking_profiles']) ) {
             foreach ($profiles_resp['team_member_booking_profiles'] as $profile) {
                 $tid = isset($profile['team_member_id']) ? $profile['team_member_id'] : '?';
                 $bookable = !empty($profile['is_bookable']);
                 $has_services = isset($profile['service_variation_ids']) && is_array($profile['service_variation_ids']) && count($profile['service_variation_ids']) > 0;
-                yatoon_safe_log("SBS profile: $tid bookable=" . ($bookable?'true':'false') . " service_variation_ids=" . ($has_services ? implode(',', $profile['service_variation_ids']) : 'none'));
+                yatoon_safe_log("SBS profile: $tid bookable=" . ( $bookable?'true':'false' ) . ' service_variation_ids=' . ( $has_services ? implode(',', $profile['service_variation_ids']) : 'none' ));
 
                 if ( $bookable && !empty($tid) ) {
                     $bookable_ids[ $tid ] = true;
@@ -554,42 +560,42 @@ class YATOON_Cron {
         } elseif ( is_wp_error($profiles_resp) ) {
             yatoon_safe_log('SBS: get_team_member_booking_profiles WP_Error: ' . $profiles_resp->get_error_message());
         } else {
-            yatoon_safe_log('SBS: get_team_member_booking_profiles response keys: ' . implode(', ', array_keys((array)$profiles_resp)));
+            yatoon_safe_log('SBS: get_team_member_booking_profiles response keys: ' . implode(', ', array_keys((array) $profiles_resp)));
         }
         yatoon_safe_log('Bookable team member IDs from Square: ' . implode(', ', array_keys($bookable_ids)));
-        
+
         // ② Get all ACTIVE staff members
         $response = $this->square_api->get_team_members();
-        
+
         if (is_wp_error($response)) {
             throw new Exception('Failed to fetch team members: ' . esc_html( $response->get_error_message() ));
         }
-        
+
         $count = 0;
-        
+
         if (isset($response['team_members']) && is_array($response['team_members'])) {
             foreach ($response['team_members'] as $member) {
                 $square_id  = $member['id'];
                 // Determine online booking permission from Square booking profile
-                $is_bookable_from_square = isset($bookable_ids[$square_id]) ? 1 : 0;
-                
+                $is_bookable_from_square = isset($bookable_ids[ $square_id ]) ? 1 : 0;
+
                 // Check if record exists locally (preserve admin-set is_bookable if so)
                 $existing = $wpdb->get_row($wpdb->prepare(
                     "SELECT id, is_bookable FROM $table_name WHERE square_id = %s", $square_id
                 ));
-                
+
                 $data = array(
                     'square_id'   => $square_id,
                     'name'        => isset($member['given_name']) && isset($member['family_name'])
                                      ? trim($member['given_name'] . ' ' . $member['family_name'])
-                                     : (isset($member['given_name']) ? $member['given_name'] : 'Unknown'),
+                                     : ( isset($member['given_name']) ? $member['given_name'] : 'Unknown' ),
                     'email'       => isset($member['email_address']) ? $member['email_address'] : '',
                     'phone'       => isset($member['phone_number'])  ? $member['phone_number']  : '',
                     'is_active'   => isset($member['status']) && $member['status'] === 'ACTIVE' ? 1 : 0,
                     // New record: use Square setting; existing: keep unchanged (admin setting takes priority)
-                    'is_bookable' => $existing ? (int)$existing->is_bookable : $is_bookable_from_square,
+                    'is_bookable' => $existing ? (int) $existing->is_bookable : $is_bookable_from_square,
                 );
-                
+
                 if ($existing) {
                     $wpdb->update($table_name, $data, array('id' => $existing->id));
                     $local_staff_id = $existing->id;
@@ -597,7 +603,7 @@ class YATOON_Cron {
                     $wpdb->insert($table_name, $data);
                     $local_staff_id = $wpdb->insert_id;
                 }
-                
+
                 // ③ Sync staff-service associations from Square booking profile
                 //
                 // KEY FIX: Square's booking profile returns service_variation_ids (VARIATION level IDs),
@@ -609,11 +615,11 @@ class YATOON_Cron {
                 // IMPORTANT: We only auto-sync if Square provides data for this staff member.
                 // If Square returns no service_variation_ids for this member, we PRESERVE whatever
                 // the admin has manually configured in the local yatoon_staff_services table.
-                if ($local_staff_id && isset($staff_service_map[$square_id]) && !empty($staff_service_map[$square_id])) {
+                if ($local_staff_id && isset($staff_service_map[ $square_id ]) && !empty($staff_service_map[ $square_id ])) {
                     $table_options  = $wpdb->prefix . 'yatoon_service_options';
                     $new_service_ids = array();
 
-                    foreach ($staff_service_map[$square_id] as $square_variation_id) {
+                    foreach ($staff_service_map[ $square_id ] as $square_variation_id) {
                         // Look up via yatoon_service_options (variation ID -> service_id)
                         $opt_row = $wpdb->get_row($wpdb->prepare(
                             "SELECT service_id FROM $table_options WHERE square_id = %s LIMIT 1",
@@ -646,23 +652,23 @@ class YATOON_Cron {
                                 'service_id' => $svc_id,
                             ), array('%d', '%d'));
                         }
-                        yatoon_safe_log("SBS Sync: staff {$data['name']} (local_id=$local_staff_id) -> " . count($new_service_ids) . " service(s) from Square");
+                        yatoon_safe_log("SBS Sync: staff {$data['name']} (local_id=$local_staff_id) -> " . count($new_service_ids) . ' service(s) from Square');
                     } else {
                         // Square returned variation IDs but none matched local services - do NOT clear existing manual config
-                        yatoon_safe_log("SBS Sync: staff {$data['name']} - Square returned " . count($staff_service_map[$square_id]) . " variation ID(s) but none matched local services. Preserving existing manual staff-service config.");
+                        yatoon_safe_log("SBS Sync: staff {$data['name']} - Square returned " . count($staff_service_map[ $square_id ]) . ' variation ID(s) but none matched local services. Preserving existing manual staff-service config.');
                     }
-                } elseif ($local_staff_id && !isset($staff_service_map[$square_id])) {
+                } elseif ($local_staff_id && !isset($staff_service_map[ $square_id ])) {
                     // Square returned no booking profile data for this staff - preserve manual config
                     yatoon_safe_log("SBS Sync: staff {$data['name']} - no Square booking profile data; preserving existing manual staff-service config.");
                 }
-                
-                $count++;
+
+                ++$count;
             }
         }
-        
+
         return array('synced' => $count, 'bookable_from_square' => count($bookable_ids));
     }
-    
+
     /**
      * Sync recent bookings (called as part of full sync).
      */
@@ -678,7 +684,8 @@ class YATOON_Cron {
         if ( get_option( 'yatoon_booking_sync_enabled', '1' ) !== '1' ) {
             $health = array( 'status' => 'disabled', 'checked_at' => current_time( 'mysql' ) );
             update_option( 'yatoon_square_sync_health', $health, false );
-            if ( class_exists( 'YATOON_Health_History' ) ) YATOON_Health_History::record( 'square_sync', $health );
+            if ( class_exists( 'YATOON_Health_History' ) ) { YATOON_Health_History::record( 'square_sync', $health );
+            }
             return array( 'updated' => 0, 'inserted' => 0, 'cancelled' => 0 );
         }
         $started = microtime( true );
@@ -695,7 +702,8 @@ class YATOON_Cron {
                 'error' => sanitize_text_field( $result->get_error_message() ),
             );
             update_option( 'yatoon_square_sync_health', $health, false );
-            if ( class_exists( 'YATOON_Health_History' ) ) YATOON_Health_History::record( 'square_sync', $health );
+            if ( class_exists( 'YATOON_Health_History' ) ) { YATOON_Health_History::record( 'square_sync', $health );
+            }
             return $result;
         }
         $health = array(
@@ -705,7 +713,8 @@ class YATOON_Cron {
             'cancelled' => absint( $result['cancelled'] ?? 0 ), 'error' => '',
         );
         update_option( 'yatoon_square_sync_health', $health, false );
-        if ( class_exists( 'YATOON_Health_History' ) ) YATOON_Health_History::record( 'square_sync', $health );
+        if ( class_exists( 'YATOON_Health_History' ) ) { YATOON_Health_History::record( 'square_sync', $health );
+        }
         yatoon_safe_log( 'SBS Booking Sync: updated=' . ( $result['updated'] ?? 0 ) . ' inserted=' . ( $result['inserted'] ?? 0 ) );
         return $result;
     }
@@ -744,7 +753,8 @@ class YATOON_Cron {
         // Index Square bookings by ID
         $sq_map = array();
         foreach ( $square_bookings as $sb ) {
-            if ( ! empty( $sb['id'] ) ) $sq_map[ $sb['id'] ] = $sb;
+            if ( ! empty( $sb['id'] ) ) { $sq_map[ $sb['id'] ] = $sb;
+            }
         }
 
         // Load existing local bookings that have a square_booking_id in range
@@ -768,14 +778,16 @@ class YATOON_Cron {
         $reconciled_square_ids = array();
         foreach ( $local_rows as $reconcile_local ) {
             $reconcile_id = (string) $reconcile_local->square_booking_id;
-            if ( isset( $reconciled_square_ids[$reconcile_id] ) || !isset( $sq_map[$reconcile_id] ) ) continue;
-            $reconciled_square_ids[$reconcile_id] = true;
-            $updated += yatoon_reconcile_square_booking_segments( $sq_map[$reconcile_id] );
+            if ( isset( $reconciled_square_ids[ $reconcile_id ] ) || !isset( $sq_map[ $reconcile_id ] ) ) { continue;
+            }
+            $reconciled_square_ids[ $reconcile_id ] = true;
+            $updated += yatoon_reconcile_square_booking_segments( $sq_map[ $reconcile_id ] );
         }
 
         foreach ( $local_rows as $local ) {
             $local_sq_ids[] = $local->square_booking_id;
-            if ( ! isset( $sq_map[ $local->square_booking_id ] ) ) continue;
+            if ( ! isset( $sq_map[ $local->square_booking_id ] ) ) { continue;
+            }
 
             $sb         = $sq_map[ $local->square_booking_id ];
             $sq_status  = $sb['status'] ?? '';
@@ -789,28 +801,32 @@ class YATOON_Cron {
             $sq_customer_id = $sb['customer_id'] ?? '';
             $needs_customer = !$local->customer_name
                 || strcasecmp(trim($local->customer_name), 'Square Customer') === 0
-                || (!$local->customer_email && !$local->customer_phone);
+                || ( !$local->customer_email && !$local->customer_phone );
             if ($sq_customer_id && $needs_customer) {
                 if (!array_key_exists($sq_customer_id, $customer_cache)) {
-                    $customer_cache[$sq_customer_id] = $this->square_api->get_customer($sq_customer_id);
+                    $customer_cache[ $sq_customer_id ] = $this->square_api->get_customer($sq_customer_id);
                 }
-                $sq_customer = $customer_cache[$sq_customer_id];
+                $sq_customer = $customer_cache[ $sq_customer_id ];
                 if ($sq_customer) {
-                    $real_name = trim(($sq_customer['given_name'] ?? '') . ' ' . ($sq_customer['family_name'] ?? ''));
-                    if ($real_name) $update['customer_name'] = $real_name;
-                    if (!empty($sq_customer['email_address'])) $update['customer_email'] = $sq_customer['email_address'];
-                    if (!empty($sq_customer['phone_number'])) $update['customer_phone'] = $sq_customer['phone_number'];
+                    $real_name = trim(( $sq_customer['given_name'] ?? '' ) . ' ' . ( $sq_customer['family_name'] ?? '' ));
+                    if ($real_name) { $update['customer_name'] = $real_name;
+                    }
+                    if (!empty($sq_customer['email_address'])) { $update['customer_email'] = $sq_customer['email_address'];
+                    }
+                    if (!empty($sq_customer['phone_number'])) { $update['customer_phone'] = $sq_customer['phone_number'];
+                    }
                 }
             }
             if ( $new_status && $new_status !== $local->status ) {
                 $update['status'] = $new_status;
-                if ( $new_status === 'cancelled' ) $cancelled++;
+                if ( $new_status === 'cancelled' ) { ++$cancelled;
+                }
             }
 
             if ( ! empty( $update ) ) {
                 $update['updated_at'] = current_time( 'mysql' );
                 $wpdb->update( $table, $update, array( 'id' => $local->id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-                $updated++;
+                ++$updated;
                 if ( ! empty( $update['status'] ) ) {
                     do_action( 'yatoon_booking_status_changed', $local->id, $update['status'] );
                 }
@@ -820,15 +836,19 @@ class YATOON_Cron {
         // Insert NEW Square bookings not in local DB
         $inserted = 0;
         foreach ( $square_bookings as $sb ) {
-            if ( empty( $sb['id'] ) || in_array( $sb['id'], $local_sq_ids, true ) ) continue;
-            if ( empty( $sb['appointment_segments'] ) ) continue;
+            if ( empty( $sb['id'] ) || in_array( $sb['id'], $local_sq_ids, true ) ) { continue;
+            }
+            if ( empty( $sb['appointment_segments'] ) ) { continue;
+            }
 
             $sq_status    = $sb['status'] ?? '';
             $local_status = $status_map[ $sq_status ] ?? 'confirmed';
-            if ( $local_status === 'cancelled' ) continue;
+            if ( $local_status === 'cancelled' ) { continue;
+            }
 
             $start_at_sq = $sb['start_at'] ?? '';
-            if ( ! $start_at_sq ) continue;
+            if ( ! $start_at_sq ) { continue;
+            }
 
             $start_dt = new DateTime( $start_at_sq );
             $start_dt->setTimezone( $tz_obj );
@@ -845,12 +865,15 @@ class YATOON_Cron {
             $current = null;
             foreach ( $sb['appointment_segments'] as $seg_item ) {
                 $seg_var = (string) ( $seg_item['service_variation_id'] ?? '' );
-                if ( ! $seg_var ) continue;
+                if ( ! $seg_var ) { continue;
+                }
                 $seg_opt = $wpdb->get_row( $wpdb->prepare( "SELECT id, service_id, duration_minutes, group_name FROM {$table_opts} WHERE square_id=%s LIMIT 1", $seg_var ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-                if ( ! $seg_opt ) continue;
+                if ( ! $seg_opt ) { continue;
+                }
                 $seg_team = (string) ( $seg_item['team_member_id'] ?? '' );
                 $seg_dur  = intval( $seg_item['duration_minutes'] ?? 0 );
-                if ( $seg_dur <= 0 ) $seg_dur = intval( $seg_opt->duration_minutes );
+                if ( $seg_dur <= 0 ) { $seg_dur = intval( $seg_opt->duration_minutes );
+                }
                 $is_addon = ( (string) $seg_opt->group_name === 'Add-on' );
 
                 $starts_new_group = ( $current === null )
@@ -858,7 +881,8 @@ class YATOON_Cron {
                     || ! $is_addon;
 
                 if ( $starts_new_group ) {
-                    if ( $current !== null ) $groups[] = $current;
+                    if ( $current !== null ) { $groups[] = $current;
+                    }
                     $current = array(
                         'team_member_id' => $seg_team,
                         'service_id'     => intval( $seg_opt->service_id ),
@@ -870,19 +894,21 @@ class YATOON_Cron {
                     $current['option_ids'][] = intval( $seg_opt->id );
                 }
             }
-            if ( $current !== null ) $groups[] = $current;
-            if ( empty( $groups ) ) continue;
+            if ( $current !== null ) { $groups[] = $current;
+            }
+            if ( empty( $groups ) ) { continue;
+            }
 
             $sq_customer = null;
             $sq_customer_id = $sb['customer_id'] ?? '';
             if ($sq_customer_id) {
                 if (!array_key_exists($sq_customer_id, $customer_cache)) {
-                    $customer_cache[$sq_customer_id] = $this->square_api->get_customer($sq_customer_id);
+                    $customer_cache[ $sq_customer_id ] = $this->square_api->get_customer($sq_customer_id);
                 }
-                $sq_customer = $customer_cache[$sq_customer_id];
+                $sq_customer = $customer_cache[ $sq_customer_id ];
             }
             $real_customer_name = $sq_customer
-                ? trim(($sq_customer['given_name'] ?? '') . ' ' . ($sq_customer['family_name'] ?? ''))
+                ? trim(( $sq_customer['given_name'] ?? '' ) . ' ' . ( $sq_customer['family_name'] ?? '' ))
                 : '';
 
             $group_booking_id = wp_generate_uuid4();
@@ -906,7 +932,7 @@ class YATOON_Cron {
 
                 yatoon_db_insert( $table, array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                     'square_booking_id' => $sb['id'],
-                    'customer_name'     => $real_customer_name ?: ($sb['customer_note'] ?: 'Square Customer'),
+                    'customer_name'     => $real_customer_name ?: ( $sb['customer_note'] ?: 'Square Customer' ),
                     'customer_email'    => $sq_customer['email_address'] ?? '',
                     'customer_phone'    => $sq_customer['phone_number'] ?? '',
                     'service_id'        => $group['service_id'],
@@ -920,7 +946,8 @@ class YATOON_Cron {
                     'service_order'     => $group_index,
                 ) );
                 $new_booking_id = $wpdb->insert_id;
-                if ( ! $new_booking_id ) continue;
+                if ( ! $new_booking_id ) { continue;
+                }
 
                 // Insert booking_options for this row's segments (main + any
                 // folded add-ons) so service/design names show in Staff Portal.
@@ -942,7 +969,7 @@ class YATOON_Cron {
                     );
                 }
 
-                $inserted++;
+                ++$inserted;
             }
 
             // -- Send one confirmation email for the whole visit, addressed to
@@ -1018,7 +1045,7 @@ class YATOON_Cron {
 
         return array( 'updated' => $updated, 'inserted' => $inserted, 'cancelled' => $cancelled );
     }
-    
+
     /**
      * Validate all variation IDs are accepted by the Square Appointments API
      * If rejected, find the correct ID and auto-fix
@@ -1031,8 +1058,8 @@ class YATOON_Cron {
         // Use tomorrow as test date
         $tz       = yatoon_timezone();
         $tomorrow = new DateTime('tomorrow', $tz);
-        $start    = (clone $tomorrow)->setTime(0,0,0)->format('c');
-        $end      = (clone $tomorrow)->setTime(23,59,59)->format('c');
+        $start    = ( clone $tomorrow )->setTime(0,0,0)->format('c');
+        $end      = ( clone $tomorrow )->setTime(23,59,59)->format('c');
 
         // Get all options with their parent service
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -1052,19 +1079,21 @@ class YATOON_Cron {
             $resp = $this->square_api->search_availability($opt->square_id, $start, $end, null);
 
             // If it works (even 0 results), ID is valid
-            if (!is_wp_error($resp)) continue;
+            if (!is_wp_error($resp)) { continue;
+            }
 
             $err = $resp->get_error_message();
             // Only fix "Service variation not found" errors - not other errors (auth, etc.)
             if (strpos($err, 'Service variation not found') === false &&
-                strpos($err, 'service_variation_id') === false) continue;
+                strpos($err, 'service_variation_id') === false) { continue;
+            }
 
             yatoon_safe_log("SBS: variation '{$opt->name}' (id={$opt->id}) rejected by Appointments API - trying to find correct ID");
 
             // Fetch the catalog item to get all variation IDs
             $item_sq_id = $opt->item_square_id;
-            if (isset($tested_items[$item_sq_id])) {
-                $all_variation_ids = $tested_items[$item_sq_id];
+            if (isset($tested_items[ $item_sq_id ])) {
+                $all_variation_ids = $tested_items[ $item_sq_id ];
             } else {
                 $cat = $this->square_api->get_catalog_object($item_sq_id);
                 $all_variation_ids = array();
@@ -1076,12 +1105,13 @@ class YATOON_Cron {
                         );
                     }
                 }
-                $tested_items[$item_sq_id] = $all_variation_ids;
+                $tested_items[ $item_sq_id ] = $all_variation_ids;
             }
 
             // Try each variation ID - find one that Appointments API accepts
             foreach ($all_variation_ids as $candidate) {
-                if ($candidate['id'] === $opt->square_id) continue; // already tried
+                if ($candidate['id'] === $opt->square_id) { continue; // already tried
+                }
                 $test = $this->square_api->search_availability($candidate['id'], $start, $end, null);
                 if (!is_wp_error($test)) {
                     // This ID works! Update the database
@@ -1092,7 +1122,7 @@ class YATOON_Cron {
                         array('%s'), array('%d')
                     );
                     yatoon_safe_log("SBS: fixed variation '{$opt->name}' - replaced {$opt->square_id} with {$candidate['id']}");
-                    $fixed++;
+                    ++$fixed;
                     break;
                 }
             }
@@ -1106,7 +1136,8 @@ class YATOON_Cron {
      * Runs every 30 minutes via cron.
      */
     public function send_appointment_reminders() {
-        if ( get_option( 'yatoon_reminder_enabled', '0' ) !== '1' ) return;
+        if ( get_option( 'yatoon_reminder_enabled', '0' ) !== '1' ) { return;
+        }
 
         global $wpdb;
         $table    = $wpdb->prefix . 'yatoon_bookings';
@@ -1150,7 +1181,7 @@ class YATOON_Cron {
             if ( $sent ) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
                 $wpdb->update( $table, array( 'reminder_sent' => 1 ), array( 'id' => $booking->id ), array( '%d' ), array( '%d' ) );
-                yatoon_safe_log( "Yatoon Reminder: sent for booking #{$booking->id} ({$booking->customer_email})" );
+                yatoon_safe_log( "Yatoon Reminder: sent for booking #{$booking->id}" );
             }
         }
     }
@@ -1160,7 +1191,8 @@ class YATOON_Cron {
      * Runs hourly via cron.
      */
     public function send_review_requests() {
-        if ( get_option( 'yatoon_review_enabled', '0' ) !== '1' ) return;
+        if ( get_option( 'yatoon_review_enabled', '0' ) !== '1' ) { return;
+        }
 
         global $wpdb;
         $table    = $wpdb->prefix . 'yatoon_bookings';
@@ -1194,16 +1226,16 @@ class YATOON_Cron {
     /**
      * Save sync log
      */
-    private function save_log($log_entry) {
+    private function save_log( $log_entry ) {
         $logs = get_option('yatoon_sync_logs', array());
         if (!is_array($logs)) {
             $logs = array(); // reset if corrupted/non-array value stored
         }
         $logs[] = $log_entry;
-        
+
         // Keep only the most recent 100 log entries
         $logs = array_slice($logs, -100);
-        
+
         update_option('yatoon_sync_logs', $logs);
     }
 }

@@ -1,7 +1,7 @@
 <?php
 /**
  * YATOON_Business_Hours
- * 
+ *
  * Core: manage business hours, generate local time slots, check conflicts
  * Pro mode uses Square API live queries; this class is used in local/free mode only
  */
@@ -189,8 +189,9 @@ class YATOON_Business_Hours {
             // Merge with defaults to handle newly added fields
             $defaults = self::get_default_hours();
             foreach ($defaults as $day => $vals) {
-                if (!isset($hours[$day])) $hours[$day] = $vals;
-                $hours[$day] = array_merge($vals, $hours[$day]);
+                if (!isset($hours[ $day ])) { $hours[ $day ] = $vals;
+                }
+                $hours[ $day ] = array_merge($vals, $hours[ $day ]);
             }
             return $hours;
         }
@@ -204,12 +205,12 @@ class YATOON_Business_Hours {
         $days    = array('mon','tue','wed','thu','fri','sat','sun');
         $cleaned = array();
         foreach ($days as $day) {
-            $cleaned[$day] = array(
-                'open'        => !empty($data[$day]['open']),
-                'start'       => sanitize_text_field($data[$day]['start'] ?? '09:00'),
-                'end'         => sanitize_text_field($data[$day]['end']   ?? '18:00'),
-                'break_start' => sanitize_text_field($data[$day]['break_start'] ?? ''),
-                'break_end'   => sanitize_text_field($data[$day]['break_end']   ?? ''),
+            $cleaned[ $day ] = array(
+                'open'        => !empty($data[ $day ]['open']),
+                'start'       => sanitize_text_field($data[ $day ]['start'] ?? '09:00'),
+                'end'         => sanitize_text_field($data[ $day ]['end']   ?? '18:00'),
+                'break_start' => sanitize_text_field($data[ $day ]['break_start'] ?? ''),
+                'break_end'   => sanitize_text_field($data[ $day ]['break_end']   ?? ''),
             );
         }
         update_option('yatoon_business_hours', json_encode($cleaned));
@@ -225,8 +226,9 @@ class YATOON_Business_Hours {
         $local_tz = yatoon_timezone();
         $day_dt   = new DateTimeImmutable($date . ' 12:00:00', $local_tz);
         $day_key  = strtolower($day_dt->format('D')); // mon/tue/...
-        $day_data = $hours[$day_key] ?? null;
-        if (!$day_data || empty($day_data['open'])) return false;
+        $day_data = $hours[ $day_key ] ?? null;
+        if (!$day_data || empty($day_data['open'])) { return false;
+        }
         return $day_data;
     }
 
@@ -247,7 +249,8 @@ class YATOON_Business_Hours {
      */
 	    public static function generate_slots( $date, $service_id, $staff_id = 0, $duration_override = null ) {
         $day = self::get_day_hours($date);
-        if (!$day) return array(); // closed
+        if (!$day) { return array(); // closed
+        }
 
         global $wpdb;
 
@@ -257,7 +260,8 @@ class YATOON_Business_Hours {
             "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d", $service_id
         ));
 	        $duration = $duration_override ? intval($duration_override) : ( $service ? intval($service->duration_minutes) : 60 );
-	        if ($duration < 15) $duration = 30;
+	        if ($duration < 15) { $duration = 30;
+            }
 
         $interval = intval(get_option('yatoon_slot_interval', 30));
 
@@ -296,12 +300,13 @@ class YATOON_Business_Hours {
             }
         }
 
-        if (empty($eligible_staff_ids)) return array();
+        if (empty($eligible_staff_ids)) { return array();
+        }
 
         // Pre-load bookings per eligible staff member
         $bookings_by_staff = array();
         foreach ($eligible_staff_ids as $sid) {
-            $bookings_by_staff[$sid] = self::get_booked_slots($date, $sid);
+            $bookings_by_staff[ $sid ] = self::get_booked_slots($date, $sid);
         }
 
         $slots = array();
@@ -313,7 +318,8 @@ class YATOON_Business_Hours {
                 $slot_end = clone $cursor;
                 $slot_end->modify("+{$duration} minutes");
 
-                if ($slot_end > $seg['end']) break;
+                if ($slot_end > $seg['end']) { break;
+                }
 
                 $is_today  = ( $cursor->format('Y-m-d') === $now->format('Y-m-d') );
                 $in_future = ( $cursor > $now );
@@ -323,7 +329,7 @@ class YATOON_Business_Hours {
                     $someone_free = false;
                     foreach ($eligible_staff_ids as $sid) {
                         if (
-                            !self::has_conflict($cursor, $slot_end, $bookings_by_staff[$sid]) &&
+                            !self::has_conflict($cursor, $slot_end, $bookings_by_staff[ $sid ]) &&
                             !self::has_staff_time_off_conflict( $sid, $cursor, $slot_end, $tz )
                         ) {
                             $someone_free = true;
@@ -501,7 +507,8 @@ class YATOON_Business_Hours {
             $bs = new DateTime($b->start_time, $local_tz);
             $be = new DateTime($b->end_time, $local_tz);
             // Overlap: slot_start < booking_end && slot_end > booking_start
-            if ($slot_start < $be && $slot_end > $bs) return true;
+            if ($slot_start < $be && $slot_end > $bs) { return true;
+            }
         }
         return false;
     }
@@ -521,14 +528,16 @@ class YATOON_Business_Hours {
             foreach ( $slots as $s ) {
                 // $s['datetime'] is 'Y-m-d H:i:s' in local TZ
                 $slot_time = ( new DateTime( $s['datetime'], $tz ) )->format('H:i');
-                if ( $slot_time === $time ) return true;
+                if ( $slot_time === $time ) { return true;
+                }
             }
             return false;
         }
 
         $slots = self::generate_slots($date, $service_id, $staff_id);
         foreach ($slots as $s) {
-            if ($s['time'] === $time) return true;
+            if ($s['time'] === $time) { return true;
+            }
         }
         return false;
     }
@@ -545,7 +554,7 @@ class YATOON_Business_Hours {
             $day = $start_dt->modify("+$i days");
             $d   = $day->format('Y-m-d');
             $key = strtolower($day->format('D'));
-            $status[$d] = !empty($hours[$key]['open']);
+            $status[ $d ] = !empty($hours[ $key ]['open']);
         }
         return $status;
     }
@@ -579,7 +588,8 @@ class YATOON_Business_Hours {
         $now->modify( '+' . intval( get_option( 'yatoon_manage_min_hours_before', 2 ) ) . ' hours' );
 
         $interval_min = intval( get_option( 'yatoon_slot_interval', 30 ) );
-        if ( $interval_min < 5 ) $interval_min = 30;
+        if ( $interval_min < 5 ) { $interval_min = 30;
+        }
 
         // Get service duration
         $duration_min = intval( $wpdb->get_var( $wpdb->prepare(
@@ -622,7 +632,8 @@ class YATOON_Business_Hours {
 
         while ( true ) {
             $slot_end = ( clone $current )->modify( "+{$duration_min} minutes" );
-            if ( $slot_end > $close_dt ) break;
+            if ( $slot_end > $close_dt ) { break;
+            }
 
             // Must be in the future (after cutoff)
             if ( $current > $now ) {

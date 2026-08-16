@@ -46,7 +46,8 @@ class YATOON_Resources {
     }
 
     public static function is_available( $service_id, DateTimeInterface $start, DateTimeInterface $end, $exclude_booking_id = 0, $location_id = null, $exclude_group_session_id = 0 ) {
-        if ( class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( 'resources' ) ) return true;
+        if ( class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( 'resources' ) ) { return true;
+        }
         global $wpdb;
         $location_id = null === $location_id ? absint( $_POST['yatoon_location_id'] ?? 0 ) : absint( $location_id );
         $requirements = $wpdb->get_results( $wpdb->prepare(

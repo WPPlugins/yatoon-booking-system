@@ -4,10 +4,10 @@ if (!defined('ABSPATH')) { exit; }
 
 $mtd_revenue    = floatval($mtd_summary->revenue ?? 0);
 $last_rev       = floatval($last_month_revenue ?? 0);
-$rev_diff       = $last_rev > 0 ? round((($mtd_revenue - $last_rev) / $last_rev) * 100) : 0;
+$rev_diff       = $last_rev > 0 ? round(( ( $mtd_revenue - $last_rev ) / $last_rev ) * 100) : 0;
 $noshow_total   = intval($mtd_summary->total_bookings ?? 0);
 $noshow_count   = intval($mtd_summary->no_show_count ?? 0);
-$noshow_rate    = $noshow_total > 0 ? round(($noshow_count / $noshow_total) * 100) : 0;
+$noshow_rate    = $noshow_total > 0 ? round(( $noshow_count / $noshow_total ) * 100) : 0;
 $is_pro         = class_exists('YATOON_License') && YATOON_License::is_pro();
 $onboarding_milestones = get_option( 'yatoon_onboarding_milestones', array() );
 $onboarding_milestones = is_array( $onboarding_milestones ) ? $onboarding_milestones : array();
@@ -93,7 +93,7 @@ $yd_launch_items   = array(
 $yd_ready_count = 0;
 foreach ( $yd_launch_items as $yd_launch_item ) {
     if ( ! empty( $yd_launch_item['ok'] ) ) {
-        $yd_ready_count++;
+        ++$yd_ready_count;
     }
 }
 ?>
@@ -250,7 +250,7 @@ foreach ( $yd_launch_items as $yd_launch_item ) {
     </div>
     <div class="yd-kpi">
         <div class="yd-kpi-label"><?php esc_html_e( 'No-show Rate', 'yatoon-booking-system' ); ?></div>
-        <div class="yd-kpi-value <?php echo esc_attr($noshow_rate >= 15 ? 'yd-risk-high' : ($noshow_rate >= 8 ? 'yd-risk-mid' : 'yd-risk-low')); ?>"><?php echo esc_html( $noshow_rate ); ?>%</div>
+        <div class="yd-kpi-value <?php echo esc_attr($noshow_rate >= 15 ? 'yd-risk-high' : ( $noshow_rate >= 8 ? 'yd-risk-mid' : 'yd-risk-low' )); ?>"><?php echo esc_html( $noshow_rate ); ?>%</div>
         <div class="yd-kpi-sub"><?php echo esc_html( $noshow_count ); ?> of <?php echo esc_html( $noshow_total ); ?> this month</div>
     </div>
 </div>
@@ -272,20 +272,21 @@ foreach ( $yd_launch_items as $yd_launch_item ) {
         <?php
         // Build a day-indexed lookup
         $trend_by_day = array();
-        foreach ((array)$weekly_trend as $row) {
-            $trend_by_day[$row->day] = $row;
+        foreach ((array) $weekly_trend as $row) {
+            $trend_by_day[ $row->day ] = $row;
         }
         $max_rev = 1;
-        foreach ($trend_by_day as $r) { if (floatval($r->revenue) > $max_rev) $max_rev = floatval($r->revenue); }
+        foreach ($trend_by_day as $r) { if (floatval($r->revenue) > $max_rev) { $max_rev = floatval($r->revenue);
+        } }
         ?>
         <div class="yd-bars">
             <?php for ($i = 6; $i >= 0; $i--) :
                 $day_str  = gmdate('Y-m-d', strtotime("-{$i} days", current_time('timestamp')));
-                $is_today = ($i === 0);
-                $row      = $trend_by_day[$day_str] ?? null;
+                $is_today = ( $i === 0 );
+                $row      = $trend_by_day[ $day_str ] ?? null;
                 $rev      = $row ? floatval($row->revenue) : 0;
                 $bk       = $row ? intval($row->bookings) : 0;
-                $pct      = $max_rev > 0 ? max(4, round(($rev / $max_rev) * 100)) : 4;
+                $pct      = $max_rev > 0 ? max(4, round(( $rev / $max_rev ) * 100)) : 4;
                 $label    = gmdate('D', strtotime($day_str));
             ?>
             <div class="yd-bar-col">
@@ -348,14 +349,14 @@ foreach ( $yd_launch_items as $yd_launch_item ) {
                 <?php if (empty($todo_unpaid) && empty($todo_recall)) : ?>
                     <tr><td colspan="3" class="yd-sub yd-table-empty"><?php esc_html_e('All clear! Nothing urgent right now.', 'yatoon-booking-system'); ?></td></tr>
                 <?php endif; ?>
-                <?php foreach ((array)$todo_unpaid as $row) : ?>
+                <?php foreach ((array) $todo_unpaid as $row) : ?>
                     <tr>
                         <td><strong class="yd-attention-unpaid"><?php esc_html_e('Unpaid', 'yatoon-booking-system'); ?></strong><div class="yd-sub">$<?php echo number_format(floatval($row->total_price), 0); ?></div></td>
                         <td><?php echo esc_html($row->customer_name ?: 'Guest'); ?><div class="yd-sub"><?php echo esc_html($row->service_name ?: ''); ?></div></td>
                         <td><button type="button" class="button button-small yatoon-send-payment-request" data-id="<?php echo esc_attr($row->id); ?>"><?php esc_html_e( 'Send request', 'yatoon-booking-system' ); ?></button></td>
                     </tr>
                 <?php endforeach; ?>
-                <?php foreach ((array)$todo_recall as $row) : ?>
+                <?php foreach ((array) $todo_recall as $row) : ?>
                     <tr>
                         <td><strong class="yd-attention-recall"><?php esc_html_e('Recall', 'yatoon-booking-system'); ?></strong><div class="yd-sub"><?php echo esc_html(yatoon_format_local('M j', $row->last_visit)); ?></div></td>
                         <td><?php echo esc_html($row->customer_name ?: 'Client'); ?><div class="yd-sub"><?php echo intval($row->visit_count); ?> visits</div></td>

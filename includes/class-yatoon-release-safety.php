@@ -96,7 +96,14 @@ class YATOON_Release_Safety {
                 self::drop_manifest_tables( $manifest );
                 return new WP_Error( 'backup_schema_failed', sprintf( 'Could not create backup table for %s.', $short ) );
             }
-            if ( false === $wpdb->query( "INSERT INTO `{$backup}` SELECT * FROM `{$source}`" ) ) {
+            $columns = self::writable_columns( $source );
+            if ( empty( $columns ) ) {
+                $wpdb->query( "DROP TABLE IF EXISTS `{$backup}`" );
+                self::drop_manifest_tables( $manifest );
+                return new WP_Error( 'backup_columns_failed', sprintf( 'Could not inspect backup columns for %s.', $short ) );
+            }
+            $column_sql = '`' . implode( '`,`', $columns ) . '`';
+            if ( false === $wpdb->query( "INSERT INTO `{$backup}` ({$column_sql}) SELECT {$column_sql} FROM `{$source}`" ) ) {
                 $wpdb->query( "DROP TABLE IF EXISTS `{$backup}`" );
                 self::drop_manifest_tables( $manifest );
                 return new WP_Error( 'backup_copy_failed', sprintf( 'Could not copy backup data for %s.', $short ) );
@@ -111,6 +118,28 @@ class YATOON_Release_Safety {
         }
         update_option( self::BACKUPS_OPTION, $backups, false );
         return $stamp;
+    }
+
+    /**
+     * Return columns that may be supplied in INSERT statements.
+     *
+     * MySQL rejects explicit values for generated columns, including values
+     * copied from an identical table created with CREATE TABLE ... LIKE.
+     */
+    private static function writable_columns( $table ) {
+        global $wpdb;
+        if ( ! preg_match( '/^[A-Za-z0-9_]+$/', $table ) ) {
+            return array();
+        }
+        $columns = array();
+        foreach ( (array) $wpdb->get_results( "SHOW FULL COLUMNS FROM `{$table}`" ) as $column ) {
+            $name  = sanitize_key( $column->Field ?? '' );
+            $extra = strtoupper( (string) ( $column->Extra ?? '' ) );
+            if ( $name && false === strpos( $extra, 'GENERATED' ) ) {
+                $columns[] = $name;
+            }
+        }
+        return $columns;
     }
 
     private static function drop_manifest_tables( array $manifest ) {
@@ -137,7 +166,7 @@ class YATOON_Release_Safety {
 
     public static function handle_restore_backup() {
         self::require_admin( 'yatoon_restore_backup' );
-        $id = sanitize_key( wp_unslash( $_POST['backup_id'] ?? '' ) );
+        $id = sanitize_key( wp_unslash( $_POST['backup_id'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- require_admin() verifies the restore action immediately above.
         $backups = (array) get_option( self::BACKUPS_OPTION, array() );
         if ( empty( $backups[ $id ]['tables'] ) ) {
             self::redirect( 'backup_missing' );
@@ -150,8 +179,8 @@ class YATOON_Release_Safety {
             }
             // Restore only columns shared by both schemas. This keeps a backup made
             // before an upgrade usable after that upgrade adds new columns.
-            $live_columns   = array_map( 'sanitize_key', (array) $wpdb->get_col( "SHOW COLUMNS FROM `{$live}`", 0 ) );
-            $backup_columns = array_map( 'sanitize_key', (array) $wpdb->get_col( "SHOW COLUMNS FROM `{$backup}`", 0 ) );
+            $live_columns   = self::writable_columns( $live );
+            $backup_columns = self::writable_columns( $backup );
             $columns        = array_values( array_intersect( $live_columns, $backup_columns ) );
             if ( empty( $columns ) ) {
                 self::redirect( 'restore_failed' );

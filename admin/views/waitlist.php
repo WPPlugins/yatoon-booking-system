@@ -70,7 +70,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                 </tr>
             </thead>
             <tbody>
-                <?php 
+                <?php
                 $time_labels = array( // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                     'morning'        => 'Morning (10-12)',
                     'afternoon'      => 'Afternoon (12-4)',
@@ -79,7 +79,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                     ''               => '-',
                 );
                 foreach ($waitlist as $item) : // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                    $time_label = $time_labels[$item->preferred_time ?? ''] ?? ($item->preferred_time ?: '-'); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+                    $time_label = $time_labels[ $item->preferred_time ?? '' ] ?? ( $item->preferred_time ?: '-' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 ?>
                     <tr>
                         <th class="check-column">
@@ -92,7 +92,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                             <small style="color: #666;"><?php echo esc_html($item->customer_phone); ?></small>
                         </td>
                         <td>
-                            <?php 
+                            <?php
                             // Show service name. Notes may contain "Services: X, Y" for multi-select
                             if (!empty($item->notes) && strpos($item->notes, 'Services:') === 0) {
                                 // Multi-service stored in notes
@@ -116,13 +116,13 @@ if ( ! defined( 'ABSPATH' ) ) {
                             <?php endif; ?>
                         </td>
                         <td>
-                            <?php 
+                            <?php
                             // If notes starts with Services: line, show the rest
                             $display_notes = $item->notes; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                             if (!empty($display_notes) && strpos($display_notes, 'Services:') === 0) {
                                 $display_notes = trim(substr($display_notes, strpos($display_notes, "\n") ?: strlen($display_notes))); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                             }
-                            if ($display_notes) : 
+                            if ($display_notes) :
                                 $trimmed = wp_trim_words($display_notes, 10); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                                 $isTrimmed = strlen($display_notes) > strlen($trimmed); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                             ?>
@@ -250,7 +250,7 @@ jQuery(document).ready(function($) {
         
         $.post(ajaxurl, {
             action: 'yatoon_delete_waitlist',
-            nonce: '<?php echo esc_js( wp_create_nonce("yatoon_delete_waitlist") ); ?>',
+            nonce: '<?php echo esc_js( wp_create_nonce('yatoon_delete_waitlist') ); ?>',
             ids: selected
         }, function(resp) {
             if (resp.success) {
@@ -269,7 +269,7 @@ jQuery(document).ready(function($) {
     });
     
     $('#sbs-export-waitlist').on('click', function() {
-        window.location.href = ajaxurl + '?action=yatoon_export_waitlist&nonce=<?php echo esc_js( wp_create_nonce("yatoon_export_waitlist") ); ?>';
+        window.location.href = ajaxurl + '?action=yatoon_export_waitlist&nonce=<?php echo esc_js( wp_create_nonce('yatoon_export_waitlist') ); ?>';
     });
 
     $('#yatoon-check-waitlist-now').on('click', function() {
@@ -279,7 +279,7 @@ jQuery(document).ready(function($) {
         result.text('');
         $.post(ajaxurl, {
             action: 'yatoon_check_waitlist_now',
-            nonce: '<?php echo esc_js( wp_create_nonce("yatoon_waitlist_check") ); ?>'
+            nonce: '<?php echo esc_js( wp_create_nonce('yatoon_waitlist_check') ); ?>'
         }, function(resp) {
             btn.prop('disabled', false).text('Check Openings Now');
             if (resp.success) {
@@ -300,7 +300,7 @@ jQuery(document).ready(function($) {
         btn.prop('disabled', true).text('Sending...');
         $.post(ajaxurl, {
             action: 'yatoon_notify_waitlist_customer',
-            nonce: '<?php echo esc_js( wp_create_nonce("yatoon_waitlist_notify") ); ?>',
+            nonce: '<?php echo esc_js( wp_create_nonce('yatoon_waitlist_notify') ); ?>',
             id: id
         }, function(resp) {
             if (resp.success) {

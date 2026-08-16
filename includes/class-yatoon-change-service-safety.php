@@ -11,17 +11,19 @@ class YATOON_Change_Service_Safety {
     /** Find a complete non-overlapping employee assignment for a replacement set. */
     public static function choose_staff_assignment( array $prepared, array $candidate_sets ) {
         $order = array_keys( $candidate_sets );
-        usort( $order, static function( $left, $right ) use ( $candidate_sets, $prepared ) {
+        usort( $order, static function ( $left, $right ) use ( $candidate_sets, $prepared ) {
             $left_explicit = ! empty( $prepared[ $left ]['requested_staff_id'] );
             $right_explicit = ! empty( $prepared[ $right ]['requested_staff_id'] );
-            if ( $left_explicit !== $right_explicit ) return $left_explicit ? -1 : 1;
+            if ( $left_explicit !== $right_explicit ) { return $left_explicit ? -1 : 1;
+            }
             $by_count = count( $candidate_sets[ $left ] ) <=> count( $candidate_sets[ $right ] );
             return 0 !== $by_count ? $by_count : $left <=> $right;
         } );
 
         $assigned = array();
-        $search = function( $position ) use ( &$search, &$assigned, $order, $candidate_sets, $prepared ) {
-            if ( $position >= count( $order ) ) return true;
+        $search = function ( $position ) use ( &$search, &$assigned, $order, $candidate_sets, $prepared ) {
+            if ( $position >= count( $order ) ) { return true;
+            }
             $index = $order[ $position ];
             foreach ( $candidate_sets[ $index ] as $staff ) {
                 $conflict = false;
@@ -35,9 +37,11 @@ class YATOON_Change_Service_Safety {
                         break;
                     }
                 }
-                if ( $conflict ) continue;
+                if ( $conflict ) { continue;
+                }
                 $assigned[ $index ] = $staff;
-                if ( $search( $position + 1 ) ) return true;
+                if ( $search( $position + 1 ) ) { return true;
+                }
                 unset( $assigned[ $index ] );
             }
             return false;

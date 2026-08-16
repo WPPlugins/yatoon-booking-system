@@ -8,28 +8,33 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class YATOON_Activator {
 
-    public static function cron_schedules($schedules) {
+    public static function cron_schedules( $schedules ) {
         $schedules['5min'] = array(
             'interval' => 300,
-            'display'  => __('Every 5 Minutes', 'yatoon-booking-system')
+            'display'  => __('Every 5 Minutes', 'yatoon-booking-system'),
         );
         $schedules['15min'] = array(
             'interval' => 900,
-            'display'  => __('Every 15 Minutes', 'yatoon-booking-system')
+            'display'  => __('Every 15 Minutes', 'yatoon-booking-system'),
         );
         $schedules['weekly'] = array(
             'interval' => 604800,
-            'display'  => __('Once a Week', 'yatoon-booking-system')
+            'display'  => __('Once a Week', 'yatoon-booking-system'),
         );
         $schedules['monthly'] = array(
             'interval' => 2592000,
-            'display'  => __('Once a Month', 'yatoon-booking-system')
+            'display'  => __('Once a Month', 'yatoon-booking-system'),
         );
         return $schedules;
     }
 
-    public static function seed_starter_data() {
+    public static function seed_starter_data( $industry = 'nail' ) {
         global $wpdb;
+
+        $industry = sanitize_key( $industry );
+        if ( ! in_array( $industry, array( 'nail', 'hair', 'massage', 'medspa', 'tattoo' ), true ) ) {
+            $industry = 'nail';
+        }
 
         $table_services = $wpdb->prefix . 'yatoon_services';
         $table_staff = $wpdb->prefix . 'yatoon_staff';
@@ -186,6 +191,41 @@ class YATOON_Activator {
             ),
         );
 
+        $industry_presets = array(
+            'hair' => array(
+                array( 'Haircut & Finish', 60, 65, 'Hair', 'Consultation, tailored cut, shampoo, and finished style.' ),
+                array( 'Color Retouch', 90, 95, 'Color', 'Root color refresh with professional finish.' ),
+                array( 'Blowout', 45, 50, 'Styling', 'Shampoo and polished blow-dry style.' ),
+            ),
+            'massage' => array(
+                array( 'Swedish Massage', 60, 90, 'Massage', 'Relaxing full-body massage with customized pressure.' ),
+                array( 'Deep Tissue Massage', 60, 110, 'Massage', 'Focused therapeutic pressure for persistent tension.' ),
+                array( 'Hot Stone Massage', 75, 135, 'Massage', 'Heated stones and massage for deep relaxation.' ),
+            ),
+            'medspa' => array(
+                array( 'Skin Consultation', 30, 50, 'Consultations', 'Personalized assessment and treatment plan.' ),
+                array( 'Signature Facial', 60, 145, 'Facials', 'Customized cleanse, treatment, hydration, and aftercare.' ),
+                array( 'Chemical Peel', 45, 175, 'Skin Treatments', 'Professional peel with suitability review and aftercare.' ),
+            ),
+            'tattoo' => array(
+                array( 'Tattoo Consultation', 30, 0, 'Consultations', 'Discuss placement, sizing, design direction, and estimate.' ),
+                array( 'Small Tattoo Session', 90, 150, 'Tattoo', 'Reserved session for a small custom tattoo.' ),
+                array( 'Half-Day Tattoo Session', 240, 500, 'Tattoo', 'Extended custom tattoo appointment with planned breaks.' ),
+            ),
+        );
+        if ( isset( $industry_presets[ $industry ] ) ) {
+            $service_rows = array();
+            foreach ( $industry_presets[ $industry ] as $index => $preset ) {
+                $service_rows[] = array(
+                    'square_id' => 'local-' . $industry . '-service-' . ( $index + 1 ),
+                    'name' => $preset[0], 'description' => $preset[4], 'duration_minutes' => $preset[1],
+                    'price' => $preset[2], 'category' => $preset[3], 'is_active' => 1,
+                    'allow_staff_select' => 1, 'allow_design_upload' => 'tattoo' === $industry ? 1 : 0,
+                    'sort_order' => $index + 1, 'is_featured' => 1,
+                );
+            }
+        }
+
         $service_ids = array();
         foreach ($service_rows as $service_row) {
             $inserted = $wpdb->insert($table_services, $service_row);
@@ -210,9 +250,11 @@ class YATOON_Activator {
         }
 
         update_option('yatoon_starter_data_seeded', '1');
+        update_option('yatoon_starter_industry', $industry, false);
     }
 
     public static function ensure_default_capabilities() {
+
         $admin = get_role( 'administrator' );
         if ( ! $admin ) {
             return;
@@ -230,19 +272,19 @@ class YATOON_Activator {
             }
         }
     }
-    
+
     public static function activate() {
         global $wpdb;
 
         yatoon_record_onboarding_milestone( 'activated' );
         add_filter('cron_schedules', array(__CLASS__, 'cron_schedules'));
         self::ensure_default_capabilities();
-        
+
         $charset_collate = $wpdb->get_charset_collate(); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        
+
         // Create services table
         $table_services = $wpdb->prefix . 'yatoon_services'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_services = "CREATE TABLE IF NOT EXISTS $table_services (
+        $sql_services = "CREATE TABLE $table_services (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             square_id varchar(255) NOT NULL,
             name varchar(255) NOT NULL,
@@ -267,10 +309,10 @@ class YATOON_Activator {
             PRIMARY KEY (id),
             UNIQUE KEY square_id (square_id)
         ) $charset_collate;";
-        
+
         // Create service options table (sub-options)
         $table_service_options = $wpdb->prefix . 'yatoon_service_options'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_options = "CREATE TABLE IF NOT EXISTS $table_service_options (
+        $sql_options = "CREATE TABLE $table_service_options (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             service_id bigint(20) NOT NULL,
             square_id varchar(255) NOT NULL,
@@ -289,10 +331,10 @@ class YATOON_Activator {
             KEY service_id (service_id),
             KEY square_id (square_id)
         ) $charset_collate;";
-        
+
         // Create staff table
         $table_staff = $wpdb->prefix . 'yatoon_staff'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_staff = "CREATE TABLE IF NOT EXISTS $table_staff (
+        $sql_staff = "CREATE TABLE $table_staff (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             square_id varchar(255) NOT NULL,
             name varchar(255) NOT NULL,
@@ -304,17 +346,20 @@ class YATOON_Activator {
             is_bookable tinyint(1) DEFAULT 1,
             is_active tinyint(1) DEFAULT 1,
             sort_order int(11) DEFAULT 0,
+            portal_pin varchar(255) DEFAULT '',
+            portal_pin_lookup varchar(64) DEFAULT '',
             portal_role varchar(20) DEFAULT 'staff',
             portal_permissions varchar(255) DEFAULT 'view_schedule,update_status,view_clients,send_messages,request_time_off',
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
-            UNIQUE KEY square_id (square_id)
+            UNIQUE KEY square_id (square_id),
+            KEY portal_pin_lookup (portal_pin_lookup)
         ) $charset_collate;";
-        
+
         // Create staff-service association table
         $table_staff_services = $wpdb->prefix . 'yatoon_staff_services'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_staff_services = "CREATE TABLE IF NOT EXISTS $table_staff_services (
+        $sql_staff_services = "CREATE TABLE $table_staff_services (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             staff_id bigint(20) NOT NULL,
             service_id bigint(20) NOT NULL,
@@ -326,7 +371,7 @@ class YATOON_Activator {
         ) $charset_collate;";
 
         $table_time_off_requests = $wpdb->prefix . 'yatoon_staff_time_off_requests'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_time_off_requests = "CREATE TABLE IF NOT EXISTS $table_time_off_requests (
+        $sql_time_off_requests = "CREATE TABLE $table_time_off_requests (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             staff_id bigint(20) NOT NULL,
             start_at datetime NOT NULL,
@@ -343,12 +388,13 @@ class YATOON_Activator {
             KEY status (status),
             KEY start_at (start_at)
         ) $charset_collate;";
-        
+
         // Create bookings table
         $table_bookings = $wpdb->prefix . 'yatoon_bookings'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_bookings = "CREATE TABLE IF NOT EXISTS $table_bookings (
+        $sql_bookings = "CREATE TABLE $table_bookings (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             square_booking_id varchar(255),
+            client_reference varchar(64) DEFAULT '',
             customer_name varchar(255) NOT NULL,
             customer_email varchar(255) NOT NULL,
             customer_phone varchar(50),
@@ -401,16 +447,17 @@ class YATOON_Activator {
             KEY status_start (status, start_time),
             KEY reminder_due (reminder_sent, start_time, status),
             KEY square_booking_id (square_booking_id),
+            KEY client_reference (client_reference),
             KEY reminder_sent (reminder_sent),
             KEY review_requested (review_requested),
             KEY wc_hold_due (payment_status, status, created_at_gmt),
             UNIQUE KEY deposit_intent_id (deposit_intent_id),
             UNIQUE KEY manage_token (manage_token)
         ) $charset_collate;";
-        
+
         // Create booking options table
         $table_booking_options = $wpdb->prefix . 'yatoon_booking_options'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_booking_options = "CREATE TABLE IF NOT EXISTS $table_booking_options (
+        $sql_booking_options = "CREATE TABLE $table_booking_options (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             booking_id bigint(20) NOT NULL,
             option_id bigint(20) NOT NULL,
@@ -419,10 +466,10 @@ class YATOON_Activator {
             KEY booking_id (booking_id),
             KEY option_id (option_id)
         ) $charset_collate;";
-        
+
         // Create locations table
         $table_locations = $wpdb->prefix . 'yatoon_locations'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_locations = "CREATE TABLE IF NOT EXISTS $table_locations (
+        $sql_locations = "CREATE TABLE $table_locations (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             square_id varchar(255) NOT NULL,
             name varchar(255) NOT NULL,
@@ -435,8 +482,8 @@ class YATOON_Activator {
             PRIMARY KEY (id),
             UNIQUE KEY square_id (square_id)
         ) $charset_collate;";
-        
-        require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
+
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         dbDelta($sql_services);
         dbDelta($sql_options);
         dbDelta($sql_staff);
@@ -445,10 +492,10 @@ class YATOON_Activator {
         dbDelta($sql_bookings);
         dbDelta($sql_booking_options);
         dbDelta($sql_locations);
-        
+
         // Create contact messages table
         $table_contact = $wpdb->prefix . 'yatoon_contact_messages'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_contact = "CREATE TABLE IF NOT EXISTS $table_contact (
+        $sql_contact = "CREATE TABLE $table_contact (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             name varchar(255) NOT NULL,
             phone varchar(50) NOT NULL,
@@ -464,7 +511,7 @@ class YATOON_Activator {
 
         // Create clients table
         $table_clients = $wpdb->prefix . 'yatoon_clients'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $sql_clients = "CREATE TABLE IF NOT EXISTS $table_clients (
+        $sql_clients = "CREATE TABLE $table_clients (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             customer_name varchar(255) NOT NULL DEFAULT '',
             customer_email varchar(255) NOT NULL DEFAULT '',
@@ -525,7 +572,7 @@ class YATOON_Activator {
 
         // Migration: add optional consent / waiver signature fields.
         $consent_columns = array();
-        foreach ( yatoon_booking_required_column_definitions() as $column => $definition ) {
+foreach ( yatoon_booking_required_column_definitions() as $column => $definition ) {
             $consent_columns[ $column ] = "ALTER TABLE {$wpdb->prefix}yatoon_bookings ADD COLUMN `{$column}` {$definition}";
         }
         foreach ($consent_columns as $column => $sql) {
@@ -546,8 +593,8 @@ class YATOON_Activator {
             'buffer_after_min'     => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN buffer_after_min int(11) DEFAULT 0 AFTER buffer_before_min",
             'min_lead_time_min'    => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN min_lead_time_min int(11) DEFAULT 0 AFTER buffer_after_min",
             'image_url'            => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN image_url varchar(500) DEFAULT '' AFTER min_lead_time_min",
-	            'is_featured'          => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN is_featured tinyint(1) DEFAULT 0",
-	            'estimated_cost'       => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN estimated_cost decimal(10,2) NOT NULL DEFAULT 0 AFTER price",
+			'is_featured'          => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN is_featured tinyint(1) DEFAULT 0",
+			'estimated_cost'       => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN estimated_cost decimal(10,2) NOT NULL DEFAULT 0 AFTER price",
         );
         foreach ($service_columns as $column => $sql) {
             $exists = $wpdb->get_col("SHOW COLUMNS FROM {$wpdb->prefix}yatoon_services LIKE '{$column}'");
@@ -603,7 +650,7 @@ class YATOON_Activator {
         add_option('yatoon_policy_enabled', '0');
         add_option('yatoon_policy_require_ack', '1');
         add_option('yatoon_policy_title', 'Cancellation & No-Show Policy');
-        add_option('yatoon_policy_text', "Please let us know as soon as possible if you need to cancel or reschedule. This helps us offer the time to another customer. At this time, we do not charge cancellation or no-show fees.");
+        add_option('yatoon_policy_text', 'Please let us know as soon as possible if you need to cancel or reschedule. This helps us offer the time to another customer. At this time, we do not charge cancellation or no-show fees.');
         add_option('yatoon_policy_ack_label', 'I have read and understand the cancellation and no-show policy.');
         // Default business hours (Mon-Sat 9am-6pm, Sun closed)
         if (!get_option('yatoon_business_hours')) {
@@ -611,7 +658,7 @@ class YATOON_Activator {
             add_option('yatoon_business_hours', json_encode($default_hours));
         }
         add_option('yatoon_version', SBS_VERSION);
-        
+
         // Set up scheduled tasks
         if (!wp_next_scheduled('yatoon_sync_square_data')) {
             $interval = get_option('yatoon_sync_interval', 'hourly');
@@ -622,7 +669,10 @@ class YATOON_Activator {
         }
 
         add_option('yatoon_starter_data_seeded', 'not_selected');
-        
+// Build every optional table and index during activation. Updates that
+        // replace the plugin directory are handled by the version gate below.
+        yatoon_run_versioned_schema_migrations( true );
+
         // Flush rewrite rules
         flush_rewrite_rules();
     }
@@ -635,9 +685,9 @@ add_filter('cron_schedules', array('YATOON_Activator', 'cron_schedules'));
 function yatoon_create_waitlist_table() {
     global $wpdb;
     $charset_collate = $wpdb->get_charset_collate(); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-    
+
     $table_waitlist = $wpdb->prefix . 'yatoon_waitlist'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-    $sql = "CREATE TABLE IF NOT EXISTS $table_waitlist (
+    $sql = "CREATE TABLE $table_waitlist (
         id bigint(20) NOT NULL AUTO_INCREMENT,
         customer_name varchar(255) NOT NULL,
         customer_email varchar(255) NOT NULL,
@@ -661,11 +711,10 @@ function yatoon_create_waitlist_table() {
         KEY preferred_date (preferred_date),
         KEY status (status)
     ) $charset_collate;";
-    
-    require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
+
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta($sql);
 }
-add_action('plugins_loaded', 'yatoon_create_waitlist_table', 5);
 
 /**
  * Add composite indexes used by calendar, availability, reminders, and reports.
@@ -677,14 +726,15 @@ add_action('plugins_loaded', 'yatoon_create_waitlist_table', 5);
  * This must run before the performance-index migration and reminder cron.
  */
 function yatoon_booking_notification_schema_repair() {
+
     if ( get_option( 'yatoon_booking_notification_schema', '' ) === '4.4.3r1' ) {
         return;
-    }
+}
     global $wpdb;
-    $table = $wpdb->prefix . 'yatoon_bookings';
-    if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+$table = $wpdb->prefix . 'yatoon_bookings';
+if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
         return;
-    }
+}
 
     $columns = array(
         'reminder_sent'   => "ALTER TABLE {$table} ADD COLUMN reminder_sent tinyint(1) DEFAULT 0 AFTER deposit_intent_id",
@@ -694,32 +744,32 @@ function yatoon_booking_notification_schema_repair() {
         if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", $column ) ) ) {
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- fixed ALTER statements; table name derives from $wpdb->prefix.
             $wpdb->query( $sql );
-        }
+}
     }
 
     // Only mark complete after both columns really exist. A failed ALTER will
     // retry safely on the next request instead of hiding a broken reminder job.
     $complete = true;
-    foreach ( array_keys( $columns ) as $column ) {
+foreach ( array_keys( $columns ) as $column ) {
         if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", $column ) ) ) {
             $complete = false;
-        }
+}
     }
     if ( $complete ) {
         $review_index = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", 'review_requested' ) );
-        if ( ! $review_index ) {
+if ( ! $review_index ) {
             // The review-request cron filters this flag on every hourly run.
             $wpdb->query( "ALTER TABLE {$table} ADD INDEX review_requested (review_requested)" );
-        }
+}
         $review_index = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", 'review_requested' ) );
-        if ( $review_index ) {
+if ( $review_index ) {
             update_option( 'yatoon_booking_notification_schema', '4.4.3r1', false );
         }
     }
 }
-add_action( 'plugins_loaded', 'yatoon_booking_notification_schema_repair', 8 );
 
 function yatoon_booking_performance_indexes() {
+
     if ( get_option( 'yatoon_booking_index_schema', '' ) === '4.4.0' ) {
         return;
     }
@@ -742,7 +792,6 @@ function yatoon_booking_performance_indexes() {
         update_option( 'yatoon_booking_index_schema', '4.4.0', false );
     }
 }
-add_action( 'plugins_loaded', 'yatoon_booking_performance_indexes', 9 );
 
 /**
  * Database-level backstop against double booking (4.4.3).
@@ -895,7 +944,6 @@ function yatoon_booking_slot_guard_migration() {
 
     update_option( 'yatoon_booking_slot_guard_schema', '4.4.3', false );
 }
-add_action( 'plugins_loaded', 'yatoon_booking_slot_guard_migration', 9 );
 
 /**
  * Enforce one booking per external payment reference at the database layer.
@@ -922,6 +970,7 @@ add_action( 'plugins_loaded', 'yatoon_booking_slot_guard_migration', 9 );
  * or, as here, its own idempotent migration guarded by its own option.
  */
 function yatoon_payment_reference_unique_migration() {
+
     global $wpdb;
     if ( get_option( 'yatoon_payment_reference_schema', '' ) === '4.4.3' ) {
         return;
@@ -978,7 +1027,6 @@ function yatoon_payment_reference_unique_migration() {
 
     update_option( 'yatoon_payment_reference_schema', '4.4.3', false );
 }
-add_action( 'plugins_loaded', 'yatoon_payment_reference_unique_migration', 10 );
 
 /**
  * Tax and invoice schema (4.4.3).
@@ -1051,23 +1099,25 @@ function yatoon_tax_invoice_migration() {
         update_option( 'yatoon_tax_schema', '4.4.3', false );
     }
 }
-add_action( 'plugins_loaded', 'yatoon_tax_invoice_migration', 9 );
 
 /** Self-contained repair for builds already marked as schema 4.4.3. */
 function yatoon_booking_timezone_migration() {
+
     if ( get_option( 'yatoon_booking_timezone_schema', '' ) === '4.4.3r1' ) {
         return;
-    }
+}
     global $wpdb;
-    $table = $wpdb->prefix . 'yatoon_bookings';
-    if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) return;
+$table = $wpdb->prefix . 'yatoon_bookings';
+if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { return;
+
+}
     if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'booking_timezone' ) ) ) {
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $wpdb->query( "ALTER TABLE {$table} ADD COLUMN booking_timezone varchar(100) DEFAULT NULL AFTER client_timezone" );
-    }
+}
     if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'booking_timezone' ) ) ) {
         update_option( 'yatoon_booking_timezone_schema', '4.4.3r1', false );
-    }
+}
 }
 
 /**
@@ -1079,55 +1129,73 @@ function yatoon_booking_timezone_migration() {
  * migration, completion checks, and this repair.
  */
 function yatoon_booking_required_columns_migration() {
+
     global $wpdb;
-    $schema_marker = '4.5.0-r3';
-    if ( $schema_marker === get_option( 'yatoon_booking_required_columns_schema', '' ) ) return;
-    if ( ! function_exists( 'yatoon_booking_required_column_definitions' ) ) return;
+$schema_marker = '4.5.0-r3';
+if ( $schema_marker === get_option( 'yatoon_booking_required_columns_schema', '' ) ) { return;
+
+}
+    if ( ! function_exists( 'yatoon_booking_required_column_definitions' ) ) { return;
+
+}
 
     $table = $wpdb->prefix . 'yatoon_bookings';
-    if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) return;
+if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { return;
+
+}
     $existing = array_map( 'sanitize_key', (array) $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`", 0 ) );
-    foreach ( yatoon_booking_required_column_definitions() as $column => $definition ) {
-        if ( in_array( $column, $existing, true ) ) continue;
+foreach ( yatoon_booking_required_column_definitions() as $column => $definition ) {
+        if ( in_array( $column, $existing, true ) ) { continue;
+
+}
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed manifest; table derives from wpdb prefix.
         if ( false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}" ) ) {
-            if ( function_exists( 'yatoon_safe_log' ) ) yatoon_safe_log( 'Yatoon 4.5.0 booking schema repair failed for ' . $column . ': ' . $wpdb->last_error );
+            if ( function_exists( 'yatoon_safe_log' ) ) { yatoon_safe_log( 'Yatoon 4.5.0 booking schema repair failed for ' . $column . ': ' . $wpdb->last_error );
+
+}
             continue;
-        }
+}
         $existing[] = $column;
-    }
+}
 
     $verified = array_map( 'sanitize_key', (array) $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`", 0 ) );
-    $missing = array_diff( array_keys( yatoon_booking_required_column_definitions() ), $verified );
-    if ( ! $missing ) {
+$missing = array_diff( array_keys( yatoon_booking_required_column_definitions() ), $verified );
+if ( ! $missing ) {
         update_option( 'yatoon_booking_required_columns_schema', $schema_marker, false );
-    } elseif ( function_exists( 'yatoon_safe_log' ) ) {
+} elseif ( function_exists( 'yatoon_safe_log' ) ) {
         yatoon_safe_log( 'Yatoon 4.5.0 booking schema remains incomplete: ' . implode( ', ', $missing ) );
-    }
 }
-add_action( 'plugins_loaded', 'yatoon_booking_required_columns_migration', 4 );
+}
 
 /**
  * Add an explicit UTC creation/hold clock without relying on MySQL's session timezone.
  * Self-contained because 4.5.0 release candidates may already have stored the 4.5.0 schema marker.
  */
 function yatoon_booking_created_gmt_migration() {
+
     global $wpdb;
-    if ( '4.5.0-r2' === get_option( 'yatoon_booking_created_gmt_schema', '' ) ) return;
+if ( '4.5.0-r2' === get_option( 'yatoon_booking_created_gmt_schema', '' ) ) { return;
+
+}
     $table = $wpdb->prefix . 'yatoon_bookings';
-    if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) return;
+if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { return;
+
+}
     if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'created_at_gmt' ) ) ) {
-        if ( false === $wpdb->query( "ALTER TABLE {$table} ADD COLUMN created_at_gmt datetime DEFAULT NULL AFTER created_at" ) ) return;
+        if ( false === $wpdb->query( "ALTER TABLE {$table} ADD COLUMN created_at_gmt datetime DEFAULT NULL AFTER created_at" ) ) { return;
+
+}
     }
     if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", 'wc_hold_due' ) ) ) {
-        if ( false === $wpdb->query( "ALTER TABLE {$table} ADD INDEX wc_hold_due (payment_status, status, created_at_gmt)" ) ) return;
+        if ( false === $wpdb->query( "ALTER TABLE {$table} ADD INDEX wc_hold_due (payment_status, status, created_at_gmt)" ) ) { return;
+
+}
     }
     update_option( 'yatoon_booking_created_gmt_schema', '4.5.0-r2', false );
 }
-add_action( 'plugins_loaded', 'yatoon_booking_created_gmt_migration', 4 );
-add_action( 'plugins_loaded', 'yatoon_booking_timezone_migration', 9 );
 
 function yatoon_waitlist_table_migrations() {
+
     global $wpdb;
     $columns = array(
         'notified_at'      => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN notified_at datetime DEFAULT NULL AFTER notified",
@@ -1144,14 +1212,13 @@ function yatoon_waitlist_table_migrations() {
     }
     add_option('yatoon_waitlist_auto_notify', '1');
 }
-add_action('plugins_loaded', 'yatoon_waitlist_table_migrations', 6);
 
 // -- Reviews table ------------------------------------------------------------
 function yatoon_create_reviews_table() {
     global $wpdb;
     $table = $wpdb->prefix . 'yatoon_reviews';
     $charset = $wpdb->get_charset_collate();
-    $sql = "CREATE TABLE IF NOT EXISTS $table (
+    $sql = "CREATE TABLE $table (
         id              bigint(20) unsigned NOT NULL AUTO_INCREMENT,
         booking_id      bigint(20) unsigned NOT NULL,
         customer_name   varchar(255) NOT NULL DEFAULT '',
@@ -1174,14 +1241,13 @@ function yatoon_create_reviews_table() {
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta($sql);
 }
-add_action('plugins_loaded', 'yatoon_create_reviews_table', 5);
 
 // -- Recurring appointments table ---------------------------------------------
 function yatoon_create_recurring_table() {
     global $wpdb;
     $table = $wpdb->prefix . 'yatoon_recurring';
     $charset = $wpdb->get_charset_collate();
-    $sql = "CREATE TABLE IF NOT EXISTS $table (
+    $sql = "CREATE TABLE $table (
         id              bigint(20) unsigned NOT NULL AUTO_INCREMENT,
         series_id       varchar(64) NOT NULL DEFAULT '',
         booking_id      bigint(20) unsigned NOT NULL,
@@ -1205,14 +1271,13 @@ function yatoon_create_recurring_table() {
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta($sql);
 }
-add_action('plugins_loaded', 'yatoon_create_recurring_table', 5);
 
 // -- Service images table ------------------------------------------------------
 function yatoon_create_service_images_table() {
     global $wpdb;
     $table   = $wpdb->prefix . 'yatoon_service_images';
     $charset = $wpdb->get_charset_collate();
-    $sql = "CREATE TABLE IF NOT EXISTS $table (
+    $sql = "CREATE TABLE $table (
         id          bigint(20) unsigned NOT NULL AUTO_INCREMENT,
         service_id  bigint(20) unsigned NOT NULL,
         image_url   varchar(1000) NOT NULL DEFAULT '',
@@ -1226,7 +1291,6 @@ function yatoon_create_service_images_table() {
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta($sql);
 }
-add_action('plugins_loaded', 'yatoon_create_service_images_table', 5);
 
 // -- Catalog settings defaults -------------------------------------------------
 function yatoon_catalog_defaults() {
@@ -1249,14 +1313,13 @@ function yatoon_catalog_defaults() {
     add_option('yatoon_gallery_captions',   '0');
     add_option('yatoon_gallery_book_label', 'Book Now');
 }
-add_action('plugins_loaded', 'yatoon_catalog_defaults', 7);
 
 // -- Custom form fields table --------------------------------------------------
 function yatoon_create_form_fields_table() {
     global $wpdb;
     $table   = $wpdb->prefix . 'yatoon_form_fields';
     $charset = $wpdb->get_charset_collate();
-    $sql = "CREATE TABLE IF NOT EXISTS $table (
+    $sql = "CREATE TABLE $table (
         id          bigint(20) unsigned NOT NULL AUTO_INCREMENT,
         field_key   varchar(100) NOT NULL DEFAULT '',
         label       varchar(255) NOT NULL DEFAULT '',
@@ -1274,14 +1337,13 @@ function yatoon_create_form_fields_table() {
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta($sql);
 }
-add_action('plugins_loaded', 'yatoon_create_form_fields_table', 5);
 
 // -- Packages table ------------------------------------------------------------
 function yatoon_create_packages_table() {
     global $wpdb;
     $table   = $wpdb->prefix . 'yatoon_packages';
     $charset = $wpdb->get_charset_collate();
-    $sql = "CREATE TABLE IF NOT EXISTS $table (
+    $sql = "CREATE TABLE $table (
         id            bigint(20) unsigned NOT NULL AUTO_INCREMENT,
         name          varchar(255) NOT NULL DEFAULT '',
         description   text DEFAULT NULL,
@@ -1298,14 +1360,13 @@ function yatoon_create_packages_table() {
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta($sql);
 }
-add_action('plugins_loaded', 'yatoon_create_packages_table', 5);
 
 // -- Package redemptions table -------------------------------------------------
 function yatoon_create_package_redemptions_table() {
     global $wpdb;
     $table   = $wpdb->prefix . 'yatoon_package_redemptions';
     $charset = $wpdb->get_charset_collate();
-    $sql = "CREATE TABLE IF NOT EXISTS $table (
+    $sql = "CREATE TABLE $table (
         id              bigint(20) unsigned NOT NULL AUTO_INCREMENT,
         package_id      bigint(20) unsigned NOT NULL,
         customer_email  varchar(255) NOT NULL DEFAULT '',
@@ -1324,7 +1385,6 @@ function yatoon_create_package_redemptions_table() {
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta($sql);
 }
-add_action('plugins_loaded', 'yatoon_create_package_redemptions_table', 5);
 
 // -- Bookings table migrations: tip_amount + custom_field_values ---------------
 function yatoon_bookings_batch_cd_migrations() {
@@ -1338,10 +1398,10 @@ function yatoon_bookings_batch_cd_migrations() {
     foreach ($cols as $col => $sql) {
         $exists = $wpdb->get_var("SHOW COLUMNS FROM $table LIKE '$col'");
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-        if (!$exists) $wpdb->query($sql);
+        if (!$exists) { $wpdb->query($sql);
+        }
     }
 }
-add_action('plugins_loaded', 'yatoon_bookings_batch_cd_migrations', 6);
 
 // Tip settings defaults
 function yatoon_tip_defaults() {
@@ -1349,7 +1409,6 @@ function yatoon_tip_defaults() {
     add_option('yatoon_tip_presets', '15,18,20');
     add_option('yatoon_tip_label', 'Add a tip for your technician');
 }
-add_action('plugins_loaded', 'yatoon_tip_defaults', 7);
 
 // -- Gift Cards tables ---------------------------------------------------------
 function yatoon_create_gift_cards_tables() {
@@ -1358,7 +1417,7 @@ function yatoon_create_gift_cards_tables() {
 
     // Gift cards
     $table_gc = $wpdb->prefix . 'yatoon_gift_cards';
-    $sql_gc = "CREATE TABLE IF NOT EXISTS $table_gc (
+    $sql_gc = "CREATE TABLE $table_gc (
         id              bigint(20) unsigned NOT NULL AUTO_INCREMENT,
         code            varchar(32)  NOT NULL DEFAULT '',
         initial_amount  decimal(10,2) NOT NULL DEFAULT 0.00,
@@ -1380,7 +1439,7 @@ function yatoon_create_gift_cards_tables() {
 
     // Transactions
     $table_tx = $wpdb->prefix . 'yatoon_gift_card_transactions';
-    $sql_tx = "CREATE TABLE IF NOT EXISTS $table_tx (
+    $sql_tx = "CREATE TABLE $table_tx (
         id              bigint(20) unsigned NOT NULL AUTO_INCREMENT,
         gift_card_id    bigint(20) unsigned NOT NULL,
         booking_id      bigint(20) unsigned DEFAULT NULL,
@@ -1398,7 +1457,6 @@ function yatoon_create_gift_cards_tables() {
     dbDelta($sql_gc);
     dbDelta($sql_tx);
 }
-add_action('plugins_loaded', 'yatoon_create_gift_cards_tables', 5);
 
 /* -------------------------------------------------------------------------
  * 4.5.0 -- Runtime DDL elimination and index hygiene.
@@ -1429,20 +1487,26 @@ add_action('plugins_loaded', 'yatoon_create_gift_cards_tables', 5);
  * @return void
  */
 function yatoon_services_featured_migration() {
+
     global $wpdb;
-    if ( '4.5.0' === get_option( 'yatoon_services_featured_schema', '' ) ) return;
+if ( '4.5.0' === get_option( 'yatoon_services_featured_schema', '' ) ) { return;
+
+}
     $table = $wpdb->prefix . 'yatoon_services';
-    if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) return;
+if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { return;
+
+}
     if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'is_featured' ) ) ) {
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table derives from wpdb prefix.
         if ( false === $wpdb->query( "ALTER TABLE {$table} ADD COLUMN is_featured tinyint(1) NOT NULL DEFAULT 0" ) ) {
-            if ( function_exists( 'yatoon_safe_log' ) ) yatoon_safe_log( 'Yatoon 4.5.0: services.is_featured migration failed: ' . $wpdb->last_error );
+            if ( function_exists( 'yatoon_safe_log' ) ) { yatoon_safe_log( 'Yatoon 4.5.0: services.is_featured migration failed: ' . $wpdb->last_error );
+
+}
             return;
-        }
+}
     }
     update_option( 'yatoon_services_featured_schema', '4.5.0', false );
 }
-add_action( 'plugins_loaded', 'yatoon_services_featured_migration', 4 );
 
 /**
  * Add clients.loyalty_points outside of the Loyalty bootstrap.
@@ -1451,20 +1515,26 @@ add_action( 'plugins_loaded', 'yatoon_services_featured_migration', 4 );
  * @return void
  */
 function yatoon_clients_loyalty_points_migration() {
+
     global $wpdb;
-    if ( '4.5.0' === get_option( 'yatoon_clients_loyalty_schema', '' ) ) return;
+if ( '4.5.0' === get_option( 'yatoon_clients_loyalty_schema', '' ) ) { return;
+
+}
     $table = $wpdb->prefix . 'yatoon_clients';
-    if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) return;
+if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { return;
+
+}
     if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'loyalty_points' ) ) ) {
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table derives from wpdb prefix.
         if ( false === $wpdb->query( "ALTER TABLE {$table} ADD COLUMN loyalty_points int(11) NOT NULL DEFAULT 0" ) ) {
-            if ( function_exists( 'yatoon_safe_log' ) ) yatoon_safe_log( 'Yatoon 4.5.0: clients.loyalty_points migration failed: ' . $wpdb->last_error );
+            if ( function_exists( 'yatoon_safe_log' ) ) { yatoon_safe_log( 'Yatoon 4.5.0: clients.loyalty_points migration failed: ' . $wpdb->last_error );
+
+}
             return;
-        }
+}
     }
     update_option( 'yatoon_clients_loyalty_schema', '4.5.0', false );
 }
-add_action( 'plugins_loaded', 'yatoon_clients_loyalty_points_migration', 4 );
 
 /**
  * Add staff.portal_pin_lookup + its index outside of the login handler.
@@ -1473,24 +1543,38 @@ add_action( 'plugins_loaded', 'yatoon_clients_loyalty_points_migration', 4 );
  * @return void
  */
 function yatoon_staff_pin_lookup_migration() {
+
     global $wpdb;
-    if ( '4.5.0' === get_option( 'yatoon_staff_pin_lookup_schema', '' ) ) return;
+if ( '4.5.0' === get_option( 'yatoon_staff_pin_lookup_schema', '' ) ) { return;
+
+}
     $table = $wpdb->prefix . 'yatoon_staff';
-    if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) return;
+if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { return;
+
+}
+    if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'portal_pin' ) ) ) {
+        if ( false === $wpdb->query( "ALTER TABLE {$table} ADD COLUMN `portal_pin` varchar(255) DEFAULT '' AFTER `sort_order`" ) ) {
+            if ( function_exists( 'yatoon_safe_log' ) ) { yatoon_safe_log( 'Staff portal PIN migration failed: ' . $wpdb->last_error );
+
+}
+            return;
+        }
+    }
     if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'portal_pin_lookup' ) ) ) {
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table derives from wpdb prefix.
         if ( false === $wpdb->query( "ALTER TABLE {$table} ADD COLUMN `portal_pin_lookup` varchar(64) DEFAULT '' AFTER `portal_pin`" ) ) {
-            if ( function_exists( 'yatoon_safe_log' ) ) yatoon_safe_log( 'Yatoon 4.5.0: staff.portal_pin_lookup migration failed: ' . $wpdb->last_error );
+            if ( function_exists( 'yatoon_safe_log' ) ) { yatoon_safe_log( 'Yatoon 4.5.0: staff.portal_pin_lookup migration failed: ' . $wpdb->last_error );
+
+}
             return;
         }
     }
     if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", 'portal_pin_lookup' ) ) ) {
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table derives from wpdb prefix.
         $wpdb->query( "ALTER TABLE {$table} ADD INDEX portal_pin_lookup (portal_pin_lookup)" );
-    }
+}
     update_option( 'yatoon_staff_pin_lookup_schema', '4.5.0', false );
 }
-add_action( 'plugins_loaded', 'yatoon_staff_pin_lookup_migration', 4 );
 
 /**
  * Drop redundant indexes from wp_yatoon_bookings.
@@ -1519,29 +1603,254 @@ add_action( 'plugins_loaded', 'yatoon_staff_pin_lookup_migration', 4 );
  * @return void
  */
 function yatoon_bookings_redundant_index_cleanup() {
+
     global $wpdb;
-    if ( '4.5.0' === get_option( 'yatoon_bookings_index_hygiene', '' ) ) return;
+if ( '4.5.0' === get_option( 'yatoon_bookings_index_hygiene', '' ) ) { return;
+
+}
     $table = $wpdb->prefix . 'yatoon_bookings';
-    if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) return;
+if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { return;
+
+}
 
     $redundant = array(
         'staff_id'      => 'staff_schedule',
         'location_id'   => 'location_schedule',
         'reminder_sent' => 'reminder_due',
     );
-    if ( apply_filters( 'yatoon_drop_redundant_start_time_index', true ) ) {
+if ( apply_filters( 'yatoon_drop_redundant_start_time_index', true ) ) {
         $redundant['start_time'] = 'status_start';
-    }
+}
 
     foreach ( $redundant as $drop => $covered_by ) {
         // Only drop when the wider index that supersedes it is actually present.
-        if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", $covered_by ) ) ) continue;
-        if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", $drop ) ) ) continue;
+        if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", $covered_by ) ) ) { continue;
+
+}
+        if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", $drop ) ) ) { continue;
+
+}
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- key names from the fixed manifest above.
         if ( false === $wpdb->query( "ALTER TABLE {$table} DROP INDEX `{$drop}`" ) ) {
-            if ( function_exists( 'yatoon_safe_log' ) ) yatoon_safe_log( 'Yatoon 4.5.0: could not drop redundant index ' . $drop . ': ' . $wpdb->last_error );
+            if ( function_exists( 'yatoon_safe_log' ) ) { yatoon_safe_log( 'Yatoon 4.5.0: could not drop redundant index ' . $drop . ': ' . $wpdb->last_error );
+
+}
         }
     }
     update_option( 'yatoon_bookings_index_hygiene', '4.5.0', false );
 }
-add_action( 'plugins_loaded', 'yatoon_bookings_redundant_index_cleanup', 4 );
+
+/**
+ * Run the complete schema manifest once per database version.
+ *
+ * Normal requests perform one autoloaded option comparison and no schema
+ * probes. The non-autoloaded lock prevents concurrent update requests from
+ * racing DDL. A failed batch never writes the completion marker and can be
+ * retried after the lock expires.
+ *
+ * @since 4.5.1
+ * @param bool $force Run even when the completion marker is current.
+ * @return bool True when the manifest is complete.
+ */
+/**
+ * Create the customer change-request queue during the versioned schema batch.
+ *
+ * @since 4.5.1
+ * @return void
+ */
+function yatoon_create_change_requests_table() {
+
+    global $wpdb;
+require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+$table = $wpdb->prefix . 'yatoon_change_requests';
+dbDelta(
+        "CREATE TABLE {$table} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            booking_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            group_booking_id varchar(64) DEFAULT '',
+            square_booking_id varchar(255) DEFAULT '',
+            customer_name varchar(255) DEFAULT '',
+            customer_email varchar(255) DEFAULT '',
+            customer_phone varchar(64) DEFAULT '',
+            request_type varchar(64) DEFAULT 'change_services',
+            status varchar(32) DEFAULT 'pending',
+            old_data longtext,
+            requested_data longtext,
+            error_message text,
+            created_at datetime DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY booking_id (booking_id),
+            KEY square_booking_id (square_booking_id),
+            KEY status (status)
+        ) {$wpdb->get_charset_collate()};"
+    );
+}
+
+/** Create provider-neutral calendar event mappings for two-way sync. */
+function yatoon_create_calendar_event_map_table() {
+    global $wpdb;
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+    $table = $wpdb->prefix . 'yatoon_calendar_event_map';
+    dbDelta(
+        "CREATE TABLE {$table} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            booking_id bigint(20) unsigned NOT NULL,
+            provider varchar(32) NOT NULL,
+            provider_event_id varchar(255) NOT NULL,
+            staff_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            calendar_id varchar(255) DEFAULT '',
+            change_key varchar(255) DEFAULT '',
+            last_synced_at datetime DEFAULT NULL,
+            last_error text,
+            PRIMARY KEY (id),
+            UNIQUE KEY booking_provider (booking_id,provider),
+            KEY provider_event (provider,provider_event_id),
+            KEY staff_provider (staff_id,provider)
+        ) {$wpdb->get_charset_collate()};"
+    );
+}
+
+/**
+ * Add the lookup used to make customer booking submissions duplicate-safe.
+ * The column itself is also part of the shared required-column manifest; this
+ * separate index migration remains safe on sites whose schema marker was
+ * written by an earlier build.
+ */
+function yatoon_booking_attempt_reference_migration() {
+    global $wpdb;
+    $table = $wpdb->prefix . 'yatoon_bookings';
+    if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+        return;
+    }
+    if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'client_reference' ) ) ) {
+        $wpdb->query( "ALTER TABLE {$table} ADD COLUMN client_reference varchar(64) DEFAULT '' AFTER square_booking_id" );
+    }
+    if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'client_reference' ) )
+        && ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", 'client_reference' ) ) ) {
+        $wpdb->query( "ALTER TABLE {$table} ADD INDEX client_reference (client_reference)" );
+    }
+}
+
+
+function yatoon_run_versioned_schema_migrations( $force = false ) {
+
+    global $wpdb;
+$marker_option = 'yatoon_versioned_schema_manifest';
+$manifest_revision = '4';
+if ( ! $force && YATOON_DB_VERSION === (string) get_option( $marker_option, '' ) && $manifest_revision === (string) get_option( 'yatoon_schema_manifest_revision', '' ) ) {
+        return true;
+}
+
+    $lock_option = 'yatoon_schema_migration_lock';
+$now         = time();
+$lock_time   = (int) get_option( $lock_option, 0 );
+if ( $lock_time && ( $now - $lock_time ) < 10 * MINUTE_IN_SECONDS ) {
+        return false;
+}
+    if ( $lock_time ) {
+        delete_option( $lock_option );
+}
+    if ( ! add_option( $lock_option, (string) $now, '', false ) ) {
+        return false;
+}
+
+    $steps = array(
+        'yatoon_create_waitlist_table',
+        'yatoon_booking_notification_schema_repair',
+        'yatoon_booking_performance_indexes',
+        'yatoon_booking_slot_guard_migration',
+        'yatoon_payment_reference_unique_migration',
+        'yatoon_tax_invoice_migration',
+        'yatoon_booking_required_columns_migration',
+        'yatoon_booking_created_gmt_migration',
+        'yatoon_booking_timezone_migration',
+        'yatoon_waitlist_table_migrations',
+        'yatoon_create_reviews_table',
+        'yatoon_create_recurring_table',
+        'yatoon_create_service_images_table',
+        'yatoon_catalog_defaults',
+        'yatoon_create_form_fields_table',
+        'yatoon_create_packages_table',
+        'yatoon_create_package_redemptions_table',
+        'yatoon_bookings_batch_cd_migrations',
+        'yatoon_tip_defaults',
+        'yatoon_create_gift_cards_tables',
+        'yatoon_create_change_requests_table',
+        'yatoon_create_calendar_event_map_table',
+        'yatoon_booking_attempt_reference_migration',
+        'yatoon_services_featured_migration',
+        'yatoon_clients_loyalty_points_migration',
+        'yatoon_staff_pin_lookup_migration',
+        'yatoon_staff_portal_permissions_migration',
+        'yatoon_bookings_redundant_index_cleanup',
+    );
+foreach ( $steps as $step ) {
+        call_user_func( $step );
+}
+    if ( class_exists( 'YATOON_Locations' ) ) {
+        YATOON_Locations::maybe_upgrade_table();
+}
+
+    $required_tables = array(
+        'yatoon_waitlist',
+        'yatoon_reviews',
+        'yatoon_recurring',
+        'yatoon_service_images',
+        'yatoon_form_fields',
+        'yatoon_packages',
+        'yatoon_package_redemptions',
+        'yatoon_gift_cards',
+        'yatoon_gift_card_transactions',
+        'yatoon_change_requests',
+        'yatoon_calendar_event_map',
+    );
+$complete = true;
+foreach ( $required_tables as $table ) {
+        $full_table = $wpdb->prefix . $table;
+if ( $full_table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full_table ) ) ) {
+            $complete = false;
+break;
+}
+    }
+
+    $required_columns = array(
+        'yatoon_bookings' => array_merge(
+            array_keys( yatoon_booking_required_column_definitions() ),
+            array( 'reminder_sent', 'review_requested', 'deposit_intent_id', 'tax_rate', 'tax_amount', 'net_amount', 'tax_inclusive', 'invoice_number', 'invoice_issued_at', 'booking_timezone', 'created_at_gmt', 'tip_amount', 'custom_field_values', 'package_redemption_id' )
+        ),
+        'yatoon_waitlist' => array( 'notified_at', 'matched_date', 'matched_time', 'matched_start_at' ),
+        'yatoon_services' => array( 'is_featured', 'tax_rate' ),
+        'yatoon_clients'  => array( 'loyalty_points' ),
+        'yatoon_staff'    => array( 'portal_pin', 'portal_pin_lookup', 'portal_permissions', 'portal_role' ),
+        'yatoon_locations'=> array( 'slug', 'email', 'description', 'color_accent', 'is_default' ),
+    );
+foreach ( $required_columns as $table => $columns ) {
+        $full_table = $wpdb->prefix . $table;
+foreach ( $columns as $column ) {
+            if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$full_table}` LIKE %s", $column ) ) ) {
+                $complete = false;
+break 2;
+}
+        }
+    }
+
+    // Duplicate-safe retries depend on this lookup remaining indexed. Do not
+    // publish the manifest marker when a restricted database account allowed
+    // the column but rejected the index migration.
+    $bookings_table = $wpdb->prefix . 'yatoon_bookings';
+    if ( $complete && ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$bookings_table}` WHERE Key_name = %s", 'client_reference' ) ) ) {
+        $complete = false;
+    }
+
+    if ( $complete ) {
+        update_option( $marker_option, YATOON_DB_VERSION, true );
+        update_option( 'yatoon_schema_manifest_revision', $manifest_revision, true );
+} elseif ( function_exists( 'yatoon_safe_log' ) ) {
+        yatoon_safe_log( 'Schema manifest ' . YATOON_DB_VERSION . ' remains incomplete.' );
+}
+
+    delete_option( $lock_option );
+return $complete;
+}
+
+add_action( 'plugins_loaded', 'yatoon_run_versioned_schema_migrations', 11 );

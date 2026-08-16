@@ -3,7 +3,8 @@
  * Yatoon Booking System - License (Pro Edition)
  * All features unlocked via Freemius license.
  */
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class YATOON_License {
 
@@ -30,10 +31,13 @@ class YATOON_License {
     }
 
     public static function cache_clear() {}
-    public static function domain()     { return isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : ''; }
+    public static function domain() {
+ return isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : ''; }
 
-    public static function check_limit( $type, $count ) { return self::is_pro(); }
-    public static function has_feature( $feature )      { return self::is_pro(); }
+    public static function check_limit( $type, $count ) {
+ return self::is_pro(); }
+    public static function has_feature( $feature ) {
+ return self::is_pro(); }
 
     public static function get_upgrade_url() {
         return defined( 'YBS_UPGRADE_URL' ) ? YBS_UPGRADE_URL : 'https://checkout.freemius.com/plugin/24668/plan/40958/';

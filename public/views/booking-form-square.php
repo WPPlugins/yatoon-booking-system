@@ -3,7 +3,8 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 // -- Location context --------------------------------------------------------
-if ( ! isset( $yatoon_location ) ) $yatoon_location = null;
+if ( ! isset( $yatoon_location ) ) { $yatoon_location = null;
+}
 if ( $yatoon_location && ! empty( $yatoon_location->color_accent ) ) {
     echo '<style>.sbs-btn-submit,.sbs-btn-add,.sbs-book-btn{background:' . esc_attr( $yatoon_location->color_accent ) . '!important;border-color:' . esc_attr( $yatoon_location->color_accent ) . '!important;}</style>';
 }
@@ -59,7 +60,7 @@ $_sbs_render_policy = $_sbs_policy_enabled || $_sbs_any_service_policy;
 $_sbs_render_consent = $_sbs_consent_enabled || $_sbs_any_service_consent;
 
 if (!function_exists('yatoon_service_option_summary')) {
-    function yatoon_service_option_summary($service) {
+    function yatoon_service_option_summary( $service ) {
         global $wpdb;
 
         $base_price    = floatval($service->price ?? 0);
@@ -76,8 +77,8 @@ if (!function_exists('yatoon_service_option_summary')) {
         ));
 
         foreach ((array) $options as $option) {
-            $group_name = strtolower(trim((string) ($option->group_name ?? '')));
-            $is_addon   = (strpos($group_name, 'add') !== false || strpos($group_name, 'extra') !== false);
+            $group_name = strtolower(trim((string) ( $option->group_name ?? '' )));
+            $is_addon   = ( strpos($group_name, 'add') !== false || strpos($group_name, 'extra') !== false );
 
             // Service cards should preview the primary variations, not optional add-ons.
             if ($is_addon && empty($option->is_required)) {
@@ -292,19 +293,20 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                 $cat_label_map = array(); // db_name => display_label
                 // Defensive: option might be stored as array in some configurations
                 if (is_array($saved_order)) {
-                    $saved_order = implode("
-", $saved_order);
+                    $saved_order = implode('
+', $saved_order);
                 }
                 if ($saved_order && is_string($saved_order)) {
-                    $raw_lines = array_filter(array_map('trim', explode("
-", $saved_order)));
+                    $raw_lines = array_filter(array_map('trim', explode('
+', $saved_order)));
                     $category_order = array();
                     foreach ($raw_lines as $line) {
                         if (strpos($line, '|') !== false) {
                             list($label, $db) = explode('|', $line, 2);
-                            $db = trim($db); $label = trim($label);
+                            $db = trim($db);
+$label = trim($label);
                             $category_order[] = $db;
-                            $cat_label_map[$db] = $label;
+                            $cat_label_map[ $db ] = $label;
                         } else {
                             $category_order[] = trim($line);
                         }
@@ -450,14 +452,14 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                 $yatoon_popular_selected_ids = array_values(array_filter(array_map('absint', $yatoon_popular_selected_raw)));
                 $yatoon_services_by_id = array();
                 foreach ((array) $services as $pick_service) {
-                    $yatoon_services_by_id[(int) $pick_service->id] = $pick_service;
+                    $yatoon_services_by_id[ (int) $pick_service->id ] = $pick_service;
                 }
                 $yatoon_popular_picks = array();
                 if ($yatoon_show_popular_picks) {
                     if (!empty($yatoon_popular_selected_ids)) {
                         foreach ($yatoon_popular_selected_ids as $selected_service_id) {
-                            if (isset($yatoon_services_by_id[$selected_service_id])) {
-                                $yatoon_popular_picks[] = $yatoon_services_by_id[$selected_service_id];
+                            if (isset($yatoon_services_by_id[ $selected_service_id ])) {
+                                $yatoon_popular_picks[] = $yatoon_services_by_id[ $selected_service_id ];
                             }
                             if (count($yatoon_popular_picks) >= $yatoon_popular_limit) {
                                 break;
@@ -531,7 +533,7 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                             <button type="button"
                                     class="sbs-cat-tab <?php echo esc_html( $i === 0 ? 'active' : '' ); ?> <?php echo esc_html( $i >= $visible_limit ? 'sbs-cat-overflow' : '' ); ?>"
                                     data-cat="<?php echo esc_attr(sanitize_title($cat)); ?>">
-                                <?php echo esc_html(isset($cat_label_map[$cat]) ? $cat_label_map[$cat] : $cat); ?>
+                                <?php echo esc_html(isset($cat_label_map[ $cat ]) ? $cat_label_map[ $cat ] : $cat); ?>
                             </button>
                         <?php endforeach; ?>
                         <?php if (count($categories) > $visible_limit) : ?>
@@ -556,12 +558,11 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                 <?php if (count($categories) > $visible_limit) : ?>
                 <!-- Dropdown rendered outside overflow container to avoid clipping -->
                 <div id="sbs-cat-more-dropdown" class="sbs-cat-more-dropdown">
-                    <?php ?>
-                    <?php foreach ($categories as $i => $cat) : if ($i < $visible_limit) continue; ?>
+                                        <?php foreach ($categories as $i => $cat) : if ($i < $visible_limit) { continue;} ?>
                     <button type="button"
                             class="sbs-cat-dropdown-item"
                             data-cat="<?php echo esc_attr(sanitize_title($cat)); ?>">
-                        <?php echo esc_html(isset($cat_label_map[$cat]) ? $cat_label_map[$cat] : $cat); ?>
+                        <?php echo esc_html(isset($cat_label_map[ $cat ]) ? $cat_label_map[ $cat ] : $cat); ?>
                     </button>
                     <?php endforeach; ?>
                 </div>
@@ -586,9 +587,9 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                             );
                             if (is_array($ybs_rating_rows_sq)) {
                                 foreach ($ybs_rating_rows_sq as $rr) {
-                                    $ybs_ratings_map_sq[$rr->service_name] = array(
-                                        'avg'   => round((float)$rr->avg_rating, 1),
-                                        'count' => (int)$rr->rating_count,
+                                    $ybs_ratings_map_sq[ $rr->service_name ] = array(
+                                        'avg'   => round((float) $rr->avg_rating, 1),
+                                        'count' => (int) $rr->rating_count,
                                     );
                                 }
                             }
@@ -600,14 +601,14 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                         $current_category = '';
                         foreach ($services as $service) :
                             $service_summary = yatoon_service_option_summary($service);
-                            $svc_rating_sq = $ybs_ratings_map_sq[$service->name] ?? null;
+                            $svc_rating_sq = $ybs_ratings_map_sq[ $service->name ] ?? null;
                             if ($service->category != $current_category) {
                                 $current_category = $service->category;
                         // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         ?>
                             <h2 id="cat-<?php echo esc_attr(sanitize_title($current_category)); ?>"
                                 class="sbs-category-title">
-                                <?php echo esc_html(isset($cat_label_map[$current_category]) ? $cat_label_map[$current_category] : $current_category); ?>
+                                <?php echo esc_html(isset($cat_label_map[ $current_category ]) ? $cat_label_map[ $current_category ] : $current_category); ?>
                             </h2>
                         <?php } ?>
                             <div class="sbs-service-item <?php echo empty($service->image_url) ? 'yatoon-service-no-image' : 'yatoon-service-has-image'; ?>"
@@ -770,9 +771,9 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                         </div>
                         <div class="sbs-week-view active">
                             <div class="sbs-week-navigation">
-                                <button type="button" class="sbs-week-prev">&lt;</button>
+                                <button type="button" class="sbs-week-prev" aria-label="<?php echo esc_attr__( 'Previous week', 'yatoon-booking-system' ); ?>">&lt;</button>
                                 <span class="sbs-week-range"></span>
-                                <button type="button" class="sbs-week-next">&gt;</button>
+                                <button type="button" class="sbs-week-next" aria-label="<?php echo esc_attr__( 'Next week', 'yatoon-booking-system' ); ?>">&gt;</button>
                             </div>
                             <div class="sbs-week-days"></div>
                         </div>
@@ -830,12 +831,12 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                         <?php if ($ybs_phone_mode_sq === 'us_only'): ?>
                             <input type="tel" id="sbs-customer-phone" name="customer_phone"
                                    placeholder="<?php echo esc_attr( $ybs_phone_required_sq ? '(555) 000-0000' : '10-digit phone number' ); ?>"
-                                   <?php if($ybs_phone_required_sq) echo 'required'; ?>>
+                                   <?php if($ybs_phone_required_sq) { echo 'required';} ?>>
                         <?php else: ?>
                             <input type="hidden" id="sbs-customer-phone" name="customer_phone">
                             <input type="tel" id="sbs-phone-display" autocomplete="tel"
                                    style="width:100%;"
-                                   <?php if($ybs_phone_required_sq) echo 'required'; ?>>
+                                   <?php if($ybs_phone_required_sq) { echo 'required';} ?>>
                             <script>
                             document.addEventListener('DOMContentLoaded',function(){
                                 var display = document.getElementById('sbs-phone-display');
@@ -871,7 +872,7 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                     $custom_fields = $wpdb->get_results(
                         "SELECT * FROM {$wpdb->prefix}yatoon_form_fields WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"
                     );
-                    foreach ((array)$custom_fields as $cf):
+                    foreach ((array) $custom_fields as $cf):
                         $fid = 'sbs-cf-' . esc_attr($cf->field_key);
                         $opts = array_filter(array_map('trim', explode("\n", $cf->options ?? '')));
                     ?>
@@ -1195,7 +1196,7 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
     <div class="sbs-text-modal-content">
         <div class="sbs-text-modal-header">
             <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#f3f4f6;">
-                <?php 
+                <?php
                 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $logo_url = get_option('yatoon_business_logo');
                 $business_name = get_option('yatoon_business_name', 'Your Business');
@@ -1236,7 +1237,7 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
     <div class="sbs-text-modal-content" style="max-width:520px; max-height:90vh; overflow-y:auto;">
         <div class="sbs-text-modal-header">
             <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#f3f4f6; flex-shrink:0;">
-                <?php 
+                <?php
                 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $logo_url = get_option('yatoon_business_logo');
                 $business_name = get_option('yatoon_business_name', 'Your Business');

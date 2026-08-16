@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 $notif = new YATOON_Notifications();

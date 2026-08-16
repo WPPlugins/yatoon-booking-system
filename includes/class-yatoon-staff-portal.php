@@ -15,7 +15,8 @@
  *   yatoon_staff_update_booking_status - update arrived/no_show/completed
  */
 
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class YATOON_Staff_Portal {
 
@@ -97,7 +98,8 @@ class YATOON_Staff_Portal {
             has_shortcode( $post->post_content, 'yatoon_staff_portal' )
             || ( function_exists( 'has_block' ) && has_block( 'yatoon/staff-portal', $post ) )
         );
-        if ( ! $should_load ) return;
+        if ( ! $should_load ) { return;
+        }
         self::render_portal_assets();
     }
 
@@ -111,7 +113,8 @@ class YATOON_Staff_Portal {
      */
     public static function render_portal_assets() {
         static $already_rendered = false;
-        if ( $already_rendered ) return;
+        if ( $already_rendered ) { return;
+        }
         $already_rendered = true;
 
         $min = ( ! defined( 'SCRIPT_DEBUG' ) || ! SCRIPT_DEBUG ) && file_exists( YATOON_PLUGIN_DIR . 'assets/css/staff-portal.min.css' ) ? '.min' : '';
@@ -136,7 +139,8 @@ class YATOON_Staff_Portal {
             has_shortcode( $post->post_content, 'yatoon_staff_portal' )
             || ( function_exists( 'has_block' ) && has_block( 'yatoon/staff-portal', $post ) )
         );
-        if ( ! $should_output ) return;
+        if ( ! $should_output ) { return;
+        }
 
         $name     = esc_attr( get_bloginfo( 'name' ) . ' Staff' );
         $color    = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
@@ -168,7 +172,8 @@ class YATOON_Staff_Portal {
 
     public static function serve_pwa_files() {
         $type = get_query_var( 'yatoon_staff_pwa' );
-        if ( ! $type ) return;
+        if ( ! $type ) { return;
+        }
         $portal_url   = get_permalink( self::get_portal_page_id() ) ?: home_url( '/' );
         $portal_path  = wp_parse_url( $portal_url, PHP_URL_PATH );
         $portal_scope = trailingslashit( $portal_path ? $portal_path : '/' );
@@ -608,8 +613,12 @@ class YATOON_Staff_Portal {
 
         if ( $candidate && wp_check_password( $pin, $candidate->portal_pin ) ) {
             delete_transient( $ip_key );
+            delete_transient( $ip_key . '_lock' );
+            YATOON_Request_Guard::reset_counter( $ip_key . '_count' );
             if ( $device_key ) {
                 delete_transient( $device_key );
+                delete_transient( $device_key . '_lock' );
+                YATOON_Request_Guard::reset_counter( $device_key . '_count' );
             }
             // $global_key is intentionally left in place; see comment above.
             $token = self::create_staff_session( $candidate->id );
@@ -645,7 +654,8 @@ class YATOON_Staff_Portal {
         check_ajax_referer( 'yatoon_staff_portal_nonce', 'nonce' );
 
         $staff_id = absint( $_POST['staff_id'] ?? 0 );
-        if ( ! $staff_id || ! self::validate_staff_session( $staff_id ) ) wp_send_json_error( array( 'message' => __( 'Your staff session has expired. Please sign in again.', 'yatoon-booking-system' ) ) );
+        if ( ! $staff_id || ! self::validate_staff_session( $staff_id ) ) { wp_send_json_error( array( 'message' => __( 'Your staff session has expired. Please sign in again.', 'yatoon-booking-system' ) ) );
+        }
 
         self::maybe_auto_sync_bookings();
 
@@ -655,7 +665,8 @@ class YATOON_Staff_Portal {
             "SELECT id, name, calendar_color, portal_role, portal_permissions FROM {$wpdb->prefix}yatoon_staff WHERE id = %d AND is_active = 1 LIMIT 1",
             $staff_id
         ) );
-        if ( ! $staff ) wp_send_json_error( array( 'message' => __( 'Staff not found.', 'yatoon-booking-system' ) ) );
+        if ( ! $staff ) { wp_send_json_error( array( 'message' => __( 'Staff not found.', 'yatoon-booking-system' ) ) );
+        }
 
         // Fetch the requested portal week. DB stores local WP time.
         $tz_obj    = yatoon_timezone();
@@ -842,7 +853,8 @@ class YATOON_Staff_Portal {
             } else {
                 $date = substr( (string) $b->start_time, 0, 10 );
             }
-            if ( ! isset( $schedule[ $date ] ) ) $schedule[ $date ] = array();
+            if ( ! isset( $schedule[ $date ] ) ) { $schedule[ $date ] = array();
+            }
             $schedule[ $date ][] = $b;
         }
 
@@ -1501,7 +1513,8 @@ class YATOON_Staff_Portal {
                  WHERE current.id=%d", $exclude_booking_id
             ) );
             $related_ids = array_values( array_unique( array_filter( array_map( 'absint', (array) $related_ids ) ) ) );
-            if ( !$related_ids ) $related_ids = array( $exclude_booking_id );
+            if ( !$related_ids ) { $related_ids = array( $exclude_booking_id );
+            }
             $sql .= ' AND id NOT IN (' . implode( ',', array_fill( 0, count( $related_ids ), '%d' ) ) . ')';
             $args = array_merge( $args, $related_ids );
         }
@@ -1558,37 +1571,45 @@ class YATOON_Staff_Portal {
         $main = null;
         $addons = array();
         foreach ( $selected_options as $selected_option ) {
-            if ( (string) $selected_option->group_name === 'Add-on' ) $addons[] = $selected_option;
-            elseif ( !$main ) $main = $selected_option;
+            if ( (string) $selected_option->group_name === 'Add-on' ) { $addons[] = $selected_option;
+            } elseif ( !$main ) { $main = $selected_option;
+            }
         }
         $main_square_id = $main && $main->square_id ? $main->square_id : $service->square_id;
         $main_version   = $main && !empty( $main->square_version ) ? intval( $main->square_version ) : intval( $service->square_version ?? 0 );
         if ( !$main_version ) {
             $cat = $square->get_catalog_object( $main_square_id );
-            if ( !is_wp_error( $cat ) && isset( $cat['object']['version'] ) ) $main_version = intval( $cat['object']['version'] );
+            if ( !is_wp_error( $cat ) && isset( $cat['object']['version'] ) ) { $main_version = intval( $cat['object']['version'] );
+            }
         }
-        if ( !$main_square_id || !$main_version ) return new WP_Error( 'square_version_missing', 'Could not read the selected Square service version.' );
+        if ( !$main_square_id || !$main_version ) { return new WP_Error( 'square_version_missing', 'Could not read the selected Square service version.' );
+        }
 
-        $addon_duration = array_sum( array_map( function( $addon ) { return max( 1, intval( $addon->duration_minutes ) ); }, $addons ) );
+        $addon_duration = array_sum( array_map( function ( $addon ) {
+ return max( 1, intval( $addon->duration_minutes ) );
+}, $addons ) );
         $effective_total = $total_duration > 0 ? intval( $total_duration ) : max( 5, intval( $main ? $main->duration_minutes : $service->duration_minutes ) + $addon_duration );
-        if ( $effective_total <= $addon_duration ) return new WP_Error( 'duration_too_short', 'Duration must be longer than the selected add-on time.' );
+        if ( $effective_total <= $addon_duration ) { return new WP_Error( 'duration_too_short', 'Duration must be longer than the selected add-on time.' );
+        }
 
         $segments = array( array(
             'duration_minutes'          => max( 5, $effective_total - $addon_duration ),
             'service_variation_id'      => $main_square_id,
             'service_variation_version' => $main_version,
             'team_member_id'            => $staff->square_id,
-        ) );
+        ), );
         foreach ( $addons as $addon ) {
             $addon_version = intval( $addon->square_version ?? 0 );
             if ( !$addon_version && $addon->square_id ) {
                 $cat = $square->get_catalog_object( $addon->square_id );
-                if ( !is_wp_error( $cat ) && isset( $cat['object']['version'] ) ) $addon_version = intval( $cat['object']['version'] );
+                if ( !is_wp_error( $cat ) && isset( $cat['object']['version'] ) ) { $addon_version = intval( $cat['object']['version'] );
+                }
             }
-            if ( $addon->square_id && $addon_version ) $segments[] = array(
+            if ( $addon->square_id && $addon_version ) { $segments[] = array(
                 'duration_minutes' => max( 1, intval( $addon->duration_minutes ) ), 'service_variation_id' => $addon->square_id,
                 'service_variation_version' => $addon_version, 'team_member_id' => $staff->square_id,
             );
+            }
         }
 
         $customer_id = self::get_square_customer_id( $name, $email, $phone );
@@ -1655,6 +1676,11 @@ class YATOON_Staff_Portal {
         $end_dt->modify( '+' . $duration . ' minutes' );
         $start = $start_dt->format( 'Y-m-d H:i:s' );
         $end   = $end_dt->format( 'Y-m-d H:i:s' );
+        $booking_locks = YATOON_Booking_Lock::acquire( $start_dt, $end_dt );
+        if ( false === $booking_locks ) {
+            wp_send_json_error( array( 'message' => __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ) ) );
+        }
+        register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $booking_locks );
         if ( self::has_conflict( $target_staff, $start, $end, $booking_id ) ) {
             wp_send_json_error( array( 'message' => __( 'This staff member already has an appointment at that time.', 'yatoon-booking-system' ) ) );
         }
@@ -1682,18 +1708,22 @@ class YATOON_Staff_Portal {
                         ) );
                         $start_index = 0;
                         foreach ( $current_segments as $i => $current_segment ) {
-                            if ( $current_main_id && (string)($current_segment['service_variation_id'] ?? '') === (string)$current_main_id ) { $start_index = $i; break; }
+                            if ( $current_main_id && (string) ( $current_segment['service_variation_id'] ?? '' ) === (string) $current_main_id ) { $start_index = $i;
+break; }
                         }
                         $end_index = count( $current_segments );
                         $next_main_id = yatoon_db_get_var( $wpdb->prepare(
                             "SELECT o.square_id FROM {$wpdb->prefix}yatoon_bookings b INNER JOIN {$wpdb->prefix}yatoon_booking_options bo ON bo.booking_id=b.id INNER JOIN {$wpdb->prefix}yatoon_service_options o ON o.id=bo.option_id WHERE b.square_booking_id=%s AND b.start_time>(SELECT start_time FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d) AND (o.group_name IS NULL OR o.group_name!='Add-on') AND o.square_id!='' ORDER BY b.start_time ASC, bo.id ASC LIMIT 1", $existing->square_booking_id, $booking_id
                         ) );
-                        if ( $next_main_id ) foreach ( $current_segments as $i => $current_segment ) {
-                            if ( $i > $start_index && (string)($current_segment['service_variation_id'] ?? '') === (string)$next_main_id ) { $end_index = $i; break; }
+                        if ( $next_main_id ) { foreach ( $current_segments as $i => $current_segment ) {
+                            if ( $i > $start_index && (string) ( $current_segment['service_variation_id'] ?? '' ) === (string) $next_main_id ) { $end_index = $i;
+break; }
+                        }
                         }
                         array_splice( $current_segments, $start_index, max(1, $end_index - $start_index), $payload['appointment_segments'] );
                         $payload['appointment_segments'] = $current_segments;
-                        if ( $start_index > 0 ) $payload['start_at'] = $current['booking']['start_at'];
+                        if ( $start_index > 0 ) { $payload['start_at'] = $current['booking']['start_at'];
+                        }
                     }
                     $updated = $square->update_booking( $existing->square_booking_id, $payload, $version );
                     if ( is_wp_error( $updated ) || ! empty( $updated['errors'] ) ) {
@@ -1701,7 +1731,8 @@ class YATOON_Staff_Portal {
                         wp_send_json_error( array( 'message' => 'Square update failed: ' . $msg ) );
                     }
                     $square_booking_id = $existing->square_booking_id;
-                    if ( !empty( $updated['booking'] ) ) yatoon_reconcile_square_booking_segments( $updated['booking'] );
+                    if ( !empty( $updated['booking'] ) ) { yatoon_reconcile_square_booking_segments( $updated['booking'] );
+                    }
                 }
             } else {
                 $created = $square->create_booking( $payload );
@@ -1733,7 +1764,9 @@ class YATOON_Staff_Portal {
                 wp_send_json_error( array( 'message' => __( 'Failed to update appointment.', 'yatoon-booking-system' ) ) );
             }
             yatoon_db_delete( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $booking_id ) );
-            foreach ( $option_ids as $option_id ) yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $booking_id, 'option_id' => $option_id ) );
+            foreach ( $option_ids as $option_id ) { yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $booking_id, 'option_id' => $option_id ) );
+            }
+            YATOON_Booking_Lock::release( $booking_locks );
             wp_send_json_success( array( 'message' => __( 'Appointment updated.', 'yatoon-booking-system' ), 'booking_id' => $booking_id ) );
         }
 
@@ -1748,7 +1781,9 @@ class YATOON_Staff_Portal {
             wp_send_json_error( array( 'message' => __( 'Failed to add appointment.', 'yatoon-booking-system' ) ) );
         }
         $new_booking_id = (int) $wpdb->insert_id;
-        foreach ( $option_ids as $option_id ) yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $new_booking_id, 'option_id' => $option_id ) );
+        foreach ( $option_ids as $option_id ) { yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $new_booking_id, 'option_id' => $option_id ) );
+        }
+        YATOON_Booking_Lock::release( $booking_locks );
         wp_send_json_success( array( 'message' => __( 'Appointment added.', 'yatoon-booking-system' ), 'booking_id' => $new_booking_id ) );
     }
 
@@ -1882,15 +1917,15 @@ class YATOON_Staff_Portal {
     // -- Helpers -----------------------------------------------------------
 
     private static function login_attempt_payload( $key ) {
-        $payload = get_transient( $key );
-        return is_array( $payload ) ? array(
-            'count'        => (int) ( $payload['count'] ?? 0 ),
-            'locked_until' => (int) ( $payload['locked_until'] ?? 0 ),
-        ) : array( 'count' => 0, 'locked_until' => 0 );
+        $legacy = get_transient( $key );
+        return array(
+            'count'        => max( YATOON_Request_Guard::counter_value( $key . '_count' ), is_array( $legacy ) ? (int) ( $legacy['count'] ?? 0 ) : 0 ),
+            'locked_until' => max( (int) get_transient( $key . '_lock' ), is_array( $legacy ) ? (int) ( $legacy['locked_until'] ?? 0 ) : 0 ),
+        );
     }
 
     private static function record_failed_login_attempt( $key, $payload ) {
-        $count = (int) ( $payload['count'] ?? 0 ) + 1;
+        $count = YATOON_Request_Guard::consume_counter( $key . '_count', HOUR_IN_SECONDS );
         $lock_minutes = 0;
         if ( $count >= 12 ) {
             $lock_minutes = 60;
@@ -1903,7 +1938,9 @@ class YATOON_Staff_Portal {
             'count'        => $count,
             'locked_until' => $lock_minutes ? time() + ( $lock_minutes * MINUTE_IN_SECONDS ) : 0,
         );
-        set_transient( $key, $payload, HOUR_IN_SECONDS );
+        if ( $payload['locked_until'] ) {
+            set_transient( $key . '_lock', $payload['locked_until'], HOUR_IN_SECONDS );
+        }
         return $payload;
     }
 
@@ -1914,7 +1951,7 @@ class YATOON_Staff_Portal {
      * distributed guessing across many IPs/devices. See ajax_login().
      */
     private static function record_failed_global_pin_attempt( $payload ) {
-        $count = (int) ( $payload['count'] ?? 0 ) + 1;
+        $count = YATOON_Request_Guard::consume_counter( 'ysp_pin_global_backstop_count', HOUR_IN_SECONDS );
         $lock_minutes = 0;
         if ( $count >= 80 ) {
             $lock_minutes = 60;
@@ -1925,7 +1962,9 @@ class YATOON_Staff_Portal {
             'count'        => $count,
             'locked_until' => $lock_minutes ? time() + ( $lock_minutes * MINUTE_IN_SECONDS ) : 0,
         );
-        set_transient( 'ysp_pin_global_backstop', $payload, HOUR_IN_SECONDS );
+        if ( $payload['locked_until'] ) {
+            set_transient( 'ysp_pin_global_backstop_lock', $payload['locked_until'], HOUR_IN_SECONDS );
+        }
         return $payload;
     }
 

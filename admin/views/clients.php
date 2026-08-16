@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 global $wpdb;
@@ -215,11 +214,11 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
     <?php foreach ( $clients as $c ) :
         $tags = array_filter( array_map( 'trim', explode( ',', $c->tags ?? '' ) ) );
         $allergy_short = $c->allergies ? mb_substr( $c->allergies, 0, 40 ) . ( mb_strlen($c->allergies) > 40 ? '...' : '' ) : '';
-        $visit_count = (int) ($c->visit_count ?? 0);
-        $no_show_count = (int) ($c->no_show_count ?? 0);
-        $unpaid_count = (int) ($c->unpaid_count ?? 0);
-        $upcoming_count = (int) ($c->upcoming_count ?? 0);
-        $total_spent = (float) ($c->total_spent ?? 0);
+        $visit_count = (int) ( $c->visit_count ?? 0 );
+        $no_show_count = (int) ( $c->no_show_count ?? 0 );
+        $unpaid_count = (int) ( $c->unpaid_count ?? 0 );
+        $upcoming_count = (int) ( $c->upcoming_count ?? 0 );
+        $total_spent = (float) ( $c->total_spent ?? 0 );
         $client_level = $total_spent >= 500 ? 'VIP' : ( $visit_count >= 5 ? 'Regular' : '' );
     ?>
         <tr data-client-id="<?php echo intval($c->id); ?>">

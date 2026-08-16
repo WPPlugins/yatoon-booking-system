@@ -560,7 +560,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
 
         <!-- SQUARE settings (only shown when Square is selected) -->
         <div id="yt-sec-connection"></div>
-        <div id="platform-config-square" <?php if($active_platform!=='square') echo 'style="display:none;"'; ?>>
+        <div id="platform-config-square" <?php if($active_platform!=='square') { echo 'style="display:none;"';} ?>>
             <div class="sbs-card" style="border-left:4px solid #000;">
                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
                     <span style="font-size:20px;"></span>
@@ -713,7 +713,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                         </p>
                     </td>
                 </tr>
-                    <tr id="sbs-sync-interval-row" <?php if (!get_option('yatoon_auto_sync_enabled','1')) echo 'style="opacity:.4;pointer-events:none;"'; ?>>
+                    <tr id="sbs-sync-interval-row" <?php if (!get_option('yatoon_auto_sync_enabled','1')) { echo 'style="opacity:.4;pointer-events:none;"';} ?>>
                         <th><?php esc_html_e( 'Sync Interval', 'yatoon-booking-system' ); ?></th>
                         <td>
                             <select name="yatoon_sync_interval" class="regular-text">
@@ -757,7 +757,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         </div>
 
         <!-- VAGARO settings (only shown when Vagaro is selected) -->
-        <div id="platform-config-vagaro" <?php if($active_platform!=='vagaro') echo 'style="display:none;"'; ?>>
+        <div id="platform-config-vagaro" <?php if($active_platform!=='vagaro') { echo 'style="display:none;"';} ?>>
             <div class="sbs-card" style="border-left:4px solid #7c3aed;">
                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
                     <span style="font-size:20px;font-weight:900;background:linear-gradient(135deg,#7c3aed,#ec4899);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">V</span>
@@ -822,7 +822,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         </div>
 
         <!-- LOCAL settings info (only shown when Local is selected) -->
-        <div id="platform-config-local" <?php if($active_platform!=='local') echo 'style="display:none;"'; ?>>
+        <div id="platform-config-local" <?php if($active_platform!=='local') { echo 'style="display:none;"';} ?>>
             <div class="sbs-card" style="border-left:4px solid #10b981;">
                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
                     <span style="font-size:20px;"></span>
@@ -1042,7 +1042,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                 <tr>
                     <th><label for="yatoon_policy_text"><?php esc_html_e( 'Policy Text', 'yatoon-booking-system' ); ?></label></th>
                     <td>
-                        <textarea id="yatoon_policy_text" name="yatoon_policy_text" rows="5" class="large-text"><?php echo esc_textarea(get_option('yatoon_policy_text', "Please let us know as soon as possible if you need to cancel or reschedule. This helps us offer the time to another customer. At this time, we do not charge cancellation or no-show fees.")); ?></textarea>
+                        <textarea id="yatoon_policy_text" name="yatoon_policy_text" rows="5" class="large-text"><?php echo esc_textarea(get_option('yatoon_policy_text', 'Please let us know as soon as possible if you need to cancel or reschedule. This helps us offer the time to another customer. At this time, we do not charge cancellation or no-show fees.')); ?></textarea>
                         <p class="description"><?php esc_html_e( 'Use this to explain your cancellation window, rescheduling preference, or no-show expectations. No fee is charged by this setting.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
@@ -1659,7 +1659,8 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                 <tr class="yatoon-square-payment-row">
                     <th><?php esc_html_e( 'Square Payment Methods', 'yatoon-booking-system' ); ?></th>
                     <td>
-                        <?php $sq_methods = get_option('yatoon_square_payment_methods', array('card','apple_pay','google_pay','cash_app_pay','gift_card')); if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key', explode(',', (string) $sq_methods))); } ?>
+                        <?php $sq_methods = get_option('yatoon_square_payment_methods', array('card','apple_pay','google_pay','cash_app_pay','gift_card'));
+if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key', explode(',', (string) $sq_methods))); } ?>
                         <label style="display:block;margin-bottom:6px;"><input type="checkbox" name="yatoon_square_payment_methods[]" value="card" <?php checked(in_array('card', $sq_methods, true)); ?>> <?php esc_html_e( 'Card / credit / debit', 'yatoon-booking-system' ); ?></label>
                         <label style="display:block;margin-bottom:6px;"><input type="checkbox" name="yatoon_square_payment_methods[]" value="apple_pay" <?php checked(in_array('apple_pay', $sq_methods, true)); ?>> <?php esc_html_e( 'Apple Pay', 'yatoon-booking-system' ); ?></label>
                         <label style="display:block;margin-bottom:6px;"><input type="checkbox" name="yatoon_square_payment_methods[]" value="google_pay" <?php checked(in_array('google_pay', $sq_methods, true)); ?>> <?php esc_html_e( 'Google Pay', 'yatoon-booking-system' ); ?></label>
@@ -2013,7 +2014,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                         $cur_end_hour = intval(get_option('yatoon_latest_end_hour', 20));
                         foreach (array(
                             17=>'5:00 PM', 18=>'6:00 PM', 19=>'7:00 PM',
-                            20=>'8:00 PM', 21=>'9:00 PM', 22=>'10:00 PM'
+                            20=>'8:00 PM', 21=>'9:00 PM', 22=>'10:00 PM',
                         ) as $val=>$lbl) : ?>
                         <option value="<?php echo esc_attr( $val ); ?>" <?php selected($cur_end_hour, $val); ?>><?php echo esc_html( $lbl ); ?></option>
                         <?php endforeach; ?>
@@ -2129,11 +2130,11 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                 for ($h = 6; $h <= 22; $h++) {
                     foreach (array(0, 30) as $m) {
                         $t = sprintf('%02d:%02d', $h, $m);
-                        $time_options[$t] = gmdate('g:i A', strtotime('2000-01-01 ' . $t));
+                        $time_options[ $t ] = gmdate('g:i A', strtotime('2000-01-01 ' . $t));
                     }
                 }
                 foreach ($days as $key => $label):
-                    $d = $hours[$key];
+                    $d = $hours[ $key ];
                 ?>
                 <div class="sbs-hours-row" style="display:flex;align-items:center;gap:16px;padding:14px 24px;border-bottom:1px solid #f3f4f6;flex-wrap:wrap;">
                     <!-- Toggle -->
@@ -2337,7 +2338,8 @@ echo wp_kses(
                     <th><label for="yatoon_manage_token_days"><?php esc_html_e( 'Link Valid For', 'yatoon-booking-system' ); ?></label></th>
                     <td>
                         <input type="number" name="yatoon_manage_token_days" id="yatoon_manage_token_days"
-                               value="<?php $token_days = intval(get_option('yatoon_manage_token_days', 7)); echo esc_attr( ($token_days >= 1 && $token_days <= 30) ? $token_days : 7 ); ?>"
+                               value="<?php $token_days = intval(get_option('yatoon_manage_token_days', 7));
+echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>"
                                min="1" max="30" style="width:70px;"> days
                         <p class="description"><?php esc_html_e( 'After this many days the link expires. Default: 7 days.', 'yatoon-booking-system' ); ?></p>
                     </td>
@@ -2713,8 +2715,8 @@ echo wp_kses(
                             <?php
                             $fonts = array('system'=>'System UI (default)','inter'=>'Inter','poppins'=>'Poppins','roboto'=>'Roboto','montserrat'=>'Montserrat','lato'=>'Lato','playfair'=>'Playfair Display');
                             $cur = get_option('yatoon_font_family','system');
-                            foreach ($fonts as $v=>$l) echo '<option value="'.$v.'"'.selected($cur,$v,false).'>'.$l.'</option>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-                            ?>
+                            foreach ($fonts as $v=>$l) { echo '<option value="' . $v . '"' . selected($cur,$v,false) . '>' . $l . '</option>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+                            }                            ?>
                         </select>
                         <p class="description"><?php esc_html_e( 'Google Fonts loaded automatically (except System UI)', 'yatoon-booking-system' ); ?></p>
                     </td>
@@ -2783,7 +2785,8 @@ echo wp_kses(
                     </div>
                 </td>
             </tr>
-            <?php endforeach; endif; ?>
+            <?php endforeach;
+endif; ?>
         </tbody>
     </table>
     </div>
@@ -2818,8 +2821,8 @@ echo wp_kses(
 
 <script>
 jQuery(function($) {
-    const nonce = '<?php echo esc_js( wp_create_nonce("yatoon_admin_nonce") ); ?>';
-    const ajaxUrl = '<?php echo esc_url_raw( admin_url("admin-ajax.php") ); ?>';
+    const nonce = '<?php echo esc_js( wp_create_nonce('yatoon_admin_nonce') ); ?>';
+    const ajaxUrl = '<?php echo esc_url_raw( admin_url('admin-ajax.php') ); ?>';
 
     // Color picker hex input sync
     $('input[type="color"]').on('input', function() {
@@ -3073,7 +3076,7 @@ jQuery(function($) {
         const env   = $('select[name="sbs_square_environment"]').val();
         $.post(ajaxurl, {
             action: 'yatoon_save_square_api_settings',
-            nonce:  '<?php echo esc_js(wp_create_nonce("yatoon_save_square_api")); ?>',
+            nonce:  '<?php echo esc_js(wp_create_nonce('yatoon_save_square_api')); ?>',
             access_token: token,
             location_id:  locId,
             environment:  env,
@@ -3098,7 +3101,7 @@ jQuery(function($) {
         var $btn = $(this).prop('disabled', true).text('Restoring...');
         $.post(ajaxurl, {
             action: 'yatoon_restore_default_templates',
-            nonce: '<?php echo esc_js(wp_create_nonce("yatoon_restore_defaults")); ?>',
+            nonce: '<?php echo esc_js(wp_create_nonce('yatoon_restore_defaults')); ?>',
         }, function(resp) {
             $btn.prop('disabled', false).text('\u21BB Restore Default Templates');
             if (resp.success) {

@@ -17,7 +17,8 @@ $today_date = current_time('Y-m-d');
 $_yc_tz_string = yatoon_timezone_string();
 $_yc_local_tz  = new DateTimeZone( $_yc_tz_string );
 function yatoon_cal_fmt_time( $db_time, $tz ) {
-    if ( empty( $db_time ) ) return '';
+    if ( empty( $db_time ) ) { return '';
+    }
     $dt = new DateTime( $db_time, $tz );
     return $dt->format( 'g:i A' );
 }
@@ -53,7 +54,7 @@ $square_no_show_amount = (float) get_option('yatoon_square_no_show_fee_amount', 
 
 $by_staff = array();
 foreach ((array) $staff as $person) {
-    $by_staff[(int) $person->id] = array(
+    $by_staff[ (int) $person->id ] = array(
         'staff'    => $person,
         'bookings' => array(),
     );
@@ -63,14 +64,14 @@ $by_staff[0] = array(
     'bookings' => array(),
 );
 foreach ((array) $bookings as $booking) {
-    $staff_id = (int) ($booking->staff_id ?? 0);
-    if (!isset($by_staff[$staff_id])) {
-        $by_staff[$staff_id] = array(
+    $staff_id = (int) ( $booking->staff_id ?? 0 );
+    if (!isset($by_staff[ $staff_id ])) {
+        $by_staff[ $staff_id ] = array(
             'staff'    => (object) array('id' => $staff_id, 'name' => $booking->staff_name ?: 'Inactive Staff'),
             'bookings' => array(),
         );
     }
-    $by_staff[$staff_id]['bookings'][] = $booking;
+    $by_staff[ $staff_id ]['bookings'][] = $booking;
 }
 
 $total_revenue = 0;
@@ -78,7 +79,7 @@ $unpaid_count = 0;
 foreach ((array) $bookings as $booking) {
     $total_revenue += (float) $booking->total_price;
     if (empty($booking->payment_status) || $booking->payment_status === 'unpaid') {
-        $unpaid_count++;
+        ++$unpaid_count;
     }
 }
 ?>

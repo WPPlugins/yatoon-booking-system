@@ -18,7 +18,8 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
     $segments  = isset( $square_booking['appointment_segments'] ) && is_array( $square_booking['appointment_segments'] )
         ? array_values( $square_booking['appointment_segments'] )
         : array();
-    if ( !$square_id || !$segments || empty( $square_booking['start_at'] ) ) return 0;
+    if ( !$square_id || !$segments || empty( $square_booking['start_at'] ) ) { return 0;
+    }
 
     $bookings_table = $wpdb->prefix . 'yatoon_bookings';
     $options_table  = $wpdb->prefix . 'yatoon_service_options';
@@ -36,7 +37,8 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
          ORDER BY service_order ASC, start_time ASC, id ASC",
         $square_id
     ) );
-    if ( !$rows ) return 0;
+    if ( !$rows ) { return 0;
+    }
 
     try {
         $cursor = new DateTime( $square_booking['start_at'] );
@@ -73,11 +75,13 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
         // instead of group_name=Add-on. They still belong to the preceding
         // manicure/service and must not replace its parent service locally.
         $is_addon = $seg_opt && ( (string) $seg_opt->group_name === 'Add-on' || $is_design_segment );
-        if ( $seg_dur <= 0 ) $seg_dur = $seg_opt ? intval( $seg_opt->duration_minutes ) : 0;
+        if ( $seg_dur <= 0 ) { $seg_dur = $seg_opt ? intval( $seg_opt->duration_minutes ) : 0;
+        }
 
         $starts_new_group = ( $current === null ) || ( $current['team_member_id'] !== $seg_team ) || ! $is_addon;
         if ( $starts_new_group ) {
-            if ( $current !== null ) $groups[] = $current;
+            if ( $current !== null ) { $groups[] = $current;
+            }
             $current = array(
                 'team_member_id' => $seg_team,
                 'service_id'     => $seg_opt ? intval( $seg_opt->service_id ) : 0,
@@ -87,12 +91,15 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
             );
         } else {
             $current['duration'] += $seg_dur;
-            if ( $seg_opt ) $current['option_ids'][] = intval( $seg_opt->id );
-            else $current['fully_mapped'] = false;
+            if ( $seg_opt ) { $current['option_ids'][] = intval( $seg_opt->id );
+            } else { $current['fully_mapped'] = false;
+            }
         }
     }
-    if ( $current !== null ) $groups[] = $current;
-    if ( empty( $groups ) ) return 0;
+    if ( $current !== null ) { $groups[] = $current;
+    }
+    if ( empty( $groups ) ) { return 0;
+    }
 
     // Turn each group's duration into a concrete start/end time by walking
     // the shared cursor forward group by group, in order.
@@ -116,9 +123,11 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
 
     $group_booking_id = '';
     foreach ( $rows as $existing_row ) {
-        if ( ! empty( $existing_row->group_booking_id ) ) { $group_booking_id = $existing_row->group_booking_id; break; }
+        if ( ! empty( $existing_row->group_booking_id ) ) { $group_booking_id = $existing_row->group_booking_id;
+break; }
     }
-    if ( ! $group_booking_id ) $group_booking_id = wp_generate_uuid4();
+    if ( ! $group_booking_id ) { $group_booking_id = wp_generate_uuid4();
+    }
 
     for ( $i = 0; $i < $match_count; $i++ ) {
         $row   = $rows[ $i ];
@@ -130,12 +139,15 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
             'booking_timezone' => yatoon_timezone_string( yatoon_location_id_for_external( $square_booking['location_id'] ?? '' ) ?: null, 'square' ),
             'updated_at' => current_time( 'mysql' ),
         );
-        if ( $group['service_id'] ) $update['service_id'] = intval( $group['service_id'] );
+        if ( $group['service_id'] ) { $update['service_id'] = intval( $group['service_id'] );
+        }
         if ( $group['team_member_id'] ) {
             $staff_id = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$staff_table} WHERE square_id = %s LIMIT 1", $group['team_member_id'] ) );
-            if ( $staff_id ) $update['staff_id'] = intval( $staff_id );
+            if ( $staff_id ) { $update['staff_id'] = intval( $staff_id );
+            }
         }
-        if ( empty( $row->group_booking_id ) ) $update['group_booking_id'] = $group_booking_id;
+        if ( empty( $row->group_booking_id ) ) { $update['group_booking_id'] = $group_booking_id;
+        }
 
         if ( $update['start_time'] !== $row->start_time
             || $update['end_time'] !== $row->end_time
@@ -143,7 +155,7 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
             || ( isset( $update['staff_id'] ) && intval( $update['staff_id'] ) !== intval( $row->staff_id ) )
             || isset( $update['group_booking_id'] ) ) {
             yatoon_db_update( $bookings_table, $update, array( 'id' => $row->id ) );
-            $changed++;
+            ++$changed;
         }
 
         // Square is authoritative here. Replace stale links as well as adding
@@ -180,9 +192,11 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
 
         for ( $i = $row_count; $i < $group_count; $i++ ) {
             $group    = $groups[ $i ];
-            if ( ! $group['service_id'] ) continue; // Unmapped variation - can't place it safely.
+            if ( ! $group['service_id'] ) { continue; // Unmapped variation - can't place it safely.
+            }
             $staff_id = $group['team_member_id'] ? yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$staff_table} WHERE square_id = %s LIMIT 1", $group['team_member_id'] ) ) : 0;
-            if ( ! $staff_id ) continue; // Can't place it without a matching local staff record.
+            if ( ! $staff_id ) { continue; // Can't place it without a matching local staff record.
+            }
 
             $insert = array(
                 'square_booking_id' => $square_id,
@@ -205,12 +219,12 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
             );
             yatoon_db_insert( $bookings_table, $insert );
             $new_id = $wpdb->insert_id;
-            $next_order++;
+            ++$next_order;
             if ( $new_id ) {
                 foreach ( array_unique( $group['option_ids'] ) as $option_id ) {
                     yatoon_db_insert( $links_table, array( 'booking_id' => $new_id, 'option_id' => $option_id ) );
                 }
-                $changed++;
+                ++$changed;
             }
         }
     }
@@ -229,7 +243,7 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
                 array( '%s', '%s' ),
                 array( '%d' )
             );
-            $changed++;
+            ++$changed;
         }
     }
 
@@ -254,11 +268,16 @@ if ( !function_exists( 'yatoon_db_call' ) ) {
 }
 
 if ( !function_exists( 'yatoon_db_get_var' ) ) {
-    function yatoon_db_get_var() { return yatoon_db_call( 'get_var', func_get_args() ); }
-    function yatoon_db_get_row() { return yatoon_db_call( 'get_row', func_get_args() ); }
-    function yatoon_db_get_results() { return yatoon_db_call( 'get_results', func_get_args() ); }
-    function yatoon_db_get_col() { return yatoon_db_call( 'get_col', func_get_args() ); }
-    function yatoon_db_query() { return yatoon_db_call( 'query', func_get_args() ); }
+    function yatoon_db_get_var() {
+ return yatoon_db_call( 'get_var', func_get_args() ); }
+    function yatoon_db_get_row() {
+ return yatoon_db_call( 'get_row', func_get_args() ); }
+    function yatoon_db_get_results() {
+ return yatoon_db_call( 'get_results', func_get_args() ); }
+    function yatoon_db_get_col() {
+ return yatoon_db_call( 'get_col', func_get_args() ); }
+    function yatoon_db_query() {
+ return yatoon_db_call( 'query', func_get_args() ); }
     function yatoon_db_insert() {
         global $wpdb;
         $args = func_get_args();
@@ -266,11 +285,11 @@ if ( !function_exists( 'yatoon_db_get_var' ) ) {
             $added_formats = 0;
             if ( ! array_key_exists( 'created_at', $args[1] ) ) {
                 $args[1]['created_at'] = current_time( 'mysql' );
-                $added_formats++;
+                ++$added_formats;
             }
             if ( ! array_key_exists( 'created_at_gmt', $args[1] ) ) {
                 $args[1]['created_at_gmt'] = current_time( 'mysql', true );
-                $added_formats++;
+                ++$added_formats;
             }
             if ( $added_formats && isset( $args[2] ) && is_array( $args[2] ) ) {
                 $args[2] = array_merge( $args[2], array_fill( 0, $added_formats, '%s' ) );
@@ -278,8 +297,10 @@ if ( !function_exists( 'yatoon_db_get_var' ) ) {
         }
         return yatoon_db_call( 'insert', $args );
     }
-    function yatoon_db_update() { return yatoon_db_call( 'update', func_get_args() ); }
-    function yatoon_db_delete() { return yatoon_db_call( 'delete', func_get_args() ); }
+    function yatoon_db_update() {
+ return yatoon_db_call( 'update', func_get_args() ); }
+    function yatoon_db_delete() {
+ return yatoon_db_call( 'delete', func_get_args() ); }
 }
 
 /**
@@ -291,9 +312,9 @@ if ( !function_exists( 'yatoon_db_get_var' ) ) {
 if ( ! function_exists( 'yatoon_booking_location' ) ) {
     function yatoon_booking_location( $location_id = null ) {
         if ( null === $location_id ) {
-            $location_id = isset( $_REQUEST['yatoon_location_id'] ) ? (string) $_REQUEST['yatoon_location_id'] : '';
-            if ( function_exists( 'wp_unslash' ) ) $location_id = wp_unslash( $location_id );
-            if ( function_exists( 'sanitize_text_field' ) ) $location_id = sanitize_text_field( $location_id );
+            $location_id = isset( $_REQUEST['yatoon_location_id'] )
+                ? sanitize_text_field( wp_unslash( (string) $_REQUEST['yatoon_location_id'] ) )
+                : '';
         }
         if ( '' === (string) $location_id || ! class_exists( 'YATOON_Locations' ) ) {
             return null;
@@ -306,7 +327,8 @@ if ( ! function_exists( 'yatoon_booking_location' ) ) {
 if ( ! function_exists( 'yatoon_external_location_id' ) ) {
     function yatoon_external_location_id( $location_id = null, $platform = null ) {
         $platform = $platform ?: (string) get_option( 'yatoon_active_platform', 'local' );
-        if ( ! in_array( $platform, array( 'local', 'square', 'vagaro' ), true ) ) $platform = 'local';
+        if ( ! in_array( $platform, array( 'local', 'square', 'vagaro' ), true ) ) { $platform = 'local';
+        }
         $location = yatoon_booking_location( $location_id );
         if ( 'square' === $platform ) {
             return $location && ! empty( $location->square_id )
@@ -320,7 +342,8 @@ if ( ! function_exists( 'yatoon_external_location_id' ) ) {
 /** Map a Square Location id back to its Yatoon location row. */
 if ( ! function_exists( 'yatoon_location_id_for_external' ) ) {
     function yatoon_location_id_for_external( $external_location_id ) {
-        if ( ! $external_location_id || ! class_exists( 'YATOON_Locations' ) ) return 0;
+        if ( ! $external_location_id || ! class_exists( 'YATOON_Locations' ) ) { return 0;
+        }
         foreach ( (array) YATOON_Locations::get_all( true ) as $location ) {
             if ( (string) ( $location->square_id ?? '' ) === (string) $external_location_id ) {
                 return (int) $location->id;
@@ -355,7 +378,8 @@ if ( ! function_exists( 'yatoon_location_id_for_external' ) ) {
 if ( !function_exists( 'yatoon_timezone' ) ) {
     function yatoon_timezone( $location_id = null, $platform = null ) {
         $platform = $platform ?: (string) get_option( 'yatoon_active_platform', 'local' );
-        if ( ! in_array( $platform, array( 'local', 'square', 'vagaro' ), true ) ) $platform = 'local';
+        if ( ! in_array( $platform, array( 'local', 'square', 'vagaro' ), true ) ) { $platform = 'local';
+        }
         $location = yatoon_booking_location( $location_id );
 
         // An explicitly configured Yatoon location always describes the
@@ -458,7 +482,8 @@ if ( !function_exists( 'yatoon_format_local' ) ) {
 if ( ! function_exists( 'yatoon_local_datetime_timestamp' ) ) {
 function yatoon_local_datetime_timestamp( $datetime ) {
         $datetime = trim( (string) $datetime );
-        if ( '' === $datetime || '0000-00-00 00:00:00' === $datetime ) return false;
+        if ( '' === $datetime || '0000-00-00 00:00:00' === $datetime ) { return false;
+        }
         try {
             return ( new DateTimeImmutable( $datetime, yatoon_timezone() ) )->getTimestamp();
         } catch ( Exception $exception ) {
@@ -612,33 +637,34 @@ if ( !function_exists( 'yatoon_booking_required_column_definitions' ) ) {
 	 */
 	function yatoon_booking_required_column_definitions() {
 		return array(
-			'virtual_provider'       => "varchar(20) DEFAULT NULL AFTER google_event_id",
-			'virtual_meeting_id'     => "varchar(255) DEFAULT NULL AFTER virtual_provider",
-			'virtual_meeting_url'    => "text DEFAULT NULL AFTER virtual_meeting_id",
-			'consent_accepted'       => "tinyint(1) DEFAULT 0 AFTER google_event_id",
-			'consent_signature'      => "varchar(255) DEFAULT NULL AFTER consent_accepted",
-			'consent_signed_at'      => "datetime DEFAULT NULL AFTER consent_signature",
-			'consent_text_snapshot'  => "text DEFAULT NULL AFTER consent_signed_at",
-			'policy_acknowledged'    => "tinyint(1) DEFAULT 0 AFTER consent_text_snapshot",
-			'policy_acknowledged_at' => "datetime DEFAULT NULL AFTER policy_acknowledged",
-			'policy_text_snapshot'   => "text DEFAULT NULL AFTER policy_acknowledged_at",
+			'client_reference'       => "varchar(64) DEFAULT '' AFTER square_booking_id",
+			'virtual_provider'       => 'varchar(20) DEFAULT NULL AFTER google_event_id',
+			'virtual_meeting_id'     => 'varchar(255) DEFAULT NULL AFTER virtual_provider',
+			'virtual_meeting_url'    => 'text DEFAULT NULL AFTER virtual_meeting_id',
+			'consent_accepted'       => 'tinyint(1) DEFAULT 0 AFTER google_event_id',
+			'consent_signature'      => 'varchar(255) DEFAULT NULL AFTER consent_accepted',
+			'consent_signed_at'      => 'datetime DEFAULT NULL AFTER consent_signature',
+			'consent_text_snapshot'  => 'text DEFAULT NULL AFTER consent_signed_at',
+			'policy_acknowledged'    => 'tinyint(1) DEFAULT 0 AFTER consent_text_snapshot',
+			'policy_acknowledged_at' => 'datetime DEFAULT NULL AFTER policy_acknowledged',
+			'policy_text_snapshot'   => 'text DEFAULT NULL AFTER policy_acknowledged_at',
 			'payment_status'         => "varchar(30) DEFAULT 'unpaid' AFTER policy_text_snapshot",
-			'payment_note'           => "text DEFAULT NULL AFTER payment_status",
-			'payment_updated_at'     => "datetime DEFAULT NULL AFTER payment_note",
-			'design_attachment_id'   => "bigint(20) DEFAULT NULL AFTER notes",
-			'design_image_url'       => "varchar(500) DEFAULT NULL AFTER design_attachment_id",
-			'design_upload_token'    => "varchar(64) DEFAULT NULL AFTER design_image_url",
-			'manage_token'           => "varchar(64) DEFAULT NULL AFTER payment_updated_at",
-			'manage_token_expires'   => "datetime DEFAULT NULL AFTER manage_token",
-			'deposit_amount'         => "decimal(10,2) DEFAULT NULL AFTER manage_token_expires",
-			'deposit_paid'           => "tinyint(1) DEFAULT 0 AFTER deposit_amount",
-			'deposit_intent_id'      => "varchar(255) DEFAULT NULL AFTER deposit_paid",
-			'reminder_sent'          => "tinyint(1) DEFAULT 0 AFTER deposit_intent_id",
-			'review_requested'       => "tinyint(1) DEFAULT 0 AFTER reminder_sent",
-			'client_timezone'        => "varchar(100) DEFAULT NULL AFTER customer_phone",
-			'booking_timezone'       => "varchar(100) DEFAULT NULL AFTER client_timezone",
-			'location_id'            => "bigint(20) DEFAULT NULL AFTER booking_timezone",
-			'created_at_gmt'         => "datetime DEFAULT NULL AFTER created_at",
+			'payment_note'           => 'text DEFAULT NULL AFTER payment_status',
+			'payment_updated_at'     => 'datetime DEFAULT NULL AFTER payment_note',
+			'design_attachment_id'   => 'bigint(20) DEFAULT NULL AFTER notes',
+			'design_image_url'       => 'varchar(500) DEFAULT NULL AFTER design_attachment_id',
+			'design_upload_token'    => 'varchar(64) DEFAULT NULL AFTER design_image_url',
+			'manage_token'           => 'varchar(64) DEFAULT NULL AFTER payment_updated_at',
+			'manage_token_expires'   => 'datetime DEFAULT NULL AFTER manage_token',
+			'deposit_amount'         => 'decimal(10,2) DEFAULT NULL AFTER manage_token_expires',
+			'deposit_paid'           => 'tinyint(1) DEFAULT 0 AFTER deposit_amount',
+			'deposit_intent_id'      => 'varchar(255) DEFAULT NULL AFTER deposit_paid',
+			'reminder_sent'          => 'tinyint(1) DEFAULT 0 AFTER deposit_intent_id',
+			'review_requested'       => 'tinyint(1) DEFAULT 0 AFTER reminder_sent',
+			'client_timezone'        => 'varchar(100) DEFAULT NULL AFTER customer_phone',
+			'booking_timezone'       => 'varchar(100) DEFAULT NULL AFTER client_timezone',
+			'location_id'            => 'bigint(20) DEFAULT NULL AFTER booking_timezone',
+			'created_at_gmt'         => 'datetime DEFAULT NULL AFTER created_at',
 		);
 	}
 }

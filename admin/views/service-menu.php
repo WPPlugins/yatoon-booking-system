@@ -14,7 +14,8 @@ $services = $wpdb->get_results(
 $all_cats = array();
 foreach ( $services as $svc ) {
     $cat = $svc->category ?: 'Other';
-    if ( ! in_array( $cat, $all_cats, true ) ) $all_cats[] = $cat;
+    if ( ! in_array( $cat, $all_cats, true ) ) { $all_cats[] = $cat;
+    }
 }
 
 // Apply saved order
@@ -22,10 +23,12 @@ $saved_order = get_option( 'yatoon_menu_cat_order', array() );
 if ( ! empty( $saved_order ) ) {
     $ordered = array();
     foreach ( $saved_order as $c ) {
-        if ( in_array( $c, $all_cats, true ) ) $ordered[] = $c;
+        if ( in_array( $c, $all_cats, true ) ) { $ordered[] = $c;
+        }
     }
     foreach ( $all_cats as $c ) {
-        if ( ! in_array( $c, $ordered, true ) ) $ordered[] = $c;
+        if ( ! in_array( $c, $ordered, true ) ) { $ordered[] = $c;
+        }
     }
     $all_cats = $ordered;
 }
@@ -34,7 +37,8 @@ $categories = array();
 foreach ( $all_cats as $cat ) {
     foreach ( $services as $svc ) {
         $svc_cat = $svc->category ?: 'Other';
-        if ( $svc_cat === $cat ) $categories[ $cat ][] = $svc;
+        if ( $svc_cat === $cat ) { $categories[ $cat ][] = $svc;
+        }
     }
 }
 

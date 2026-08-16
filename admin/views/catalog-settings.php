@@ -8,9 +8,12 @@ $images_table   = $wpdb->prefix . 'yatoon_service_images';
 $services       = $wpdb->get_results("SELECT id, name, category, image_url, is_active FROM $services_table ORDER BY sort_order ASC, name ASC");
 $booking_page   = get_option('yatoon_booking_page_url', '');
 
-function ycs_opt($key, $default = '') { return get_option($key, $default); }
-function ycs_checked($key, $default = '1') { checked(ycs_opt($key, $default), '1'); }
-function ycs_sel($key, $val, $default = '') { selected(ycs_opt($key, $default), $val); }
+function ycs_opt( $key, $default = '' ) {
+ return get_option($key, $default); }
+function ycs_checked( $key, $default = '1' ) {
+ checked(ycs_opt($key, $default), '1'); }
+function ycs_sel( $key, $val, $default = '' ) {
+ selected(ycs_opt($key, $default), $val); }
 ?>
 <div class="wrap" id="yatoon-catalog-wrap">
 <h1><?php esc_html_e( 'Catalog & Gallery Settings 🖼️', 'yatoon-booking-system' ); ?></h1>
@@ -65,8 +68,8 @@ function ycs_sel($key, $val, $default = '') { selected(ycs_opt($key, $default), 
         <div class="ycs-row">
             <label><?php esc_html_e( 'Default columns', 'yatoon-booking-system' ); ?></label>
             <select name="catalog_cols" style="width:120px;">
-                <?php foreach([2,3,4,5] as $c): ?>
-                <option value="<?php echo esc_attr( $c ); ?>" <?php ycs_sel('yatoon_catalog_cols',(string)$c,'3');?>><?php echo esc_html( $c ); ?> columns</option>
+                <?php foreach(array(2,3,4,5) as $c): ?>
+                <option value="<?php echo esc_attr( $c ); ?>" <?php ycs_sel('yatoon_catalog_cols',(string) $c,'3');?>><?php echo esc_html( $c ); ?> columns</option>
                 <?php endforeach;?>
             </select>
         </div>

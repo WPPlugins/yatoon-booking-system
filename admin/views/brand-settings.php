@@ -36,7 +36,7 @@ $yatoon_popular_pick_services = $wpdb->get_results(
     "SELECT id, name, category, is_featured FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 ORDER BY is_featured DESC, sort_order ASC, name ASC"
 );
 
-function sbs_btn_row($label, $prefix, $defaults) {
+function sbs_btn_row( $label, $prefix, $defaults ) {
     global $sbs_font_options;
     $font   = get_option($prefix . '_font',       'system');
     $size   = intval(get_option($prefix . '_size',  $defaults['size']));
@@ -362,7 +362,7 @@ foreach ($sbs_font_options as $val => $lbl) {
 <select name="yatoon_popular_pick_service_ids[]" id="yatoon_popular_pick_service_ids" multiple size="8" style="width:min(520px,100%);max-width:100%;">
     <?php foreach ((array) $yatoon_popular_pick_services as $pick_option) : ?>
         <?php
-        $pick_label = trim(($pick_option->category ? $pick_option->category . ' - ' : '') . $pick_option->name);
+        $pick_label = trim(( $pick_option->category ? $pick_option->category . ' - ' : '' ) . $pick_option->name);
         if (!empty($pick_option->is_featured)) {
             $pick_label .= ' (Favorite)';
         }
@@ -410,12 +410,12 @@ global $wpdb;
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 $all_cats = $wpdb->get_col("SELECT DISTINCT category FROM {$wpdb->prefix}yatoon_services WHERE category IS NOT NULL AND category != '' ORDER BY category");
 $saved_order = get_option('yatoon_category_order', '');
-if (is_array($saved_order)) { $saved_order = implode("
-", $saved_order); }
+if (is_array($saved_order)) { $saved_order = implode('
+', $saved_order); }
 $ordered_entries = array();
 if ($saved_order && is_string($saved_order)) {
-    $raw_lines = array_filter(array_map('trim', explode("
-", $saved_order)));
+    $raw_lines = array_filter(array_map('trim', explode('
+', $saved_order)));
     foreach ($raw_lines as $line) {
         if (strpos($line, '|') !== false) {
             list($label, $db) = explode('|', $line, 2);
@@ -426,7 +426,7 @@ if ($saved_order && is_string($saved_order)) {
     }
 }
 // Drop stale entries whose DB category was deleted/renamed via Manage Categories
-$ordered_entries = array_values(array_filter($ordered_entries, function($entry) use ($all_cats) {
+$ordered_entries = array_values(array_filter($ordered_entries, function ( $entry ) use ( $all_cats ) {
     return in_array($entry['db'], $all_cats, true);
 }));
 // Add any new DB cats not yet in list

@@ -5,13 +5,13 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 $service_categories = array();
 $service_category_counts = array();
 foreach ((array) $services as $sbs_service_for_filter) {
-    $sbs_category_name = trim((string) ($sbs_service_for_filter->category ?? ''));
+    $sbs_category_name = trim((string) ( $sbs_service_for_filter->category ?? '' ));
     if ($sbs_category_name !== '') {
         if (!in_array($sbs_category_name, $service_categories, true)) {
             $service_categories[] = $sbs_category_name;
-            $service_category_counts[$sbs_category_name] = 0;
+            $service_category_counts[ $sbs_category_name ] = 0;
         }
-        $service_category_counts[$sbs_category_name]++;
+        ++$service_category_counts[ $sbs_category_name ];
     }
 }
 sort($service_categories, SORT_NATURAL | SORT_FLAG_CASE);
@@ -376,7 +376,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                         <?php if ($service->description) : ?>
                             <br><small class="sbs-row-muted"><?php echo esc_html(wp_trim_words($service->description, 10)); ?></small>
                         <?php endif; ?>
-                        <?php 
+                        <?php
                         // Fetch options
                         global $wpdb;
                         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -528,7 +528,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                 <?php foreach ($service_categories as $category_name) : ?>
                     <div class="sbs-category-manager-row" data-category="<?php echo esc_attr($category_name); ?>">
                         <input type="text" class="regular-text sbs-category-name-input" value="<?php echo esc_attr($category_name); ?>">
-                        <span class="sbs-category-count"><?php echo esc_html((int) ($service_category_counts[$category_name] ?? 0)); ?> services</span>
+                        <span class="sbs-category-count"><?php echo esc_html((int) ( $service_category_counts[ $category_name ] ?? 0 )); ?> services</span>
                         <button type="button" class="button button-small sbs-save-category"><?php esc_html_e( 'Save', 'yatoon-booking-system' ); ?></button>
                         <button type="button" class="button button-small sbs-delete-category"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></button>
                     </div>
@@ -1010,7 +1010,7 @@ jQuery(function($){
     let galleryImageFrame  = null;
     let galleryImages      = []; // [{url, caption}]
     const serviceCategories = <?php echo wp_json_encode(array_values($service_categories)); ?>;
-    const categoryNonce = '<?php echo esc_js(wp_create_nonce("yatoon_service_category")); ?>';
+    const categoryNonce = '<?php echo esc_js(wp_create_nonce('yatoon_service_category')); ?>';
 
     function setCategoryField(category) {
         category = category || '';
@@ -1136,7 +1136,7 @@ jQuery(function($){
         if (!serviceId) { galleryImages = []; renderGalleryGrid(); return; }
         $.get(ajaxurl, {
             action: 'yatoon_get_service_images',
-            nonce: '<?php echo esc_js(wp_create_nonce("yatoon_service")); ?>',
+            nonce: '<?php echo esc_js(wp_create_nonce('yatoon_service')); ?>',
             service_id: serviceId
         }, function(resp) {
             galleryImages = resp.success ? resp.data.images.map(function(i){ return {url: i.image_url, caption: i.caption}; }) : [];
@@ -1147,7 +1147,7 @@ jQuery(function($){
     function saveGalleryImages(serviceId, callback) {
         $.post(ajaxurl, {
             action: 'yatoon_save_service_images',
-            nonce: '<?php echo esc_js(wp_create_nonce("yatoon_service")); ?>',
+            nonce: '<?php echo esc_js(wp_create_nonce('yatoon_service')); ?>',
             service_id: serviceId,
             images: galleryImages
         }, function(resp) {
@@ -1278,7 +1278,7 @@ jQuery(function($){
 
         $.post(ajaxurl, {
             action: 'yatoon_update_service_order',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_service_order") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_service_order') ); ?>',
             order: order
         }, function(resp){
             if (resp.success) {
@@ -1406,7 +1406,7 @@ jQuery(function($){
 
         $.post(ajaxurl, {
             action: 'yatoon_delete_service',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_admin_nonce") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_admin_nonce') ); ?>',
             service_id: id
         }, function(resp) {
             if (resp.success) {
@@ -1440,7 +1440,7 @@ jQuery(function($){
 
         $.post(ajaxurl, {
             action: 'yatoon_delete_service',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_admin_nonce") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_admin_nonce') ); ?>',
             service_ids: ids
         }, function(resp) {
             if (resp.success) {
@@ -1539,7 +1539,7 @@ jQuery(function($){
         const priceModifier = (groupName === 'Add-on') ? newPrice : (newPrice - basePrice);
         $.post(ajaxurl, {
             action: 'yatoon_update_option',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_option") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_option') ); ?>',
             option_id: optionId,
             name: newName,
             price: newPrice,
@@ -1583,7 +1583,7 @@ jQuery(function($){
         btn.prop('disabled', true).text('Deleting...');
         $.post(ajaxurl, {
             action: 'yatoon_delete_option',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_option") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_option') ); ?>',
             option_id: optionId
         }, function(resp) {
             if (resp.success) {
@@ -1602,8 +1602,8 @@ jQuery(function($){
     });
     
     // -- Edit Service Modal: Options Manager ---------------------------------
-    var modalOptionsNonce = '<?php echo esc_attr( wp_create_nonce("yatoon_option") ); ?>';
-    var yatoonAiDescNonce = '<?php echo esc_attr( wp_create_nonce("yatoon_ai_service_description") ); ?>';
+    var modalOptionsNonce = '<?php echo esc_attr( wp_create_nonce('yatoon_option') ); ?>';
+    var yatoonAiDescNonce = '<?php echo esc_attr( wp_create_nonce('yatoon_ai_service_description') ); ?>';
     var modalOptionsServiceId = 0;
     var reusableOptionItems = [];
 
@@ -1736,7 +1736,7 @@ jQuery(function($){
         
         $.post(ajaxurl, {
             action: 'yatoon_get_service',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_service") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_service') ); ?>',
             service_id: serviceId
         }, function(resp) {
             if (resp.success) {
@@ -1778,7 +1778,7 @@ jQuery(function($){
         
         $.post(ajaxurl, {
             action: 'yatoon_save_service',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_service") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_service') ); ?>',
             id: $('#service-id').val(),
             name: $('#service-name').val(),
             description: $('#service-description').val(),
@@ -1839,7 +1839,7 @@ jQuery(function($){
 
         $.post(ajaxurl, {
             action: 'yatoon_toggle_service',
-            nonce: '<?php echo esc_html( wp_create_nonce("yatoon_service") ); ?>',
+            nonce: '<?php echo esc_html( wp_create_nonce('yatoon_service') ); ?>',
             service_id: serviceId,
             is_active: nextActive ? 1 : 0
         }, function(resp) {
@@ -2094,7 +2094,7 @@ jQuery(function($){
 
     var addonAllOptions = [];   // all option rows from server
     var addonTargetServiceId = 0;
-    var addonNonce = '<?php echo esc_attr( wp_create_nonce("yatoon_option") ); ?>';
+    var addonNonce = '<?php echo esc_attr( wp_create_nonce('yatoon_option') ); ?>';
 
     // Open modal
     $(document).on('click', '.sbs-copy-addon-btn', function() {
@@ -2260,7 +2260,7 @@ jQuery(function($){
                 });
                 $.post(ajaxurl, {
                     action: 'yatoon_reorder_options',
-                    nonce:      '<?php echo esc_html( wp_create_nonce("yatoon_option") ); ?>',
+                    nonce:      '<?php echo esc_html( wp_create_nonce('yatoon_option') ); ?>',
                     service_id: serviceId,
                     order:      JSON.stringify(order),
                 }, function(resp) {

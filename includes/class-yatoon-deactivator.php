@@ -1,7 +1,7 @@
 <?php
 
 class YATOON_Deactivator {
-    
+
     public static function deactivate() {
         // Unschedule tasks
         $timestamp = wp_next_scheduled('yatoon_sync_square_data');
@@ -21,7 +21,7 @@ class YATOON_Deactivator {
             as_unschedule_all_actions( 'yatoon_woocommerce_cleanup', array(), 'yatoon' );
             as_unschedule_all_actions( 'yatoon_woocommerce_legacy_option_cleanup', array(), 'yatoon' );
         }
-        
+
         // Flush rewrite rules
         flush_rewrite_rules();
     }

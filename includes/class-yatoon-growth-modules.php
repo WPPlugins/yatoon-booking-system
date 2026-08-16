@@ -1,7 +1,8 @@
 <?php
 // phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class YATOON_Growth_Modules {
 
@@ -45,8 +46,12 @@ class YATOON_Growth_Modules {
     }
 
     public static function maybe_create_tables() {
+
+        if ( YATOON_DB_VERSION === (string) get_option( 'yatoon_growth_modules_schema', '' ) ) {
+            return;
+}
         global $wpdb;
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $charset = $wpdb->get_charset_collate();
 
         dbDelta( "CREATE TABLE {$wpdb->prefix}yatoon_coupons (
@@ -147,8 +152,21 @@ class YATOON_Growth_Modules {
             KEY customer_membership_id (customer_membership_id),
             KEY created_at (created_at)
         ) $charset;" );
+        $required_tables = array( 'yatoon_coupons', 'yatoon_packages', 'yatoon_memberships', 'yatoon_customer_packages', 'yatoon_customer_memberships', 'yatoon_growth_redemptions' );
+        $schema_complete = true;
+        foreach ( $required_tables as $required_table ) {
+            $full_table = $wpdb->prefix . $required_table;
+            if ( $full_table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full_table ) ) ) {
+                $schema_complete = false;
+                break;
+            }
+        }
+        if ( $schema_complete ) {
+            update_option( 'yatoon_growth_modules_schema', YATOON_DB_VERSION, false );
+        } else {
+            yatoon_safe_log( 'Yatoon: growth modules schema remains incomplete and will be retried.' );
+        }
     }
-
     public static function handle_save() {
         if ( ! current_user_can( 'manage_options' ) ) {
             wp_die( 'Permission denied' );
@@ -191,7 +209,8 @@ class YATOON_Growth_Modules {
     private static function save_coupon() {
         global $wpdb;
         $code = strtoupper( sanitize_text_field( wp_unslash( $_POST['coupon_code'] ?? '' ) ) );
-        if ( $code === '' ) return;
+        if ( $code === '' ) { return;
+        }
         $data = array(
             'code'          => $code,
             'description'   => sanitize_text_field( wp_unslash( $_POST['coupon_description'] ?? '' ) ),
@@ -208,7 +227,8 @@ class YATOON_Growth_Modules {
     private static function save_package() {
         global $wpdb;
         $name = sanitize_text_field( wp_unslash( $_POST['package_name'] ?? '' ) );
-        if ( $name === '' ) return;
+        if ( $name === '' ) { return;
+        }
         $wpdb->insert( $wpdb->prefix . 'yatoon_packages', array(
             'name'            => $name,
             'description'     => sanitize_textarea_field( wp_unslash( $_POST['package_description'] ?? '' ) ),
@@ -222,7 +242,8 @@ class YATOON_Growth_Modules {
     private static function save_membership() {
         global $wpdb;
         $name = sanitize_text_field( wp_unslash( $_POST['membership_name'] ?? '' ) );
-        if ( $name === '' ) return;
+        if ( $name === '' ) { return;
+        }
         $period = in_array( $_POST['membership_period'] ?? '', array( 'monthly', 'yearly' ), true ) ? sanitize_key( $_POST['membership_period'] ) : 'monthly';
         $wpdb->insert( $wpdb->prefix . 'yatoon_memberships', array(
             'name'                     => $name,
@@ -241,11 +262,13 @@ class YATOON_Growth_Modules {
             "SELECT * FROM {$wpdb->prefix}yatoon_packages WHERE id = %d AND is_active = 1",
             $package_id
         ) ) : null;
-        if ( ! $package ) return;
+        if ( ! $package ) { return;
+        }
 
         $visits = max( 1, intval( $_POST['customer_package_visits'] ?? $package->included_visits ) );
         $starts = sanitize_text_field( wp_unslash( $_POST['customer_package_starts_at'] ?? '' ) );
-        if ( $starts === '' ) $starts = current_time( 'Y-m-d' );
+        if ( $starts === '' ) { $starts = current_time( 'Y-m-d' );
+        }
         $expires = sanitize_text_field( wp_unslash( $_POST['customer_package_expires_at'] ?? '' ) );
         if ( $expires === '' ) {
             $expires = gmdate( 'Y-m-d', strtotime( $starts . ' +' . max( 1, intval( $package->validity_days ) ) . ' days' ) );
@@ -273,10 +296,12 @@ class YATOON_Growth_Modules {
             "SELECT * FROM {$wpdb->prefix}yatoon_memberships WHERE id = %d AND is_active = 1",
             $membership_id
         ) ) : null;
-        if ( ! $membership ) return;
+        if ( ! $membership ) { return;
+        }
 
         $starts = sanitize_text_field( wp_unslash( $_POST['customer_membership_starts_at'] ?? '' ) );
-        if ( $starts === '' ) $starts = current_time( 'Y-m-d' );
+        if ( $starts === '' ) { $starts = current_time( 'Y-m-d' );
+        }
         $expires = sanitize_text_field( wp_unslash( $_POST['customer_membership_expires_at'] ?? '' ) );
         if ( $expires === '' ) {
             $days = ( $membership->billing_period === 'yearly' ) ? 365 : 30;
@@ -375,7 +400,8 @@ class YATOON_Growth_Modules {
      * after the coupon was claimed). Decrements used_count but never below 0.
      */
     public static function release_coupon( $code ) {
-        if ( $code === '' ) return;
+        if ( $code === '' ) { return;
+        }
         global $wpdb;
         $wpdb->query( $wpdb->prepare(
             "UPDATE {$wpdb->prefix}yatoon_coupons
@@ -402,7 +428,8 @@ class YATOON_Growth_Modules {
      * so we don't re-query the DB for every line in a multi-service booking.
      */
     public static function compute_coupon_discount_for( $coupon, $total ) {
-        if ( ! $coupon || $total <= 0 ) return 0.0;
+        if ( ! $coupon || $total <= 0 ) { return 0.0;
+        }
         $discount = ( $coupon->discount_type === 'fixed' )
             ? floatval( $coupon->amount )
             : ( $total * floatval( $coupon->amount ) / 100 );
@@ -444,7 +471,8 @@ class YATOON_Growth_Modules {
     }
 
     public static function get_active_customer_package( $email, $phone ) {
-        if ( ! self::is_enabled( 'packages' ) ) return null;
+        if ( ! self::is_enabled( 'packages' ) ) { return null;
+        }
         global $wpdb;
         $email = sanitize_email( $email );
         $phone = sanitize_text_field( $phone );
@@ -465,7 +493,8 @@ class YATOON_Growth_Modules {
     }
 
     public static function get_active_customer_membership( $email, $phone ) {
-        if ( ! self::is_enabled( 'memberships' ) ) return null;
+        if ( ! self::is_enabled( 'memberships' ) ) { return null;
+        }
         global $wpdb;
         $email = sanitize_email( $email );
         $phone = sanitize_text_field( $phone );
@@ -573,7 +602,8 @@ class YATOON_Growth_Modules {
      * bug where the visit was implicitly consumed twice.
      */
     public static function record_booking_benefit( $benefit, $booking_id ) {
-        if ( empty( $benefit['type'] ) || ! $booking_id ) return;
+        if ( empty( $benefit['type'] ) || ! $booking_id ) { return;
+        }
         global $wpdb;
         if ( $benefit['type'] === 'package' && ! empty( $benefit['package_id'] ) ) {
             $wpdb->insert( $wpdb->prefix . 'yatoon_growth_redemptions', array(
@@ -616,11 +646,11 @@ class YATOON_Growth_Modules {
     }
 
     public static function ajax_validate_coupon() {
+
         check_ajax_referer( 'yatoon_frontend_nonce', 'nonce' );
-        if ( function_exists( 'yatoon_public_rate_limit' ) ) {
+if ( function_exists( 'yatoon_public_rate_limit' ) ) {
             yatoon_public_rate_limit( 'coupon_validate', 20, 10 );
         }
-
         if ( ! self::is_pro_feature_available() ) {
             wp_send_json_error( array( 'message' => __( 'Coupons require an active Yatoon Pro license.', 'yatoon-booking-system' ) ) );
         }
@@ -628,7 +658,7 @@ class YATOON_Growth_Modules {
         $code  = sanitize_text_field( wp_unslash( $_POST['coupon_code'] ?? '' ) );
         $total = max( 0, floatval( $_POST['total'] ?? 0 ) );
         $result = self::get_coupon_discount( $code, $total );
-        if ( empty( $result['valid'] ) ) {
+if ( empty( $result['valid'] ) ) {
             wp_send_json_error( array( 'message' => __( 'This coupon could not be applied. Check the code or contact the business.', 'yatoon-booking-system' ) ) );
         }
         wp_send_json_success( array(
@@ -639,7 +669,8 @@ class YATOON_Growth_Modules {
     }
 
     public static function render_page() {
-        if ( ! current_user_can( 'manage_options' ) ) return;
+        if ( ! current_user_can( 'manage_options' ) ) { return;
+        }
 
         if ( ! self::is_pro_feature_available() ) {
             if ( class_exists( 'YATOON_Admin' ) ) {
@@ -678,7 +709,7 @@ class YATOON_Growth_Modules {
             <?php if ( isset( $_GET['saved'] ) ) : ?><div class="notice notice-success"><p><?php esc_html_e( 'Settings saved.', 'yatoon-booking-system' ); ?></p></div><?php endif; ?>
             <?php if ( isset( $_GET['activated'] ) ) : ?><div class="notice notice-success"><p><?php esc_html_e( 'Purchase activated.', 'yatoon-booking-system' ); ?></p></div><?php endif; ?>
             <?php self::render_reports_section(); ?>
-            <?php if ( ! empty( $pending_packages ) || ! empty( $pending_memberships ) ) self::render_pending_section( $pending_packages, $pending_memberships ); ?>
+            <?php if ( ! empty( $pending_packages ) || ! empty( $pending_memberships ) ) { self::render_pending_section( $pending_packages, $pending_memberships );} ?>
             <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="background:#fff;border:1px solid #dcdcde;padding:16px;margin:16px 0;">
                 <?php wp_nonce_field( 'yatoon_growth_save' ); ?>
                 <input type="hidden" name="action" value="yatoon_save_growth_module">
@@ -719,7 +750,7 @@ class YATOON_Growth_Modules {
         <p><input type="date" name="coupon_starts_at"> <input type="date" name="coupon_expires_at"></p>
         <p><label><input type="checkbox" name="coupon_is_active" value="1" checked> <?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></label></p>
         <?php submit_button( __( 'Add / Update Coupon', 'yatoon-booking-system' ) ); ?>
-        <ul><?php foreach ( (array) $rows as $r ) echo '<li><strong>' . esc_html( $r->code ) . '</strong> - ' . esc_html( $r->discount_type ) . ' ' . esc_html( $r->amount ) . '</li>'; ?></ul>
+        <ul><?php foreach ( (array) $rows as $r ) { echo '<li><strong>' . esc_html( $r->code ) . '</strong> - ' . esc_html( $r->discount_type ) . ' ' . esc_html( $r->amount ) . '</li>';} ?></ul>
         </form><?php
     }
 
@@ -732,7 +763,7 @@ class YATOON_Growth_Modules {
         <p><input type="number" name="package_validity_days" min="1" value="90"> <?php esc_html_e( 'valid days', 'yatoon-booking-system' ); ?></p>
         <p><label><input type="checkbox" name="package_is_active" value="1" checked> <?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></label></p>
         <?php submit_button( __( 'Add Package', 'yatoon-booking-system' ) ); ?>
-        <ul><?php foreach ( (array) $rows as $r ) echo '<li><strong>' . esc_html( $r->name ) . '</strong> - ' . esc_html( $r->included_visits ) . ' visits / $' . esc_html( $r->price ) . '</li>'; ?></ul>
+        <ul><?php foreach ( (array) $rows as $r ) { echo '<li><strong>' . esc_html( $r->name ) . '</strong> - ' . esc_html( $r->included_visits ) . ' visits / $' . esc_html( $r->price ) . '</li>';} ?></ul>
         </form><?php
     }
 
@@ -745,7 +776,7 @@ class YATOON_Growth_Modules {
         <p><input type="number" step="0.01" name="membership_discount" placeholder="<?php esc_attr_e( 'Booking discount %', 'yatoon-booking-system' ); ?>"></p>
         <p><label><input type="checkbox" name="membership_is_active" value="1" checked> <?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></label></p>
         <?php submit_button( __( 'Add Membership', 'yatoon-booking-system' ) ); ?>
-        <ul><?php foreach ( (array) $rows as $r ) echo '<li><strong>' . esc_html( $r->name ) . '</strong> - $' . esc_html( $r->price ) . ' / ' . esc_html( $r->billing_period ) . '</li>'; ?></ul>
+        <ul><?php foreach ( (array) $rows as $r ) { echo '<li><strong>' . esc_html( $r->name ) . '</strong> - $' . esc_html( $r->price ) . ' / ' . esc_html( $r->billing_period ) . '</li>';} ?></ul>
         </form><?php
     }
 
@@ -770,7 +801,7 @@ class YATOON_Growth_Modules {
         <p><input type="number" name="customer_package_visits" min="1" placeholder="<?php esc_attr_e( 'Visits', 'yatoon-booking-system' ); ?>"> <input type="number" step="0.01" name="customer_package_paid_amount" placeholder="<?php esc_attr_e( 'Paid amount', 'yatoon-booking-system' ); ?>"></p>
         <p><input type="date" name="customer_package_starts_at"> <input type="date" name="customer_package_expires_at"></p>
         <?php submit_button( __( 'Assign Package', 'yatoon-booking-system' ) ); ?>
-        <ul><?php foreach ( (array) $rows as $r ) echo '<li><strong>' . esc_html( $r->customer_name ?: $r->customer_email ?: $r->customer_phone ) . '</strong> - ' . esc_html( $r->package_name ) . ' (' . esc_html( $r->remaining_visits ) . '/' . esc_html( $r->purchased_visits ) . ')</li>'; ?></ul>
+        <ul><?php foreach ( (array) $rows as $r ) { echo '<li><strong>' . esc_html( $r->customer_name ?: $r->customer_email ?: $r->customer_phone ) . '</strong> - ' . esc_html( $r->package_name ) . ' (' . esc_html( $r->remaining_visits ) . '/' . esc_html( $r->purchased_visits ) . ')</li>';} ?></ul>
         </form><?php
     }
 
@@ -786,7 +817,7 @@ class YATOON_Growth_Modules {
         <p><input type="number" step="0.01" name="customer_membership_paid_amount" placeholder="<?php esc_attr_e( 'Paid amount', 'yatoon-booking-system' ); ?>"></p>
         <p><input type="date" name="customer_membership_starts_at"> <input type="date" name="customer_membership_expires_at"></p>
         <?php submit_button( __( 'Assign Membership', 'yatoon-booking-system' ) ); ?>
-        <ul><?php foreach ( (array) $rows as $r ) echo '<li><strong>' . esc_html( $r->customer_name ?: $r->customer_email ?: $r->customer_phone ) . '</strong> - ' . esc_html( $r->membership_name ) . ' (' . esc_html( $r->status ) . ')</li>'; ?></ul>
+        <ul><?php foreach ( (array) $rows as $r ) { echo '<li><strong>' . esc_html( $r->customer_name ?: $r->customer_email ?: $r->customer_phone ) . '</strong> - ' . esc_html( $r->membership_name ) . ' (' . esc_html( $r->status ) . ')</li>';} ?></ul>
         </form><?php
     }
 
@@ -977,8 +1008,12 @@ class YATOON_Growth_Modules {
             <p class="description" style="margin-top:0;"><?php esc_html_e( 'Customers requested these via the public storefront. Stripe-paid rows auto-activate; click "Activate" for manual / pay-in-store rows once you have collected payment.', 'yatoon-booking-system' ); ?></p>
             <?php
             $rows = array();
-            foreach ( (array) $packages    as $r ) { $r->_type = 'package';    $r->_label = $r->package_name;    $rows[] = $r; }
-            foreach ( (array) $memberships as $r ) { $r->_type = 'membership'; $r->_label = $r->membership_name; $rows[] = $r; }
+            foreach ( (array) $packages    as $r ) { $r->_type = 'package';
+$r->_label = $r->package_name;
+$rows[] = $r; }
+            foreach ( (array) $memberships as $r ) { $r->_type = 'membership';
+$r->_label = $r->membership_name;
+$rows[] = $r; }
             ?>
             <table class="widefat striped"><thead><tr>
                 <th><?php esc_html_e( 'Type', 'yatoon-booking-system' ); ?></th>
@@ -1014,14 +1049,17 @@ class YATOON_Growth_Modules {
     }
 
     public static function handle_activate_purchase() {
-        if ( ! current_user_can( 'manage_options' ) ) wp_die( 'Permission denied' );
+        if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Permission denied' );
+        }
         check_admin_referer( 'yatoon_growth_activate' );
         global $wpdb;
         $type = isset( $_POST['purchase_type'] ) ? sanitize_key( wp_unslash( $_POST['purchase_type'] ) ) : '';
         $id   = isset( $_POST['purchase_id'] )   ? absint( $_POST['purchase_id'] )                      : 0;
         $tbl  = '';
-        if ( $type === 'package' )    $tbl = $wpdb->prefix . 'yatoon_customer_packages';
-        if ( $type === 'membership' ) $tbl = $wpdb->prefix . 'yatoon_customer_memberships';
+        if ( $type === 'package' ) {    $tbl = $wpdb->prefix . 'yatoon_customer_packages';
+        }
+        if ( $type === 'membership' ) { $tbl = $wpdb->prefix . 'yatoon_customer_memberships';
+        }
         if ( $tbl && $id ) {
             $wpdb->update( $tbl,
                 array( 'status' => 'active', 'updated_at' => current_time( 'mysql' ) ),

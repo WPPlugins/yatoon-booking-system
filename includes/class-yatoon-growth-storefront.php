@@ -23,7 +23,8 @@
  * confirm AJAX request.
  */
 
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) { exit;
+}
 
 class YATOON_Growth_Storefront {
 
@@ -49,11 +50,13 @@ class YATOON_Growth_Storefront {
         }
 
         $tables = array( 'yatoon_customer_packages', 'yatoon_customer_memberships' );
+        $schema_complete = true;
         foreach ( $tables as $tbl ) {
             $full = $wpdb->prefix . sanitize_key( $tbl );
             $safe_full = esc_sql( $full );
             $exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full ) );
-            if ( ! $exists ) continue;
+            if ( ! $exists ) { $schema_complete = false; continue;
+            }
             $cols = $wpdb->get_col( "SHOW COLUMNS FROM `{$safe_full}`", 0 ); // phpcs:ignore
             if ( ! in_array( 'stripe_intent_id', (array) $cols, true ) ) {
                 $wpdb->query( "ALTER TABLE `{$safe_full}` ADD COLUMN stripe_intent_id varchar(100) DEFAULT NULL AFTER status" );
@@ -62,8 +65,17 @@ class YATOON_Growth_Storefront {
             if ( ! in_array( 'source', (array) $cols, true ) ) {
                 $wpdb->query( "ALTER TABLE `{$safe_full}` ADD COLUMN source varchar(30) DEFAULT 'admin' AFTER stripe_intent_id" );
             }
+            $cols = $wpdb->get_col( "SHOW COLUMNS FROM `{$safe_full}`", 0 ); // phpcs:ignore
+            $has_intent_index = (bool) $wpdb->get_var( "SHOW INDEX FROM `{$safe_full}` WHERE Key_name = 'stripe_intent_id'" ); // phpcs:ignore
+            if ( ! in_array( 'stripe_intent_id', (array) $cols, true ) || ! in_array( 'source', (array) $cols, true ) || ! $has_intent_index ) {
+                $schema_complete = false;
+            }
         }
-        update_option( 'yatoon_growth_storefront_schema_version', YATOON_DB_VERSION );
+        if ( $schema_complete ) {
+            update_option( 'yatoon_growth_storefront_schema_version', YATOON_DB_VERSION, false );
+        } else {
+            yatoon_safe_log( 'Yatoon: growth storefront schema remains incomplete and will be retried.' );
+        }
     }
 
     /* ---------------------------------------------------------------------
@@ -93,10 +105,14 @@ class YATOON_Growth_Storefront {
             ? $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_memberships WHERE is_active = 1 ORDER BY price ASC, id ASC" )
             : array();
         if ( $atts['package_id'] ) {
-            $packages = array_values( array_filter( $packages, static function( $package ) use ( $atts ) { return (int) $package->id === $atts['package_id']; } ) );
+            $packages = array_values( array_filter( $packages, static function ( $package ) use ( $atts ) {
+ return (int) $package->id === $atts['package_id'];
+} ) );
         }
         if ( $atts['membership_id'] ) {
-            $memberships = array_values( array_filter( $memberships, static function( $membership ) use ( $atts ) { return (int) $membership->id === $atts['membership_id']; } ) );
+            $memberships = array_values( array_filter( $memberships, static function ( $membership ) use ( $atts ) {
+ return (int) $membership->id === $atts['membership_id'];
+} ) );
         }
 
         if ( empty( $packages ) && empty( $memberships ) ) {
@@ -479,12 +495,14 @@ class YATOON_Growth_Storefront {
 
         if ( $item_type === 'package' ) {
             $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_packages WHERE id = %d AND is_active = 1", $item_id ) );
-            if ( ! $row ) wp_send_json_error( array( 'message' => __( 'Package is no longer available.', 'yatoon-booking-system' ) ) );
+            if ( ! $row ) { wp_send_json_error( array( 'message' => __( 'Package is no longer available.', 'yatoon-booking-system' ) ) );
+            }
             $price_cents = (int) round( floatval( $row->price ) * 100 );
             $description = sprintf( 'Package: %s', $row->name );
         } else {
             $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_memberships WHERE id = %d AND is_active = 1", $item_id ) );
-            if ( ! $row ) wp_send_json_error( array( 'message' => __( 'Membership is no longer available.', 'yatoon-booking-system' ) ) );
+            if ( ! $row ) { wp_send_json_error( array( 'message' => __( 'Membership is no longer available.', 'yatoon-booking-system' ) ) );
+            }
             $price_cents = (int) round( floatval( $row->price ) * 100 );
             $description = sprintf( 'Membership: %s', $row->name );
         }
@@ -622,7 +640,8 @@ class YATOON_Growth_Storefront {
      * Idempotent - calling twice on an already-active row is a no-op.
      */
     public static function activate_purchase_by_intent( $intent_id ) {
-        if ( empty( $intent_id ) ) return false;
+        if ( empty( $intent_id ) ) { return false;
+        }
         global $wpdb;
         $tables = array(
             'package'    => $wpdb->prefix . 'yatoon_customer_packages',
@@ -630,8 +649,10 @@ class YATOON_Growth_Storefront {
         );
         foreach ( $tables as $type => $tbl ) {
             $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$tbl} WHERE stripe_intent_id = %s LIMIT 1", $intent_id ) );
-            if ( ! $row ) continue;
-            if ( $row->status === 'active' ) return true; // already activated
+            if ( ! $row ) { continue;
+            }
+            if ( $row->status === 'active' ) { return true; // already activated
+            }
             $wpdb->update( $tbl,
                 array( 'status' => 'active', 'updated_at' => current_time( 'mysql' ) ),
                 array( 'id' => intval( $row->id ) ),
@@ -646,7 +667,8 @@ class YATOON_Growth_Storefront {
     }
 
     public static function mark_purchase_refunded_by_intent( $intent_id ) {
-        if ( empty( $intent_id ) ) return;
+        if ( empty( $intent_id ) ) { return;
+        }
         global $wpdb;
         foreach ( array( 'yatoon_customer_packages', 'yatoon_customer_memberships' ) as $tbl ) {
             $wpdb->update(
@@ -660,7 +682,8 @@ class YATOON_Growth_Storefront {
     }
 
     private static function send_buyer_receipt( $type, $row ) {
-        if ( empty( $row->customer_email ) || ! is_email( $row->customer_email ) ) return;
+        if ( empty( $row->customer_email ) || ! is_email( $row->customer_email ) ) { return;
+        }
         $business = get_option( 'yatoon_business_name', get_bloginfo( 'name' ) );
         /* translators: %s: business name. */
         $subject  = sprintf( __( '[%s] Purchase confirmation', 'yatoon-booking-system' ), $business );
@@ -678,7 +701,8 @@ class YATOON_Growth_Storefront {
 
     private static function notify_admin_purchase( $type, $row ) {
         $admin_email = get_option( 'yatoon_notify_email' ) ?: get_option( 'admin_email' );
-        if ( ! $admin_email || ! is_email( $admin_email ) ) return;
+        if ( ! $admin_email || ! is_email( $admin_email ) ) { return;
+        }
         /* translators: 1: purchase type, 2: customer name. */
         $subject = sprintf( __( '[Yatoon] New %1$s purchase: %2$s', 'yatoon-booking-system' ), $type, $row->customer_name );
         $body    = sprintf(
@@ -696,7 +720,8 @@ class YATOON_Growth_Storefront {
 
     private static function notify_admin_manual_request( $type, $item, $purchase_id, $name, $email, $phone ) {
         $admin_email = get_option( 'yatoon_notify_email' ) ?: get_option( 'admin_email' );
-        if ( ! $admin_email || ! is_email( $admin_email ) ) return;
+        if ( ! $admin_email || ! is_email( $admin_email ) ) { return;
+        }
         /* translators: 1: purchase type, 2: customer name. */
         $subject = sprintf( __( '[Yatoon] %1$s purchase request from %2$s', 'yatoon-booking-system' ), ucfirst( $type ), $name );
         $url     = admin_url( 'admin.php?page=yatoon-growth-modules' );

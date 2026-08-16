@@ -9,9 +9,9 @@ $category_filter = sanitize_text_field($atts_filter['category'] ?? '');
 $limit           = max(1, min(100, intval($atts_filter['limit'] ?? 50)));
 $cols            = max(2, min(5, intval($atts_filter['cols'] ?? 3)));
 
-$where = "WHERE is_active = 1";
+$where = 'WHERE is_active = 1';
 if ($category_filter) {
-    $where .= $wpdb->prepare(" AND category = %s", $category_filter);
+    $where .= $wpdb->prepare(' AND category = %s', $category_filter);
 }
 
 $services = $wpdb->get_results("SELECT * FROM $services_table $where ORDER BY is_featured DESC, sort_order ASC, name ASC LIMIT $limit");
