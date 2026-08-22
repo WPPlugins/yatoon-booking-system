@@ -3,7 +3,7 @@
  * Scope: public booking pages only (/yatoon-sw-booking-scope/)
  */
 
-const CACHE_NAME = 'yatoon-booking-v2';
+const CACHE_NAME = 'yatoon-booking-v4';
 const STATIC_ASSETS = [
     // Core assets cached on install - paths are relative to SW scope
     // Actual URLs are rewritten at runtime via cache-first strategy
@@ -27,7 +27,25 @@ self.addEventListener('activate', (event) => {
     );
 });
 
-// ── Fetch: Network-first for API/AJAX/JS, Cache-first for images/fonts ───────
+function isCacheablePluginAsset(url, response) {
+    if (url.origin !== self.location.origin || !url.pathname.includes('/yatoon-booking-system/assets/')) {
+        return false;
+    }
+    if (!response || response.status !== 200 || response.type === 'opaque') {
+        return false;
+    }
+    const control = response.headers.get('Cache-Control') || '';
+    return !/(?:no-store|private)/i.test(control);
+}
+
+function offlineResponse() {
+    return new Response('You are offline. Reconnect to continue booking.', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=UTF-8', 'Cache-Control': 'no-store' },
+    });
+}
+
+// ── Fetch: never persist HTML/API responses; cache plugin static assets only ─
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
@@ -41,13 +59,27 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
+    // Booking HTML may contain customer-specific content and short-lived
+    // WordPress nonces. Always request it from the network and never cache it.
+    if (event.request.mode === 'navigate' || event.request.destination === 'document') {
+        event.respondWith(fetch(event.request).catch(offlineResponse));
+        return;
+    }
+
+    if (url.origin !== self.location.origin || !url.pathname.includes('/yatoon-booking-system/assets/')) {
+        return;
+    }
+
     // JS and CSS - Network-first (so plugin updates are always picked up)
     if (url.pathname.match(/\.(css|js)$/)) {
         event.respondWith(
             fetch(event.request).then((response) => {
-                if (!response || response.status !== 200) return response;
-                const clone = response.clone();
-                caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                if (isCacheablePluginAsset(url, response)) {
+                    const clone = response.clone();
+                    return caches.open(CACHE_NAME)
+                        .then((cache) => cache.put(event.request, clone))
+                        .then(() => response);
+                }
                 return response;
             }).catch(() => caches.match(event.request))
         );
@@ -62,9 +94,12 @@ self.addEventListener('fetch', (event) => {
             caches.match(event.request).then((cached) => {
                 if (cached) return cached;
                 return fetch(event.request).then((response) => {
-                    if (!response || response.status !== 200) return response;
-                    const clone = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                    if (isCacheablePluginAsset(url, response)) {
+                        const clone = response.clone();
+                        return caches.open(CACHE_NAME)
+                            .then((cache) => cache.put(event.request, clone))
+                            .then(() => response);
+                    }
                     return response;
                 });
             })
@@ -72,17 +107,7 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // HTML pages - Network-first, fall back to cache
-    event.respondWith(
-        fetch(event.request)
-            .then((response) => {
-                if (!response || response.status !== 200) return response;
-                const clone = response.clone();
-                caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-                return response;
-            })
-            .catch(() => caches.match(event.request))
-    );
+    // Non-static responses remain under normal browser/network handling.
 });
 
 // ── Push Notifications (future use) ──────────────────────────────────────────

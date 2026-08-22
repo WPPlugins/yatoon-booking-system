@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory = $false)]
     [string] $PluginRoot = (Split-Path -Parent $PSScriptRoot),
-    [string] $ExpectedVersion = '4.5.5'
+    [string] $ExpectedVersion = '4.6.0'
 )
 
 $ErrorActionPreference = 'Stop'

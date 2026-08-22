@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit;
 // $portal_data is set by YATOON_Staff_Portal::render_shortcode()
 if ( ! isset( $portal_data ) ) { $portal_data = array();
 }
-$pin_length = in_array( (int) get_option( 'yatoon_staff_pin_length', 4 ), array( 4, 6 ), true ) ? (int) get_option( 'yatoon_staff_pin_length', 4 ) : 4;
+$pin_length = in_array( (int) get_option( 'yatoon_staff_pin_length', 6 ), array( 4, 6 ), true ) ? (int) get_option( 'yatoon_staff_pin_length', 6 ) : 6;
 $staff_portal_path = wp_parse_url( get_permalink(), PHP_URL_PATH );
 $staff_portal_scope = trailingslashit( $staff_portal_path ? $staff_portal_path : '/' );
 ?>
@@ -52,6 +52,14 @@ $staff_portal_scope = trailingslashit( $staff_portal_path ? $staff_portal_path :
                 <button type="button" class="ysp-numpad-btn backspace" id="ysp-backspace"><?php esc_html_e( 'Del', 'yatoon-booking-system' ); ?></button>
             </div>
         </form>
+        <div class="ysp-alt-login" style="margin-top:18px;display:grid;gap:9px;max-width:360px;width:100%;">
+            <?php $google_staff_url = class_exists( 'YATOON_Google_Identity' ) ? YATOON_Google_Identity::start_url( 'staff', get_permalink() ) : ''; ?>
+            <?php if ( $google_staff_url ) : ?><a class="ysp-google-login" href="<?php echo esc_url( $google_staff_url ); ?>" style="display:block;text-align:center;padding:11px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#1f2937;text-decoration:none;font-weight:650;"><?php esc_html_e( 'Continue with Google', 'yatoon-booking-system' ); ?></a><?php endif; ?>
+            <?php if ( (array) get_option( 'yatoon_staff_otp_login_ids', array() ) ) : ?>
+            <button type="button" id="ysp-show-code-login" class="ysp-google-login" style="padding:11px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font-weight:650;"><?php esc_html_e( 'Sign in with email or phone', 'yatoon-booking-system' ); ?></button>
+            <div id="ysp-code-login" hidden style="display:none;gap:8px;"><select id="ysp-code-channel"><option value="email"><?php esc_html_e( 'Email', 'yatoon-booking-system' ); ?></option><?php if ( class_exists( 'YATOON_Twilio' ) && YATOON_Twilio::is_enabled() ) : ?><option value="sms"><?php esc_html_e( 'Text message', 'yatoon-booking-system' ); ?></option><?php endif; ?></select><input id="ysp-code-identifier" type="text" autocomplete="username" placeholder="Email or mobile phone"><button type="button" id="ysp-send-code"><?php esc_html_e( 'Send code', 'yatoon-booking-system' ); ?></button><input id="ysp-login-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code" hidden><button type="button" id="ysp-verify-code" hidden><?php esc_html_e( 'Verify & Sign In', 'yatoon-booking-system' ); ?></button></div>
+            <?php endif; ?>
+        </div>
     </div>
 
     <div class="ysp-screen" id="ysp-schedule-screen">
@@ -152,6 +160,7 @@ window.yspData = {
     squareNoShowFeeNote: <?php echo json_encode( get_option( 'yatoon_square_no_show_fee_note', 'Open Square and charge the approved no-show or late-cancellation fee, then mark it here.' ) ); ?>,
     idleLockMinutes: <?php echo json_encode( (int) get_option( 'yatoon_staff_idle_lock_minutes', 5 ) ); ?>,
     pinLength: <?php echo json_encode( $pin_length ); ?>,
+    googleUrl: <?php echo wp_json_encode( $google_staff_url ?? '' ); ?>,
 };
 </script>
 </div>

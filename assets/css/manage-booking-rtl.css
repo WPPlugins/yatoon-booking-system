@@ -13,6 +13,7 @@
     max-width: 520px;
     margin: 0 auto;
 }
+.yatoon-manage-footer .yatoon-manage-return{display:inline-flex;color:var(--yatoon-text);text-decoration:none}.yatoon-manage-footer .yatoon-manage-return:hover{text-decoration:none}
 
 .yatoon-manage-card {
     background: #fff;

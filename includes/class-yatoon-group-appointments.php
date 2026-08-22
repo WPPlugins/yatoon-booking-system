@@ -71,7 +71,9 @@ $charset = $wpdb->get_charset_collate();
             KEY session_status (session_id,status),
             KEY customer_email (customer_email)
         ) {$charset};" );
-        update_option( 'yatoon_group_appointments_schema', self::SCHEMA, false );
+        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_group_sessions', 'yatoon_group_attendees' ) ) ) {
+            update_option( 'yatoon_group_appointments_schema', self::SCHEMA, false );
+        }
     }
 
     public static function seats_used( $session_id ) {

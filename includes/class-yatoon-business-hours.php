@@ -1,4 +1,7 @@
 <?php
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
 /**
  * YATOON_Business_Hours
  *
@@ -570,7 +573,7 @@ class YATOON_Business_Hours {
      * @param DateTimeZone|null $local_tz Optional booking/location timezone snapshot.
      * @return array  Array of ['display' => '9:00 AM', 'datetime' => 'Y-m-d H:i:s' (local TZ)]
      */
-    public static function get_available_slots_for_date( $date, $service_id, $staff_id, $exclude_booking_id = null, $local_tz = null ) {
+    public static function get_available_slots_for_date( $date, $service_id, $staff_id, $exclude_booking_id = null, $local_tz = null, $duration_override = null ) {
         global $wpdb;
 
         $local_tz = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
@@ -584,6 +587,8 @@ class YATOON_Business_Hours {
 
         $open_dt  = new DateTime( $date . ' ' . $open_raw,  $local_tz );
         $close_dt = new DateTime( $date . ' ' . $close_raw, $local_tz );
+        $break_start = ! empty( $day_hours['break_start'] ) ? new DateTime( $date . ' ' . $day_hours['break_start'], $local_tz ) : null;
+        $break_end = ! empty( $day_hours['break_end'] ) ? new DateTime( $date . ' ' . $day_hours['break_end'], $local_tz ) : null;
         $now      = new DateTime( 'now', $local_tz );
         $now->modify( '+' . intval( get_option( 'yatoon_manage_min_hours_before', 2 ) ) . ' hours' );
 
@@ -592,10 +597,11 @@ class YATOON_Business_Hours {
         }
 
         // Get service duration
-        $duration_min = intval( $wpdb->get_var( $wpdb->prepare(
+        $duration_min = $duration_override ? absint( $duration_override ) : intval( $wpdb->get_var( $wpdb->prepare(
             "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d",
             $service_id
-        ) ) ) ?: 60;
+        ) ) );
+        $duration_min = $duration_min ?: 60;
 
         // Local-mode bookings are stored as local datetime strings.
         $day_start_local = new DateTime( $date . ' 00:00:00', $local_tz );
@@ -648,9 +654,13 @@ class YATOON_Business_Hours {
                     }
                 }
 
+                if ( ! $conflict && $break_start && $break_end && $current < $break_end && $slot_end > $break_start ) { $conflict = true; }
+
                 if ( ! $conflict && self::has_staff_time_off_conflict( $staff_id, $current, $slot_end, $local_tz ) ) {
                     $conflict = true;
                 }
+                if ( ! $conflict && self::has_external_busy_conflict( $staff_id, $current, $slot_end ) ) { $conflict = true; }
+                if ( ! $conflict && class_exists( 'YATOON_Resources' ) && ! YATOON_Resources::is_available( $service_id, $current, $slot_end, $exclude_booking_id ) ) { $conflict = true; }
 
                 if ( ! $conflict ) {
                     $slots[] = array(

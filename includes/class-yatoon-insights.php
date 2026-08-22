@@ -96,7 +96,9 @@ class YATOON_Insights {
         if ( ! get_option( self::FEED_TOKEN_OPTION, '' ) ) {
             add_option( self::FEED_TOKEN_OPTION, wp_generate_password( 40, false, false ), '', false );
         }
-        update_option( 'yatoon_insights_schema_version', self::SCHEMA_VERSION, false );
+        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_audit_log', 'yatoon_notification_log', 'yatoon_funnel_events' ) ) ) {
+            update_option( 'yatoon_insights_schema_version', self::SCHEMA_VERSION, false );
+        }
     }
 
     public static function audit( $event, $message, $object_type = '', $object_id = 0, array $context = array() ) {

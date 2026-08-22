@@ -94,6 +94,7 @@ class YATOON_Admin {
         add_action('wp_ajax_yatoon_send_payment_request', array($this, 'ajax_send_payment_request'));
         add_action('wp_ajax_yatoon_send_recall_email', array($this, 'ajax_send_recall_email'));
         add_action('wp_ajax_yatoon_twilio_test', array($this, 'ajax_twilio_test'));
+        add_action('wp_ajax_yatoon_whatsapp_test', array($this, 'ajax_whatsapp_test'));
         add_action('wp_ajax_yatoon_save_client_notes', array($this, 'ajax_save_client_notes'));
         add_action('wp_ajax_yatoon_delete_clients', array($this, 'ajax_delete_clients'));
         add_action('wp_ajax_yatoon_toggle_addon_setting', array($this, 'ajax_toggle_addon_setting'));
@@ -104,6 +105,7 @@ class YATOON_Admin {
         add_action( 'admin_post_yatoon_save_email_settings',    array( $this, 'handle_save_email' ) );
         add_action( 'admin_post_yatoon_save_sms_settings',      array( $this, 'handle_save_sms' ) );
         add_action( 'admin_post_yatoon_save_calendar_settings', array( $this, 'handle_save_calendar' ) );
+        add_action( 'admin_post_yatoon_save_integrations_settings', array( $this, 'handle_save_integrations' ) );
         add_action( 'admin_post_yatoon_save_brand_settings',    array( $this, 'handle_save_brand' ) );
 
         // Reschedule cron when sync interval changes
@@ -292,6 +294,7 @@ class YATOON_Admin {
             'yatoon_stripe_webhook_secret',
             'yatoon_square_webhook_signature_key',
             'yatoon_twilio_auth_token',
+            'yatoon_whatsapp_access_token',
             'yatoon_google_cal_client_secret',
             'yatoon_google_cal_refresh_token',
         );
@@ -364,6 +367,11 @@ class YATOON_Admin {
             'yatoon_portal_login_title', 'yatoon_portal_login_subtitle',
             'yatoon_portal_login_brand', 'yatoon_portal_btn_label',
             'yatoon_portal_primary_color', 'yatoon_book_new_url',
+            'yatoon_portal_signin_label', 'yatoon_portal_signin_bg',
+            'yatoon_portal_signin_text', 'yatoon_portal_signin_panel_bg',
+            'yatoon_portal_email_signin_label', 'yatoon_portal_sms_signin_label',
+            'yatoon_portal_email_login_enabled', 'yatoon_portal_sms_login_enabled',
+            'yatoon_portal_change_service_enabled',
             'yatoon_show_ratings_on_cards', 'yatoon_public_rating_label',
             // 4.4.3: tax / VAT and invoicing.
             'yatoon_tax_enabled', 'yatoon_tax_rate', 'yatoon_tax_label',
@@ -377,7 +385,7 @@ class YATOON_Admin {
             'yatoon_square_checkout_note',
             'yatoon_whatsapp_enabled', 'yatoon_whatsapp_number',
             'yatoon_whatsapp_prefill', 'yatoon_whatsapp_label', 'yatoon_text_us_enabled',
-            'yatoon_ai_service_helper_enabled', 'yatoon_ai_reply_drafts_enabled',
+            'yatoon_ai_service_helper_enabled', 'yatoon_ai_reply_drafts_enabled', 'yatoon_ai_reschedule_assistant_enabled',
             'yatoon_textus_bg_color', 'yatoon_textus_text_color',
             'yatoon_pwa_enabled', 'yatoon_contact_phone', 'yatoon_contact_email',
             'yatoon_business_address', 'yatoon_show_advanced_menu', 'yatoon_test_booking_mode',
@@ -395,9 +403,11 @@ class YATOON_Admin {
             'yatoon_show_availability_source_note', 'yatoon_show_success_next',
             'yatoon_show_venue_hero', 'yatoon_tip_enabled', 'yatoon_gift_card_enabled',
             'yatoon_enable_coupons', 'yatoon_show_portal_banner', 'yatoon_portal_new_tab',
+            'yatoon_portal_email_login_enabled', 'yatoon_portal_sms_login_enabled',
+            'yatoon_portal_change_service_enabled',
             'yatoon_show_ratings_on_cards', 'yatoon_deposit_enabled',
             'yatoon_whatsapp_enabled', 'yatoon_text_us_enabled', 'yatoon_ai_service_helper_enabled',
-            'yatoon_ai_reply_drafts_enabled', 'yatoon_pwa_enabled',
+            'yatoon_ai_reply_drafts_enabled', 'yatoon_ai_reschedule_assistant_enabled', 'yatoon_pwa_enabled',
             'yatoon_show_advanced_menu', 'yatoon_test_booking_mode',
             // 4.4.3
             'yatoon_tax_enabled', 'yatoon_tax_prices_include', 'yatoon_invoice_enabled',
@@ -414,10 +424,11 @@ class YATOON_Admin {
 
         update_option( 'yatoon_ai_service_helper_enabled', ! empty( $_POST['yatoon_ai_service_helper_enabled'] ) ? '1' : '0' );
         update_option( 'yatoon_ai_reply_drafts_enabled', ! empty( $_POST['yatoon_ai_reply_drafts_enabled'] ) ? '1' : '0' );
+        update_option( 'yatoon_ai_reschedule_assistant_enabled', ! empty( $_POST['yatoon_ai_reschedule_assistant_enabled'] ) ? '1' : '0' );
         $frontend_title = isset( $_POST['yatoon_ai_frontend_title'] ) ? sanitize_text_field( wp_unslash( $_POST['yatoon_ai_frontend_title'] ) ) : '';
-        update_option( 'yatoon_ai_frontend_title', $frontend_title !== '' ? $frontend_title : __( 'AI Style Assistant', 'yatoon-booking-system' ) );
+        update_option( 'yatoon_ai_frontend_title', $frontend_title !== '' ? $frontend_title : __( 'Not sure what to book?', 'yatoon-booking-system' ) );
         $privacy_note = isset( $_POST['yatoon_ai_privacy_note'] ) ? sanitize_text_field( wp_unslash( $_POST['yatoon_ai_privacy_note'] ) ) : '';
-        update_option( 'yatoon_ai_privacy_note', $privacy_note !== '' ? $privacy_note : __( 'Privacy note: Please avoid sensitive, medical, or payment details.', 'yatoon-booking-system' ) );
+        update_option( 'yatoon_ai_privacy_note', $privacy_note !== '' ? $privacy_note : __( 'Please do not include medical, payment, or other sensitive information.', 'yatoon-booking-system' ) );
         $frontend_font_size = isset( $_POST['yatoon_ai_frontend_font_size'] ) ? absint( wp_unslash( $_POST['yatoon_ai_frontend_font_size'] ) ) : 14;
         update_option( 'yatoon_ai_frontend_font_size', (string) min( 24, max( 11, $frontend_font_size ) ) );
         $frontend_text_color = isset( $_POST['yatoon_ai_frontend_text_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['yatoon_ai_frontend_text_color'] ) ) : '#111827';
@@ -426,6 +437,10 @@ class YATOON_Admin {
         update_option( 'yatoon_ai_frontend_bg_color', $frontend_bg_color ?: '#f8fafc' );
         $display_mode = isset( $_POST['yatoon_ai_display_mode'] ) ? sanitize_key( wp_unslash( $_POST['yatoon_ai_display_mode'] ) ) : 'collapsed';
         update_option( 'yatoon_ai_display_mode', in_array( $display_mode, array( 'expanded', 'collapsed' ), true ) ? $display_mode : 'collapsed' );
+        $frontend_profile = isset( $_POST['yatoon_ai_frontend_profile'] ) ? sanitize_key( wp_unslash( $_POST['yatoon_ai_frontend_profile'] ) ) : 'fast';
+        update_option( 'yatoon_ai_frontend_profile', in_array( $frontend_profile, array( 'fast', 'balanced', 'quality' ), true ) ? $frontend_profile : 'fast' );
+        $cache_minutes = isset( $_POST['yatoon_ai_cache_minutes'] ) ? absint( wp_unslash( $_POST['yatoon_ai_cache_minutes'] ) ) : 30;
+        update_option( 'yatoon_ai_cache_minutes', min( 120, max( 5, $cache_minutes ) ) );
 
         $allowed_providers = array( 'google', 'openai', 'anthropic' );
         $provider_order = array();
@@ -445,12 +460,12 @@ class YATOON_Admin {
         update_option( 'yatoon_ai_provider_order', $provider_order );
 
         $allowed_models = array(
-            'google'    => array( 'gemini-1.5-flash', 'gemini-1.5-flash-8b', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite' ),
-            'openai'    => array( 'gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4.1-nano', 'gpt-5-mini', 'gpt-5-nano' ),
-            'anthropic' => array( 'claude-3-5-haiku-20241022', 'claude-3-haiku-20240307', 'claude-3-5-sonnet-20241022', 'claude-3-7-sonnet-20250219' ),
+            'google'    => array( 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-flash-8b' ),
+            'openai'    => array( 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1-mini', 'gpt-4.1-nano', 'gpt-4o-mini' ),
+            'anthropic' => array( 'claude-haiku-4-5', 'claude-sonnet-5', 'claude-opus-5', 'claude-fable-5', 'claude-3-5-haiku-20241022', 'claude-3-haiku-20240307', 'claude-3-5-sonnet-20241022', 'claude-3-7-sonnet-20250219' ),
         );
         $model_defaults = array(
-            'google'    => 'gemini-1.5-flash',
+            'google'    => 'gemini-2.0-flash',
             'openai'    => 'gpt-4o-mini',
             'anthropic' => 'claude-3-5-haiku-20241022',
         );
@@ -497,9 +512,20 @@ class YATOON_Admin {
             'yatoon_twilio_admin_sms', 'yatoon_twilio_admin_template',
             'yatoon_twilio_reminder_sms', 'yatoon_twilio_reminder_template',
             'yatoon_twilio_logs',
+            'yatoon_whatsapp_cloud_enabled', 'yatoon_whatsapp_phone_number_id',
+            'yatoon_whatsapp_access_token', 'yatoon_whatsapp_api_version',
+            'yatoon_whatsapp_language', 'yatoon_whatsapp_customer_confirmation',
+            'yatoon_whatsapp_confirmation_template', 'yatoon_whatsapp_admin_alert',
+            'yatoon_whatsapp_admin_number', 'yatoon_whatsapp_admin_template',
+            'yatoon_whatsapp_reminder_enabled', 'yatoon_whatsapp_reminder_template',
+            'yatoon_whatsapp_customer_updates', 'yatoon_whatsapp_cancel_template',
+            'yatoon_whatsapp_reschedule_template', 'yatoon_whatsapp_test_template',
         ), 'yatoon_save_sms_settings', array(
             'yatoon_twilio_enabled', 'yatoon_twilio_customer_sms',
             'yatoon_twilio_admin_sms', 'yatoon_twilio_reminder_sms', 'yatoon_twilio_logs',
+            'yatoon_whatsapp_cloud_enabled', 'yatoon_whatsapp_customer_confirmation',
+            'yatoon_whatsapp_admin_alert', 'yatoon_whatsapp_reminder_enabled',
+            'yatoon_whatsapp_customer_updates',
         ) );
     }
 
@@ -535,6 +561,41 @@ class YATOON_Admin {
                 YATOON_Google_Calendar::flush_busy_cache();
             }
         }
+    }
+
+    public function handle_save_integrations() {
+        check_admin_referer( 'yatoon_save_integrations_settings' );
+        if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Forbidden' );
+        }
+        $checkboxes = array( 'yatoon_woocommerce_enabled', 'yatoon_woocommerce_email_payment_link', 'yatoon_webhooks_enabled', 'yatoon_webhook_include_customer', 'yatoon_zoom_enabled', 'yatoon_zoom_email_link', 'yatoon_google_meet_enabled', 'yatoon_google_meet_email_link' );
+        foreach ( $checkboxes as $key ) { update_option( $key, isset( $_POST[ $key ] ) ? '1' : '0' );
+        }
+        $text = array( 'yatoon_zoom_account_id', 'yatoon_zoom_client_id', 'yatoon_zoom_host_user' );
+        foreach ( $text as $key ) { update_option( $key, isset( $_POST[ $key ] ) ? sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) : '' );
+        }
+        $gateway = isset( $_POST['yatoon_deposit_gateway'] ) ? sanitize_key( wp_unslash( $_POST['yatoon_deposit_gateway'] ) ) : 'stripe';
+        update_option( 'yatoon_deposit_gateway', in_array( $gateway, array( 'stripe', 'paypal', 'woocommerce' ), true ) ? $gateway : 'stripe' );
+        $hold_minutes = isset( $_POST['yatoon_woocommerce_hold_minutes'] ) ? absint( $_POST['yatoon_woocommerce_hold_minutes'] ) : 30;
+        update_option( 'yatoon_woocommerce_hold_minutes', min( 120, max( 5, $hold_minutes ) ) );
+        $webhook_url = isset( $_POST['yatoon_webhook_url'] ) ? esc_url_raw( wp_unslash( $_POST['yatoon_webhook_url'] ) ) : '';
+        update_option( 'yatoon_webhook_url', $webhook_url );
+        foreach ( array( 'yatoon_webhook_secret', 'yatoon_zoom_client_secret' ) as $key ) {
+            $value = isset( $_POST[ $key ] ) ? sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) : '';
+            if ( '' !== $value ) { YATOON_Crypto::update_option( $key, $value );
+            }
+        }
+        $service_fields = array( 'yatoon_zoom_service_ids', 'yatoon_google_meet_service_ids' );
+        foreach ( $service_fields as $field ) {
+            $values = isset( $_POST[ $field ] ) ? (array) wp_unslash( $_POST[ $field ] ) : array();
+            update_option( $field, array_values( array_unique( array_filter( array_map( 'absint', $values ) ) ) ), false );
+        }
+        $allowed_events = array( 'booking.created', 'booking.cancelled', 'booking.rescheduled', 'booking.no_show' );
+        $events = isset( $_POST['yatoon_webhook_events'] ) ? (array) wp_unslash( $_POST['yatoon_webhook_events'] ) : array();
+        $events = array_values( array_intersect( $allowed_events, array_map( 'sanitize_text_field', $events ) ) );
+        update_option( 'yatoon_webhook_events', $events, false );
+        delete_transient( 'yatoon_zoom_access_token' );
+        wp_safe_redirect( add_query_arg( array( 'page' => 'yatoon-booking-system', 'tab' => 'integrations', 'saved' => '1' ), admin_url( 'admin.php' ) ) );
+        exit;
     }
 
     public function handle_save_brand() {
@@ -652,6 +713,15 @@ return is_array($v)?array_map('intval',$v):array();
         register_setting('yatoon_settings', 'yatoon_portal_login_brand', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_portal_login_subtitle', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_portal_btn_label', array('sanitize_callback' => array($this, 'sanitize_setting')));
+        register_setting('yatoon_settings', 'yatoon_portal_signin_label', array('sanitize_callback' => array($this, 'sanitize_setting')));
+        register_setting('yatoon_settings', 'yatoon_portal_email_signin_label', array('sanitize_callback' => array($this, 'sanitize_setting')));
+        register_setting('yatoon_settings', 'yatoon_portal_sms_signin_label', array('sanitize_callback' => array($this, 'sanitize_setting')));
+        register_setting('yatoon_settings', 'yatoon_portal_signin_bg', array('sanitize_callback' => 'sanitize_hex_color'));
+        register_setting('yatoon_settings', 'yatoon_portal_signin_text', array('sanitize_callback' => 'sanitize_hex_color'));
+        register_setting('yatoon_settings', 'yatoon_portal_signin_panel_bg', array('sanitize_callback' => 'sanitize_hex_color'));
+        register_setting('yatoon_settings', 'yatoon_portal_email_login_enabled', array('sanitize_callback' => 'sanitize_text_field'));
+        register_setting('yatoon_settings', 'yatoon_portal_sms_login_enabled', array('sanitize_callback' => 'sanitize_text_field'));
+        register_setting('yatoon_settings', 'yatoon_portal_change_service_enabled', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_show_venue_hero', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_venue_kicker', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_public_rating_label', array('sanitize_callback' => array($this, 'sanitize_setting')));
@@ -878,6 +948,14 @@ return is_array($v)?array_map('intval',$v):array();
         // v3.5.0 app shell (independent left nav + top bar)
         wp_enqueue_style('yatoon-app-shell-css', SBS_PLUGIN_URL . 'assets/css/yatoon-app-shell' . YATOON_ASSET_SUFFIX . '.css', array('sbs-admin-css'), $admin_asset_version);
         wp_enqueue_style('yatoon-design-system', SBS_PLUGIN_URL . 'assets/css/yatoon-design-system' . YATOON_ASSET_SUFFIX . '.css', array('yatoon-ui-polish', 'yatoon-app-shell-css'), $admin_asset_version);
+        $settings_checkbox_css = <<<'CSS'
+.yatoon-settings-page input[type="checkbox"]{-webkit-appearance:none!important;appearance:none!important;display:inline-grid!important;place-items:center!important;width:16px!important;height:16px!important;min-width:16px!important;margin:0!important;margin-inline-end:7px!important;padding:0!important;vertical-align:-3px!important;border:1px solid #8c8f94!important;border-radius:3px!important;background:#fff!important;box-shadow:none!important;transition:none!important;cursor:pointer}
+.yatoon-settings-page input[type="checkbox"]:checked{border-color:#3858e9!important;background:#3858e9!important}
+.yatoon-settings-page input[type="checkbox"]:checked::before{content:""!important;display:block!important;width:4px!important;height:8px!important;margin:-1px 0 0!important;border:solid #fff!important;border-width:0 2px 2px 0!important;transform:rotate(45deg)!important}
+.yatoon-settings-page input[type="checkbox"]:focus-visible{outline:2px solid #3858e9!important;outline-offset:2px!important}
+.yatoon-settings-page input[type="checkbox"]:disabled{opacity:.5!important;cursor:not-allowed}
+CSS;
+        wp_add_inline_style('yatoon-design-system', $settings_checkbox_css);
         wp_enqueue_script('yatoon-app-shell-js', SBS_PLUGIN_URL . 'assets/js/yatoon-app-shell' . YATOON_ASSET_SUFFIX . '.js', array('jquery'), $admin_asset_version, true);
         wp_enqueue_script('yatoon-ux', SBS_PLUGIN_URL . 'assets/js/yatoon-ux' . YATOON_ASSET_SUFFIX . '.js', array('yatoon-app-shell-js'), $ux_asset_version, true);
         wp_enqueue_script('yatoon-state-persist-js', SBS_PLUGIN_URL . 'assets/js/yatoon-state-persist' . YATOON_ASSET_SUFFIX . '.js', array('jquery'), $admin_asset_version, true);
@@ -896,10 +974,19 @@ return is_array($v)?array_map('intval',$v):array();
             wp_enqueue_script('jquery-ui-sortable');
         }
 
+        // Reports page: vendored Chart.js (no CDN) for the revenue trend and
+        // revenue-by-service/staff charts. The actual chart data is localized
+        // from admin/views/reports.php once it computes the report numbers.
+        if ( 'yatoon-reports' === $page_slug ) {
+            wp_enqueue_script( 'yatoon-chartjs', SBS_PLUGIN_URL . 'assets/js/vendor/chart.umd.min.js', array(), '4.5.1', true );
+            wp_enqueue_script( 'yatoon-reports-charts', SBS_PLUGIN_URL . 'assets/js/yatoon-reports-charts' . YATOON_ASSET_SUFFIX . '.js', array( 'yatoon-chartjs' ), $admin_asset_version, true );
+        }
+
         wp_localize_script('sbs-admin-js', 'sbsAdmin', array(
             'ajax_url' => admin_url('admin-ajax.php'),
             'nonce' => wp_create_nonce('yatoon_admin_nonce'),
             'sms_enabled' => class_exists('YATOON_Twilio') && YATOON_Twilio::is_enabled(),
+            'whatsapp_enabled' => class_exists('YATOON_WhatsApp') && YATOON_WhatsApp::is_enabled(),
             'strings' => array(
                 'confirm_delete' => __('Are you sure you want to delete this item?', 'yatoon-booking-system'),
                 'sync_success' => __('Sync completed successfully!', 'yatoon-booking-system'),
@@ -1138,7 +1225,9 @@ exit;
             $platform_label = 'Vagaro sync';
             $platform_ready = YATOON_Vagaro_API::is_configured();
         }
-        $notifications_ready = get_option('yatoon_send_confirmation_email', '1') === '1' || get_option('yatoon_twilio_enabled', '0') === '1';
+        $notifications_ready = get_option('yatoon_send_confirmation_email', '1') === '1'
+            || get_option('yatoon_twilio_enabled', '0') === '1'
+            || get_option('yatoon_whatsapp_cloud_enabled', '0') === '1';
         /* translators: %d: number of active services. */
         $service_count_label = sprintf(_n('%d service', '%d services', $service_count, 'yatoon-booking-system'), $service_count);
         /* translators: %d: number of bookable staff members. */
@@ -1171,7 +1260,7 @@ exit;
             array(
                 'label' => __('Customer notifications', 'yatoon-booking-system'),
                 'ok'    => $notifications_ready,
-                'meta'  => $notifications_ready ? __('Enabled', 'yatoon-booking-system') : __('Email or SMS is off', 'yatoon-booking-system'),
+                'meta'  => $notifications_ready ? __('Enabled', 'yatoon-booking-system') : __('Email, SMS, and WhatsApp are off', 'yatoon-booking-system'),
                 'url'   => admin_url('admin.php?page=sbs-notifications'),
             ),
         );
@@ -2668,6 +2757,8 @@ disabled(!$twilio_ready); ?>> Also reject burner/VOIP numbers (e.g. Google Voice
             'yatoon_portal_banner_prompt', 'yatoon_portal_banner_bg', 'yatoon_portal_banner_text',
             'yatoon_portal_login_title', 'yatoon_portal_login_subtitle',
             'yatoon_portal_login_brand', 'yatoon_portal_btn_label', 'yatoon_portal_primary_color',
+            'yatoon_portal_signin_label', 'yatoon_portal_signin_bg', 'yatoon_portal_signin_text', 'yatoon_portal_signin_panel_bg',
+            'yatoon_portal_email_signin_label', 'yatoon_portal_sms_signin_label',
             // Venue / booking copy
             'yatoon_venue_kicker', 'yatoon_public_rating_label',
             'yatoon_venue_pay_later_label', 'yatoon_venue_deposit_label',
@@ -2808,10 +2899,15 @@ disabled(!$twilio_ready); ?>> Also reject burner/VOIP numbers (e.g. Google Voice
             // WhatsApp / Text Us (general tab)
             'yatoon_whatsapp_enabled', 'yatoon_text_us_enabled',
             // AI assistant (general tab)
-            'yatoon_ai_service_helper_enabled', 'yatoon_ai_reply_drafts_enabled',
+            'yatoon_ai_service_helper_enabled', 'yatoon_ai_reply_drafts_enabled', 'yatoon_ai_reschedule_assistant_enabled',
         );
         foreach ( $checkboxes as $opt ) {
-            update_option($opt, !empty($_POST[ $opt ]) ? '1' : '');
+            // Full-form saves explicitly submit unchecked boxes as an empty
+            // value. Partial actions (for example, Save Platform) omit every
+            // unrelated checkbox and must not silently turn them all off.
+            if ( array_key_exists( $opt, $_POST ) ) {
+                update_option($opt, !empty($_POST[ $opt ]) ? '1' : '');
+            }
         }
 
         if ( class_exists('YATOON_Cron') ) { YATOON_Cron::maybe_reschedule_booking_sync();
@@ -3839,6 +3935,11 @@ break; }
         if ($status === 'no_show') {
             do_action('yatoon_booking_marked_no_show', $id);
         }
+        if ($status === 'cancelled') {
+            $cancelled_booking = yatoon_db_get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id));
+            if ($cancelled_booking) { do_action('yatoon_booking_cancelled', $cancelled_booking);
+            }
+        }
         do_action( 'yatoon_booking_status_changed', $id, $status );
         wp_send_json_success(array('message' => __( 'Booking status updated.', 'yatoon-booking-system' )));
     }
@@ -3936,7 +4037,7 @@ break; }
         // notify_method: 'none' | 'email' | 'sms' | 'both'. Falls back to the legacy
         // boolean notify_customer (checkbox) so any cached/old JS keeps working.
         $notify_method = isset($_POST['notify_method']) ? sanitize_key(wp_unslash($_POST['notify_method'])) : '';
-        if (!in_array($notify_method, array('none', 'email', 'sms', 'both'), true)) {
+        if (!in_array($notify_method, array('none', 'email', 'sms', 'both', 'whatsapp', 'email_whatsapp', 'all'), true)) {
             $notify_method = !empty($_POST['notify_customer']) ? 'email' : 'none';
         }
 
@@ -4004,14 +4105,21 @@ break; }
             ));
             if ($fresh) {
                 $fresh_arr = (array) $fresh;
-                if (in_array($notify_method, array('email', 'both'), true) && class_exists('YATOON_Notifications')) {
+                if (in_array($notify_method, array('email', 'both', 'email_whatsapp', 'all'), true) && class_exists('YATOON_Notifications')) {
                     $notif = new YATOON_Notifications();
                     $notif->send_reschedule_email($fresh_arr);
                 }
-                if (in_array($notify_method, array('sms', 'both'), true) && class_exists('YATOON_Twilio')) {
+                if (in_array($notify_method, array('sms', 'both', 'all'), true) && class_exists('YATOON_Twilio')) {
                     YATOON_Twilio::send_reschedule_sms($fresh_arr);
                 }
+                if (class_exists('YATOON_WhatsApp') && in_array($notify_method, array('whatsapp', 'email_whatsapp', 'all'), true)) {
+                    YATOON_WhatsApp::send_reschedule($fresh_arr);
+                }
             }
+        }
+
+        $integration_booking = yatoon_db_get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id));
+        if ($integration_booking) { do_action('yatoon_booking_rescheduled', $integration_booking);
         }
 
         wp_send_json_success(array(
@@ -4073,8 +4181,8 @@ break; }
 
         $business = get_option('yatoon_business_name', get_bloginfo('name'));
         $pay_url = get_option('yatoon_payment_request_url', '');
-        if (!$pay_url && !empty($booking->manage_token) && class_exists('Yatoon_Manage_Booking')) {
-            $pay_url = Yatoon_Manage_Booking::get_manage_url($booking->manage_token);
+        if (!$pay_url) {
+            wp_send_json_error(array('message' => __( 'Configure a Payment Request URL in Settings before sending a payment request.', 'yatoon-booking-system' )));
         }
 
         /* translators: %s: business name. */
@@ -4086,9 +4194,7 @@ break; }
               . '<p><strong>Service:</strong> ' . esc_html($booking->service_name ?: 'Appointment') . '<br>'
               . '<strong>Date:</strong> ' . esc_html(gmdate('F j, Y g:i A', strtotime($booking->start_time))) . '<br>'
               . '<strong>Total:</strong> $' . esc_html(number_format((float) $booking->total_price, 2)) . '</p>';
-        if ($pay_url) {
-            $body .= '<p><a href="' . esc_url($pay_url) . '" style="display:inline-block;background:#111827;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:700;">Review payment details</a></p>';
-        }
+        $body .= '<p><a href="' . esc_url($pay_url) . '" style="display:inline-block;background:#111827;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:700;">Pay now</a></p>';
         $body .= '<p>If you already paid, please ignore this message. Thank you!</p></div>';
 
         $sent = wp_mail($booking->customer_email, $subject, $body, array('Content-Type: text/html; charset=UTF-8'));
@@ -4154,6 +4260,22 @@ break; }
             wp_send_json_success(array('message' => $result['message']));
         }
         wp_send_json_error(array('message' => $result['message'] ?? 'Test failed.'));
+    }
+
+    public function ajax_whatsapp_test() {
+        check_ajax_referer('yatoon_admin_nonce', 'nonce');
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        }
+        if (!function_exists('ybs_is_pro') || !ybs_is_pro() || !class_exists('YATOON_WhatsApp')) {
+            wp_send_json_error(array('message' => __( 'WhatsApp Cloud API requires an active Pro license.', 'yatoon-booking-system' )));
+        }
+        $phone = isset($_POST['test_phone']) ? sanitize_text_field(wp_unslash($_POST['test_phone'])) : '';
+        $result = YATOON_WhatsApp::test_send($phone);
+        if (!empty($result['success'])) {
+            wp_send_json_success(array('message' => $result['message']));
+        }
+        wp_send_json_error(array('message' => $result['message'] ?? __( 'WhatsApp test failed.', 'yatoon-booking-system' )));
     }
 
     /**

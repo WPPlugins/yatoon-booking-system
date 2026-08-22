@@ -106,8 +106,10 @@ if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) 
             KEY parent_payment_id (parent_payment_id),
             UNIQUE KEY idempotency_key (idempotency_key)
         ) {$charset};" );
-update_option( 'yatoon_commerce_schema', YATOON_DB_VERSION, false );
-update_option( 'yatoon_commerce_schema_revision', $schema_revision, false );
+        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_orders', 'yatoon_order_items', 'yatoon_invoices', 'yatoon_payments' ) ) ) {
+            update_option( 'yatoon_commerce_schema', YATOON_DB_VERSION, false );
+            update_option( 'yatoon_commerce_schema_revision', $schema_revision, false );
+        }
     }
 
     /** Add a non-conflicting uniqueness guarantee when legacy data permits. */

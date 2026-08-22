@@ -1,7 +1,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Yatoon Booking System 4.5.5\n"
+"Project-Id-Version: Yatoon Booking System 4.6.0\n"
 "Report-Msgid-Bugs-To: https://yatoon.com\n"
 "POT-Creation-Date: 2026-08-03T03:38:00+00:00\n"
 "PO-Revision-Date: 2026-08-14 00:00+0000\n"
@@ -13,7 +13,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 "X-Domain: yatoon-booking-system\n"
-"X-Generator: Yatoon i18n pipeline 4.5.5\n"
+"X-Generator: Yatoon i18n pipeline 4.6.0\n"
 "X-Yatoon-Review-Status: WordPress translation memory plus contextual product review; native review required\n"
 
 #: admin/views/addons.php:83

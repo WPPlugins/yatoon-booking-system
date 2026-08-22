@@ -96,7 +96,9 @@ class YATOON_Performance {
             PRIMARY KEY (id),
             KEY action_created (action_name,created_at)
         ) {$charset};" );
-        update_option( 'yatoon_performance_schema', self::SCHEMA_VERSION, false );
+        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_performance' ) ) ) {
+            update_option( 'yatoon_performance_schema', self::SCHEMA_VERSION, false );
+        }
     }
 
     public static function begin_request() {

@@ -412,6 +412,22 @@ var __ = (function () {
         }
     }
 
+    function completeIdentityLogin(data) {
+        state.staffId = data.staff_id;
+        state.staffName = data.name;
+        state.staffRole = data.role || 'staff';
+        state.portalToken = data.portal_token || '';
+        state.permissions = Object.assign({}, state.permissions, data.permissions || {});
+        updatePermissionUI();
+        applyDefaultCalendarModeForRole();
+        sessionStorage.setItem('ysp_staff_id', state.staffId);
+        sessionStorage.setItem('ysp_staff_name', state.staffName);
+        sessionStorage.setItem('ysp_staff_role', state.staffRole);
+        sessionStorage.setItem('ysp_portal_token', state.portalToken);
+        sessionStorage.setItem('ysp_permissions', JSON.stringify(state.permissions));
+        enterPortal();
+    }
+
     function submitPin() {
         if (state.loginPending) return;
         state.loginPending = true;
@@ -423,19 +439,7 @@ var __ = (function () {
             device_id: staffDeviceId(),
         }, function (resp) {
             if (resp.success) {
-                state.staffId   = resp.data.staff_id;
-                state.staffName = resp.data.name;
-                state.staffRole = resp.data.role || 'staff';
-                state.portalToken = resp.data.portal_token || '';
-                state.permissions = Object.assign({}, state.permissions, resp.data.permissions || {});
-                updatePermissionUI();
-                applyDefaultCalendarModeForRole();
-                sessionStorage.setItem('ysp_staff_id',   state.staffId);
-                sessionStorage.setItem('ysp_staff_name', state.staffName);
-                sessionStorage.setItem('ysp_staff_role', state.staffRole);
-                sessionStorage.setItem('ysp_portal_token', state.portalToken);
-                sessionStorage.setItem('ysp_permissions', JSON.stringify(state.permissions));
-                enterPortal();
+                completeIdentityLogin(resp.data);
             } else {
                 $('ysp-login-error').textContent = resp.data.message || __('Incorrect PIN. Try again.');
                 state.pin = '';
@@ -450,6 +454,52 @@ var __ = (function () {
         });
     }
 
+    function initAlternativeLogin() {
+        const params = new URLSearchParams(window.location.search);
+        const handoff = params.get('yatoon_staff_handoff');
+        if (handoff) {
+            history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+            jQuery.post(yspData.ajaxUrl, { action: 'yatoon_staff_identity_handoff', nonce: yspData.nonce, handoff }, function (resp) {
+                if (resp.success) completeIdentityLogin(resp.data);
+                else $('ysp-login-error').textContent = (resp.data && resp.data.message) || __('Google sign-in failed.');
+            });
+        }
+        const show = $('ysp-show-code-login');
+        const panel = $('ysp-code-login');
+        if (!show || !panel) return;
+        let challenge = '';
+        show.addEventListener('click', function () {
+            panel.hidden = false;
+            panel.style.display = 'grid';
+            show.hidden = true;
+        });
+        $('ysp-send-code').addEventListener('click', function () {
+            const identifier = $('ysp-code-identifier').value.trim();
+            const channel = $('ysp-code-channel').value;
+            if (!identifier) return;
+            this.disabled = true;
+            jQuery.post(yspData.ajaxUrl, { action: 'yatoon_staff_identity_send_otp', nonce: yspData.nonce, identifier, channel }, (resp) => {
+                this.disabled = false;
+                if (!resp.success) { $('ysp-login-error').textContent = (resp.data && resp.data.message) || __('Could not send code.'); return; }
+                challenge = resp.data.challenge;
+                $('ysp-login-code').hidden = false;
+                $('ysp-verify-code').hidden = false;
+                $('ysp-login-code').focus();
+                $('ysp-login-error').textContent = resp.data.message || '';
+            }).fail(() => { this.disabled = false; $('ysp-login-error').textContent = __('Network error. Please try again.'); });
+        });
+        $('ysp-verify-code').addEventListener('click', function () {
+            const code = $('ysp-login-code').value.replace(/\D/g, '');
+            if (code.length !== 6 || !challenge) return;
+            this.disabled = true;
+            jQuery.post(yspData.ajaxUrl, { action: 'yatoon_staff_identity_verify_otp', nonce: yspData.nonce, challenge, code }, (resp) => {
+                this.disabled = false;
+                if (resp.success) completeIdentityLogin(resp.data);
+                else $('ysp-login-error').textContent = (resp.data && resp.data.message) || __('Invalid code.');
+            }).fail(() => { this.disabled = false; $('ysp-login-error').textContent = __('Network error. Please try again.'); });
+        });
+    }
+
     /* Portal */
     function enterPortal() {
         $('ysp-staff-name').textContent = state.staffName;
@@ -459,6 +509,7 @@ var __ = (function () {
         showScreen('ysp-schedule-screen');
         state.currentView = 'today';
         updateCalendarControls();
+        initAlternativeLogin();
         loadSchedule();
         startPolling();
         registerSW();

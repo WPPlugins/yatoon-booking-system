@@ -190,8 +190,12 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
         $parts      = explode( ' ', $name, 2 );
         $staff_name = $staff ? $staff->name : 'Your technician';
         $svc_name   = $service ? $service->name : ( $booking_data['service_name'] ?? '' );
-        $duration   = $service ? $service->duration_minutes : round( ( $end->getTimestamp() - $start->getTimestamp() ) / 60 );
+        $duration   = yatoon_effective_booking_duration_minutes( $booking_data, $service );
         $biz_name   = get_option( 'yatoon_business_name', get_bloginfo( 'name' ) );
+        $biz_phone  = get_option( 'yatoon_business_phone', get_option( 'yatoon_contact_phone', '' ) ) ?: '';
+        $biz_address = get_option( 'yatoon_business_address', get_option( 'sbs_business_address', '' ) );
+        $biz_website = get_option( 'yatoon_business_website', get_option( 'sbs_business_website', home_url( '/' ) ) );
+        if ( empty( $biz_website ) ) { $biz_website = home_url( '/' ); }
         $primary    = get_option( 'yatoon_primary_color', '#ec4899' );
 
         // Manage link
@@ -241,7 +245,9 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
             '{total_price}'         => number_format( (float) ( $booking_data['total_price'] ?? 0 ), 2 ),
             '{notes}'               => $booking_data['notes'] ?? '',
             '{business_name}'       => $biz_name,
-            '{business_phone}'      => get_option( 'yatoon_business_phone', get_option( 'yatoon_contact_phone', '' ) ) ?: '',
+            '{business_phone}'      => $biz_phone,
+            '{business_address}'    => $biz_address,
+            '{business_website}'    => $biz_website,
             '{business_email}'      => get_option( 'yatoon_contact_email', get_option( 'admin_email' ) ),
             '{manage_link}'         => $manage_link,
             '{calendar_link}'       => $calendar_link,
@@ -251,6 +257,28 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
 
         $subject = str_replace( array_keys( $vars ), array_values( $vars ), $subject );
         $body    = str_replace( array_keys( $vars ), array_values( $vars ), $template );
+
+        // Keep required salon details and self-service links visible for sites
+        // that still have an older custom confirmation template saved.
+        $supplemental = array();
+        if ( $biz_address && strpos( $template, '{business_address}' ) === false ) {
+            $supplemental[] = 'Address: ' . $biz_address;
+        }
+        if ( $biz_phone && strpos( $template, '{business_phone}' ) === false ) {
+            $supplemental[] = 'Phone: ' . $biz_phone;
+        }
+        if ( $biz_website && strpos( $template, '{business_website}' ) === false ) {
+            $supplemental[] = 'Website: ' . $biz_website;
+        }
+        if ( $manage_link && strpos( $template, '{manage_link}' ) === false ) {
+            $supplemental[] = 'Manage, reschedule, or cancel: ' . $manage_link;
+        }
+        if ( $calendar_link && strpos( $template, '{calendar_link}' ) === false ) {
+            $supplemental[] = 'Add to calendar: ' . $calendar_link;
+        }
+        if ( $supplemental ) {
+            $body .= "\n\nSalon and appointment links:\n" . implode( "\n", $supplemental );
+        }
 
         $style = get_option( 'yatoon_email_template_style', 'plain' );
         if ( $style !== 'plain' ) {
@@ -311,7 +339,9 @@ Add to your calendar: {calendar_link}
 
 We look forward to seeing you!
 {business_name}
-{business_phone}';
+{business_address}
+{business_phone}
+{business_website}';
     }
 
     public function send_reminder_email( $booking_id ) {

@@ -53,6 +53,34 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
     };
     </script>
     <?php endif; ?>
+    <?php
+    $yatoon_portal_url = class_exists( 'YATOON_Customer_Portal' ) ? YATOON_Customer_Portal::portal_url() : trim( (string) get_option( 'yatoon_portal_url', '' ) );
+    $yatoon_portal_customer = class_exists( 'YATOON_Customer_Portal' ) && YATOON_Customer_Portal::get_instance() ? (array) YATOON_Customer_Portal::get_instance()->current_customer() : array();
+    $yatoon_portal_return = ( is_ssl() ? 'https://' : 'http://' ) . sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ?? '' ) ) . sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ?? '/' ) );
+    $yatoon_portal_signin = class_exists( 'YATOON_Apple_Identity' ) && empty( $yatoon_portal_customer ) ? YATOON_Apple_Identity::customer_menu_html( $yatoon_portal_return, $yatoon_portal_url ) : '';
+    $yatoon_portal_banner_visible = '1' === (string) get_option( 'yatoon_show_portal_banner', '1' ) && ( $yatoon_portal_signin || ( $yatoon_portal_url && $yatoon_portal_customer ) );
+    ?>
+    <?php if ( $yatoon_portal_banner_visible ) : ?>
+    <div class="sbs-portal-banner">
+        <div class="sbs-portal-banner-copy">
+            <strong class="sbs-portal-banner-text"><?php echo esc_html( $yatoon_portal_customer ? sprintf( __( 'Welcome back, %s', 'yatoon-booking-system' ), ! empty( $yatoon_portal_customer['name'] ) ? $yatoon_portal_customer['name'] : __( 'there', 'yatoon-booking-system' ) ) : YATOON_Apple_Identity::customer_banner_prompt() ); ?></strong>
+            <span class="sbs-portal-banner-subtext"><?php echo esc_html( $yatoon_portal_customer ? __( 'View and manage your appointments.', 'yatoon-booking-system' ) : YATOON_Apple_Identity::customer_banner_subtext( $yatoon_portal_url ) ); ?></span>
+        </div>
+        <?php if ( $yatoon_portal_signin ) : ?>
+            <?php echo $yatoon_portal_signin; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by helper. ?>
+        <?php else : ?>
+            <div class="sbs-portal-banner-actions">
+                <a class="sbs-portal-banner-link sbs-portal-manage-link" href="<?php echo esc_url( $yatoon_portal_url ); ?>">&#128100; <?php echo esc_html( get_option( 'yatoon_portal_label', __( 'My Appointments', 'yatoon-booking-system' ) ) ); ?> &rarr;</a>
+                <form class="sbs-portal-banner-signout-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+                    <input type="hidden" name="action" value="yatoon_portal_logout_return">
+                    <input type="hidden" name="return_url" value="<?php echo esc_url( $yatoon_portal_return ); ?>">
+                    <?php wp_nonce_field( 'yatoon_portal_logout_return' ); ?>
+                    <button type="submit" class="sbs-portal-banner-signout" title="<?php esc_attr_e( 'Sign out and use a different customer account', 'yatoon-booking-system' ); ?>"><?php esc_html_e( 'Sign out', 'yatoon-booking-system' ); ?></button>
+                </form>
+            </div>
+        <?php endif; ?>
+    </div>
+    <?php endif; ?>
     <div class="sbs-booking-steps" role="list" aria-label="<?php esc_attr_e('Booking steps', 'yatoon-booking-system'); ?>">
         <div class="sbs-step-track"></div>
         <div class="sbs-step-progress" id="sbs-step-progress"></div>
@@ -102,19 +130,21 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 $yatoon_ai_available = class_exists('YATOON_AI') && YATOON_AI::is_text_available();
                 $yatoon_ai_status    = class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system');
                 $yatoon_ai_display_mode = get_option('yatoon_ai_display_mode', 'collapsed');
-                $yatoon_ai_frontend_title = trim((string) get_option('yatoon_ai_frontend_title', __('AI Style Assistant', 'yatoon-booking-system')));
-                if ($yatoon_ai_frontend_title === '') { $yatoon_ai_frontend_title = __('AI Style Assistant', 'yatoon-booking-system'); }
+                $yatoon_ai_frontend_title = trim((string) get_option('yatoon_ai_frontend_title', __('Not sure what to book?', 'yatoon-booking-system')));
+                if (in_array($yatoon_ai_frontend_title, array('AI Style Assistant', 'Need help choosing?', 'Need Help Booking? Let AI Help'), true)) { $yatoon_ai_frontend_title = __('Not sure what to book?', 'yatoon-booking-system'); }
+                if ($yatoon_ai_frontend_title === '') { $yatoon_ai_frontend_title = __('Not sure what to book?', 'yatoon-booking-system'); }
                 $yatoon_ai_font_size = min(24, max(11, absint(get_option('yatoon_ai_frontend_font_size', 14))));
                 $yatoon_ai_text_color = sanitize_hex_color(get_option('yatoon_ai_frontend_text_color', '#111827')) ?: '#111827';
                 $yatoon_ai_bg_color = sanitize_hex_color(get_option('yatoon_ai_frontend_bg_color', '#f8fafc')) ?: '#f8fafc';
-                $yatoon_ai_privacy_note = trim((string) get_option('yatoon_ai_privacy_note', __('Privacy note: Please avoid sensitive, medical, or payment details.', 'yatoon-booking-system')));
+                $yatoon_ai_privacy_note = trim((string) get_option('yatoon_ai_privacy_note', __('Please do not include medical, payment, or other sensitive information.', 'yatoon-booking-system')));
+                if (in_array($yatoon_ai_privacy_note, array('Privacy note: Please avoid sensitive, medical, or payment details.', 'For your privacy, please avoid sharing sensitive or payment information.'), true)) { $yatoon_ai_privacy_note = __('Please do not include medical, payment, or other sensitive information.', 'yatoon-booking-system'); }
                 $yatoon_ai_style_attr = sprintf('--yatoon-ai-title-size:%dpx;--yatoon-ai-title-color:%s;--yatoon-ai-toggle-bg:%s;', $yatoon_ai_font_size, $yatoon_ai_text_color, $yatoon_ai_bg_color);
                 ?>
                 <div class="yatoon-ai-helper yatoon-ai-collapsible <?php echo $yatoon_ai_display_mode === 'collapsed' ? 'is-collapsed' : 'is-expanded'; ?>" id="yatoon-ai-service-helper" style="<?php echo esc_attr($yatoon_ai_style_attr); ?>">
                     <div class="yatoon-ai-helper-header">
                         <strong><?php echo esc_html($yatoon_ai_frontend_title); ?></strong>
                         <button type="button" class="yatoon-ai-collapse" aria-label="<?php esc_attr_e('Collapse AI Assistant', 'yatoon-booking-system'); ?>"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
-                        <span><?php esc_html_e('Tell us the style, length, occasion, budget, or concerns you have. Our AI assistant will suggest services from this menu.', 'yatoon-booking-system'); ?></span>
+                        <span><?php esc_html_e('Describe the look you want, your occasion, length, budget, or concerns. We will match you with services from this menu.', 'yatoon-booking-system'); ?></span>
                     </div>
                     <?php if ($yatoon_ai_display_mode === 'collapsed') : ?>
                     <button type="button" class="yatoon-ai-toggle" aria-expanded="false"><?php echo esc_html($yatoon_ai_frontend_title); ?></button>
@@ -128,7 +158,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                         <p class="yatoon-ai-privacy-note"><?php echo esc_html($yatoon_ai_privacy_note); ?></p>
                     <?php endif; ?>
                     <div class="yatoon-ai-helper-actions">
-                        <button type="button" class="sbs-btn" id="yatoon-ai-service-submit" <?php disabled(!$yatoon_ai_available); ?>><?php esc_html_e('Ask AI for Recommendations', 'yatoon-booking-system'); ?></button>
+                        <button type="button" class="sbs-btn" id="yatoon-ai-service-submit" <?php disabled(!$yatoon_ai_available); ?>><?php esc_html_e('Find My Best Match', 'yatoon-booking-system'); ?></button>
                         <span id="yatoon-ai-service-status" aria-live="polite"></span>
                     </div>
                     <div class="yatoon-ai-result" id="yatoon-ai-service-result" style="display:none;"></div>
@@ -431,13 +461,15 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 </div>
                 <input type="hidden" id="sbs-form-rendered-at" name="form_rendered_at" value="<?php echo esc_attr( (string) time() ); ?>">
                 <div class="sbs-form-group">
+                    <?php $yatoon_identity_customer = class_exists( 'YATOON_Customer_Portal' ) && YATOON_Customer_Portal::get_instance() ? (array) YATOON_Customer_Portal::get_instance()->current_customer() : array(); ?>
+                    <?php if ( empty( $yatoon_identity_customer ) && class_exists( 'YATOON_Apple_Identity' ) ) { echo YATOON_Apple_Identity::customer_menu_html( $yatoon_portal_return, $yatoon_portal_url, true ); } // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by helper. ?>
                     <label for="sbs-customer-name"><?php esc_html_e('Full Name', 'yatoon-booking-system'); ?> *</label>
-                    <input type="text" id="sbs-customer-name" name="customer_name" required>
+                    <input type="text" id="sbs-customer-name" name="customer_name" value="<?php echo esc_attr( $yatoon_identity_customer['name'] ?? '' ); ?>" required>
                 </div>
 
                 <div class="sbs-form-group">
                     <label for="sbs-customer-email"><?php esc_html_e('Email', 'yatoon-booking-system'); ?> *</label>
-                    <input type="email" id="sbs-customer-email" name="customer_email" required>
+                    <input type="email" id="sbs-customer-email" name="customer_email" value="<?php echo esc_attr( $yatoon_identity_customer['email'] ?? '' ); ?>" required>
                 </div>
 
                 <?php
@@ -450,12 +482,12 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 <div class="sbs-form-group">
                     <label for="sbs-customer-phone"><?php esc_html_e('Phone', 'yatoon-booking-system'); ?><?php if($yatoon_phone_required): ?> *<?php endif; ?></label>
                     <?php if ($yatoon_phone_mode === 'us_only'): ?>
-                        <input type="tel" id="sbs-customer-phone" name="customer_phone"
+                        <input type="tel" id="sbs-customer-phone" name="customer_phone" value="<?php echo esc_attr( $yatoon_identity_customer['phone'] ?? '' ); ?>"
                                placeholder="(555) 000-0000"
                                <?php if($yatoon_phone_required) { echo 'required';} ?>>
                     <?php else: ?>
                         <div id="sbs-phone-intl-wrap" style="display:flex;align-items:stretch;gap:0;">
-                            <input type="hidden" id="sbs-customer-phone" name="customer_phone">
+                            <input type="hidden" id="sbs-customer-phone" name="customer_phone" value="<?php echo esc_attr( $yatoon_identity_customer['phone'] ?? '' ); ?>">
                             <input type="tel" id="sbs-phone-display"
                                    autocomplete="tel"
                                    placeholder="<?php echo $yatoon_phone_mode==='intl_picker' ? esc_attr__('Phone number','yatoon-booking-system') : ''; ?>"

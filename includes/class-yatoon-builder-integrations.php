@@ -1,5 +1,5 @@
 <?php
-/** Native adapters for Bricks, Beaver Builder, and Divi. */
+/** Native adapters for Brizy, Bricks, Beaver Builder, and Divi. */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -7,9 +7,41 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class YATOON_Builder_Integrations {
 	public static function init() {
+		add_filter( 'brizy_extensions', array( __CLASS__, 'register_brizy' ) );
 		add_action( 'init', array( __CLASS__, 'register_bricks' ), 30 );
 		add_action( 'init', array( __CLASS__, 'register_beaver' ), 30 );
 		add_action( 'et_builder_ready', array( __CLASS__, 'register_divi' ) );
+	}
+
+	/**
+	 * Register the compiled Yatoon element library with Brizy.
+	 *
+	 * @param array $extensions Existing Brizy third-party extensions.
+	 * @return array
+	 */
+	public static function register_brizy( $extensions ) {
+		if ( ! is_array( $extensions ) || ! class_exists( 'Brizy_Editor_ThirdParty_Extension' ) ) {
+			return $extensions;
+		}
+
+		foreach ( $extensions as $extension ) {
+			if ( is_object( $extension ) && method_exists( $extension, 'getName' ) && 'Yatoon.Brizy' === $extension->getName() ) {
+				return $extensions;
+			}
+		}
+
+		$config = YATOON_PLUGIN_DIR . 'assets/brizy/config.json';
+		if ( ! is_readable( $config ) ) {
+			return $extensions;
+		}
+
+		try {
+			$extensions[] = new Brizy_Editor_ThirdParty_Extension( YATOON_PLUGIN_URL . 'assets/brizy/', $config );
+		} catch ( Throwable $exception ) {
+			// Keep WordPress and the editor usable if Brizy changes its extension loader.
+		}
+
+		return $extensions;
 	}
 
 	public static function surfaces() {

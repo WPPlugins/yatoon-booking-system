@@ -785,6 +785,16 @@ $var_ver = $svc->square_version ?? null; }
             }
         }
 
+        // A primary option that was accidentally grouped as "Add-on" used to be
+        // sent in both option_ids and addon_option_ids by 4.6.0. That made the
+        // Square request contain the same variation twice and produced a false
+        // "No available times" result after a customer selected a staff member.
+        // Keep the server defensive so cached copies of the old frontend cannot
+        // reintroduce the duplicate segment.
+        if ( ! empty( $selected_option_ids ) && ! empty( $addon_option_ids ) ) {
+            $addon_option_ids = array_values( array_diff( $addon_option_ids, $selected_option_ids ) );
+        }
+
         // -- Parse cart busy-staff windows sent from frontend -----------------
         // Format: [{ staff_id: int, start_at: ISO-string, duration: int-minutes }, ...]
         // Used to exclude already-occupied named staff from Any-staff candidate pools.
@@ -1319,7 +1329,9 @@ $var_ver = $svc->square_version ?? null; }
                         $guest_offsets[ $guest_label ] = 0;
                     }
                     $pos_offset   = intval($guest_offsets[ $guest_label ]);
-                    $pos_duration = $get_position_duration($s_opts, $s_fallback_svc);
+                    $pos_duration = isset($all_durations_arr[ $s_idx ]) && intval($all_durations_arr[ $s_idx ]) > 0
+                        ? max(1, intval($all_durations_arr[ $s_idx ]))
+                        : $get_position_duration($s_opts, $s_fallback_svc);
                     $guest_offsets[ $guest_label ] += $pos_duration;
 
                     if (!isset($staff_windows[ $s_id ])) {
@@ -1420,7 +1432,7 @@ $var_ver = $svc->square_version ?? null; }
 
                 // Step 1: Parse each position - named vs any-staff
                 // ordered_positions[s_idx] = ['type' => 'named'|'any', 'staff_id'=>...,
-                //   'sq_id'=>..., 'variation_id'=>..., 'duration'=>..., 'candidates'=>...]
+                //   'sq_id'=>..., 'variations'=>[...], 'duration'=>..., 'candidates'=>...]
                 $ordered_positions = array();
                 $has_named = false;
 
@@ -1430,27 +1442,9 @@ $var_ver = $svc->square_version ?? null; }
                         ? $all_service_ids_arr[ $s_idx ]
                         : $service_id;
                     $s_vars = $get_variations($s_opts, $s_fallback_svc);
-                    $var_id = !empty($s_vars) ? $s_vars[0] : null;
-
-                    // Get duration for this position
-                    $pos_duration = 0;
-                    if (!empty($s_opts)) {
-                        $opt_dur = yatoon_db_get_var($wpdb->prepare(
-                            "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_service_options WHERE id = %d LIMIT 1",
-                            intval($s_opts[0])
-                        ));
-                        if ($opt_dur) { $pos_duration = intval($opt_dur);
-                        }
-                    }
-                    if (!$pos_duration) {
-                        $svc_dur_row = yatoon_db_get_row($wpdb->prepare(
-                            "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d", $s_fallback_svc
-                        ));
-                        if ($svc_dur_row) { $pos_duration = intval($svc_dur_row->duration_minutes);
-                        }
-                    }
-                    if (!$pos_duration) { $pos_duration = 60;
-                    }
+                    $pos_duration = isset($all_durations_arr[ $s_idx ]) && intval($all_durations_arr[ $s_idx ]) > 0
+                        ? max(1, intval($all_durations_arr[ $s_idx ]))
+                        : $get_position_duration($s_opts, $s_fallback_svc);
 
                     if ($s_id === 0) {
                         // Any staff position
@@ -1466,7 +1460,7 @@ $var_ver = $svc->square_version ?? null; }
                         $candidates = $get_eligible_staff($svc_for_any);
                         $ordered_positions[ $s_idx ] = array(
                             'type'       => 'any',
-                            'variation'  => $var_id,
+                            'variations' => $s_vars,
                             'duration'   => $pos_duration,
                             'candidates' => $candidates,
                             'service_id' => $svc_for_any,
@@ -1476,7 +1470,7 @@ $var_ver = $svc->square_version ?? null; }
                         $s_row = yatoon_db_get_row($wpdb->prepare(
                             "SELECT id, square_id, name FROM {$wpdb->prefix}yatoon_staff WHERE id = %d", $s_id
                         ));
-                        if (!$s_row || empty($s_row->square_id) || !$var_id) { continue;
+                        if (!$s_row || empty($s_row->square_id) || empty($s_vars)) { continue;
                         }
                         $has_named = true;
                         $ordered_positions[ $s_idx ] = array(
@@ -1484,7 +1478,7 @@ $var_ver = $svc->square_version ?? null; }
                             'staff_id'  => $s_id,
                             'sq_id'     => $s_row->square_id,
                             'name'      => $s_row->name,
-                            'variation' => $var_id,
+                            'variations' => $s_vars,
                             'duration'  => $pos_duration,
                         );
                     }
@@ -1591,7 +1585,7 @@ $var_ver = $svc->square_version ?? null; }
                     $valid_combo    = true;
 
                     foreach ($ordered_positions as $s_idx => $pos) {
-                        if (!isset($pos['variation']) || !$pos['variation']) {
+                        if (empty($pos['variations'])) {
                             $valid_combo = false;
 break;
                         }
@@ -1621,10 +1615,12 @@ break; }
                         if (!isset($guest_segments[ $guest_label ])) {
                             $guest_segments[ $guest_label ] = array();
                         }
-                        $guest_segments[ $guest_label ][] = array(
-                            'variation_id'   => $pos['variation'],
-                            'team_member_id' => $sq_staff_id,
-                        );
+                        foreach ($pos['variations'] as $variation_id) {
+                            $guest_segments[ $guest_label ][] = array(
+                                'variation_id'   => $variation_id,
+                                'team_member_id' => $sq_staff_id,
+                            );
+                        }
                         $slot_staff[ $s_idx ] = $sq_staff_id;
                     }
 
@@ -1811,16 +1807,30 @@ break; }
 
         // Build the list of Square team member IDs to query.
         // staff_id > 0  -> one specific staff member.
-        // staff_id = 0  -> "Any staff": query every eligible staff member individually
-        //                  and union their slots. Never pass null to Square - that
-        //                  returns a union of ALL staff across ALL their shifts, which
-        //                  massively over-reports availability.
+        // staff_id = 0  -> "Any staff": pass the explicit eligible team-member set to
+        //                  Square in one request for the common single-service path.
+        //                  Never pass null: that would include ineligible staff.
         $staff_square_ids_to_query = array();
         $sq_to_local_id = array(); // square_id -> local DB id, used for cart-busy check
         if ($staff_id > 0) {
-            $s = yatoon_db_get_row($wpdb->prepare("SELECT square_id FROM $table_staff WHERE id = %d", $staff_id));
+            $s = yatoon_db_get_row($wpdb->prepare("SELECT square_id, name FROM $table_staff WHERE id = %d", $staff_id));
             if ($s && !empty($s->square_id)) {
-                $staff_square_ids_to_query[] = $s->square_id;
+                // Staff created manually use a local placeholder ID. Sending that
+                // value to Square always returns zero availability even when the
+                // employee is free. Do not disguise a configuration mismatch as a
+                // fully-booked day.
+                if ( 0 === strpos( (string) $s->square_id, 'manual_' ) || 0 === strpos( (string) $s->square_id, 'local-' ) ) {
+                    wp_send_json_error( array(
+                        'message'         => sprintf(
+                            /* translators: %s: staff member name. */
+                            __( '%s is a local staff record and is not linked to Square. Sync this employee from Square, or switch the booking platform to Local Only.', 'yatoon-booking-system' ),
+                            $s->name ?: __( 'This employee', 'yatoon-booking-system' )
+                        ),
+                        'no_availability' => true,
+                        'reason'          => 'staff_not_linked_to_square',
+                    ) );
+                }
+                $staff_square_ids_to_query[] = trim( (string) $s->square_id );
             }
         } else {
             // Any staff: ONLY query staff who are assigned to this service.
@@ -1901,8 +1911,14 @@ break; }
             }
         }
 
-        // Helper: find a fallback bookable variation with similar duration
-        $find_bookable_fallback = function ( $target_duration_min ) use ( $wpdb ) {
+        // Helper: find a fallback bookable variation with similar duration. Cache by
+        // duration within this request so a Square fallback never repeats the DB query.
+        $fallback_cache = array();
+        $find_bookable_fallback = function ( $target_duration_min ) use ( $wpdb, &$fallback_cache ) {
+            $target_duration_min = intval( $target_duration_min );
+            if ( isset( $fallback_cache[ $target_duration_min ] ) ) {
+                return $fallback_cache[ $target_duration_min ];
+            }
             $table_opts = $wpdb->prefix . 'yatoon_service_options';
             // Get variations with close duration (within 30 min), ordered by closest match
             $rows = yatoon_db_get_results($wpdb->prepare(
@@ -1911,26 +1927,41 @@ break; }
                  ORDER BY ABS(duration_minutes - %d) ASC LIMIT 10",
                 max(0, $target_duration_min - 30), $target_duration_min + 30, $target_duration_min
             ));
-            return $rows ?: array();
+            $fallback_cache[ $target_duration_min ] = $rows ?: array();
+            return $fallback_cache[ $target_duration_min ];
         };
 
-        foreach ($staff_square_ids_to_query as $sq_staff_id) {
-            $local_id = isset($sq_to_local_id[ $sq_staff_id ]) ? $sq_to_local_id[ $sq_staff_id ] : 0;
+        // Resolve add-ons once. Previously this identical query ran once per staff.
+        $addon_rows = array();
+        if ( ! empty( $addon_option_ids ) ) {
+            $table_opts_av = $wpdb->prefix . 'yatoon_service_options';
+            $addon_ph      = implode(',', array_fill(0, count($addon_option_ids), '%d'));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $addon_rows = yatoon_db_get_results(
+                $wpdb->prepare(
+                    "SELECT square_id, duration_minutes FROM $table_opts_av WHERE id IN ($addon_ph) AND square_id != ''",
+                    ...$addon_option_ids
+                )
+            );
+        }
+
+        // The common Any Staff path becomes one Square request per variation instead
+        // of one request per eligible employee. Multi-segment add-ons intentionally
+        // remain per-staff so every segment is guaranteed to use the same employee.
+        $batch_any_staff = 0 === $staff_id && empty( $addon_option_ids );
+        $staff_queries = $batch_any_staff ? array( $staff_square_ids_to_query ) : $staff_square_ids_to_query;
+        $batch_variation_id_for_recheck = '';
+
+        foreach ($staff_queries as $staff_query) {
+            $sq_staff_id = is_array( $staff_query ) ? '' : $staff_query;
+            $local_id = $sq_staff_id && isset($sq_to_local_id[ $sq_staff_id ]) ? $sq_to_local_id[ $sq_staff_id ] : 0;
             foreach ($variations_to_try as $var) {
+                $response_variation_id = $var->square_id;
 
                 // -- If Add-on option IDs were sent, resolve their Square variation IDs
                 // and use multi-segment availability query so Square validates the full
                 // combined duration (main + addon) fits in a single continuous window.
                 if (!empty($addon_option_ids)) {
-                    $table_opts_av = $wpdb->prefix . 'yatoon_service_options';
-                    $addon_ph      = implode(',', array_fill(0, count($addon_option_ids), '%d'));
-                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    $addon_rows    = yatoon_db_get_results(
-                        $wpdb->prepare(
-                            "SELECT square_id, duration_minutes FROM $table_opts_av WHERE id IN ($addon_ph) AND square_id != ''",
-                            ...$addon_option_ids
-                        )
-                    );
                     if (!empty($addon_rows)) {
                         // Build multi-segment: [main, addon1, addon2, ...]
                         $multi_segments = array(array(
@@ -1951,8 +1982,9 @@ break; }
                         yatoon_safe_log("SBS Availability Debug - staff={$sq_staff_id} variation='{$var->name}' (addon has no sq_id, single-segment): " . ( is_wp_error($response) ? 'WP_ERROR: ' . $response->get_error_message() : ( isset($response['availabilities']) ? count($response['availabilities']) . ' slots' : 'no availabilities key' ) ));
                     }
                 } else {
-                    $response = $this->square_api->search_availability($var->square_id, $start_date, $end_date, $sq_staff_id);
-                    yatoon_safe_log("SBS Availability Debug - staff={$sq_staff_id} variation='{$var->name}': " . ( is_wp_error($response) ? 'WP_ERROR: ' . $response->get_error_message() : ( isset($response['availabilities']) ? count($response['availabilities']) . ' slots' : 'no availabilities key' ) ));
+                    $response = $this->square_api->search_availability($var->square_id, $start_date, $end_date, $staff_query);
+                    $query_label = is_array( $staff_query ) ? 'eligible-set:' . count( $staff_query ) : $sq_staff_id;
+                    yatoon_safe_log("SBS Availability Debug - staff={$query_label} variation='{$var->name}': " . ( is_wp_error($response) ? 'WP_ERROR: ' . $response->get_error_message() : ( isset($response['availabilities']) ? count($response['availabilities']) . ' slots' : 'no availabilities key' ) ));
                 }
 
                 // If this variation is not bookable on Square, try other variations with same duration
@@ -1970,10 +2002,11 @@ break; }
                         foreach ($fallbacks as $fb) {
                             if ($fb->square_id === $var->square_id) { continue;
                             }
-                            $fb_resp = $this->square_api->search_availability($fb->square_id, $start_date, $end_date, $sq_staff_id);
+                            $fb_resp = $this->square_api->search_availability($fb->square_id, $start_date, $end_date, $staff_query);
                             if (!is_wp_error($fb_resp) && empty($fb_resp['errors']) && !empty($fb_resp['availabilities'])) {
                                 yatoon_safe_log("SBS Availability - fallback variation {$fb->square_id} ({$fb->duration_minutes}min) returned " . count($fb_resp['availabilities']) . ' slots');
                                 $response = $fb_resp;
+                                $response_variation_id = $fb->square_id;
                                 break;
                             }
                         }
@@ -1998,21 +2031,90 @@ break; }
                             $slot_free_staff_ids[ $slot_key ] = array();
                         }
 
-                        // Check if THIS staff member is free at this slot
-                        if ($local_id > 0 && $is_staff_cart_busy($local_id, $t->getTimestamp(), $slot_dur)) {
-                            // This staff is busy in the cart at this time - do NOT count them
-                            continue;
+                        // A batched Square response identifies the matching employee in
+                        // appointment_segments. Union all matching eligible employees for
+                        // this start time; named-staff responses retain the known ID.
+                        $matched_staff_ids = array();
+                        if ( is_array( $staff_query ) ) {
+                            foreach ( (array) ( $availability['appointment_segments'] ?? array() ) as $segment ) {
+                                $matched_id = sanitize_text_field( $segment['team_member_id'] ?? '' );
+                                if ( $matched_id && in_array( $matched_id, $staff_query, true ) ) {
+                                    $matched_staff_ids[] = $matched_id;
+                                }
+                            }
+                            $matched_staff_ids = array_values( array_unique( $matched_staff_ids ) );
+                        } elseif ( $sq_staff_id ) {
+                            $matched_staff_ids[] = $sq_staff_id;
                         }
-                        // This staff is free - increment free-staff counter and record their Square ID
-                        $slot_free_staff[ $slot_key ] = ( $slot_free_staff[ $slot_key ] ?? 0 ) + 1;
-                        $slot_free_staff_ids[ $slot_key ][] = $sq_staff_id;
+
+                        foreach ( $matched_staff_ids as $matched_staff_id ) {
+                            $matched_local_id = $sq_to_local_id[ $matched_staff_id ] ?? $local_id;
+                            if ( $matched_local_id > 0 && $is_staff_cart_busy($matched_local_id, $t->getTimestamp(), $slot_dur) ) {
+                                continue;
+                            }
+                            $slot_free_staff_ids[ $slot_key ][] = $matched_staff_id;
+                        }
+                        $slot_free_staff_ids[ $slot_key ] = array_values( array_unique( $slot_free_staff_ids[ $slot_key ] ) );
+                        $slot_free_staff[ $slot_key ] = count( $slot_free_staff_ids[ $slot_key ] );
                     }
                     if (!empty($response['availabilities'])) {
+                        if ( $batch_any_staff ) {
+                            $batch_variation_id_for_recheck = $response_variation_id;
+                        }
                         break; // got slots from this variation for this staff - try next variation
                     }
                 }
             }
         } // end foreach staff
+
+        // Rare cart-overlay fallback: Square's multi-member ANY response may choose
+        // one eligible employee for a time where several employees are available.
+        // If that returned employee is occupied by another item in this customer's
+        // current cart, individually recheck the remaining eligible employees only
+        // for those unresolved times. This preserves the fast one-request path for
+        // normal traffic without hiding a slot another qualified employee can take.
+        if ( $batch_any_staff && $batch_variation_id_for_recheck ) {
+            $unresolved_slot_keys = array();
+            foreach ( $slot_start_at as $slot_key => $unused_start_at ) {
+                if ( empty( $slot_free_staff_ids[ $slot_key ] ) ) {
+                    $unresolved_slot_keys[ $slot_key ] = true;
+                }
+            }
+
+            foreach ( $staff_square_ids_to_query as $fallback_staff_id ) {
+                if ( empty( $unresolved_slot_keys ) ) {
+                    break;
+                }
+                $fallback_local_id = isset( $sq_to_local_id[ $fallback_staff_id ] ) ? intval( $sq_to_local_id[ $fallback_staff_id ] ) : 0;
+                $fallback_response = $this->square_api->search_availability(
+                    $batch_variation_id_for_recheck,
+                    $start_date,
+                    $end_date,
+                    $fallback_staff_id
+                );
+                if ( is_wp_error( $fallback_response ) || empty( $fallback_response['availabilities'] ) ) {
+                    continue;
+                }
+
+                foreach ( $fallback_response['availabilities'] as $fallback_availability ) {
+                    if ( empty( $fallback_availability['start_at'] ) ) {
+                        continue;
+                    }
+                    $fallback_time = new DateTime( $fallback_availability['start_at'] );
+                    $fallback_time->setTimezone( new DateTimeZone( $timezone ) );
+                    $fallback_slot_key = $fallback_time->format( 'H:i' );
+                    if ( empty( $unresolved_slot_keys[ $fallback_slot_key ] ) ) {
+                        continue;
+                    }
+                    if ( $fallback_local_id > 0 && $is_staff_cart_busy( $fallback_local_id, $fallback_time->getTimestamp(), $slot_dur ) ) {
+                        continue;
+                    }
+                    $slot_free_staff_ids[ $fallback_slot_key ] = array( $fallback_staff_id );
+                    $slot_free_staff[ $fallback_slot_key ] = 1;
+                    unset( $unresolved_slot_keys[ $fallback_slot_key ] );
+                }
+            }
+        }
 
         // Build final available_times: only include slots where at least 1 staff is free
         $available_times = array();
@@ -3059,6 +3161,9 @@ break; } // one staff has no avail
         if ($is_test_booking) {
             $initial_status = 'pending';
         }
+        if ( class_exists( 'YATOON_WooCommerce' ) && YATOON_WooCommerce::is_enabled() ) {
+            $initial_status = 'pending';
+        }
 
         // Common input
 	        $service_id      = isset($_POST['service_id'])      ? intval($_POST['service_id'])              : 0;
@@ -3092,8 +3197,8 @@ break; } // one staff has no avail
         $selected_options = isset($_POST['selected_options']) ? array_map('intval', (array) $_POST['selected_options']) : array();
 
         // Serialize repeated submissions of the same visible booking attempt.
-        // This covers the dangerous case where a provider accepted the first
-        // call but the browser lost the response and submits the cart again.
+        // This covers the dangerous case where Square accepted the first call
+        // but the browser lost the response and submits the same cart again.
         $attempt_lock_key = 'yatoon_attempt_' . md5( home_url() . '|' . $client_reference );
         $attempt_lock_result = yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $attempt_lock_key, 8 ) );
         if ( '0' === (string) $attempt_lock_result ) {
@@ -3107,10 +3212,10 @@ break; } // one staff has no avail
         if ( '1' === (string) $attempt_lock_result ) {
             register_shutdown_function( array( $this, 'release_booking_locks' ), $attempt_lock_key );
         } elseif ( function_exists( 'yatoon_safe_log' ) ) {
-            // Some managed database services disable advisory locks. The
-            // persisted attempt reference still protects completed retries, so
-            // degrade gracefully instead of blocking every booking.
-            yatoon_safe_log( 'Booking attempt advisory lock is unavailable; continuing with reference protection.' );
+            // Some managed database services disable advisory locks. Square's
+            // stable idempotency key and the persisted reference still protect
+            // retries, so degrade gracefully instead of blocking every booking.
+            yatoon_safe_log( 'Booking attempt advisory lock is unavailable; continuing with idempotency protection.' );
         }
 
         // The versioned migration verifies both the column and its lookup index.
@@ -3164,14 +3269,21 @@ break; } // one staff has no avail
         $policy_require_ack = get_option('yatoon_policy_require_ack', '1') === '1';
         $policy_acknowledged = !empty($_POST['policy_acknowledged']) ? 1 : 0;
 
-        // -- Stripe deposit verification (Pro only) ----------------------------
+        // -- Online deposit verification (Pro only) ----------------------------
         $deposit_intent_id = isset($_POST['deposit_intent_id']) ? sanitize_text_field( wp_unslash( $_POST['deposit_intent_id'] ) ) : '';
         $square_payment_id = isset($_POST['square_payment_id']) ? sanitize_text_field( wp_unslash( $_POST['square_payment_id'] ) ) : '';
+        $paypal_order_id   = isset($_POST['paypal_order_id']) ? strtoupper(sanitize_text_field( wp_unslash( $_POST['paypal_order_id'] ) )) : '';
         $deposit_fields    = array();
         $square_payments_enabled = class_exists('Yatoon_Square_Payments') && Yatoon_Square_Payments::is_enabled();
+        $deposit_gateway = sanitize_key( get_option( 'yatoon_deposit_gateway', 'stripe' ) );
         $deposit_enabled_opt = !$square_payments_enabled
                                && get_option('yatoon_deposit_enabled', '0') === '1'
+                               && 'stripe' === $deposit_gateway
                                && !empty(YATOON_Crypto::get_option('yatoon_deposit_stripe_secret', ''));
+        $paypal_enabled_opt = !$square_payments_enabled
+                              && 'paypal' === $deposit_gateway
+                              && class_exists( 'Yatoon_PayPal' )
+                              && Yatoon_PayPal::is_enabled();
         if ( $square_payments_enabled ) {
             $booking_total = Yatoon_Square_Payments::calculate_total_from_request( $_POST );
             if ( is_wp_error( $booking_total ) ) {
@@ -3241,6 +3353,37 @@ break; } // one staff has no avail
                     'deposit_paid'      => 1,
                     'deposit_intent_id' => $deposit_intent_id,
                     'deposit_amount'    => $deposit_amount,
+                    'payment_status'    => 'deposit_paid',
+                );
+            }
+        }
+        if ( $paypal_enabled_opt ) {
+            $booking_total = Yatoon_Stripe::calculate_total_from_request( $_POST );
+            if ( is_wp_error( $booking_total ) ) {
+                wp_send_json_error( array( 'message' => $booking_total->get_error_message() ) );
+            }
+            if ( $booking_total > 0 ) {
+                if ( empty( $paypal_order_id ) ) {
+                    wp_send_json_error( array( 'message' => __('A PayPal payment is required to complete this booking.', 'yatoon-booking-system') ) );
+                }
+                $paypal_reference = 'paypal:' . $paypal_order_id;
+                $existing_paypal_booking = yatoon_db_get_var(
+                    $wpdb->prepare(
+                        "SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE deposit_intent_id LIKE %s LIMIT 1",
+                        $wpdb->esc_like( $paypal_reference ) . '%'
+                    )
+                );
+                if ( $existing_paypal_booking ) {
+                    wp_send_json_error( array( 'message' => __('This PayPal payment has already been used for a booking.', 'yatoon-booking-system') ) );
+                }
+                $verify = Yatoon_PayPal::verify_payment( $paypal_order_id, Yatoon_Stripe::calculate_deposit_cents( $booking_total ) );
+                if ( is_wp_error( $verify ) ) {
+                    wp_send_json_error( array( 'message' => $verify->get_error_message() ) );
+                }
+                $deposit_fields = array(
+                    'deposit_paid'      => 1,
+                    'deposit_intent_id' => $paypal_reference . ':' . sanitize_text_field( $verify['capture_id'] ?? '' ),
+                    'deposit_amount'    => (float) ( $verify['amount'] ?? 0 ),
                     'payment_status'    => 'deposit_paid',
                 );
             }
@@ -3906,6 +4049,23 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
         $end_time   = clone $start_time;
         $end_time->modify("+{$total_duration} minutes");
 
+        // Dynamic pricing is calculated from trusted database prices and the
+        // validated appointment context. The same calculator is also used by
+        // payment-intent creation, so the charged and stored totals cannot
+        // diverge when peak/off-peak rules are active.
+        if ( class_exists( 'YATOON_Dynamic_Pricing' ) ) {
+            $dynamic_quote = YATOON_Dynamic_Pricing::quote(
+                $total_price,
+                array(
+                    'service_id'  => $service_id,
+                    'staff_id'    => $staff->id,
+                    'location_id' => $booking_location_id,
+                    'start_at'    => $start_time->format( 'Y-m-d H:i:s' ),
+                )
+            );
+            $total_price = (float) $dynamic_quote['total'];
+        }
+
         $rule_platform = sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) );
         $staff_location_allowed = ! class_exists( 'YATOON_Staff_Locations' )
             || ( 'local' === $rule_platform
@@ -3916,6 +4076,9 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
         }
         if ( 'local' === $rule_platform && class_exists( 'YATOON_Group_Appointments' ) && YATOON_Group_Appointments::staff_has_session_conflict( $staff->id, $start_time, $end_time ) ) {
             wp_send_json_error( array( 'message' => __( 'The selected staff member is leading a group session at this time.', 'yatoon-booking-system' ) ) );
+        }
+        if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $start_time, $end_time, $staff->id ) ) {
+            wp_send_json_error( array( 'message' => __( 'That time is busy in Outlook Calendar. Please choose another time.', 'yatoon-booking-system' ) ) );
         }
 
         $platform = sanitize_key((string) get_option('yatoon_active_platform', 'local'));
@@ -4104,18 +4267,18 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                 $manage_token = Yatoon_Manage_Booking::create_token( $local_booking_id );
             }
 
-            // Send confirmation email
+            $booking_data = array(
+                'booking_id'    => $local_booking_id,
+                'customer_name' => $customer_name, 'customer_email' => $customer_email,
+                'customer_phone'=> $customer_phone, 'service_name'   => $svc->name,
+                'staff_name'    => $staff ? $staff->name : '', 'start_time' => $start_dt->format('Y-m-d H:i:s'),
+                'end_time'      => $end_dt->format('Y-m-d H:i:s'), 'total_price' => max(0, round($vagaro_payable - $gift_card_amount, 2)),
+                'notes'         => $notes, 'manage_token'  => $manage_token, 'selected_options' => array(),
+            ) + $consent_booking_fields;
             if ( get_option( 'yatoon_send_confirmation_email', '1' ) === '1' && $customer_email ) {
-                $booking_data = array(
-                    'booking_id'    => $local_booking_id,
-                    'customer_name' => $customer_name, 'customer_email' => $customer_email,
-                    'customer_phone'=> $customer_phone, 'service_name'   => $svc->name,
-                    'staff_name'    => $staff ? $staff->name : '', 'start_time' => $start_dt->format('Y-m-d H:i:s'),
-                    'end_time'      => $end_dt->format('Y-m-d H:i:s'), 'total_price' => max(0, round($vagaro_payable - $gift_card_amount, 2)),
-                    'notes'         => $notes, 'manage_token'  => $manage_token, 'selected_options' => array(),
-                ) + $consent_booking_fields;
-                do_action( 'yatoon_booking_created', $booking_data );
+                $this->send_confirmation_email( $booking_data, $svc, $staff );
             }
+            do_action( 'yatoon_booking_created', $booking_data );
 
             wp_send_json_success( array(
                 'booking_id'    => $local_booking_id,
@@ -4123,6 +4286,7 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                 'manage_token'  => $manage_token,
                 'manage_url'    => $manage_token ? Yatoon_Manage_Booking::get_manage_url( $manage_token ) : '',
                 'service_name'  => $svc->name ?? '',
+                'woocommerce_checkout_url' => class_exists('YATOON_WooCommerce') ? YATOON_WooCommerce::checkout_url($local_booking_id) : '',
                 'design_attachment_id' => $design_reference_fields['design_attachment_id'] ?? 0,
                 'design_image_url' => $design_reference_fields['design_image_url'] ?? '',
                 'design_upload_token' => $design_reference_fields['design_upload_token'] ?? '',
@@ -4399,9 +4563,17 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                     $svc_end = clone $svc_start;
                     $svc_end->modify("+{$svc_dur} minutes");
 
+                    if ( class_exists( 'YATOON_Dynamic_Pricing' ) ) {
+                        $quote = YATOON_Dynamic_Pricing::quote( $svc_price, array( 'service_id' => $svc_id, 'staff_id' => $stf_row->id, 'location_id' => $booking_location_id, 'start_at' => $svc_start->format( 'Y-m-d H:i:s' ) ) );
+                        $svc_price = (float) $quote['total'];
+                    }
+
                     if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $stf_row->id, $svc_id, $booking_location_id, $svc_start, $svc_end ) ) {
                         /* translators: %s: service name. */
                         wp_send_json_error( array( 'message' => sprintf( __( '%s is not offered by the selected staff member at this location and time.', 'yatoon-booking-system' ), $svc_row->name ) ) );
+                    }
+                    if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $svc_start, $svc_end, $stf_row->id ) ) {
+                        wp_send_json_error( array( 'message' => __( 'That time is busy in Outlook Calendar. Please choose another time.', 'yatoon-booking-system' ) ) );
                     }
 
                     // Validate slot: check business hours + existing DB bookings,
@@ -4571,6 +4743,7 @@ break;
                         'start_time' => $svc_start->format('Y-m-d H:i:s'),
                         'end_time'   => $svc_end->format('Y-m-d H:i:s'),
                         'price'      => $svc_price,
+                        'option_ids' => array_values( array_map( 'intval', (array) $svc_opts ) ),
                     );
                 }
 
@@ -4639,6 +4812,8 @@ break;
                     'manage_url'         => $manage_url,
                     'calendar_url'       => $calendar_url,
                 ) + $consent_booking_fields;
+                $booking_data_multi['duration_minutes'] = yatoon_effective_booking_duration_minutes( $booking_data_multi, $combined_svc_obj );
+                $combined_svc_obj->duration_minutes = $booking_data_multi['duration_minutes'];
                 $booking_data_multi['design_references'] = array_values($design_reference_by_service);
 
                 if (get_option('yatoon_send_confirmation_email', '1') === '1') {
@@ -4647,6 +4822,10 @@ break;
                 $this->notify_admin_new_booking($booking_data_multi, $combined_svc_obj, $all_services_info[0]['staff']);
                 YATOON_Twilio::send_customer_confirmation($booking_data_multi, $combined_svc_obj, $all_services_info[0]['staff']);
                 YATOON_Twilio::send_admin_alert($booking_data_multi, $combined_svc_obj, $all_services_info[0]['staff']);
+                if ( class_exists( 'YATOON_WhatsApp' ) ) {
+                    YATOON_WhatsApp::send_customer_confirmation($booking_data_multi, $combined_svc_obj, $all_services_info[0]['staff']);
+                    YATOON_WhatsApp::send_admin_alert($booking_data_multi, $combined_svc_obj, $all_services_info[0]['staff']);
+                }
 
                 do_action('yatoon_booking_created', $booking_data_multi);
 
@@ -4665,6 +4844,7 @@ break;
                     'calendar_url' => $calendar_url,
                     'square_synced'=> false,
                     'mode'         => 'local',
+                    'woocommerce_checkout_url' => class_exists('YATOON_WooCommerce') ? YATOON_WooCommerce::checkout_url($first_booking_id) : '',
                     'design_attachment_id' => $design_reference_fields['design_attachment_id'] ?? 0,
                     'design_image_url' => $design_reference_fields['design_image_url'] ?? '',
                     'design_upload_token' => $design_reference_fields['design_upload_token'] ?? '',
@@ -4858,6 +5038,10 @@ break;
             $this->notify_admin_new_booking($booking_data, $service, $staff);
             YATOON_Twilio::send_customer_confirmation($booking_data, $service, $staff);
             YATOON_Twilio::send_admin_alert($booking_data, $service, $staff);
+            if ( class_exists( 'YATOON_WhatsApp' ) ) {
+                YATOON_WhatsApp::send_customer_confirmation($booking_data, $service, $staff);
+                YATOON_WhatsApp::send_admin_alert($booking_data, $service, $staff);
+            }
 
             if (YATOON_Google_Calendar::is_enabled()) {
                 $google_event_id = YATOON_Google_Calendar::add_event($booking_data, $service, $staff);
@@ -4883,6 +5067,7 @@ break;
                 'service_name' => $service->name ?? '',
                 'square_synced'=> false,
                 'mode'         => 'local',
+                'woocommerce_checkout_url' => class_exists('YATOON_WooCommerce') ? YATOON_WooCommerce::checkout_url($booking_id) : '',
                 'design_attachment_id' => $design_reference_fields['design_attachment_id'] ?? 0,
                 'design_image_url' => $design_reference_fields['design_image_url'] ?? '',
                 'design_upload_token' => $design_reference_fields['design_upload_token'] ?? '',
@@ -4988,7 +5173,7 @@ break;
             $table_options_tb = $wpdb->prefix . 'yatoon_service_options';
             $table_ss         = $wpdb->prefix . 'yatoon_staff_services';
 
-            $get_eligible_for_service = function ( $svc_id ) use ( $wpdb, $table_staff, $table_ss, $booking_location_id ) {
+            $get_eligible_for_service = function ( $svc_id ) use ( $wpdb, $table_staff, $table_ss, $booking_location_id, $start_at ) {
                 $assigned = yatoon_db_get_results($wpdb->prepare(
                     "SELECT s.* FROM $table_staff s
                      INNER JOIN $table_ss ss ON s.id = ss.staff_id
@@ -5000,13 +5185,15 @@ break;
                 if ( class_exists( 'YATOON_Staff_Locations' ) ) {
                     $assigned = YATOON_Staff_Locations::filter_staff( (array) $assigned, $svc_id, $booking_location_id );
                 }
-                if ( $had_service_assignments ) { return $assigned;
+                if ( $had_service_assignments ) {
+                    return class_exists( 'YATOON_Salon_Operations' ) ? YATOON_Salon_Operations::rank_staff( (array) $assigned, $svc_id, $start_at ) : $assigned;
                 }
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 $fallback_staff = yatoon_db_get_results(
                     "SELECT * FROM $table_staff WHERE is_active=1 AND is_bookable=1 ORDER BY sort_order ASC, name ASC"
                 );
-                return class_exists( 'YATOON_Staff_Locations' ) ? YATOON_Staff_Locations::filter_staff( (array) $fallback_staff, $svc_id, $booking_location_id ) : $fallback_staff;
+                $fallback_staff = class_exists( 'YATOON_Staff_Locations' ) ? YATOON_Staff_Locations::filter_staff( (array) $fallback_staff, $svc_id, $booking_location_id ) : $fallback_staff;
+                return class_exists( 'YATOON_Salon_Operations' ) ? YATOON_Salon_Operations::rank_staff( (array) $fallback_staff, $svc_id, $start_at ) : $fallback_staff;
             };
 
             // -- Assign staff to each service -------------------------------------
@@ -5406,6 +5593,14 @@ $var_ver = $opt->square_version ?? null; }
                     }
                 }
 
+                if ( class_exists( 'YATOON_Dynamic_Pricing' ) ) {
+                    $quote = YATOON_Dynamic_Pricing::quote( $svc_price, array( 'service_id' => $svc_id, 'staff_id' => $stf_row->id, 'location_id' => $booking_location_id, 'start_at' => $svc_start->format( 'Y-m-d H:i:s' ) ) );
+                    $svc_price = (float) $quote['total'];
+                }
+                if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $svc_start, $svc_end, $stf_row->id ) ) {
+                    wp_send_json_error( array( 'message' => __( 'That time is busy in Outlook Calendar. Please choose another time.', 'yatoon-booking-system' ) ) );
+                }
+
                 $booking_notes = $notes;
                 $booking_benefit = array();
                 if (class_exists('YATOON_Growth_Modules')) {
@@ -5493,6 +5688,9 @@ $var_ver = $opt->square_version ?? null; }
 
             $created_square_booking_ids = array();
             $group_booking_id = $booking_group_id ? $booking_group_id : wp_generate_uuid4();
+            if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+                $booking_error( __( 'The booking database could not start a safe transaction. Please try again.', 'yatoon-booking-system' ), 'booking_transaction_unavailable', 'retry', array( 'retry_safe' => true ) );
+            }
             foreach ($segments_by_guest as $booking_guest_label => $guest_entries) {
                 $all_segs = array();
                 foreach ($guest_entries as $guest_entry) {
@@ -5528,6 +5726,7 @@ $var_ver = $opt->square_version ?? null; }
                 // Square may return a later opening in the search window; that
                 // later opening must never satisfy the customer's chosen time.
                 if ( ! $this->square_segments_available_at( $all_segs, $sq_payload['start_at'] ) ) {
+                    $wpdb->query( 'ROLLBACK' );
                     foreach ( $created_square_booking_ids as $created_square_booking_id ) {
                         $this->square_api->cancel_booking( $created_square_booking_id );
                     }
@@ -5544,8 +5743,14 @@ $var_ver = $opt->square_version ?? null; }
                     wp_send_json_error( array( 'message' => __( 'No staff available for one of the services. Please choose a different time.', 'yatoon-booking-system' ) ) );
                 }
 
-                $sq_resp = $this->square_api->create_booking($sq_payload);
+                $guest_idempotency_key = 'yatoon-booking-' . substr(
+                    hash( 'sha256', $client_reference . '|' . $booking_guest_label . '|' . wp_json_encode( $sq_payload ) ),
+                    0,
+                    48
+                );
+                $sq_resp = $this->square_api->create_booking( $sq_payload, $guest_idempotency_key );
                 if (is_wp_error($sq_resp) || !isset($sq_resp['booking']['id'])) {
+                    $wpdb->query( 'ROLLBACK' );
                     foreach ($created_square_booking_ids as $created_square_booking_id) {
                         $this->square_api->cancel_booking($created_square_booking_id);
                     }
@@ -5605,7 +5810,29 @@ $var_ver = $opt->square_version ?? null; }
                     'group_booking_id'  => $group_booking_id,
                     'service_order'     => $service_order_idx,
                 ), $client_reference_fields, $booking_fields_for_row, $entry['design_fields'], YATOON_Tax::booking_fields( $entry['svc_price'], $entry['svc_id'] ) );
-                yatoon_db_insert($table_bookings, $row);
+                $row_inserted = yatoon_db_insert($table_bookings, $row);
+                if ( false === $row_inserted ) {
+                    $wpdb->query( 'ROLLBACK' );
+                    foreach ( $created_square_booking_ids as $created_square_booking_id ) {
+                        $this->square_api->cancel_booking( $created_square_booking_id );
+                    }
+                    if ( class_exists( 'YATOON_Growth_Modules' ) ) {
+                        foreach ( $segments_to_create as $rb_entry ) {
+                            if ( ! empty( $rb_entry['booking_benefit']['type'] ) ) {
+                                YATOON_Growth_Modules::release_customer_benefit( $rb_entry['booking_benefit'] );
+                            }
+                        }
+                        if ( $claimed_coupon ) {
+                            YATOON_Growth_Modules::release_coupon( $coupon_code );
+                        }
+                    }
+                    $booking_error(
+                        __( 'Square accepted the appointment, but the local booking record could not be saved. Automatic cancellation was requested; check Square before trying again.', 'yatoon-booking-system' ),
+                        'local_booking_insert_failed',
+                        'check_booking',
+                        array( 'outcome_uncertain' => true )
+                    );
+                }
                 $local_id = $wpdb->insert_id;
                 if (class_exists('YATOON_Growth_Modules') && !empty($entry['booking_benefit']['type'])) {
                     YATOON_Growth_Modules::record_booking_benefit($entry['booking_benefit'], $local_id);
@@ -5616,7 +5843,28 @@ $var_ver = $opt->square_version ?? null; }
 
                 if (!empty($entry['svc_opts'])) {
                     foreach ($entry['svc_opts'] as $opt_id) {
-                        yatoon_db_insert($table_booking_options, array('booking_id' => $local_id, 'option_id' => $opt_id));
+                        if ( false === yatoon_db_insert($table_booking_options, array('booking_id' => $local_id, 'option_id' => $opt_id)) ) {
+                            $wpdb->query( 'ROLLBACK' );
+                            foreach ( $created_square_booking_ids as $created_square_booking_id ) {
+                                $this->square_api->cancel_booking( $created_square_booking_id );
+                            }
+                            if ( class_exists( 'YATOON_Growth_Modules' ) ) {
+                                foreach ( $segments_to_create as $rb_entry ) {
+                                    if ( ! empty( $rb_entry['booking_benefit']['type'] ) ) {
+                                        YATOON_Growth_Modules::release_customer_benefit( $rb_entry['booking_benefit'] );
+                                    }
+                                }
+                                if ( $claimed_coupon ) {
+                                    YATOON_Growth_Modules::release_coupon( $coupon_code );
+                                }
+                            }
+                            $booking_error(
+                                __( 'Square accepted the appointment, but its service options could not be saved. Automatic cancellation was requested; check Square before trying again.', 'yatoon-booking-system' ),
+                                'local_booking_options_failed',
+                                'check_booking',
+                                array( 'outcome_uncertain' => true )
+                            );
+                        }
                     }
                 }
 
@@ -5626,6 +5874,7 @@ $var_ver = $opt->square_version ?? null; }
                     'start_time' => $entry['svc_start']->format('Y-m-d H:i:s'),
                     'end_time'   => $entry['svc_end']->format('Y-m-d H:i:s'),
                     'price'      => YATOON_Tax::payable_total( $entry['svc_price'], $entry['svc_id'] ),
+                    'option_ids' => array_values( array_map( 'intval', (array) $entry['svc_opts'] ) ),
                 );
                 }
                 // Square can normalize catalog durations. Re-read the returned
@@ -5637,7 +5886,18 @@ $var_ver = $opt->square_version ?? null; }
             }
 
             if (empty($all_services_info)) {
+                $wpdb->query( 'ROLLBACK' );
                 wp_send_json_error(array('message' => __('Failed to create any bookings. Please ensure services are synced with Square.', 'yatoon-booking-system')));
+            }
+
+            if ( false === $wpdb->query( 'COMMIT' ) ) {
+                $wpdb->query( 'ROLLBACK' );
+                $booking_error(
+                    __( 'Square accepted the appointment, but WordPress could not confirm the local save. Check Square and Bookings before trying again.', 'yatoon-booking-system' ),
+                    'local_booking_commit_unknown',
+                    'check_booking',
+                    array( 'outcome_uncertain' => true )
+                );
             }
 
             $square_group_total = array_sum(array_column($all_services_info, 'price'));
@@ -5677,6 +5937,8 @@ $var_ver = $opt->square_version ?? null; }
 }, $all_services_info);
             $combined_service_obj_sq = clone $all_services_info[0]['service'];
             $combined_service_obj_sq->name = implode(', ', $combined_service_names_sq);
+            $booking_data_multi['duration_minutes'] = yatoon_effective_booking_duration_minutes( $booking_data_multi, $combined_service_obj_sq );
+            $combined_service_obj_sq->duration_minutes = $booking_data_multi['duration_minutes'];
 
             if (get_option('yatoon_send_confirmation_email', '1') === '1') {
                 $this->send_confirmation_email($booking_data_multi, $combined_service_obj_sq, $all_services_info[0]['staff']);
@@ -5684,6 +5946,10 @@ $var_ver = $opt->square_version ?? null; }
             $this->notify_admin_new_booking($booking_data_multi, $combined_service_obj_sq, $all_services_info[0]['staff']);
             YATOON_Twilio::send_customer_confirmation($booking_data_multi, $combined_service_obj_sq, $all_services_info[0]['staff']);
             YATOON_Twilio::send_admin_alert($booking_data_multi, $combined_service_obj_sq, $all_services_info[0]['staff']);
+            if ( class_exists( 'YATOON_WhatsApp' ) ) {
+                YATOON_WhatsApp::send_customer_confirmation($booking_data_multi, $combined_service_obj_sq, $all_services_info[0]['staff']);
+                YATOON_WhatsApp::send_admin_alert($booking_data_multi, $combined_service_obj_sq, $all_services_info[0]['staff']);
+            }
 
             // Schedule reminder + review request emails
             do_action( 'yatoon_booking_created', array_merge( $booking_data_multi, array( 'booking_id' => $first_booking_id ) ) );
@@ -5696,6 +5962,7 @@ $var_ver = $opt->square_version ?? null; }
                 'service_name'  => $combined_service_obj_sq->name ?? '',
                 'square_synced' => true,
                 'mode'          => 'square',
+                'woocommerce_checkout_url' => class_exists('YATOON_WooCommerce') ? YATOON_WooCommerce::checkout_url($first_booking_id) : '',
                 'design_attachment_id' => $design_reference_fields['design_attachment_id'] ?? 0,
                 'design_image_url' => $design_reference_fields['design_image_url'] ?? '',
                 'design_upload_token' => $design_reference_fields['design_upload_token'] ?? '',
@@ -5786,7 +6053,12 @@ $var_ver = $opt->square_version ?? null; }
             wp_send_json_error( array( 'message' => __( 'Sorry, the selected staff member is not available at this time. Please choose a different time or staff.', 'yatoon-booking-system' ) ) );
         }
 
-        $square_response   = $this->square_api->create_booking($booking_payload);
+        $booking_idempotency_key = 'yatoon-booking-' . substr(
+            hash( 'sha256', $client_reference . '|single|' . wp_json_encode( $booking_payload ) ),
+            0,
+            48
+        );
+        $square_response   = $this->square_api->create_booking( $booking_payload, $booking_idempotency_key );
         $square_booking_id = null;
 
         if (is_wp_error($square_response)) {
@@ -5860,7 +6132,12 @@ $var_ver = $opt->square_version ?? null; }
                 if ($claimed_coupon) { YATOON_Growth_Modules::release_coupon($coupon_code);
                 }
             }
-            wp_send_json_error(array('message' => __('Failed to save booking', 'yatoon-booking-system')));
+            $booking_error(
+                __( 'Square confirmed the appointment, but WordPress could not save it locally. Use Try again to recover the same appointment safely.', 'yatoon-booking-system' ),
+                'local_booking_insert_failed',
+                'retry',
+                array( 'retry_safe' => true )
+            );
         }
         $booking_id = $wpdb->insert_id;
         if ($gift_card_amount > 0) {
@@ -5899,6 +6176,10 @@ $var_ver = $opt->square_version ?? null; }
 
         YATOON_Twilio::send_customer_confirmation($booking_data, $service, $staff);
         YATOON_Twilio::send_admin_alert($booking_data, $service, $staff);
+        if ( class_exists( 'YATOON_WhatsApp' ) ) {
+            YATOON_WhatsApp::send_customer_confirmation($booking_data, $service, $staff);
+            YATOON_WhatsApp::send_admin_alert($booking_data, $service, $staff);
+        }
 
         if (YATOON_Google_Calendar::is_enabled()) {
             $google_event_id = YATOON_Google_Calendar::add_event($booking_data, $service, $staff);
@@ -5918,10 +6199,74 @@ $var_ver = $opt->square_version ?? null; }
             'service_name' => $service->name ?? '',
             'square_synced'=> true,
             'mode'         => 'square',
+            'woocommerce_checkout_url' => class_exists('YATOON_WooCommerce') ? YATOON_WooCommerce::checkout_url($booking_id) : '',
             'design_attachment_id' => $design_reference_fields['design_attachment_id'] ?? 0,
             'design_image_url' => $design_reference_fields['design_image_url'] ?? '',
             'design_upload_token' => $design_reference_fields['design_upload_token'] ?? '',
         ));
+    }
+
+    /**
+     * Build the customer-facing service composition used by emails.
+     * Multi-service bookings keep their option IDs per segment so variations
+     * and add-ons (for example "Fill-in + Standard Nail Art") are not lost.
+     */
+    private function notification_service_details( $booking, $fallback_service ) {
+        global $wpdb;
+
+        $entries = ! empty( $booking['services_info'] ) && is_array( $booking['services_info'] )
+            ? $booking['services_info']
+            : array( array(
+                'service'    => $fallback_service,
+                'start_time' => $booking['start_time'] ?? '',
+                'end_time'   => $booking['end_time'] ?? '',
+                'option_ids' => $booking['selected_options'] ?? array(),
+            ) );
+
+        $lines = array();
+        $all_option_names = array();
+        foreach ( $entries as $entry ) {
+            $entry_service = $entry['service'] ?? $fallback_service;
+            $service_name  = is_object( $entry_service ) && ! empty( $entry_service->name )
+                ? $entry_service->name
+                : __( 'Service', 'yatoon-booking-system' );
+            $ids = array_values( array_unique( array_filter( array_map( 'absint', (array) ( $entry['option_ids'] ?? array() ) ) ) ) );
+            $names = array();
+
+            if ( $ids ) {
+                $placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+                $rows = yatoon_db_get_results( $wpdb->prepare(
+                    "SELECT id, name FROM {$wpdb->prefix}yatoon_service_options WHERE id IN ($placeholders)",
+                    ...$ids
+                ) );
+                $names_by_id = array();
+                foreach ( (array) $rows as $row ) {
+                    $names_by_id[ (int) $row->id ] = $row->name;
+                }
+                foreach ( $ids as $id ) {
+                    if ( ! empty( $names_by_id[ $id ] ) ) {
+                        $names[] = $names_by_id[ $id ];
+                        $all_option_names[] = $names_by_id[ $id ];
+                    }
+                }
+            }
+
+            $line = $service_name;
+            if ( $names ) {
+                $line .= ' - ' . implode( ' + ', array_values( array_unique( $names ) ) );
+            }
+            $segment_duration = yatoon_effective_booking_duration_minutes( $entry, $entry_service );
+            if ( $segment_duration > 0 ) {
+                $line .= ' (' . $segment_duration . ' min)';
+            }
+            $lines[] = $line;
+        }
+
+        return array(
+            'lines'        => array_values( array_unique( $lines ) ),
+            'service_name' => implode( '; ', array_values( array_unique( $lines ) ) ),
+            'option_names' => implode( ', ', array_values( array_unique( $all_option_names ) ) ),
+        );
     }
 
     /**
@@ -5934,6 +6279,8 @@ $var_ver = $opt->square_version ?? null; }
 
         $business_name = get_option('yatoon_business_name', 'Your Business');
         $start         = new DateTime($booking['start_time']);
+        $duration      = yatoon_effective_booking_duration_minutes( $booking, $service );
+        $details       = $this->notification_service_details( $booking, $service );
         $subject       = 'New Booking: ' . $service->name . ' - ' . $start->format('M j, Y g:i A');
 
         $body  = 'New booking received!
@@ -5945,13 +6292,15 @@ $var_ver = $opt->square_version ?? null; }
 ";
         $body .= "Phone:     {$booking['customer_phone']}
 ";
-        $body .= "Service:   {$service->name}
-";
+        $body .= "Services:\n";
+        foreach ( $details['lines'] as $service_line ) {
+            $body .= "  - {$service_line}\n";
+        }
         $body .= "Staff:     {$staff->name}
 ";
         $body .= 'Date/Time: ' . $start->format('l, F j, Y') . ' at ' . $start->format('g:i A') . '
 ';
-        $body .= "Duration:  {$service->duration_minutes} min
+        $body .= "Duration:  {$duration} min
 ";
         $body .= "Price:     \${$booking['total_price']}
 ";
@@ -5983,14 +6332,19 @@ View in admin: ' . admin_url('admin.php?page=sbs-bookings') . '
 
         $start_time = new DateTime($booking['start_time']);
         $end_time   = new DateTime($booking['end_time']);
+        $duration_minutes = yatoon_effective_booking_duration_minutes( $booking, $service );
 
         // Extract staff first name
         $staff_name       = $staff ? $staff->name : 'Your stylist';
         $staff_first_name = $this->get_first_name($staff_name);
         $business_name    = get_option('yatoon_business_name', get_bloginfo('name'));
         $business_phone   = get_option('yatoon_business_phone', get_option('yatoon_contact_phone', ''));
+        $business_address = get_option('yatoon_business_address', get_option('sbs_business_address', ''));
+        $business_website = get_option('yatoon_business_website', get_option('sbs_business_website', home_url('/')));
+        if ( empty( $business_website ) ) { $business_website = home_url('/'); }
         $business_email   = get_option('yatoon_contact_email', '');
         $primary_color    = get_option('yatoon_primary_color', '#ec4899');
+        $service_details  = $this->notification_service_details( $booking, $service );
 
         // Choose email template style
         $template_style = get_option('yatoon_email_template_style', 'plain'); // plain | modern | minimal | branded
@@ -6023,13 +6377,18 @@ Add this appointment to your calendar:
 Thank you for choosing {business_name}.
 We look forward to seeing you.
 
+Salon details:
+{business_address}
+Phone: {business_phone}
+Website: {business_website}
+
 Best regards,
 {business_name}');
 
         // Collect option names
         global $wpdb;
-        $option_names = '';
-        if (!empty($booking['selected_options'])) {
+        $option_names = $service_details['option_names'];
+        if ( empty( $option_names ) && !empty($booking['selected_options'])) {
             $ids = array_map('intval', (array) $booking['selected_options']);
             if ($ids) {
                 $placeholders = implode(',', array_fill(0, count($ids), '%d'));
@@ -6062,6 +6421,8 @@ Best regards,
             '{notes}',
             '{business_name}',
             '{business_phone}',
+            '{business_address}',
+            '{business_website}',
             '{business_email}',
             '{manage_link}',
             '{calendar_link}',
@@ -6088,19 +6449,21 @@ Best regards,
             $name_parts[0],
             $booking['customer_email'],
             $booking['customer_phone'],
-            $service->name,
+            $service_details['service_name'],
             $option_names,
             $staff_name,
             $staff_first_name,
             $start_time->format('F j, Y g:i A'),
             $start_time->format('F j, Y'),
             $start_time->format('g:i A'),
-            $service->duration_minutes,
+            $duration_minutes,
             $end_time->format('g:i A'),
             number_format($booking['total_price'], 2),
             $booking['notes'] ?: '-',
             $business_name,
             $business_phone ?: '-',
+            $business_address ?: '-',
+            $business_website,
             $business_email,
             $manage_link_text,
             $calendar_link_text ?: '-',
@@ -6111,23 +6474,32 @@ Best regards,
         $message_body = str_replace($variables, $replacements, $template);
 
         // Keep self-service links visible even when an older custom email template is still saved.
-        $action_lines = array();
-        if ($manage_link_text) {
-            $action_lines[] = 'Manage, reschedule, or cancel: ' . $manage_link_text;
+        $supplemental_lines = array();
+        if ( $business_address && strpos( $template, '{business_address}' ) === false ) {
+            $supplemental_lines[] = 'Address: ' . $business_address;
         }
-        if ($calendar_link_text) {
-            $action_lines[] = 'Add to calendar: ' . $calendar_link_text;
+        if ( $business_phone && strpos( $template, '{business_phone}' ) === false ) {
+            $supplemental_lines[] = 'Phone: ' . $business_phone;
+        }
+        if ( $business_website && strpos( $template, '{business_website}' ) === false ) {
+            $supplemental_lines[] = 'Website: ' . $business_website;
+        }
+        if ( $manage_link_text && strpos( $template, '{manage_link}' ) === false ) {
+            $supplemental_lines[] = 'Manage, reschedule, or cancel: ' . $manage_link_text;
+        }
+        if ( $calendar_link_text && strpos( $template, '{calendar_link}' ) === false ) {
+            $supplemental_lines[] = 'Add to calendar: ' . $calendar_link_text;
         }
         // WhatsApp link
         if (get_option('yatoon_whatsapp_enabled', '0') === '1') {
             $wa_number = preg_replace('/[^0-9]/', '', get_option('yatoon_whatsapp_number', get_option('yatoon_business_phone', '')));
             $wa_prefill = get_option('yatoon_whatsapp_prefill', 'Hi! I just booked an appointment.');
             if ($wa_number) {
-                $action_lines[] = 'Message us on WhatsApp: https://wa.me/' . $wa_number . '?text=' . rawurlencode($wa_prefill);
+                $supplemental_lines[] = 'Message us on WhatsApp: https://wa.me/' . $wa_number . '?text=' . rawurlencode($wa_prefill);
             }
         }
-        if (!empty($action_lines) && strpos($template, '{manage_link}') === false && strpos($template, '{calendar_link}') === false) {
-            $message_body .= "\n\n" . implode("\n", $action_lines);
+        if ( ! empty( $supplemental_lines ) ) {
+            $message_body .= "\n\nSalon and appointment links:\n" . implode("\n", $supplemental_lines);
         }
 
         // Wrap in HTML template if style is not plain
@@ -6147,7 +6519,7 @@ Best regards,
                 . 'Customer: ' . $booking['customer_name'] . "\n"
                 . 'Email: ' . $booking['customer_email'] . "\n"
                 . 'Phone: ' . $booking['customer_phone'] . "\n"
-                . 'Service: ' . $service->name . "\n"
+                . 'Services: ' . $service_details['service_name'] . "\n"
                 . 'Option: ' . $option_names . "\n"
                 . 'Staff: ' . $staff_name . "\n"
                 . 'Date/Time: ' . $start_time->format('F j, Y g:i A') . "\n"
@@ -6877,7 +7249,7 @@ Best regards,
             // notify_method: 'none' | 'email' | 'sms' | 'both'. Falls back to the legacy
             // boolean notify_customer (checkbox) so any cached/old JS keeps working.
             $notify_method = isset($_POST['notify_method']) ? sanitize_key(wp_unslash($_POST['notify_method'])) : '';
-            if (!in_array($notify_method, array('none', 'email', 'sms', 'both'), true)) {
+            if (!in_array($notify_method, array('none', 'email', 'sms', 'both', 'whatsapp', 'email_whatsapp', 'all'), true)) {
                 $notify_method = ( !empty($_POST['notify_customer']) && intval($_POST['notify_customer']) === 1 ) ? 'email' : 'none';
             }
 
@@ -6908,12 +7280,15 @@ Best regards,
                         'notes'          => $primary->notes          ?? '',
                     );
 
-                    if (in_array($notify_method, array('email', 'both'), true)) {
+                    if (in_array($notify_method, array('email', 'both', 'email_whatsapp', 'all'), true)) {
                         $notif = new YATOON_Notifications();
                         $notif->send_cancel_email($notify_data);
                     }
-                    if (in_array($notify_method, array('sms', 'both'), true) && class_exists('YATOON_Twilio')) {
+                    if (in_array($notify_method, array('sms', 'both', 'all'), true) && class_exists('YATOON_Twilio')) {
                         YATOON_Twilio::send_cancel_sms($notify_data);
+                    }
+                    if ( class_exists('YATOON_WhatsApp') && in_array($notify_method, array('whatsapp', 'email_whatsapp', 'all'), true) ) {
+                        YATOON_WhatsApp::send_cancel($notify_data);
                     }
                 }
             }
@@ -8088,6 +8463,9 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
             'yatoon_portal_login_title', 'yatoon_portal_login_subtitle',
             'yatoon_portal_login_brand', 'yatoon_portal_btn_label',
             'yatoon_portal_primary_color', 'yatoon_book_new_url',
+            'yatoon_portal_signin_label', 'yatoon_portal_signin_bg',
+            'yatoon_portal_signin_text', 'yatoon_portal_signin_panel_bg',
+            'yatoon_portal_email_signin_label', 'yatoon_portal_sms_signin_label',
             'yatoon_show_ratings_on_cards', 'yatoon_public_rating_label',
             'yatoon_payment_request_url', 'yatoon_square_checkout_url',
             'yatoon_square_app_url', 'yatoon_square_checkout_note',
@@ -8098,6 +8476,8 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
             'yatoon_deposit_amount', 'yatoon_deposit_type',
             'yatoon_deposit_stripe_key', 'yatoon_deposit_stripe_secret',
             'yatoon_stripe_webhook_secret',
+            'yatoon_deposit_gateway', 'yatoon_paypal_environment',
+            'yatoon_paypal_client_id', 'yatoon_paypal_client_secret',
             'yatoon_whatsapp_enabled', 'yatoon_whatsapp_number',
             'yatoon_whatsapp_prefill', 'yatoon_whatsapp_label',
             'yatoon_text_us_enabled', 'yatoon_textus_bg_color', 'yatoon_textus_text_color',
@@ -8133,6 +8513,14 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
             'yatoon_twilio_admin_sms', 'yatoon_twilio_admin_template',
             'yatoon_twilio_reminder_sms', 'yatoon_twilio_reminder_template',
             'yatoon_twilio_logs',
+            'yatoon_whatsapp_cloud_enabled', 'yatoon_whatsapp_phone_number_id',
+            'yatoon_whatsapp_access_token', 'yatoon_whatsapp_api_version',
+            'yatoon_whatsapp_language', 'yatoon_whatsapp_customer_confirmation',
+            'yatoon_whatsapp_confirmation_template', 'yatoon_whatsapp_admin_alert',
+            'yatoon_whatsapp_admin_number', 'yatoon_whatsapp_admin_template',
+            'yatoon_whatsapp_reminder_enabled', 'yatoon_whatsapp_reminder_template',
+            'yatoon_whatsapp_customer_updates', 'yatoon_whatsapp_cancel_template',
+            'yatoon_whatsapp_reschedule_template', 'yatoon_whatsapp_test_template',
         ),
         'calendar' => array(
             'yatoon_google_cal_enabled', 'yatoon_google_cal_calendar_id',
@@ -8231,16 +8619,21 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
         'yatoon_portal_login_brand', 'yatoon_portal_btn_label',
         'yatoon_show_portal_banner', 'yatoon_portal_banner_bg',
         'yatoon_portal_banner_text', 'yatoon_portal_banner_prompt',
+        'yatoon_portal_signin_label', 'yatoon_portal_signin_bg',
+        'yatoon_portal_signin_text', 'yatoon_portal_signin_panel_bg',
+        'yatoon_portal_email_signin_label', 'yatoon_portal_sms_signin_label',
         'yatoon_book_new_url',
         // Venue / Hero
         'yatoon_show_venue_hero', 'yatoon_venue_kicker',
         'yatoon_venue_deposit_label', 'yatoon_venue_pay_later_label',
         // Reviews
         'yatoon_show_ratings_on_cards', 'yatoon_public_rating_label',
-        // Deposit / Stripe
+        // Deposit gateways
         'yatoon_deposit_enabled', 'yatoon_deposit_amount', 'yatoon_deposit_type',
         'yatoon_deposit_stripe_key', 'yatoon_deposit_stripe_secret',
         'yatoon_stripe_webhook_secret', 'yatoon_payment_request_url',
+        'yatoon_deposit_gateway', 'yatoon_paypal_environment',
+        'yatoon_paypal_client_id', 'yatoon_paypal_client_secret',
         'yatoon_square_checkout_url', 'yatoon_square_app_url',
         'yatoon_square_checkout_note',
         'yatoon_square_payments_enabled', 'yatoon_square_application_id',
@@ -8260,6 +8653,16 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
         'yatoon_twilio_admin_sms', 'yatoon_twilio_admin_template',
         'yatoon_twilio_reminder_sms', 'yatoon_twilio_reminder_template',
         'yatoon_twilio_logs',
+        // Meta WhatsApp Cloud API
+        'yatoon_whatsapp_cloud_enabled', 'yatoon_whatsapp_phone_number_id',
+        'yatoon_whatsapp_access_token', 'yatoon_whatsapp_api_version',
+        'yatoon_whatsapp_language', 'yatoon_whatsapp_customer_confirmation',
+        'yatoon_whatsapp_confirmation_template', 'yatoon_whatsapp_admin_alert',
+        'yatoon_whatsapp_admin_number', 'yatoon_whatsapp_admin_template',
+        'yatoon_whatsapp_reminder_enabled', 'yatoon_whatsapp_reminder_template',
+        'yatoon_whatsapp_customer_updates', 'yatoon_whatsapp_cancel_template',
+        'yatoon_whatsapp_reschedule_template', 'yatoon_whatsapp_test_template',
+        'yatoon_whatsapp_logs',
         // PWA
         'yatoon_pwa_enabled',
     );
@@ -8276,6 +8679,9 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
         'yatoon_consent_text', 'yatoon_consent_title', 'yatoon_consent_signature_label',
         'yatoon_twilio_customer_template', 'yatoon_twilio_admin_template',
         'yatoon_twilio_reminder_template',
+        'yatoon_whatsapp_confirmation_template', 'yatoon_whatsapp_admin_template',
+        'yatoon_whatsapp_reminder_template', 'yatoon_whatsapp_cancel_template',
+        'yatoon_whatsapp_reschedule_template', 'yatoon_whatsapp_test_template',
         'yatoon_success_next_title', 'yatoon_success_pay_later_text',
         'yatoon_success_deposit_text', 'yatoon_success_followup_text',
         'yatoon_success_action_note', 'yatoon_rebooking_nudge_text',
@@ -8283,7 +8689,8 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
         'yatoon_venue_pay_later_label', 'yatoon_venue_deposit_label',
         'yatoon_tip_label', 'yatoon_whatsapp_label', 'yatoon_whatsapp_prefill',
         'yatoon_portal_login_title', 'yatoon_portal_login_subtitle',
-        'yatoon_portal_btn_label', 'yatoon_portal_banner_text',
+        'yatoon_portal_btn_label', 'yatoon_portal_banner_text', 'yatoon_portal_signin_label',
+        'yatoon_portal_email_signin_label', 'yatoon_portal_sms_signin_label',
     );
 
     // Fields that should NEVER be overwritten with empty (passwords, secrets, tokens, platform settings)
@@ -8296,10 +8703,14 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
         // Payment
         'yatoon_deposit_stripe_key', 'yatoon_deposit_stripe_secret',
         'yatoon_stripe_webhook_secret',
+        'yatoon_paypal_client_id', 'yatoon_paypal_client_secret',
         'yatoon_square_application_id',
         // SMS
         'yatoon_twilio_account_sid', 'yatoon_twilio_auth_token',
         'yatoon_twilio_from_number', 'yatoon_twilio_admin_number',
+        // WhatsApp
+        'yatoon_whatsapp_phone_number_id', 'yatoon_whatsapp_access_token',
+        'yatoon_whatsapp_admin_number',
         // Google Calendar
         'yatoon_google_cal_client_id', 'yatoon_google_cal_client_secret',
         'yatoon_google_cal_refresh_token', 'yatoon_google_cal_calendar_id',
@@ -8364,6 +8775,9 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
                 'yatoon_show_ratings_on_cards', 'yatoon_booking_immersive_mode',
                 'yatoon_twilio_enabled', 'yatoon_twilio_customer_sms',
                 'yatoon_twilio_admin_sms', 'yatoon_twilio_reminder_sms', 'yatoon_twilio_logs',
+                'yatoon_whatsapp_cloud_enabled', 'yatoon_whatsapp_customer_confirmation',
+                'yatoon_whatsapp_admin_alert', 'yatoon_whatsapp_reminder_enabled',
+                'yatoon_whatsapp_customer_updates',
             );
             if (in_array($key, $checkboxes, true)) {
                 update_option($key, '0');
@@ -8400,6 +8814,10 @@ add_action('wp_ajax_yatoon_restore_default_templates', function () {
         // SMS templates
         'yatoon_twilio_customer_template', 'yatoon_twilio_admin_template',
         'yatoon_twilio_reminder_template',
+        // WhatsApp templates
+        'yatoon_whatsapp_confirmation_template', 'yatoon_whatsapp_admin_template',
+        'yatoon_whatsapp_reminder_template', 'yatoon_whatsapp_cancel_template',
+        'yatoon_whatsapp_reschedule_template', 'yatoon_whatsapp_test_template',
         // Success page text fields (have defaults in get_option second arg)
         'yatoon_success_next_title', 'yatoon_success_pay_later_text',
         'yatoon_success_deposit_text', 'yatoon_success_followup_text',
@@ -8410,6 +8828,8 @@ add_action('wp_ajax_yatoon_restore_default_templates', function () {
         // Portal labels
         'yatoon_portal_login_title', 'yatoon_portal_login_subtitle',
         'yatoon_portal_btn_label', 'yatoon_portal_banner_text', 'yatoon_portal_banner_prompt',
+        'yatoon_portal_signin_label', 'yatoon_portal_signin_bg', 'yatoon_portal_signin_text', 'yatoon_portal_signin_panel_bg',
+        'yatoon_portal_email_signin_label', 'yatoon_portal_sms_signin_label',
         // Tip
         'yatoon_tip_label', 'yatoon_tip_presets',
         // WhatsApp

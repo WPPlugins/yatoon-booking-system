@@ -8,6 +8,44 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class YATOON_Activator {
 
+    /** Create the customer account page once and remember its canonical URL. */
+    public static function ensure_customer_portal_page() {
+        if ( trim( (string) get_option( 'yatoon_portal_url', '' ) ) ) {
+            return absint( get_option( 'yatoon_portal_page_id', 0 ) );
+        }
+
+        $page_id = absint( get_option( 'yatoon_portal_page_id', 0 ) );
+        if ( $page_id && get_post( $page_id ) ) {
+            update_option( 'yatoon_portal_url', get_permalink( $page_id ), false );
+            return $page_id;
+        }
+
+        global $wpdb;
+        $like = '%' . $wpdb->esc_like( '[yatoon_customer_portal' ) . '%';
+        $page_id = absint( $wpdb->get_var( $wpdb->prepare(
+            "SELECT ID FROM {$wpdb->posts} WHERE post_type='page' AND post_status NOT IN ('trash','auto-draft') AND post_content LIKE %s ORDER BY ID ASC LIMIT 1",
+            $like
+        ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+
+        if ( ! $page_id ) {
+            $created = wp_insert_post( array(
+                'post_title'   => __( 'My Appointments', 'yatoon-booking-system' ),
+                'post_name'    => 'my-appointments',
+                'post_content' => '[yatoon_customer_portal]',
+                'post_status'  => 'publish',
+                'post_type'    => 'page',
+            ), true );
+            if ( is_wp_error( $created ) ) {
+                return 0;
+            }
+            $page_id = absint( $created );
+        }
+
+        update_option( 'yatoon_portal_page_id', $page_id, false );
+        update_option( 'yatoon_portal_url', get_permalink( $page_id ), false );
+        return $page_id;
+    }
+
     public static function cron_schedules( $schedules ) {
         $schedules['5min'] = array(
             'interval' => 300,
@@ -652,12 +690,21 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         add_option('yatoon_policy_title', 'Cancellation & No-Show Policy');
         add_option('yatoon_policy_text', 'Please let us know as soon as possible if you need to cancel or reschedule. This helps us offer the time to another customer. At this time, we do not charge cancellation or no-show fees.');
         add_option('yatoon_policy_ack_label', 'I have read and understand the cancellation and no-show policy.');
+        // Customer self-service is discoverable immediately on a fresh install.
+        // add_option() preserves an existing site's explicit on/off choices.
+        add_option('yatoon_show_portal_banner', '1');
+        add_option('yatoon_portal_email_login_enabled', '1');
+        add_option('yatoon_portal_sms_login_enabled', '1');
+        add_option('yatoon_portal_change_service_enabled', '1');
+        add_option('yatoon_manage_allow_reschedule', '1');
         // Default business hours (Mon-Sat 9am-6pm, Sun closed)
         if (!get_option('yatoon_business_hours')) {
             $default_hours = YATOON_Business_Hours::get_default_hours();
             add_option('yatoon_business_hours', json_encode($default_hours));
         }
         add_option('yatoon_version', SBS_VERSION);
+
+        self::ensure_customer_portal_page();
 
         // Set up scheduled tasks
         if (!wp_next_scheduled('yatoon_sync_square_data')) {
@@ -680,6 +727,7 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
 
 // Register custom cron schedules.
 add_filter('cron_schedules', array('YATOON_Activator', 'cron_schedules'));
+add_action('admin_init', array('YATOON_Activator', 'ensure_customer_portal_page'));
 
 // Add waitlist table
 function yatoon_create_waitlist_table() {

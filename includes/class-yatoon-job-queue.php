@@ -48,7 +48,9 @@ class YATOON_Job_Queue {
             KEY status_available (status,available_at),
             KEY job_type (job_type)
         ) {$charset};" );
-        update_option( 'yatoon_job_queue_schema', YATOON_DB_VERSION, false );
+        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_jobs' ) ) ) {
+            update_option( 'yatoon_job_queue_schema', YATOON_DB_VERSION, false );
+        }
     }
 
     public static function enqueue( $job_type, array $payload, $delay_seconds = 0 ) {

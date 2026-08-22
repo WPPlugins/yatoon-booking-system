@@ -704,13 +704,14 @@ if ( empty( $result['valid'] ) ) {
              WHERE cm.status = 'pending' ORDER BY cm.id DESC LIMIT 10"
         );
         ?>
-        <div class="wrap">
+        <div class="wrap yatoon-growth-page">
             <h1><?php esc_html_e( 'Growth Modules', 'yatoon-booking-system' ); ?></h1>
+            <p class="yatoon-growth-intro"><?php esc_html_e( 'Create offers, then assign packages or memberships to verified customer details.', 'yatoon-booking-system' ); ?></p>
             <?php if ( isset( $_GET['saved'] ) ) : ?><div class="notice notice-success"><p><?php esc_html_e( 'Settings saved.', 'yatoon-booking-system' ); ?></p></div><?php endif; ?>
             <?php if ( isset( $_GET['activated'] ) ) : ?><div class="notice notice-success"><p><?php esc_html_e( 'Purchase activated.', 'yatoon-booking-system' ); ?></p></div><?php endif; ?>
             <?php self::render_reports_section(); ?>
             <?php if ( ! empty( $pending_packages ) || ! empty( $pending_memberships ) ) { self::render_pending_section( $pending_packages, $pending_memberships );} ?>
-            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="background:#fff;border:1px solid #dcdcde;padding:16px;margin:16px 0;">
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="yatoon-growth-switches">
                 <?php wp_nonce_field( 'yatoon_growth_save' ); ?>
                 <input type="hidden" name="action" value="yatoon_save_growth_module">
                 <h2><?php esc_html_e( 'Module Switches', 'yatoon-booking-system' ); ?></h2>
@@ -720,19 +721,22 @@ if ( empty( $result['valid'] ) ) {
                 <?php submit_button( __( 'Save Switches', 'yatoon-booking-system' ) ); ?>
             </form>
 
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
+            <div class="yatoon-growth-grid">
                 <?php self::render_coupon_box( $coupons ); ?>
                 <?php self::render_package_box( $packages ); ?>
                 <?php self::render_membership_box( $memberships ); ?>
                 <?php self::render_customer_package_box( $packages, $customer_packages ); ?>
                 <?php self::render_customer_membership_box( $memberships, $customer_memberships ); ?>
             </div>
+            <style>
+                .yatoon-growth-page{max-width:1600px}.yatoon-growth-page,.yatoon-growth-page *{box-sizing:border-box}.yatoon-growth-intro{color:#64748b;margin:6px 0 18px}.yatoon-growth-switches,.yatoon-growth-card{background:#fff;border:1px solid #dbe2ea;border-radius:14px;box-shadow:0 8px 26px rgba(15,23,42,.05)}.yatoon-growth-switches{padding:18px 20px;margin:0 0 18px}.yatoon-growth-switches h2{margin-top:0}.yatoon-growth-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start;gap:18px}.yatoon-growth-card{min-width:0;padding:20px;overflow:hidden}.yatoon-growth-card h2{margin:0 0 16px;padding:0 0 12px;border-bottom:1px solid #eef2f6;font-size:18px}.yatoon-growth-card p{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:0 0 12px}.yatoon-growth-card p>*{min-width:0}.yatoon-growth-card input:not([type=checkbox]):not([type=hidden]),.yatoon-growth-card select,.yatoon-growth-card textarea{width:auto;max-width:100%;min-height:42px;margin:0;flex:1 1 130px}.yatoon-growth-card input.regular-text,.yatoon-growth-card textarea.large-text{width:100%;flex-basis:100%}.yatoon-growth-card textarea{min-height:76px;resize:vertical}.yatoon-growth-card input[type=date]{min-width:135px}.yatoon-growth-card p>label{display:flex;align-items:center;gap:7px}.yatoon-growth-card .submit{display:block;margin:18px 0 4px;padding:0}.yatoon-growth-card ul{margin:16px 0 0;padding-top:14px;border-top:1px solid #eef2f6}.yatoon-growth-card li{overflow-wrap:anywhere}.yatoon-growth-card .button-primary{min-height:42px;padding:6px 16px}.yatoon-growth-card select:empty{display:none}@media(max-width:782px){.yatoon-growth-page{margin-right:10px}.yatoon-growth-grid{grid-template-columns:1fr}.yatoon-growth-card{padding:17px}.yatoon-growth-card input:not([type=checkbox]):not([type=hidden]),.yatoon-growth-card select{flex-basis:100%;width:100%}}
+            </style>
         </div>
         <?php
     }
 
     private static function form_open( $type ) {
-        echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;border:1px solid #dcdcde;padding:16px;">';
+        echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" class="yatoon-growth-card yatoon-growth-card-' . esc_attr( $type ) . '">';
         wp_nonce_field( 'yatoon_growth_save' );
         echo '<input type="hidden" name="action" value="yatoon_save_growth_module"><input type="hidden" name="module_type" value="' . esc_attr( $type ) . '">';
         echo '<input type="hidden" name="yatoon_enable_coupons" value="' . esc_attr( self::is_enabled( 'coupons' ) ? '1' : '0' ) . '">';

@@ -545,6 +545,7 @@ class Yatoon_Manage_Booking {
             'nonce'   => wp_create_nonce( 'yatoon_manage_booking' ),
             'token'   => $token,
             'bookUrl' => esc_url_raw( get_option( 'yatoon_book_new_url', '' ) ?: home_url( '/' ) ),
+            'portalUrl' => esc_url_raw( class_exists( 'YATOON_Customer_Portal' ) ? YATOON_Customer_Portal::portal_url() : get_option( 'yatoon_portal_url', '' ) ),
             'i18n'    => array(
                 'cancel_confirm'     => __( 'Are you sure you want to cancel this entire appointment? This cannot be undone.', 'yatoon-booking-system' ),
                 'reschedule_confirm' => __( 'Confirm reschedule to the selected time?', 'yatoon-booking-system' ),
@@ -770,12 +771,14 @@ class Yatoon_Manage_Booking {
                                 <button type="button" class="yatoon-btn yatoon-btn-primary" id="yatoon-confirm-reschedule-btn">
                                     <?php esc_html_e( 'Confirm Reschedule', 'yatoon-booking-system' ); ?>
                                 </button>
-                                <button type="button" class="yatoon-btn yatoon-btn-ghost" id="yatoon-cancel-reschedule-btn">
-                                    <?php esc_html_e( 'Back', 'yatoon-booking-system' ); ?>
-                                </button>
                             </div>
                         </div>
                         <div id="yatoon-slots-msg" class="yatoon-manage-notice" style="display:none;"></div>
+                        <div class="yatoon-reschedule-confirm-row">
+                            <button type="button" class="yatoon-btn yatoon-btn-ghost" id="yatoon-cancel-reschedule-btn">
+                                ← <?php esc_html_e( 'Back to appointment', 'yatoon-booking-system' ); ?>
+                            </button>
+                        </div>
                     </div>
                     <?php endif; ?>
 
@@ -784,6 +787,10 @@ class Yatoon_Manage_Booking {
                 <?php endif; ?>
 
                 <div class="yatoon-manage-footer">
+                    <?php $portal_url = class_exists( 'YATOON_Customer_Portal' ) ? YATOON_Customer_Portal::portal_url() : get_option( 'yatoon_portal_url', '' ); ?>
+                    <?php if ( $portal_url ) : ?>
+                        <p><a class="yatoon-btn yatoon-btn-ghost yatoon-manage-return" href="<?php echo esc_url( $portal_url ); ?>">← <?php esc_html_e( 'Back to My Appointments', 'yatoon-booking-system' ); ?></a></p>
+                    <?php endif; ?>
                     <?php if ( $business_phone ) : ?>
                         <p><?php esc_html_e( 'Need help? Call us:', 'yatoon-booking-system' ); ?> <a href="tel:<?php echo esc_attr( $business_phone ); ?>"><?php echo esc_html( $business_phone ); ?></a></p>
                     <?php endif; ?>

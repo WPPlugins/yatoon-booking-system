@@ -130,7 +130,6 @@ class YATOON_App_Shell {
 		);
 		$growth_items = array(
 			array( 'slug' => 'yatoon-reports', 'label' => 'Reports', 'icon' => 'dashicons-chart-bar' ),
-			array( 'slug' => 'yatoon-ai-assistant', 'label' => 'AI Assistant', 'icon' => 'dashicons-superhero-alt' ),
 			array( 'slug' => 'yatoon-growth-modules', 'label' => 'Growth Modules', 'icon' => 'dashicons-chart-line' ),
 		);
 		$advanced_items = array(
@@ -146,6 +145,7 @@ class YATOON_App_Shell {
 		}
 		$settings_items = array(
 			array( 'slug' => 'yatoon-booking-system', 'label' => 'General', 'icon' => 'dashicons-admin-settings' ),
+			array( 'slug' => 'yatoon-ai-assistant', 'label' => 'AI Assistant', 'icon' => 'dashicons-superhero-alt' ),
 			array( 'slug' => 'sbs-brand', 'label' => 'Brand & Colors', 'icon' => 'dashicons-admin-customizer' ),
 			array( 'slug' => 'sbs-notifications', 'label' => 'Notifications', 'icon' => 'dashicons-bell' ),
 			array( 'slug' => 'yatoon-form-fields', 'label' => 'Form Fields', 'icon' => 'dashicons-feedback' ),
@@ -156,7 +156,7 @@ class YATOON_App_Shell {
 		};
 		if ( ! $module_enabled( 'resources' ) ) { $catalog_items = array_values( array_filter( $catalog_items, static function ( $item ) { return 'yatoon-resources' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'insights' ) ) { $growth_items = array_values( array_filter( $growth_items, static function ( $item ) { return 'yatoon-reports' !== $item['slug']; } ) ); $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-performance' !== $item['slug']; } ) ); }
-		if ( ! $module_enabled( 'ai' ) ) { $growth_items = array_values( array_filter( $growth_items, static function ( $item ) { return 'yatoon-ai-assistant' !== $item['slug']; } ) ); }
+		if ( ! $module_enabled( 'ai' ) ) { $settings_items = array_values( array_filter( $settings_items, static function ( $item ) { return 'yatoon-ai-assistant' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'data_tools' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-import' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'commerce' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-orders' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'operations' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-operations' !== $item['slug']; } ) ); }
@@ -374,11 +374,15 @@ class YATOON_App_Shell {
 		foreach ( $pages as $page ) {
 			if ( ! empty( $page[4] ) && ! $is_pro ) { continue;
             }
-			if ( isset( $module_pages[ $page[1] ] ) && class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( $module_pages[ $page[1] ] ) ) { continue;
-			}
+			$module_key = $module_pages[ $page[1] ] ?? '';
+			$module_disabled = $module_key && class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( $module_key );
+			$label = $module_disabled ? sprintf( __( '%s — Enable feature', 'yatoon-booking-system' ), $page[0] ) : $page[0];
+			$url = $module_disabled
+				? admin_url( 'admin.php?page=yatoon-feature-modules#yatoon-module-' . $module_key )
+				: admin_url( 'admin.php?page=' . $page[1] );
 			$index[] = array(
-				'label' => $page[0], 'url' => admin_url( 'admin.php?page=' . $page[1] ),
-				'icon' => $page[2], 'keywords' => strtolower( $page[0] . ' ' . $page[1] . ' ' . $page[3] ),
+				'label' => $label, 'url' => $url,
+				'icon' => $page[2], 'keywords' => strtolower( $page[0] . ' ' . $page[1] . ' ' . $page[3] . ( $module_disabled ? ' disabled hidden enable feature module 已停用 隐藏 启用 功能模块' : '' ) ),
 			);
 		}
 
@@ -388,6 +392,7 @@ class YATOON_App_Shell {
 			array( 'Rules & Policies', 'general', 'rules', 'booking rules cancellation policy consent lead time 规则 政策 取消 同意' ),
 			array( 'Customer Portal & Messaging', 'general', 'portal', 'customer portal manage booking text us whatsapp link 客户门户 管理预约 消息' ),
 			array( 'Payments Settings', 'general', 'deposit', 'payments tax invoice tips gifts coupons deposit 支付 税 发票 小费 押金' ),
+			array( 'AI Assistant Setup', 'general', '', 'ai artificial intelligence connectors models assistant service helper 人工智能 助手 模型 连接器', false, 'yatoon-ai-settings' ),
 			array( 'Business Hours', 'hours', '', 'opening closing breaks schedule hours 营业时间 休息时间' ),
 			array( 'Email Settings', 'email', '', 'email confirmation reminder cancellation reschedule review 邮件 确认 提醒' ),
 			array( 'SMS & WhatsApp', 'sms', '', 'sms twilio whatsapp meta cloud api messaging templates 短信 whatsapp 模板', true ),

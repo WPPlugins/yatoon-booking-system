@@ -1172,10 +1172,11 @@ class YATOON_Cron {
                 }
             }
 
-            // SMS reminder
+            // SMS reminder (no-op in Free until the merchant upgrades, but if a real
+            // Twilio integration is ever active here, only count it as sent when it
+            // actually succeeds instead of overwriting the email result with true).
             if ( class_exists( 'YATOON_Twilio' ) && get_option( 'yatoon_twilio_reminder_sms', '0' ) === '1' ) {
-                YATOON_Twilio::send_reminder( (array) $booking );
-                $sent = true;
+                $sent = YATOON_Twilio::send_reminder( (array) $booking ) || $sent;
             }
 
             if ( $sent ) {

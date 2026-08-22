@@ -285,6 +285,16 @@
     .yatoon-service-remove-row { grid-column: 1; }
 }
 
+.yatoon-manage-footer .yatoon-manage-return {
+  display: inline-flex;
+  color: var(--yatoon-text);
+  text-decoration: none;
+}
+
+.yatoon-manage-footer .yatoon-manage-return:hover {
+  text-decoration: none;
+}
+
 /* ============================================================
    4.8.7 UI Polish: self-service booking management
    ============================================================ */

@@ -1,4 +1,47 @@
 <?php
+if ( ! defined( 'ABSPATH' ) ) {
+    exit; // Direct access is not allowed.
+}
+
+/**
+ * Return the duration of the appointment that was actually booked.
+ *
+ * Notification code must not use the first service's catalog duration for a
+ * multi-service/add-on booking. The persisted start/end boundary is the source
+ * of truth and also reflects any duration normalization returned by Square.
+ *
+ * @param array|object $booking Booking payload or database row.
+ * @param object|null  $service Optional fallback service row.
+ * @return int Duration in minutes.
+ */
+function yatoon_effective_booking_duration_minutes( $booking, $service = null ) {
+    $get = static function ( $source, $key, $default = '' ) {
+        if ( is_array( $source ) ) { return $source[ $key ] ?? $default;
+        }
+        if ( is_object( $source ) ) { return $source->{$key} ?? $default;
+        }
+        return $default;
+    };
+
+    $start_value = $get( $booking, 'start_time' );
+    $end_value   = $get( $booking, 'end_time' );
+    if ( $start_value && $end_value ) {
+        try {
+            $start = new DateTime( $start_value );
+            $end   = new DateTime( $end_value );
+            $minutes = (int) round( ( $end->getTimestamp() - $start->getTimestamp() ) / 60 );
+            if ( $minutes > 0 ) { return $minutes;
+            }
+        } catch ( Exception $e ) {
+            // Fall through to explicit/catalog duration for legacy records.
+        }
+    }
+
+    $explicit = absint( $get( $booking, 'duration_minutes', 0 ) );
+    if ( $explicit > 0 ) { return $explicit;
+    }
+    return max( 1, absint( is_object( $service ) ? ( $service->duration_minutes ?? 0 ) : 0 ) );
+}
 
 /**
  * Reconcile all local service rows belonging to one Square booking.
@@ -252,9 +295,6 @@ break; }
 /**
  * Shared runtime contract for every Yatoon Booking package.
  */
-if ( !defined( 'ABSPATH' ) ) {
-    exit;
-}
 
 if ( !function_exists( 'yatoon_db_call' ) ) {
     function yatoon_db_call( $method, $args ) {

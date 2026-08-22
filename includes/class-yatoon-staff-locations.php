@@ -36,7 +36,9 @@ class YATOON_Staff_Locations {
             KEY location_service (location_id,service_id,is_active),
             KEY staff_active (staff_id,is_active)
         ) {$charset};" );
-        update_option( 'yatoon_staff_locations_schema', self::SCHEMA, false );
+        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_staff_location_rules' ) ) ) {
+            update_option( 'yatoon_staff_locations_schema', self::SCHEMA, false );
+        }
     }
 
     public static function staff_has_rules( $staff_id ) {

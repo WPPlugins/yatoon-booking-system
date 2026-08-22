@@ -26,9 +26,6 @@ class YATOON_AI {
 
         try {
             $builder = self::get_prompt_builder( 'test' );
-            if ( method_exists( $builder, 'using_temperature' ) ) {
-                $builder = $builder->using_temperature( 0.2 );
-            }
             if ( method_exists( $builder, 'is_supported_for_text_generation' ) ) {
                 return (bool) $builder->is_supported_for_text_generation();
             }
@@ -52,7 +49,6 @@ class YATOON_AI {
 
     public function ajax_service_recommendations() {
         check_ajax_referer( 'yatoon_frontend_nonce', 'nonce' );
-        $this->enforce_rate_limit( 'ai_service', 6, 10 );
 
         if ( get_option( 'yatoon_ai_service_helper_enabled', '1' ) !== '1' ) {
             wp_send_json_error( array( 'message' => __( 'AI service helper is disabled.', 'yatoon-booking-system' ) ) );
@@ -68,27 +64,66 @@ class YATOON_AI {
             wp_send_json_error( array( 'message' => __( 'No services are available for AI recommendations yet.', 'yatoon-booking-system' ) ) );
         }
 
-        $availability = $this->get_availability_snapshot( $this->pick_likely_services( $need, $services, 6 ), $need );
+        $profile = sanitize_key( get_option( 'yatoon_ai_frontend_profile', 'fast' ) );
+        if ( ! in_array( $profile, array( 'fast', 'balanced', 'quality' ), true ) ) {
+            $profile = 'fast';
+        }
+        $cache_minutes = min( 120, max( 5, absint( get_option( 'yatoon_ai_cache_minutes', 30 ) ) ) );
+        $cache_key = 'yatoon_ai_rec_' . md5( get_current_blog_id() . '|' . mb_strtolower( trim( $need ) ) . '|' . wp_json_encode( $services ) );
+        $cached = get_transient( $cache_key );
+        if ( is_array( $cached ) && ! empty( $cached['answer'] ) ) {
+            wp_send_json_success( array(
+                'answer'          => wp_kses_post( wpautop( $cached['answer'] ) ),
+                'recommendations' => isset( $cached['recommendations'] ) && is_array( $cached['recommendations'] ) ? $cached['recommendations'] : array(),
+                'cached'          => true,
+            ) );
+        }
+
+        // Keep abusive automation out without making normal customers wait ten
+        // minutes because earlier provider errors were counted as completed AI
+        // uses. The burst guard counts every valid submission; the larger quota
+        // counts only successful recommendations.
+        $this->enforce_rate_limit( 'ai_service_burst', 12, 1 );
+        $this->check_rate_limit( 'ai_service_success', 20, 10 );
+
+        // A style, maintenance, or budget question does not need fourteen days
+        // of schedule generation. Only pay that cost when the customer actually
+        // asks about dates, staff, or open times.
+        $availability = $this->request_needs_availability( $need )
+            ? $this->get_availability_snapshot( $this->pick_likely_services( $need, $services, 4 ), $need )
+            : array();
+        $prompt_services = $this->pick_likely_services( $need, $services, 30 );
 
         $business_name = sanitize_text_field( get_option( 'yatoon_business_name', get_bloginfo( 'name' ) ) );
         $prompt = "A customer is choosing an appointment service for {$business_name}.\n\n";
         $prompt .= "Customer request:\n" . $need . "\n\n";
-        $prompt .= "Available services:\n" . wp_json_encode( $services ) . "\n\n";
+        $prompt .= "Available services:\n" . wp_json_encode( $prompt_services ) . "\n\n";
         if ( ! empty( $availability ) ) {
             $prompt .= "Realtime availability snapshot from the booking system:\n" . wp_json_encode( array_values( $availability ) ) . "\n\n";
         }
         $prompt .= "Recommend up to 3 matching services. Use exact service names from the available services list so the booking form can make them clickable. Use the customer's language when possible. Be concise, friendly, and practical. Format as clean plain text with numbered recommendations. Do not use Markdown, asterisks, headings, or tables. For each recommendation include: service name, why it matches, and any useful note about length, art, maintenance, budget, or availability. If the customer asks when, earliest, latest, today, tomorrow, available staff, or free time, use the realtime availability snapshot when available. Do not invent appointment times, staff, prices, durations, policies, medical advice, or guarantees. Say that the customer should pick a service on the booking form to confirm the live time slot before submitting. If the customer mentions age, allergies, pregnancy, medical conditions, damaged nails, or uncertainty, add a short safety note to check with the salon or a parent/guardian when appropriate.";
 
-        $text = $this->generate_text( $prompt, 'You are a polished salon consultation assistant. You help customers describe their desired result and choose from the provided service menu only.' );
+        $text = $this->generate_text( $prompt, 'You are a polished salon consultation assistant. You help customers describe their desired result and choose from the provided service menu only.', $profile );
         if ( is_wp_error( $text ) ) {
-            wp_send_json_error( array( 'message' => $text->get_error_message(), 'status' => self::status_message() ) );
+            $fallback = $this->local_service_fallback( $need, $services, $availability );
+            wp_send_json_success( array(
+                'answer'          => wp_kses_post( wpautop( $fallback['answer'] ) ),
+                'recommendations' => $fallback['recommendations'],
+                'fallback'        => true,
+            ) );
         }
 
         $clean_text = $this->trim_ai_text( $text );
+        $recommendations = $this->match_services_from_text( $clean_text, $services, $availability );
+        set_transient( $cache_key, array(
+            'answer'          => $clean_text,
+            'recommendations' => $recommendations,
+        ), $cache_minutes * MINUTE_IN_SECONDS );
+        $this->record_rate_limit( 'ai_service_success', 10 );
 
         wp_send_json_success( array(
             'answer'          => wp_kses_post( wpautop( $clean_text ) ),
-            'recommendations' => $this->match_services_from_text( $clean_text, $services, $availability ),
+            'recommendations' => $recommendations,
         ) );
     }
 
@@ -196,7 +231,9 @@ class YATOON_AI {
                 'id'          => (int) $row->id,
                 'name'        => sanitize_text_field( $row->name ),
                 'category'    => sanitize_text_field( $row->category ),
-                'description' => wp_strip_all_tags( (string) $row->description ),
+                // Long marketing copy increases latency and free-tier token use
+                // without improving a three-item recommendation very much.
+                'description' => mb_substr( wp_strip_all_tags( (string) $row->description ), 0, 220 ),
                 'price'       => (float) $row->price,
                 'duration'    => (int) $row->duration_minutes,
             );
@@ -275,6 +312,41 @@ class YATOON_AI {
         }
 
         return $snapshot;
+    }
+
+    private function request_needs_availability( $need ) {
+        $text = mb_strtolower( wp_strip_all_tags( (string) $need ) );
+        return self::text_has_any( $text, array(
+            'when', 'available', 'availability', 'opening', 'open time', 'free time', 'earliest', 'latest',
+            'today', 'tomorrow', 'morning', 'afternoon', 'evening', 'staff', 'technician',
+            '什么时候', '几点', '有空', '空闲', '最早', '最晚', '今天', '明天', '后天', '上午', '下午', '晚上', '技师', '员工',
+        ) );
+    }
+
+    /** Return useful, clickable service choices even during a provider outage. */
+    private function local_service_fallback( $need, $services, $availability = array() ) {
+        $likely = array_slice( $this->pick_likely_services( $need, $services, 3 ), 0, 3 );
+        $recommendations = array();
+        foreach ( $likely as $service ) {
+            $service_id = absint( $service['id'] ?? 0 );
+            $item = array(
+                'id'       => $service_id,
+                'name'     => sanitize_text_field( $service['name'] ?? __( 'Service', 'yatoon-booking-system' ) ),
+                'price'    => (float) ( $service['price'] ?? 0 ),
+                'duration' => absint( $service['duration'] ?? 0 ),
+            );
+            if ( isset( $availability[ $service_id ]['next_openings'][0]['label'] ) ) {
+                $item['next_opening'] = sanitize_text_field( $availability[ $service_id ]['next_openings'][0]['label'] );
+            }
+            $recommendations[] = $item;
+        }
+
+        $is_cjk = (bool) preg_match( '/[\x{3400}-\x{9fff}]/u', (string) $need );
+        $answer = $is_cjk
+            ? '智能服务现在响应较慢，我先根据本店真实服务菜单列出几个可以直接查看的项目。请点击项目确认具体款式、价格和实时空档。'
+            : 'The AI provider is responding slowly, so here are a few services from the live menu you can review now. Select one to confirm the exact options, price, and live availability.';
+
+        return array( 'answer' => $answer, 'recommendations' => $recommendations );
     }
 
     private function get_availability_intent( $need ) {
@@ -498,9 +570,102 @@ class YATOON_AI {
         return $matches;
     }
 
-    private function generate_text( $prompt, $system_instruction = '' ) {
+    /**
+     * Thin public wrapper so other classes (e.g. the customer-portal AI
+     * reschedule assistant) can reuse the same provider selection, retry,
+     * and error handling as the built-in AI features without duplicating it.
+     */
+    public function quick_generate_text( $prompt, $system_instruction = '' ) {
+        return $this->generate_text( $prompt, $system_instruction, 'balanced' );
+    }
+
+    private function generate_text( $prompt, $system_instruction = '', $profile = 'balanced' ) {
         if ( ! self::is_text_available() ) {
             return new WP_Error( 'yatoon_ai_unavailable', self::status_message() );
+        }
+
+        $routes = $this->get_model_routes();
+        $profile = in_array( $profile, array( 'fast', 'balanced', 'quality' ), true ) ? $profile : 'balanced';
+        $max_attempts = 'fast' === $profile ? 2 : ( 'quality' === $profile ? 4 : 3 );
+        $max_tokens   = 'fast' === $profile ? 360 : ( 'quality' === $profile ? 900 : 600 );
+        $timeout_cap  = 'fast' === $profile ? 6 : ( 'quality' === $profile ? 15 : 10 );
+        $attempts = 0;
+        $skip_providers = array();
+
+        foreach ( $routes as $route ) {
+            if ( $attempts >= $max_attempts || isset( $skip_providers[ $route['provider'] ] ) ) {
+                continue;
+            }
+            $cooldown_key = 'yatoon_ai_cd_' . md5( $route['provider'] . ':' . $route['model'] );
+            if ( get_transient( $cooldown_key ) ) {
+                continue;
+            }
+
+            ++$attempts;
+            try {
+                $builder = self::get_prompt_builder( $prompt );
+                if ( $system_instruction && method_exists( $builder, 'using_system_instruction' ) ) {
+                    $builder = $builder->using_system_instruction( $system_instruction );
+                }
+                // Modern Gemini 3.x and reasoning-oriented GPT models reject
+                // legacy sampling parameters such as temperature. The system
+                // instruction provides the required response consistency without
+                // reducing cross-provider compatibility.
+                if ( method_exists( $builder, 'using_max_tokens' ) ) {
+                    $builder = $builder->using_max_tokens( $max_tokens );
+                }
+                if ( method_exists( $builder, 'using_provider' ) ) {
+                    $builder = $builder->using_provider( $route['provider'] );
+                }
+                if ( method_exists( $builder, 'using_model_preference' ) ) {
+                    $builder = $builder->using_model_preference( $route['model'] );
+                }
+
+                $timeout_filter = static function ( $timeout ) use ( $timeout_cap ) {
+                    return min( (float) $timeout, (float) $timeout_cap );
+                };
+                add_filter( 'http_request_timeout', $timeout_filter, 999 );
+                try {
+                    $result = $builder->generate_text();
+                } finally {
+                    remove_filter( 'http_request_timeout', $timeout_filter, 999 );
+                }
+                if ( ! is_wp_error( $result ) ) {
+                    return $result;
+                }
+
+                $status = $this->ai_error_status( $result );
+                yatoon_safe_log( sprintf( 'AI route %s/%s failed (%d): %s', $route['provider'], $route['model'], $status, $result->get_error_message() ) );
+
+                if ( in_array( $status, array( 401, 403 ), true ) ) {
+                    // Invalid credentials affect every model for this provider.
+                    $skip_providers[ $route['provider'] ] = true;
+                } elseif ( 429 === $status ) {
+                    set_transient( $cooldown_key, '1', 2 * MINUTE_IN_SECONDS );
+                    // Free-tier quotas are commonly provider/project-wide, so
+                    // another model at the same provider usually wastes time.
+                    $skip_providers[ $route['provider'] ] = true;
+                } elseif ( in_array( $status, array( 500, 502, 503, 504 ), true ) ) {
+                    // A selected model can be discoverable yet temporarily
+                    // overloaded. Cool it down and immediately try the next
+                    // configured model/provider instead of exposing the 503.
+                    set_transient( $cooldown_key, '1', 5 * MINUTE_IN_SECONDS );
+                } elseif ( in_array( $status, array( 400, 404, 422 ), true ) ) {
+                    set_transient( $cooldown_key, '1', 30 * MINUTE_IN_SECONDS );
+                }
+            } catch ( \Throwable $e ) {
+                yatoon_safe_log( 'AI generation route failed: ' . $e->getMessage() );
+                set_transient( $cooldown_key, '1', 2 * MINUTE_IN_SECONDS );
+            }
+        }
+
+        // Reproduce the broad, provider-agnostic preference flow used by the
+        // original working release. This is deliberately the final attempt:
+        // the AI Client can select the first compatibility model actually
+        // exposed by any connected provider instead of being locked to a
+        // provider whose catalog entry is unavailable or overloaded.
+        if ( 'fast' === $profile ) {
+            return new WP_Error( 'yatoon_ai_temporarily_unavailable', __( 'AI is busy right now. Please try again in a moment.', 'yatoon-booking-system' ) );
         }
 
         try {
@@ -508,24 +673,39 @@ class YATOON_AI {
             if ( $system_instruction && method_exists( $builder, 'using_system_instruction' ) ) {
                 $builder = $builder->using_system_instruction( $system_instruction );
             }
-            if ( method_exists( $builder, 'using_temperature' ) ) {
-                $builder = $builder->using_temperature( 0.3 );
-            }
             if ( method_exists( $builder, 'using_max_tokens' ) ) {
-                $builder = $builder->using_max_tokens( 700 );
+                $builder = $builder->using_max_tokens( $max_tokens );
             }
-            $model_preferences = $this->get_model_preferences();
-            if ( method_exists( $builder, 'using_model_preference' ) && ! empty( $model_preferences ) ) {
-                $builder = call_user_func_array( array( $builder, 'using_model_preference' ), $model_preferences );
+            $compatibility_preferences = $this->get_compatibility_model_preferences();
+            if ( method_exists( $builder, 'using_model_preference' ) && ! empty( $compatibility_preferences ) ) {
+                $builder = call_user_func_array( array( $builder, 'using_model_preference' ), $compatibility_preferences );
             }
-            return $builder->generate_text();
+            $timeout_filter = static function ( $timeout ) use ( $timeout_cap ) {
+                return min( (float) $timeout, (float) $timeout_cap );
+            };
+            add_filter( 'http_request_timeout', $timeout_filter, 999 );
+            try {
+                $result = $builder->generate_text();
+            } finally {
+                remove_filter( 'http_request_timeout', $timeout_filter, 999 );
+            }
+            if ( ! is_wp_error( $result ) ) {
+                return $result;
+            }
+            yatoon_safe_log( 'AI compatibility route failed: ' . $result->get_error_message() );
         } catch ( \Throwable $e ) {
-            yatoon_safe_log( 'AI generation failed: ' . $e->getMessage() );
-            return new WP_Error( 'yatoon_ai_error', __( 'AI could not generate a response right now.', 'yatoon-booking-system' ) );
+            yatoon_safe_log( 'AI compatibility route failed: ' . $e->getMessage() );
         }
+
+        return new WP_Error( 'yatoon_ai_temporarily_unavailable', __( 'AI is busy right now. Please try again in a moment.', 'yatoon-booking-system' ) );
     }
 
-    private function get_model_preferences() {
+    private function ai_error_status( $error ) {
+        $data = is_wp_error( $error ) ? $error->get_error_data() : null;
+        return is_array( $data ) && isset( $data['status'] ) ? absint( $data['status'] ) : 500;
+    }
+
+    private function get_model_routes() {
         $providers = get_option( 'yatoon_ai_provider_order', array( 'google', 'openai', 'anthropic' ) );
         if ( is_string( $providers ) ) {
             $decoded = json_decode( $providers, true );
@@ -542,20 +722,56 @@ class YATOON_AI {
         }
 
         $defaults = array(
-            'google'    => 'gemini-1.5-flash',
+            'google'    => 'gemini-2.0-flash',
             'openai'    => 'gpt-4o-mini',
             'anthropic' => 'claude-3-5-haiku-20241022',
         );
+        $supported_models = array(
+            'google'    => array( 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-flash-8b' ),
+            'openai'    => array( 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1-mini', 'gpt-4.1-nano', 'gpt-4o-mini' ),
+            'anthropic' => array( 'claude-haiku-4-5', 'claude-sonnet-5', 'claude-opus-5', 'claude-fable-5', 'claude-3-5-haiku-20241022', 'claude-3-haiku-20240307', 'claude-3-5-sonnet-20241022', 'claude-3-7-sonnet-20250219' ),
+        );
+        // Compatibility models are intentionally attempted immediately after
+        // the owner's selected model. Some Connector/provider combinations
+        // expose the newest catalog entries before generation is reliable for
+        // that account or region, while these older stable IDs still work.
+        $fallback_models = array(
+            'google'    => array( 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash-8b', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.7-flash' ),
+            'openai'    => array( 'gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4.1-nano', 'gpt-5-mini', 'gpt-5-nano', 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol' ),
+            'anthropic' => array( 'claude-3-5-haiku-20241022', 'claude-3-haiku-20240307', 'claude-3-5-sonnet-20241022', 'claude-3-7-sonnet-20250219', 'claude-haiku-4-5', 'claude-sonnet-5', 'claude-opus-5', 'claude-fable-5' ),
+        );
 
-        $preferences = array();
+        $routes = array();
         foreach ( $providers as $provider ) {
             $model = sanitize_text_field( get_option( 'yatoon_ai_model_' . $provider, $defaults[ $provider ] ) );
-            if ( $model !== '' ) {
-                $preferences[] = $model;
+            if ( ! in_array( $model, $supported_models[ $provider ], true ) ) {
+                $model = $defaults[ $provider ];
+            }
+            foreach ( array_values( array_unique( array_merge( array( $model ), $fallback_models[ $provider ] ) ) ) as $candidate ) {
+                if ( $candidate !== '' ) {
+                    $routes[] = array( 'provider' => $provider, 'model' => $candidate );
+                }
             }
         }
 
-        return $preferences;
+        return $routes;
+    }
+
+    private function get_compatibility_model_preferences() {
+        return array(
+            'gemini-2.0-flash',
+            'gpt-4o-mini',
+            'claude-3-5-haiku-20241022',
+            'gemini-1.5-flash',
+            'gpt-4.1-mini',
+            'claude-3-haiku-20240307',
+        );
+    }
+
+    private function get_model_preferences() {
+        return array_values( array_unique( array_map( function ( $route ) {
+            return $route['model'];
+        }, $this->get_model_routes() ) ) );
     }
 
     private function trim_ai_text( $text ) {
@@ -571,18 +787,39 @@ class YATOON_AI {
     }
 
     private function enforce_rate_limit( $scope, $limit = 5, $minutes = 10 ) {
+        $this->check_rate_limit( $scope, $limit, $minutes );
+        $this->record_rate_limit( $scope, $minutes );
+    }
+
+    private function rate_limit_key( $scope ) {
         $client_ip = $this->get_client_ip();
         if ( $client_ip === '' ) {
+            return '';
+        }
+        return 'yatoon_public_' . sanitize_key( $scope ) . '_' . md5( $client_ip );
+    }
+
+    private function check_rate_limit( $scope, $limit, $minutes ) {
+        $key = $this->rate_limit_key( $scope );
+        if ( '' === $key ) {
             return;
         }
-
-        $key = 'yatoon_public_' . sanitize_key( $scope ) . '_' . md5( $client_ip );
         $count = (int) get_transient( $key );
         if ( $count >= $limit ) {
             wp_send_json_error( array(
-                'message' => sprintf( __( 'Too many requests. Please wait %d minutes and try again.', 'yatoon-booking-system' ), $minutes ),
+                'message' => 1 === (int) $minutes
+                    ? __( 'Please wait a moment before asking AI again.', 'yatoon-booking-system' )
+                    : sprintf( __( 'AI has helped several times recently. Please wait about %d minutes and try again.', 'yatoon-booking-system' ), $minutes ),
             ) );
         }
+    }
+
+    private function record_rate_limit( $scope, $minutes ) {
+        $key = $this->rate_limit_key( $scope );
+        if ( '' === $key ) {
+            return;
+        }
+        $count = (int) get_transient( $key );
         set_transient( $key, $count + 1, $minutes * MINUTE_IN_SECONDS );
     }
 }

@@ -1035,7 +1035,7 @@ jQuery(function($){
 
     // -- Set PIN modal ------------------------------------------------------
     // Inject modal HTML once
-    const yspPinLength = <?php echo (int) ( in_array( (int) get_option( 'yatoon_staff_pin_length', 4 ), array( 4, 6 ), true ) ? (int) get_option( 'yatoon_staff_pin_length', 4 ) : 4 ); ?>;
+    const yspPinLength = <?php echo (int) ( in_array( (int) get_option( 'yatoon_staff_pin_length', 6 ), array( 4, 6 ), true ) ? (int) get_option( 'yatoon_staff_pin_length', 6 ) : 6 ); ?>;
     if (!$('#ysp-pin-modal').length) {
         $('body').append(`
             <div id="ysp-pin-modal" style="display:none;position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,.5);align-items:center;justify-content:center;">

@@ -9,6 +9,14 @@ $ai_available = class_exists( 'YATOON_AI' ) && YATOON_AI::is_text_available();
 $ai_status    = class_exists( 'YATOON_AI' ) ? YATOON_AI::status_message() : __( 'AI requires WordPress 7.0 or newer.', 'yatoon-booking-system' );
 $is_pro       = function_exists( 'yatoon_is_pro' ) && yatoon_is_pro();
 $connector_url = admin_url( 'options-connectors.php' );
+$frontend_title_value = trim( (string) get_option( 'yatoon_ai_frontend_title', __( 'Not sure what to book?', 'yatoon-booking-system' ) ) );
+if ( in_array( $frontend_title_value, array( 'AI Style Assistant', 'Need help choosing?', 'Need Help Booking? Let AI Help' ), true ) || $frontend_title_value === '' ) {
+    $frontend_title_value = __( 'Not sure what to book?', 'yatoon-booking-system' );
+}
+$privacy_note_value = trim( (string) get_option( 'yatoon_ai_privacy_note', __( 'Please do not include medical, payment, or other sensitive information.', 'yatoon-booking-system' ) ) );
+if ( in_array( $privacy_note_value, array( 'Privacy note: Please avoid sensitive, medical, or payment details.', 'For your privacy, please avoid sharing sensitive or payment information.' ), true ) || $privacy_note_value === '' ) {
+    $privacy_note_value = __( 'Please do not include medical, payment, or other sensitive information.', 'yatoon-booking-system' );
+}
 $provider_labels = array(
     'google'    => 'Google Gemini',
     'openai'    => 'OpenAI',
@@ -27,34 +35,45 @@ foreach ( array_keys( $provider_labels ) as $provider_key ) {
 }
 $model_choices = array(
     'google' => array(
-        'gemini-1.5-flash'      => 'Gemini 1.5 Flash',
-        'gemini-1.5-flash-8b'   => 'Gemini 1.5 Flash-8B',
-        'gemini-2.0-flash'      => 'Gemini 2.0 Flash',
-        'gemini-2.0-flash-lite' => 'Gemini 2.0 Flash-Lite',
-        'gemini-2.5-flash'      => 'Gemini 2.5 Flash',
-        'gemini-2.5-flash-lite' => 'Gemini 2.5 Flash-Lite',
+        'gemini-3.7-flash'      => 'Gemini 3.7 Flash — recommended, latest stable',
+        'gemini-3.6-flash'      => 'Gemini 3.6 Flash — stable',
+        'gemini-3.5-flash'      => 'Gemini 3.5 Flash — stable',
+        'gemini-3.5-flash-lite' => 'Gemini 3.5 Flash-Lite — lowest cost',
+        'gemini-2.5-flash'      => 'Gemini 2.5 Flash — compatibility, proven stable',
+        'gemini-2.5-flash-lite' => 'Gemini 2.5 Flash-Lite — compatibility, low cost',
+        'gemini-2.0-flash'      => 'Gemini 2.0 Flash — original compatibility',
+        'gemini-2.0-flash-lite' => 'Gemini 2.0 Flash-Lite — original compatibility',
+        'gemini-1.5-flash'      => 'Gemini 1.5 Flash — legacy fallback',
+        'gemini-1.5-flash-8b'   => 'Gemini 1.5 Flash-8B — legacy fallback',
     ),
     'openai' => array(
-        'gpt-4o-mini' => 'GPT-4o mini',
-        'gpt-4.1-mini' => 'GPT-4.1 mini',
-        'gpt-4.1-nano' => 'GPT-4.1 nano',
-        'gpt-5-mini' => 'GPT-5 mini',
-        'gpt-5-nano' => 'GPT-5 nano',
+        'gpt-5.6-luna'  => 'GPT-5.6 Luna — recommended, lowest cost',
+        'gpt-5.6-terra' => 'GPT-5.6 Terra — balanced',
+        'gpt-5.6-sol'   => 'GPT-5.6 Sol — highest quality',
+        'gpt-5-mini'    => 'GPT-5 Mini — compatibility, balanced',
+        'gpt-4.1-mini'  => 'GPT-4.1 Mini — compatibility, fast',
+        'gpt-4o-mini'   => 'GPT-4o Mini — legacy compatibility',
+        'gpt-4.1-nano'  => 'GPT-4.1 Nano — legacy compatibility',
+        'gpt-5-nano'    => 'GPT-5 Nano — compatibility',
     ),
     'anthropic' => array(
-        'claude-3-5-haiku-20241022' => 'Claude 3.5 Haiku',
-        'claude-3-haiku-20240307' => 'Claude 3 Haiku',
-        'claude-3-5-sonnet-20241022' => 'Claude 3.5 Sonnet',
-        'claude-3-7-sonnet-20250219' => 'Claude 3.7 Sonnet',
+        'claude-haiku-4-5' => 'Claude Haiku 4.5 — fastest, lowest cost',
+        'claude-sonnet-5'  => 'Claude Sonnet 5 — recommended balance',
+        'claude-opus-5'    => 'Claude Opus 5 — premium',
+        'claude-fable-5'   => 'Claude Fable 5 — highest capability',
+        'claude-3-5-haiku-20241022'  => 'Claude 3.5 Haiku — legacy compatibility',
+        'claude-3-7-sonnet-20250219' => 'Claude 3.7 Sonnet — legacy compatibility',
+        'claude-3-5-sonnet-20241022' => 'Claude 3.5 Sonnet — legacy fallback',
+        'claude-3-haiku-20240307'    => 'Claude 3 Haiku — legacy fallback',
     ),
 );
 $model_defaults = array(
-    'google'    => 'gemini-1.5-flash',
+    'google'    => 'gemini-2.0-flash',
     'openai'    => 'gpt-4o-mini',
     'anthropic' => 'claude-3-5-haiku-20241022',
 );
 ?>
-<div class="wrap sbs-admin-page yatoon-ai-admin-page">
+<div class="wrap sbs-admin-page yatoon-settings-page yatoon-ai-admin-page">
     <style>
         .yatoon-ai-hero {
             margin: 18px 0 20px;
@@ -154,16 +173,26 @@ $model_defaults = array(
                         </td>
                     </tr>
                     <tr>
+                        <th scope="row"><?php esc_html_e( 'AI Reschedule Assistant', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="yatoon_ai_reschedule_assistant_enabled" value="1" <?php checked( get_option( 'yatoon_ai_reschedule_assistant_enabled', '1' ), '1' ); ?>>
+                                <?php esc_html_e( 'Let customers describe a new time in their own words when rescheduling.', 'yatoon-booking-system' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'In "My Appointments", customers can type something like "next Thursday afternoon" instead of using the date picker. AI only reads off your real open time slots and never invents availability — the customer still confirms the exact time before anything changes.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
                         <th scope="row"><?php esc_html_e( 'Frontend Assistant Text', 'yatoon-booking-system' ); ?></th>
                         <td>
-                            <input type="text" class="regular-text" name="yatoon_ai_frontend_title" value="<?php echo esc_attr( get_option( 'yatoon_ai_frontend_title', __( 'AI Style Assistant', 'yatoon-booking-system' ) ) ); ?>" placeholder="<?php esc_attr_e( 'AI Style Assistant', 'yatoon-booking-system' ); ?>">
+                            <input type="text" class="regular-text" name="yatoon_ai_frontend_title" value="<?php echo esc_attr( $frontend_title_value ); ?>" placeholder="<?php esc_attr_e( 'Not sure what to book?', 'yatoon-booking-system' ); ?>">
                             <p class="description"><?php esc_html_e( 'This text appears on the collapsed AI button and the expanded assistant title.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>
                         <th scope="row"><?php esc_html_e( 'Privacy Note Text', 'yatoon-booking-system' ); ?></th>
                         <td>
-                            <input type="text" class="regular-text" name="yatoon_ai_privacy_note" value="<?php echo esc_attr( get_option( 'yatoon_ai_privacy_note', __( 'Privacy note: Please avoid sensitive, medical, or payment details.', 'yatoon-booking-system' ) ) ); ?>" placeholder="<?php esc_attr_e( 'Privacy note: Please avoid sensitive, medical, or payment details.', 'yatoon-booking-system' ); ?>">
+                            <input type="text" class="regular-text" name="yatoon_ai_privacy_note" value="<?php echo esc_attr( $privacy_note_value ); ?>" placeholder="<?php esc_attr_e( 'Please do not include medical, payment, or other sensitive information.', 'yatoon-booking-system' ); ?>">
                             <p class="description"><?php esc_html_e( 'Small text shown under the AI input box. Keep it short so the customer form stays clean.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
@@ -193,9 +222,24 @@ $model_defaults = array(
                         </td>
                     </tr>
                     <tr>
+                        <th scope="row"><?php esc_html_e( 'Frontend AI Performance', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <select name="yatoon_ai_frontend_profile">
+                                <option value="fast" <?php selected( get_option( 'yatoon_ai_frontend_profile', 'fast' ), 'fast' ); ?>><?php esc_html_e( 'Fast & free-tier friendly (recommended)', 'yatoon-booking-system' ); ?></option>
+                                <option value="balanced" <?php selected( get_option( 'yatoon_ai_frontend_profile', 'fast' ), 'balanced' ); ?>><?php esc_html_e( 'Balanced', 'yatoon-booking-system' ); ?></option>
+                                <option value="quality" <?php selected( get_option( 'yatoon_ai_frontend_profile', 'fast' ), 'quality' ); ?>><?php esc_html_e( 'Quality first (slower, more usage)', 'yatoon-booking-system' ); ?></option>
+                            </select>
+                            <label style="margin-left:14px;">
+                                <?php esc_html_e( 'Reuse identical answers for', 'yatoon-booking-system' ); ?>
+                                <input type="number" name="yatoon_ai_cache_minutes" value="<?php echo esc_attr( get_option( 'yatoon_ai_cache_minutes', 30 ) ); ?>" min="5" max="120" step="5" style="width:76px;"> <?php esc_html_e( 'minutes', 'yatoon-booking-system' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'Fast mode limits front-desk waiting, skips schedule calculations unless the customer asks about availability, and falls back to clickable menu matches instead of showing a dead-end busy error. Repeated identical questions reuse a recent answer and do not consume another AI request.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
                         <th scope="row"><?php esc_html_e( 'AI Providers & Models', 'yatoon-booking-system' ); ?></th>
                         <td>
-                            <p class="description" style="margin-top:0;"><?php esc_html_e( 'Choose the provider fallback order and model for each provider. Yatoon tries row 1 first, then row 2, then row 3 when available through WordPress Connectors.', 'yatoon-booking-system' ); ?></p>
+                            <p class="description" style="margin-top:0;"><?php esc_html_e( 'Choose the provider fallback order and model for each provider. Yatoon tries row 1 first, then row 2, then row 3 when available through WordPress Connectors. Catalog verified against provider documentation on August 21, 2026.', 'yatoon-booking-system' ); ?></p>
                             <?php for ( $i = 0; $i < 3; $i++ ) : ?>
                                 <?php $current_provider = $provider_order[ $i ] ?? array_keys( $provider_labels )[ $i ]; ?>
                                 <div class="yatoon-ai-provider-row">
@@ -216,6 +260,9 @@ $model_defaults = array(
                                     <select name="yatoon_ai_model_<?php echo esc_attr( $provider_key ); ?>">
                                         <?php
                                         $selected_model = get_option( 'yatoon_ai_model_' . $provider_key, $model_defaults[ $provider_key ] );
+                                        if ( ! isset( $model_choices[ $provider_key ][ $selected_model ] ) ) {
+                                            $selected_model = $model_defaults[ $provider_key ];
+                                        }
                                         foreach ( $model_choices[ $provider_key ] as $model_key => $model_label ) :
                                         ?>
                                             <option value="<?php echo esc_attr( $model_key ); ?>" <?php selected( $selected_model, $model_key ); ?>><?php echo esc_html( $model_label . ' (' . $model_key . ')' ); ?></option>
@@ -223,7 +270,7 @@ $model_defaults = array(
                                     </select>
                                 </div>
                             <?php endforeach; ?>
-                            <p class="description"><?php esc_html_e( 'For low cost, put Google Gemini first. For OpenAI compatibility, put OpenAI first. For a softer premium tone, put Anthropic first.', 'yatoon-booking-system' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'For the lowest practical cost, put Google Gemini first and keep Gemini 2.0 Flash if it is the model proven to work with your Connector. Flash-Lite can be faster and cheaper when your connected account supports it. A provider-wide rate limit now moves directly to the next provider instead of retrying several models on the same exhausted quota.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -264,7 +311,7 @@ $model_defaults = array(
             </div>
             <div class="yatoon-ai-feature">
                 <strong><?php esc_html_e( '3. Provider priority', 'yatoon-booking-system' ); ?></strong>
-                <p><?php esc_html_e( 'If multiple AI providers are connected, Yatoon prefers OpenAI/GPT first, then Google/Gemini, then Anthropic/Claude when fallback is needed.', 'yatoon-booking-system' ); ?></p>
+                <p><?php esc_html_e( 'Yatoon follows the provider order shown on the left. Temporary overloads and rate limits automatically fall through to another current model or connected provider.', 'yatoon-booking-system' ); ?></p>
             </div>
             <div class="yatoon-ai-feature">
                 <strong><?php esc_html_e( '4. Improve service descriptions', 'yatoon-booking-system' ); ?></strong>

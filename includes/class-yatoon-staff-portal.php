@@ -25,6 +25,7 @@ class YATOON_Staff_Portal {
 
         // Public AJAX (staff are not WP users)
         add_action( 'wp_ajax_nopriv_yatoon_staff_portal_login',          array( __CLASS__, 'ajax_login' ) );
+        add_action( 'wp_ajax_nopriv_yatoon_staff_identity_handoff',      array( __CLASS__, 'ajax_identity_handoff' ) );
         add_action( 'wp_ajax_nopriv_yatoon_staff_portal_logout',         array( __CLASS__, 'ajax_logout' ) );
         add_action( 'wp_ajax_nopriv_yatoon_staff_get_schedule',          array( __CLASS__, 'ajax_get_schedule' ) );
         add_action( 'wp_ajax_nopriv_yatoon_staff_update_booking_status', array( __CLASS__, 'ajax_update_status' ) );
@@ -46,6 +47,7 @@ class YATOON_Staff_Portal {
 
         // Also allow logged-in WP users (admins testing)
         add_action( 'wp_ajax_yatoon_staff_portal_login',          array( __CLASS__, 'ajax_login' ) );
+        add_action( 'wp_ajax_yatoon_staff_identity_handoff',      array( __CLASS__, 'ajax_identity_handoff' ) );
         add_action( 'wp_ajax_yatoon_staff_portal_logout',         array( __CLASS__, 'ajax_logout' ) );
         add_action( 'wp_ajax_yatoon_staff_get_schedule',          array( __CLASS__, 'ajax_get_schedule' ) );
         add_action( 'wp_ajax_yatoon_staff_update_booking_status', array( __CLASS__, 'ajax_update_status' ) );
@@ -306,6 +308,31 @@ class YATOON_Staff_Portal {
         return $token;
     }
 
+    /** Build the same session payload for PIN, Google, email, and SMS login. */
+    public static function login_payload_for_staff( $staff_id ) {
+        global $wpdb;
+        $staff = yatoon_db_get_row( $wpdb->prepare(
+            "SELECT id,name,portal_role,portal_permissions FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 LIMIT 1",
+            absint( $staff_id )
+        ) );
+        if ( ! $staff ) { return new WP_Error( 'staff_not_available', __( 'This employee account is not available.', 'yatoon-booking-system' ) ); }
+        return array(
+            'staff_id' => (int) $staff->id, 'name' => $staff->name,
+            'portal_token' => self::create_staff_session( $staff->id ),
+            'role' => $staff->portal_role ?: 'staff',
+            'permissions' => self::permissions_payload( $staff->portal_permissions ?? '' ),
+        );
+    }
+
+    public static function ajax_identity_handoff() {
+        check_ajax_referer( 'yatoon_staff_portal_nonce', 'nonce' );
+        $handoff = sanitize_text_field( wp_unslash( $_POST['handoff'] ?? '' ) );
+        $staff_id = class_exists( 'YATOON_Google_Identity' ) ? YATOON_Google_Identity::exchange_staff_handoff( $handoff ) : 0;
+        $payload = $staff_id ? self::login_payload_for_staff( $staff_id ) : new WP_Error( 'handoff_expired', __( 'Google sign-in expired. Please try again.', 'yatoon-booking-system' ) );
+        if ( is_wp_error( $payload ) ) { wp_send_json_error( array( 'message' => $payload->get_error_message() ) ); }
+        wp_send_json_success( $payload );
+    }
+
     /**
      * Give the staff portal's own schedule view a chance to self-heal instead
      * of only relying on the admin manually clicking "Sync Now" or waiting
@@ -537,7 +564,7 @@ class YATOON_Staff_Portal {
         }
 
         $pin = isset( $_POST['pin'] ) ? preg_replace( '/\D/', '', sanitize_text_field( wp_unslash( $_POST['pin'] ) ) ) : '';
-        $pin_length = in_array( (int) get_option( 'yatoon_staff_pin_length', 4 ), array( 4, 6 ), true ) ? (int) get_option( 'yatoon_staff_pin_length', 4 ) : 4;
+        $pin_length = in_array( (int) get_option( 'yatoon_staff_pin_length', 6 ), array( 4, 6 ), true ) ? (int) get_option( 'yatoon_staff_pin_length', 6 ) : 6;
         if ( strlen( $pin ) !== $pin_length ) {
             wp_send_json_error( array( 'message' => __( 'Invalid PIN format.', 'yatoon-booking-system' ) ) );
         }
@@ -621,14 +648,7 @@ class YATOON_Staff_Portal {
                 YATOON_Request_Guard::reset_counter( $device_key . '_count' );
             }
             // $global_key is intentionally left in place; see comment above.
-            $token = self::create_staff_session( $candidate->id );
-            wp_send_json_success( array(
-                'staff_id'    => $candidate->id,
-                'name'        => $candidate->name,
-                'portal_token'=> $token,
-                'role'        => $candidate->portal_role ?: 'staff',
-                'permissions' => self::permissions_payload( $candidate->portal_permissions ?? '' ),
-            ) );
+            wp_send_json_success( self::login_payload_for_staff( $candidate->id ) );
         }
 
         $ip_attempts     = self::record_failed_login_attempt( $ip_key, $ip_attempts );

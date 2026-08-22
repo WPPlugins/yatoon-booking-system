@@ -2,9 +2,9 @@
 Contributors: yatoon, freemius
 Tags: booking, appointments, salon, spa, square
 Requires at least: 5.8
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.5.5
+Stable tag: 4.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,7 +30,7 @@ Square is not required. Local mode runs inside WordPress and gives service busin
 * Email confirmations and configurable booking notifications
 * Secure customer self-service for viewing, cancelling, rescheduling, rebooking, and adding appointments to a calendar
 * Staff Portal schedule view for day-to-day mobile access
-* Service menu, waitlist, form fields, brand basics, privacy tools, and import/export tools
+* Service menu, waitlist, form fields, brand basics, privacy tools, and a guided one-click migration from Bookly or Amelia (Pro also migrates from LatePoint)
 * Gutenberg blocks, Elementor widgets, shortcodes, responsive layouts, RTL styles, and maintained language catalogs
 * Up to two staff members in the Free plan
 
@@ -42,7 +42,7 @@ Upgrade when your business needs Square, payments, automation, more staff, or br
 * Square Appointments and POS workflows, Square online payments, deposits, refunds, sync monitoring, and recovery tools
 * Optional Vagaro synchronization and Google Calendar two-way availability
 * Stripe and PayPal payment options, deposits, prepayment, invoices, taxes, and refund workflows
-* SMS reminders through Twilio and optional WhatsApp workflows
+* SMS reminders through Twilio and optional WhatsApp workflows (Pro adds full Meta WhatsApp Cloud API templates)
 * Packages, memberships, gift cards, coupons, loyalty, recurring appointments, waitlist automation, broadcasts, and review requests
 * Advanced customer self-service, including changing services safely
 * Multi-location rules, shared resources, inventory, commissions, dynamic pricing, group classes, reports, and automations
@@ -156,6 +156,58 @@ Pro integrations contact only the providers an administrator configures and enab
 Site owners are responsible for obtaining required consent, publishing an accurate privacy notice, configuring retention, and complying with the rules of their region and chosen providers.
 
 == Changelog ==
+
+= 4.6.0 =
+* Added a fast, free-tier-friendly frontend AI mode with conditional availability checks, shorter prompts, bounded retries, provider-aware failover, answer caching, and clickable local-menu fallback instead of a dead-end busy message.
+* Added configurable frontend AI performance and cache controls plus a clearer progress state for slower provider responses.
+* Fixed multi-service owner and customer emails so every selected variation and add-on is listed with its segment duration.
+* Added salon address, phone, website, manage/reschedule/cancel, and calendar links to customer confirmations, including sites with older saved email templates.
+* Clarified optional guest checkout and removed repeated sign-in prompts from intermediate booking steps.
+* Corrected confirmation and admin email duration for combined services and add-ons.
+* Fixed multi-service Square time checks so selected add-ons and total duration match final confirmation.
+* Added better Step 5 spacing and sticky-header-safe mobile progress scrolling.
+* Restored desktop hover opening for the booking sign-in menu and stopped failed AI provider calls from consuming the customer's longer usage allowance.
+* Added automatic model/provider failover for temporary AI overloads and rate limits, without exposing raw technical provider errors to customers.
+* Replaced the browser-native booking sign-in control with a stable button menu, removing the duplicate triangle and unreliable open/close behavior seen in Chrome.
+* Restored the booking sign-in menu as a tidy desktop overlay that no longer expands the whole appointment banner.
+* Styled Google, Facebook, and email as consistent full-width boxed sign-in actions.
+* Keeps current Gemini, OpenAI, and Claude choices while restoring the complete original working model set, compatibility-first defaults, and provider-agnostic runtime fallback.
+* Increased wide-screen booking typography so the expanded layout remains readable and visually balanced.
+* Added a wider, balanced booking layout for large desktop screens while preserving responsive laptop and mobile behavior.
+* Removed the booking page's wide-then-shrink first-paint jump and fixed delayed AI Feature Switch checkmarks.
+* Made hidden optional modules searchable with direct enable-feature guidance.
+* Added secure booking-homepage customer sign-out, responsive Growth Modules forms, and clearer AI settings discovery.
+* Refined the customer sign-in banner with a branded Google button, clear appointment-management copy, and a login-aware My Appointments action.
+* Fixed Rank Math breadcrumb JSON-LD items that omitted the Google-required name field.
+* Added Google and email-code customer sign-in, with SMS-code capability available when the Pro Twilio integration is configured.
+* Added customer self-service service changes with fresh staff/time availability checks for eligible unpaid single-service appointments.
+* Hardened local reschedule availability across breaks, resources, time off, and external calendars.
+* Added native Brizy elements for booking, customer and staff portals, service menus, catalogs, galleries, reviews, and booking management.
+* Fixed the enabled Already booked banner being suppressed by legacy option types or temporarily unavailable destination URLs.
+* Prevented partial General settings actions from silently clearing unrelated checkboxes.
+* Fixed delayed checkbox checkmarks across all Settings controls in Chromium and Edge.
+* Fixed false no-availability results when a primary variation was also submitted as an add-on after staff selection.
+* Added Google sign-in and My Appointments to the optional booking-form portal banner, automatic customer-portal page setup, and clearer OAuth readiness guidance.
+* Added shared Google OpenID Connect identity for customers and explicitly authorized employees.
+* Added customer Google sign-in and verified profile prefill in both Local and Square booking modes.
+* Added employee Google, email-code, SMS-code, and six-digit PIN sign-in with one hardened session model.
+* Added persistent identity links, one-time OAuth handoffs, collision-safe customer matching, and Square Customer resolution.
+* Added an Identity & Sign-in admin screen with per-employee authorization controls and audit-ready bindings.
+* Simplified the booking-page sign-in dropdown wording ("Continue with email" / "Continue with text message") and made both labels editable under Settings.
+* Fixed the "Already booked with us?" banner heading not upgrading to the shorter default when the saved text used different capitalization.
+* Moved the direct-access guard in class-yatoon-core.php to the top of the file (it previously sat after an unguarded top-level function).
+* Fixed appointment reminders being marked as sent even when delivery failed, whenever the (Pro-only) SMS reminder toggle was left checked.
+* Added revenue trend, revenue-by-service, and revenue-by-staff charts to the Reports page.
+* Added an AI reschedule assistant: customers can describe a new time in their own words in "My Appointments"; AI only reads real open slots and never invents availability, and the customer still confirms before anything changes.
+* Gave WhatsApp reminders and the Bookly/Amelia/LatePoint migration center their own readme callouts instead of leaving them buried in a shared bullet point.
+* Rebuilt the Reports page charts on a locally-vendored Chart.js (no CDN): a combined revenue/bookings trend chart plus real bar charts for revenue by service and by staff, replacing the earlier plain CSS bars.
+* Broadened the AI assistant in "My Appointments" beyond reschedule-only: it now also recognizes cancellation requests ("please cancel it") from the same chat box, still only proposing an action after checking real data, and still requiring the customer to confirm before anything changes.
+
+= 4.5.6 =
+* Closed a concurrent Square webhook duplicate-processing window with atomic event claims and safe retry release.
+* Stopped the booking service worker from persisting HTML, API responses, WordPress nonces, or personalized pages.
+* Added post-migration table verification so failed optional-module migrations retry instead of being marked complete.
+* Added direct-access guards to remaining core integration classes and expanded executable release contracts.
 
 = 4.5.5 =
 * Expanded the release preflight to inventory AJAX registrations package-wide and reject public actions without authenticated twins or nonce/auth/rate-limit primitives.

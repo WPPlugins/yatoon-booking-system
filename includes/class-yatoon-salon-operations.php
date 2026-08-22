@@ -95,7 +95,9 @@ class YATOON_Salon_Operations {
         add_option( 'yatoon_default_commission_type', 'percentage' );
         add_option( 'yatoon_default_commission_value', '0' );
         add_option( 'yatoon_tip_split_mode', 'assigned' );
-        update_option( 'yatoon_salon_operations_schema_version', self::SCHEMA_VERSION, false );
+        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_commission_rules', 'yatoon_commission_entries', 'yatoon_inventory_items', 'yatoon_inventory_movements' ) ) ) {
+            update_option( 'yatoon_salon_operations_schema_version', self::SCHEMA_VERSION, false );
+        }
     }
 
     public static function add_menu() {

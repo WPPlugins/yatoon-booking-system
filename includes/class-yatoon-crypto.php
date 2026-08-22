@@ -55,6 +55,7 @@ class YATOON_Crypto {
             'yatoon_zoom_client_secret',
             'yatoon_google_cal_client_secret',
             'yatoon_google_cal_refresh_token',
+            'yatoon_apple_private_key',
             'yatoon_ms_graph_client_secret',
             'yatoon_ms_graph_refresh_token',
             'yatoon_turnstile_secret_key',

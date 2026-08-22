@@ -42,7 +42,9 @@ class YATOON_Resources {
             PRIMARY KEY (resource_id,service_id),
             KEY service_id (service_id)
         ) {$charset};" );
-        update_option( 'yatoon_resources_schema', YATOON_DB_VERSION, false );
+        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_resources', 'yatoon_resource_services' ) ) ) {
+            update_option( 'yatoon_resources_schema', YATOON_DB_VERSION, false );
+        }
     }
 
     public static function is_available( $service_id, DateTimeInterface $start, DateTimeInterface $end, $exclude_booking_id = 0, $location_id = null, $exclude_group_session_id = 0 ) {

@@ -50,6 +50,70 @@ $growth_cards = array(
     array('label' => __('Commission Due', 'yatoon-booking-system'), 'value' => '$' . number_format_i18n((float) ( $advanced_metrics['commission_total'] ?? 0 ), 0), 'tone' => '#92400e'),
     array('label' => __('Estimated Contribution', 'yatoon-booking-system'), 'value' => '$' . number_format_i18n((float) ( $advanced_metrics['contribution_after_commission'] ?? 0 ), 0), 'tone' => '#166534'),
 );
+
+// --- Chart data prep -------------------------------------------------------
+// Pure presentation: reuses the report queries already run above, no new
+// database access. Kept local to this view so it never affects the data
+// available to other Reports consumers (CSV/PDF export, etc.).
+$yr_trend_days = array_values(array_reverse((array) $daily_breakdown)); // oldest -> newest
+$yr_trend_labels = array();
+$yr_trend_revenue = array();
+$yr_trend_bookings = array();
+foreach ($yr_trend_days as $yr_d) {
+    $yr_trend_labels[]   = gmdate('M j', strtotime($yr_d->booking_date));
+    $yr_trend_revenue[]  = round((float) ( $yr_d->total_revenue ?? 0 ), 2);
+    $yr_trend_bookings[] = (int) ( $yr_d->booking_count ?? 0 );
+}
+
+$yr_service_bars = (array) $top_services;
+usort($yr_service_bars, function ($a, $b) {
+    return ( (float) ( $b->total_revenue ?? 0 ) ) <=> ( (float) ( $a->total_revenue ?? 0 ) );
+});
+$yr_service_bars = array_slice($yr_service_bars, 0, 8);
+$yr_service_labels = array();
+$yr_service_values = array();
+foreach ($yr_service_bars as $yr_s) {
+    $yr_service_labels[] = $yr_s->name ?: __('Unknown Service', 'yatoon-booking-system');
+    $yr_service_values[] = round((float) ( $yr_s->total_revenue ?? 0 ), 2);
+}
+
+$yr_staff_bars = (array) $staff_performance;
+usort($yr_staff_bars, function ($a, $b) {
+    return ( (float) ( $b->total_revenue ?? 0 ) ) <=> ( (float) ( $a->total_revenue ?? 0 ) );
+});
+$yr_staff_bars = array_slice($yr_staff_bars, 0, 8);
+$yr_staff_labels = array();
+$yr_staff_values = array();
+foreach ($yr_staff_bars as $yr_st) {
+    $yr_staff_labels[] = $yr_st->name ?: __('Unassigned', 'yatoon-booking-system');
+    $yr_staff_values[] = round((float) ( $yr_st->total_revenue ?? 0 ), 2);
+}
+
+// Chart.js is enqueued conditionally for this admin page only (see
+// enqueue_admin_scripts() in class-yatoon-admin.php); localize the chart
+// data onto the already-registered handle so the init script can read it.
+if ( function_exists( 'wp_script_is' ) && wp_script_is( 'yatoon-reports-charts', 'registered' ) ) {
+    wp_localize_script( 'yatoon-reports-charts', 'yatoonReportsData', array(
+        'trend' => array(
+            'labels'   => $yr_trend_labels,
+            'revenue'  => $yr_trend_revenue,
+            'bookings' => $yr_trend_bookings,
+        ),
+        'services' => array(
+            'labels' => $yr_service_labels,
+            'values' => $yr_service_values,
+        ),
+        'staff' => array(
+            'labels' => $yr_staff_labels,
+            'values' => $yr_staff_values,
+        ),
+        'currencySymbol' => '$',
+        'strings' => array(
+            'revenue'  => __( 'Revenue', 'yatoon-booking-system' ),
+            'bookings' => __( 'Bookings', 'yatoon-booking-system' ),
+        ),
+    ) );
+}
 ?>
 
 <div class="wrap" id="yatoon-reports-wrap">
@@ -76,6 +140,9 @@ $growth_cards = array(
     #yatoon-reports-wrap .yr-pill{display:inline-flex;align-items:center;border-radius:999px;padding:2px 8px;background:#f3f4f6;color:#374151;font-size:11px;font-weight:700;}
     #yatoon-reports-wrap .yr-money{font-weight:700;color:#7c3aed;}
     @media (max-width: 980px){#yatoon-reports-wrap .yr-grid{grid-template-columns:1fr;}}
+    #yatoon-reports-wrap .yr-chart-wrap{padding:16px 16px 4px;}
+    #yatoon-reports-wrap .yr-chart-wrap-canvas{position:relative;}
+    #yatoon-reports-wrap .yr-chart-note{padding:8px 16px 4px;margin:0;}
     </style>
 
     <form method="get" class="yr-filter">
@@ -166,6 +233,9 @@ endif; ?>
     <div class="yr-grid">
         <section class="yr-panel">
             <h2><?php esc_html_e( 'Top Services', 'yatoon-booking-system' ); ?></h2>
+            <div class="yr-chart-wrap yr-chart-wrap-canvas">
+                <canvas id="yr-canvas-services" height="220" role="img" aria-label="<?php esc_attr_e( 'Revenue by service, bar chart', 'yatoon-booking-system' ); ?>"></canvas>
+            </div>
             <div class="yr-table-wrap">
                 <table>
                     <thead>
@@ -196,6 +266,9 @@ endif; ?>
 
         <section class="yr-panel">
             <h2><?php esc_html_e( 'Staff Performance', 'yatoon-booking-system' ); ?></h2>
+            <div class="yr-chart-wrap yr-chart-wrap-canvas">
+                <canvas id="yr-canvas-staff" height="220" role="img" aria-label="<?php esc_attr_e( 'Revenue by staff, bar chart', 'yatoon-booking-system' ); ?>"></canvas>
+            </div>
             <div class="yr-table-wrap">
                 <table>
                     <thead>
@@ -367,7 +440,16 @@ endif; ?>
     </div>
 
     <section class="yr-panel" style="margin-top:16px;">
-        <h2><?php esc_html_e( 'Daily Breakdown', 'yatoon-booking-system' ); ?></h2>
+        <h2><?php esc_html_e( 'Revenue &amp; Bookings Trend', 'yatoon-booking-system' ); ?></h2>
+        <?php if ( empty( $yr_trend_days ) ) : ?>
+            <p class="yr-sub" style="padding:14px 16px 0;margin:0;"><?php esc_html_e( 'No booking activity in this range.', 'yatoon-booking-system' ); ?></p>
+        <?php else : ?>
+            <div class="yr-chart-wrap yr-chart-wrap-canvas">
+                <canvas id="yr-canvas-trend" height="90" role="img" aria-label="<?php esc_attr_e( 'Revenue and bookings trend over the selected date range', 'yatoon-booking-system' ); ?>"></canvas>
+                <p class="yr-sub yr-chart-note"><?php esc_html_e( 'Bars are daily revenue; the line is bookings per day.', 'yatoon-booking-system' ); ?></p>
+            </div>
+        <?php endif; ?>
+        <h3 style="margin:18px 16px 0;font-size:13px;color:#6b7280;text-transform:uppercase;letter-spacing:.03em;"><?php esc_html_e( 'Daily Breakdown', 'yatoon-booking-system' ); ?></h3>
         <div class="yr-table-wrap">
             <table>
                 <thead>

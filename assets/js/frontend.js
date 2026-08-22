@@ -26,33 +26,6 @@ var __ = (function () {
     'use strict';
     // Yatoon booking frontend.
 
-    // Keep the first paint small while preserving the complete visual layer.
-    // Load refinements on the visitor's first booking intent, with an idle
-    // fallback so an untouched page still reaches the fully polished state.
-    (function primeBookingEnhancements() {
-        var loaded = false;
-        var timer = null;
-        function load() {
-            if (loaded || typeof yatoonData === 'undefined' || !yatoonData.enhancementCssUrl) return;
-            loaded = true;
-            if (timer) window.clearTimeout(timer);
-            var link = document.createElement('link');
-            link.rel = 'stylesheet';
-            link.href = yatoonData.enhancementCssUrl;
-            link.dataset.yatoonEnhancements = '1';
-            document.head.appendChild(link);
-            document.removeEventListener('pointerover', load, true);
-            document.removeEventListener('focusin', load, true);
-            document.removeEventListener('touchstart', load, true);
-            document.removeEventListener('keydown', load, true);
-        }
-        document.addEventListener('pointerover', load, true);
-        document.addEventListener('focusin', load, true);
-        document.addEventListener('touchstart', load, true);
-        document.addEventListener('keydown', load, true);
-        timer = window.setTimeout(load, 4000);
-    })();
-
     /**
      * "Now", expressed in the SALON's timezone.
      *
@@ -200,10 +173,7 @@ var __ = (function () {
         }
 
         // -- Scroll Helper ----------------------------------------------------
-        _scrollToFormTop() {
-            const $target = $('.sbs-booking-container');
-            if (!$target.length) return;
-
+        _topObstructionHeight() {
             // WP admin bar (logged-in users)
             let topBarH = 0;
             const $adminBar = $('#wpadminbar');
@@ -230,9 +200,39 @@ var __ = (function () {
                         }
                     } catch(e) {}
                 });
+
+                // Some mobile themes make a child sticky while a transformed
+                // header wrapper actually covers the viewport. Probe what is
+                // visibly under the top edge as a second, layout-based check.
+                const probeX = Math.max(1, Math.floor(window.innerWidth / 2));
+                const probes = document.elementsFromPoint ? document.elementsFromPoint(probeX, 6) : [];
+                probes.forEach(function(node) {
+                    let el = node;
+                    for (let depth = 0; el && depth < 6; depth++, el = el.parentElement) {
+                        try {
+                            if (el === document.body || el === document.documentElement) continue;
+                            const rect = el.getBoundingClientRect();
+                            const style = window.getComputedStyle(el);
+                            const identity = ((el.tagName || '') + ' ' + (el.id || '') + ' ' + (el.className || '')).toLowerCase();
+                            const headerLike = /header|masthead|navbar|site-nav|sticky|brizy/.test(identity);
+                            const anchored = style.position === 'fixed' || style.position === 'sticky';
+                            if ((headerLike || anchored) && rect.top <= 12 && rect.bottom > 20 && rect.width >= window.innerWidth * 0.45) {
+                                topBarH = Math.max(topBarH, rect.bottom);
+                            }
+                        } catch(e) {}
+                    }
+                });
             }
 
-            const mobileExtraGap = window.innerWidth <= 768 ? 18 : 0;
+            return Math.max(0, topBarH);
+        }
+
+        _scrollToFormTop() {
+            const $target = $('.sbs-booking-container');
+            if (!$target.length) return;
+
+            const topBarH = this._topObstructionHeight();
+            const mobileExtraGap = window.innerWidth <= 768 ? 28 : 0;
             const scrollTo = Math.max(0, $target.offset().top - topBarH - 12 - mobileExtraGap);
 
             $('html, body').stop(true, true);
@@ -250,28 +250,9 @@ var __ = (function () {
 
             // Use the same top-offset logic as _scrollToFormTop, but anchor the
             // staff cards themselves so mobile users see the full choice set.
-            const originalOffset = (yatoonData && yatoonData.headerOffset) ? yatoonData.headerOffset : 0;
             this._scrollToFormTop();
             setTimeout(() => {
-                let topBarH = 0;
-                const $adminBar = $('#wpadminbar');
-                if ($adminBar.length) topBarH += ($adminBar.outerHeight() || 0);
-                const manualOffset = originalOffset ? parseInt(originalOffset) : 0;
-                if (manualOffset > 0) {
-                    topBarH += window.innerWidth <= 768 ? Math.min(manualOffset, 90) : manualOffset;
-                } else {
-                    $('*').each(function() {
-                        try {
-                            const pos = window.getComputedStyle(this).position;
-                            if ((pos === 'fixed' || pos === 'sticky') && this.offsetHeight > 20) {
-                                const rect = this.getBoundingClientRect();
-                                if (rect.top <= 8 && rect.bottom > 20 && rect.width >= window.innerWidth * 0.45) {
-                                    topBarH = Math.max(topBarH, rect.bottom);
-                                }
-                            }
-                        } catch(e) {}
-                    });
-                }
+                const topBarH = this._topObstructionHeight();
                 const scrollTo = Math.max(0, $target.offset().top - topBarH - 32);
                 window.scrollTo({ top: scrollTo, behavior: 'instant' });
             }, 80);
@@ -355,6 +336,87 @@ var __ = (function () {
                 }
                 return true;
             } catch(e) { return false; }
+        }
+
+        _consumeRebookRequest() {
+            try {
+                const raw = sessionStorage.getItem('yatoon_rebook_request');
+                if (!raw) return false;
+                sessionStorage.removeItem('yatoon_rebook_request');
+
+                const request = JSON.parse(raw);
+                const isFresh = request && request.createdAt && (Date.now() - request.createdAt) <= 10 * 60 * 1000;
+                if (!isFresh || request.version !== 1 || !Array.isArray(request.services)) return false;
+
+                const selections = request.services.filter(function (item) {
+                    return item && item.service && parseInt(item.service.id, 10) > 0;
+                }).map(function (item) {
+                    return {
+                        service: Object.assign({}, item.service),
+                        options: Array.isArray(item.options) ? item.options.map(function (option) { return Object.assign({}, option); }) : [],
+                        optionsComplete: item.optionsComplete !== false,
+                        staff: item.staff ? Object.assign({}, item.staff) : null,
+                        eligibleStaffIds: Array.isArray(item.eligibleStaffIds) ? item.eligibleStaffIds.slice() : [],
+                        guestLabel: item.guestLabel || __('Me'),
+                        groupAppointment: false,
+                        design: null
+                    };
+                });
+                if (!selections.length) return false;
+
+                this._clearSession();
+                this.selectedService = null;
+                this.selectedCategory = null;
+                this.selectedOptions = [];
+                this.selectedStaff = null;
+                this.selectedDateTime = null;
+                this.bookingCart = [];
+                this.pendingServices = [];
+                this._nextGuestLabel = null;
+                this._guestCount = 0;
+                window._sbsGroupIntent = false;
+
+                const needsOptionsIndex = selections.findIndex(function (item) { return !item.optionsComplete; });
+                const needsStaffIndex = selections.findIndex(function (item) { return !item.staff; });
+                if (needsOptionsIndex !== -1) {
+                    const current = selections[needsOptionsIndex];
+                    this.selectedService = current.service;
+                    this.selectedCategory = current.service.category || null;
+                    this.selectedOptions = current.options;
+                    this.selectedStaff = null;
+                    this.pendingServices = selections.filter(function (item, index) {
+                        return index !== needsOptionsIndex && item.optionsComplete;
+                    }).map(function (item) {
+                        if (item.staff) return item;
+                        item.staff = { id: 0, name: __('Any Staff'), price_override: null };
+                        return item;
+                    });
+                    this.currentStep = 2;
+                } else if (needsStaffIndex === -1) {
+                    this.pendingServices = selections;
+                    this.currentStep = 4;
+                } else {
+                    const current = selections[needsStaffIndex];
+                    this.selectedService = current.service;
+                    this.selectedCategory = current.service.category || null;
+                    this.selectedOptions = current.options;
+                    this.selectedStaff = null;
+                    this.pendingServices = selections.filter(function (item, index) {
+                        return index !== needsStaffIndex;
+                    }).map(function (item) {
+                        if (item.staff) return item;
+                        item.staff = { id: 0, name: __('Any Staff'), price_override: null };
+                        return item;
+                    });
+                    this.currentStep = 3;
+                }
+
+                this._saveSession();
+                return true;
+            } catch(e) {
+                try { sessionStorage.removeItem('yatoon_rebook_request'); } catch(ignore) {}
+                return false;
+            }
         }
 
         _clearSession() {
@@ -1001,7 +1063,7 @@ var __ = (function () {
             // Text Us starts at bottom:24px (CSS default), no inline override needed
 
             // Restore previous session state if available
-            if (this._restoreSession()) {
+            if (this._consumeRebookRequest() || this._restoreSession()) {
                 const self = this;
                 // Re-populate hidden fields
                 if (self.selectedService) {
@@ -2262,8 +2324,10 @@ var __ = (function () {
             const zone = (typeof yatoonData !== 'undefined' && yatoonData) ? String(yatoonData.siteTimezone || '') : '';
             if (zone && zone.indexOf('/') !== -1 && typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
                 try {
-                    // Match WordPress's server-supplied ASCII 12-hour slot
-                    // labels instead of mixing in the visitor's AM/PM locale.
+                    // Slot labels arrive from WordPress as an ASCII 12-hour
+                    // clock (for example, "2:00 PM"). Use the same locale for
+                    // computed end times so a visitor locale cannot produce a
+                    // mixed range such as "2:00 PM – 下午3:00".
                     return new Intl.DateTimeFormat('en-US', {
                         timeZone: zone,
                         hour: 'numeric',
@@ -2817,13 +2881,23 @@ var __ = (function () {
                 $btn.prop('disabled', true).text(__('Finding matches...'));
                 $status.text('');
                 $result.hide().empty();
+                const slowNotice = window.setTimeout(function() {
+                    $status.text(__('Still working — checking the fastest available route...'));
+                }, 4000);
 
-                $.post(yatoonData.ajax_url, {
-                    action: 'yatoon_ai_service_recommendations',
-                    nonce: yatoonData.nonce,
-                    need: need
+                $.ajax({
+                    url: yatoonData.ajax_url,
+                    method: 'POST',
+                    timeout: 16000,
+                    data: {
+                        action: 'yatoon_ai_service_recommendations',
+                        nonce: yatoonData.nonce,
+                        need: need
+                    }
                 }).done(function(resp) {
                     if (resp && resp.success && resp.data && resp.data.answer) {
+                        window.clearTimeout(slowNotice);
+                        $status.text('');
                         let recHtml = '';
                         const recs = Array.isArray(resp.data.recommendations) ? resp.data.recommendations : [];
                         if (recs.length) {
@@ -2853,10 +2927,13 @@ var __ = (function () {
                         const msg = resp && resp.data && resp.data.message ? resp.data.message : __('AI could not help right now.');
                         $status.text(msg);
                     }
-                }).fail(function() {
-                    $status.text(__('AI could not help right now.'));
+                }).fail(function(xhr, textStatus) {
+                    $status.text(textStatus === 'timeout'
+                        ? __('AI is taking longer than expected. Please try once more or choose a service below.')
+                        : __('AI could not help right now.'));
                 }).always(function() {
-                    $btn.prop('disabled', false).text(__('Ask AI for Recommendations'));
+                    window.clearTimeout(slowNotice);
+                    $btn.prop('disabled', false).text(__('Find My Best Match'));
                 });
             });
 
@@ -4032,6 +4109,12 @@ var __ = (function () {
 
         goToStep(step, scrollToTop = false) {
             this.currentStep = step;
+            // Account access is a convenience, not a booking requirement.
+            // Keep the large banner on the landing/service step only; Step 5
+            // has its own compact optional sign-in control beside guest fields.
+            $('.sbs-portal-banner')
+                .prop('hidden', step !== 1)
+                .attr('aria-hidden', step === 1 ? 'false' : 'true');
             this._announceStep(step);
             this._saveSession(); // always persist current step
             this._syncDesignUploadCard();
@@ -4636,8 +4719,8 @@ var __ = (function () {
             // we must query using ALL staff IDs so the backend finds slots where
             // every staff member is free at the same time.
             let activeSvc, activeStaff, activeOptions, allStaffIds, allOptionIds;
-            // main_option_ids: ONLY the primary (non-addon) option per service - used for Square availability query
-            // addon_option_ids: Add-on options - used for duration/price display only, NOT for availability
+            // Square must receive every selected variation, including add-ons,
+            // so Step 4 validates the exact same appointment as confirmation.
             let mainOptionIds = [], addonOptionIds = [];
 
             // Per-staff option IDs: [[optId,...], [optId,...]] - same index order as allStaffIds
@@ -4659,10 +4742,12 @@ var __ = (function () {
                     const main = s.options.filter(o => !o.is_addon).map(o => o.id);
                     return main.length > 0 ? main : s.options.map(o => o.id); // fallback: all options
                 });
-                allOptionIdsPerStaff = self.pendingServices.map(s => {
-                    const main = s.options.filter(o => !o.is_addon).map(o => o.id);
-                    return main.length > 0 ? main : s.options.map(o => o.id); // fallback: all options
-                });
+                allOptionIdsPerStaff = self.pendingServices.map(s => s.options.map(o => o.id));
+                // If malformed catalog data marks every selected option as an
+                // add-on, the fallback above promotes those IDs to primary
+                // variations. They must not also be sent as add-on segments.
+                const promotedMainIds = new Set(mainOptionIds.map(id => String(id)));
+                addonOptionIds = addonOptionIds.filter(id => !promotedMainIds.has(String(id)));
             } else {
                 activeSvc     = self.selectedService;
                 activeStaff   = self.selectedStaff;
@@ -4676,6 +4761,8 @@ var __ = (function () {
                 mainOptionIds  = activeOptions.filter(o => !o.is_addon).map(o => o.id);
                 if (mainOptionIds.length === 0) mainOptionIds = activeOptions.map(o => o.id);
                 addonOptionIds = activeOptions.filter(o => o.is_addon).map(o => o.id);
+                const promotedMainIds = new Set(mainOptionIds.map(id => String(id)));
+                addonOptionIds = addonOptionIds.filter(id => !promotedMainIds.has(String(id)));
                 allOptionIdsPerStaff = [mainOptionIds];
             }
 
@@ -4697,7 +4784,8 @@ var __ = (function () {
                     nonce:           yatoonData.nonce,
                     service_id:      activeSvc.id,
                     staff_id:        activeStaff ? activeStaff.id : 0,
-                    // Multi-staff intersection: all staff IDs + per-staff MAIN option IDs (no addons)
+                    // Multi-staff intersection: all staff IDs + every selected
+                    // variation, including add-ons, in appointment order.
                     all_staff_ids:    allStaffIds.length > 1 ? JSON.stringify(allStaffIds) : '',
                     all_option_ids:   allStaffIds.length > 1 ? JSON.stringify(allOptionIdsPerStaff) : '',
                     // Per-staff service IDs - used by backend as fallback when option variation lookup fails
@@ -4748,7 +4836,7 @@ var __ = (function () {
                     // Add-on extra minutes - backend uses this to filter out slots that don't have
                     // enough buffer after the main service ends (e.g. Fill-in 40min + Remove 20min = 60min needed)
                     addon_duration:  addonOptionIds.length
-                        ? activeOptions.filter(o => o.is_addon).reduce((s, o) => s + (parseInt(o.duration) || 0), 0)
+                        ? activeOptions.filter(o => addonOptionIds.map(String).includes(String(o.id))).reduce((s, o) => s + (parseInt(o.duration) || 0), 0)
                         : 0,
                     // Total duration across ALL pending services (for latest-end-time cutoff on server)
                     total_duration: (function() {
@@ -5115,11 +5203,9 @@ var __ = (function () {
                 const pending        = self.pendingServices;
                 serviceId            = pending[0].service ? pending[0].service.id : 0;
                 staffId              = pending[0].staff   ? pending[0].staff.id   : 0;
-                // KEY: only main (non-addon) options for Square availability query
-                const mainOpts0      = pending[0].options.filter(o => !o.is_addon);
-                optionIds            = mainOpts0.length ? JSON.stringify(mainOpts0.map(o => o.id)) : '';
+                optionIds            = JSON.stringify(pending[0].options.map(o => o.id));
                 allStaffIds          = JSON.stringify(pending.map(s => s.staff ? s.staff.id : 0));
-                allOptionIdsPerStaff = JSON.stringify(pending.map(s => s.options.filter(o => !o.is_addon).map(o => o.id)));
+                allOptionIdsPerStaff = JSON.stringify(pending.map(s => s.options.map(o => o.id)));
                 var allGuestLabels   = JSON.stringify(pending.map(s => s.guestLabel || 'Me'));
             } else {
                 serviceId = self.selectedService ? self.selectedService.id : 0;
@@ -6303,6 +6389,51 @@ var __ = (function () {
             );
         }
 
+        _paymentProviderEnabled(provider) {
+            if (typeof yatoonData === 'undefined') return false;
+            if (provider === 'square') return !!yatoonData.squarePaymentsEnabled;
+            if (provider === 'paypal') return !!yatoonData.paypalPaymentsEnabled;
+            if (provider === 'stripe') return !!yatoonData.depositEnabled;
+            return false;
+        }
+
+        _ensurePaymentSdk(provider) {
+            const ready = {
+                square: () => this._squarePaymentsReady(),
+                paypal: () => this._paypalPaymentsReady(),
+                stripe: () => this._stripePaymentsReady()
+            }[provider];
+            const url = {
+                square: yatoonData.squareSdkUrl,
+                paypal: yatoonData.paypalSdkUrl,
+                stripe: yatoonData.stripeSdkUrl
+            }[provider];
+
+            if (ready && ready()) return Promise.resolve();
+            if (!url) return Promise.reject(new Error(__('The secure payment service is not configured.')));
+            this._paymentSdkPromises = this._paymentSdkPromises || {};
+            if (this._paymentSdkPromises[provider]) return this._paymentSdkPromises[provider];
+
+            this._paymentSdkPromises[provider] = new Promise(function(resolve, reject) {
+                const script = document.createElement('script');
+                script.src = url;
+                script.async = true;
+                script.dataset.yatoonPaymentSdk = provider;
+                script.onload = function() {
+                    if (ready && ready()) resolve();
+                    else reject(new Error(__('The secure payment service did not initialize.')));
+                };
+                script.onerror = function() {
+                    reject(new Error(__('The secure payment service could not be loaded. Check your connection and try again.')));
+                };
+                document.head.appendChild(script);
+            }).catch((error) => {
+                delete this._paymentSdkPromises[provider];
+                throw error;
+            });
+            return this._paymentSdkPromises[provider];
+        }
+
         _paypalPaymentsReady() {
             return !!(
                 typeof yatoonData !== 'undefined' &&
@@ -7400,8 +7531,9 @@ var __ = (function () {
                     }
                     self._squarePreparedPaymentId = '';
                     sendBookingRequest();
-                } else if (self._squarePaymentsReady()) {
-                    self._createSquarePaymentForPayload(payload)
+                } else if (self._paymentProviderEnabled('square')) {
+                    self._ensurePaymentSdk('square')
+                        .then(function() { return self._createSquarePaymentForPayload(payload); })
                         .then(function(paymentId) {
                             if (ajaxData instanceof FormData) {
                                 ajaxData.set('square_payment_id', paymentId);
@@ -7410,11 +7542,13 @@ var __ = (function () {
                             }
                             sendBookingRequest();
                         })
-                        .catch(function() {
+                        .catch(function(error) {
+                            self._showToast(error && error.message ? error.message : __('Square payment could not be started.'), 'error');
                             restoreSubmitButtons();
                         });
-                } else if (self._paypalPaymentsReady()) {
-                    self._createPayPalPaymentForPayload(payload)
+                } else if (self._paymentProviderEnabled('paypal')) {
+                    self._ensurePaymentSdk('paypal')
+                        .then(function() { return self._createPayPalPaymentForPayload(payload); })
                         .then(function(orderId) {
                             if (ajaxData instanceof FormData) {
                                 ajaxData.set('paypal_order_id', orderId);
@@ -7423,11 +7557,13 @@ var __ = (function () {
                             }
                             sendBookingRequest();
                         })
-                        .catch(function() {
+                        .catch(function(error) {
+                            self._showToast(error && error.message ? error.message : __('PayPal Checkout could not be started.'), 'error');
                             restoreSubmitButtons();
                         });
-                } else if (self._stripePaymentsReady()) {
-                    self._createStripePaymentForPayload(payload)
+                } else if (self._paymentProviderEnabled('stripe')) {
+                    self._ensurePaymentSdk('stripe')
+                        .then(function() { return self._createStripePaymentForPayload(payload); })
                         .then(function(intentId) {
                             if (ajaxData instanceof FormData) {
                                 ajaxData.set('deposit_intent_id', intentId);
@@ -7436,7 +7572,8 @@ var __ = (function () {
                             }
                             sendBookingRequest();
                         })
-                        .catch(function() {
+                        .catch(function(error) {
+                            self._showToast(error && error.message ? error.message : __('Stripe payment could not be started.'), 'error');
                             restoreSubmitButtons();
                         });
                 } else {

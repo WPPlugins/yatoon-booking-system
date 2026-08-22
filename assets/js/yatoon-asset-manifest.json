@@ -1,5 +1,5 @@
 {
-  "version": "4.5.5",
+  "version": "4.6.0",
   "builder": "terser-5.50.0 / clean-css-5.3.3 / rtlcss-4",
   "inputs": {
     "yatoon-category-bar-423-path16.js": {
@@ -7,18 +7,18 @@
       "bytes": 9103
     },
     "frontend.js": {
-      "sha256": "151c03d7a7a7f1e4728c601ff11b9803a1f4bfd4b0089d459cccac5aac74ad40",
-      "bytes": 479169
+      "sha256": "ad4fd812f30a09575523f1de0c513e010dc0a5dae7000cffa737d21d15666cae",
+      "bytes": 487020
     }
   },
   "outputs": {
     "frontend.min.js": {
-      "sha256": "e11080000c3bd7a727b12f3639cc1e14696aea9c4e3235dc67eaf5a2cc0f3f9c",
-      "bytes": 239457
+      "sha256": "bb28845c6f072d61a84a9112a6ffd48ff979c584a420ae351167ba44a8d2463d",
+      "bytes": 243231
     },
     "yatoon-booking-bundle.min.js": {
-      "sha256": "64710cf89ca9fd3e4f48f3ab362d8fb7119188994afe0f87cf549a8d77f29030",
-      "bytes": 244785
+      "sha256": "8ea7253e69aa648651776589ef906fdda9c63dd91480ceb8c9cec09fa64a1c8e",
+      "bytes": 248559
     }
   },
   "css_inputs": {
