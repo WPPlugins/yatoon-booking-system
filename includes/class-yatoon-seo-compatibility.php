@@ -15,7 +15,16 @@ final class YATOON_SEO_Compatibility {
 		add_filter( 'rank_math/json_ld', array( __CLASS__, 'repair_breadcrumb_names' ), 99, 2 );
 	}
 
-	/** Ensure every BreadcrumbList ListItem has the name required by Google. */
+	/**
+	 * Ensure every BreadcrumbList ListItem has the name required by Google.
+	 *
+	 * Rank Math can emit the home item as only {"item":{"@id":"..."}} on
+	 * Brizy pages. Google then rejects the whole BreadcrumbList. This preserves
+	 * Rank Math's graph and supplies a deterministic label only when absent.
+	 *
+	 * @param mixed $data Rank Math JSON-LD graph.
+	 * @return mixed
+	 */
 	public static function repair_breadcrumb_names( $data ) {
 		return is_array( $data ) ? self::walk_schema( $data ) : $data;
 	}
@@ -32,6 +41,7 @@ final class YATOON_SEO_Compatibility {
 				$node['itemListElement'][ $index ]['name'] = self::breadcrumb_label( $list_item );
 			}
 		}
+
 		foreach ( $node as $key => $value ) {
 			if ( is_array( $value ) && 'itemListElement' !== $key ) {
 				$node[ $key ] = self::walk_schema( $value );

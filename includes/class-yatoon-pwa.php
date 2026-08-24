@@ -20,15 +20,16 @@ class YATOON_PWA {
         add_action( 'wp_head',                array( $this, 'booking_pwa_meta' ), 1 );
         add_action( 'wp_enqueue_scripts',     array( $this, 'booking_register_sw' ) );
 
-        // -- Merchant admin side ----------------------------------------------
-        add_action( 'admin_head',             array( $this, 'admin_pwa_meta' ) );
-        add_action( 'admin_enqueue_scripts',  array( $this, 'admin_register_sw' ) );
-
-        // -- REST endpoints ---------------------------------------------------
-        add_action( 'rest_api_init',          array( $this, 'register_rest_routes' ) );
+        // Merchant push remains optional; the lightweight customer app is core.
+        if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'pwa' ) ) {
+            add_action( 'admin_head',            array( $this, 'admin_pwa_meta' ) );
+            add_action( 'admin_enqueue_scripts', array( $this, 'admin_register_sw' ) );
+            add_action( 'rest_api_init',         array( $this, 'register_rest_routes' ) );
+        }
 
         // -- Rewrite rule: serve manifest + SW files via WP -------------------
         add_action( 'init',                   array( $this, 'add_rewrite_rules' ) );
+        add_action( 'init',                   array( $this, 'maybe_flush_rewrite_rules' ), 99 );
         add_filter( 'query_vars',             array( $this, 'add_query_vars' ) );
         add_action( 'template_redirect',      array( $this, 'serve_pwa_files' ) );
 
@@ -44,7 +45,7 @@ class YATOON_PWA {
         if ( ! $this->is_booking_page() ) { return;
         }
 
-        $name        = esc_attr( get_bloginfo( 'name' ) . ' - Book Now' );
+        $name        = esc_attr( get_bloginfo( 'name' ) . ' - Customer App' );
         $color       = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
         $manifest    = esc_url( home_url( '/yatoon-booking-manifest.json' ) );
         $icon_192    = esc_url( YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png' );
@@ -69,8 +70,10 @@ class YATOON_PWA {
 
         $sw_url = esc_url( home_url( '/yatoon-booking-sw.js' ) );
         $scope  = esc_url( $this->get_booking_scope() );
+        wp_register_script( 'yatoon-customer-pwa', false, array(), SBS_VERSION, true );
+        wp_enqueue_script( 'yatoon-customer-pwa' );
         wp_add_inline_script(
-            'sbs-frontend-js',
+            'yatoon-customer-pwa',
             "if ('serviceWorker' in navigator) {
                 navigator.serviceWorker.getRegistrations().then(function(registrations) {
                     registrations.forEach(function(registration) {
@@ -155,7 +158,7 @@ class YATOON_PWA {
         if ( ! isset( $_GET['yatoon_admin_sw'] ) ) { return;
         }
         if ( ! current_user_can( 'manage_options' ) ) {
-            wp_die( 'Forbidden', 403 );
+            wp_die( __( 'Forbidden', 'yatoon-booking-system' ), 403 );
         }
 
         $sw_file = YATOON_PLUGIN_DIR . 'assets/js/sw-admin.js';
@@ -177,6 +180,13 @@ class YATOON_PWA {
         add_rewrite_rule( '^yatoon-booking-manifest\.json$', 'index.php?yatoon_pwa_file=booking-manifest', 'top' );
         add_rewrite_rule( '^yatoon-admin-manifest\.json$',   'index.php?yatoon_pwa_file=admin-manifest',   'top' );
         add_rewrite_rule( '^yatoon-booking-sw\.js$',          'index.php?yatoon_pwa_file=booking-sw',       'top' );
+    }
+
+    /** Flush once after this 4.6.0 package adds the always-on customer routes. */
+    public function maybe_flush_rewrite_rules() {
+        if ( '1' === get_option( 'yatoon_customer_pwa_rewrite_revision', '' ) ) { return; }
+        flush_rewrite_rules( false );
+        update_option( 'yatoon_customer_pwa_rewrite_revision', '1', false );
     }
 
     public function add_query_vars( $vars ) {
@@ -201,9 +211,9 @@ class YATOON_PWA {
                 header( 'Content-Type: application/manifest+json; charset=utf-8' );
                 header( 'Cache-Control: no-cache' );
                 $manifest = array(
-                    'name'             => $site_name . ' - Book Now',
-                    'short_name'       => 'Book Now',
-                    'description'      => 'Book your appointment at ' . $site_name,
+                    'name'             => $site_name . ' - Customer App',
+                    'short_name'       => function_exists( 'mb_substr' ) ? mb_substr( $site_name, 0, 12 ) : substr( $site_name, 0, 12 ),
+                    'description'      => 'Discover services, book, rebook, and manage appointments at ' . $site_name,
                     'start_url'        => $booking_url,
                     'scope'            => $this->get_booking_scope(),
                     'display'          => 'standalone',
@@ -217,6 +227,11 @@ class YATOON_PWA {
                     ),
                     'screenshots'      => array(),
                     'categories'       => array( 'beauty', 'lifestyle' ),
+                    'shortcuts'        => array_values( array_filter( array(
+                        array( 'name' => 'Book now', 'short_name' => 'Book', 'url' => $booking_url, 'icons' => array( array( 'src' => $icon_192, 'sizes' => '192x192', 'type' => 'image/png' ) ) ),
+                        class_exists( 'YATOON_Customer_Portal' ) && YATOON_Customer_Portal::portal_url() ? array( 'name' => 'My appointments', 'short_name' => 'Appointments', 'url' => YATOON_Customer_Portal::portal_url() ) : null,
+                        'publish' === get_post_status( absint( get_option( 'yatoon_discovery_page_id', 0 ) ) ) ? array( 'name' => 'Discover services', 'short_name' => 'Discover', 'url' => get_permalink( absint( get_option( 'yatoon_discovery_page_id', 0 ) ) ) ) : null,
+                    ) ) ),
                 );
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode,WordPress.Security.EscapeOutput.OutputNotEscaped
                 echo wp_json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
@@ -336,8 +351,10 @@ class YATOON_PWA {
         // shortcode text in post_content, which breaks has_shortcode() checks.
         $booking_page_id = absint( get_option( 'yatoon_booking_page_id', 0 ) );
         $manage_page_id  = absint( get_option( 'yatoon_manage_booking_page_id', 0 ) );
+        $discovery_page_id = absint( get_option( 'yatoon_discovery_page_id', 0 ) );
         if ( ( $booking_page_id && $queried_id === $booking_page_id )
-            || ( $manage_page_id && $queried_id === $manage_page_id ) ) {
+            || ( $manage_page_id && $queried_id === $manage_page_id )
+            || ( $discovery_page_id && $queried_id === $discovery_page_id ) ) {
             return true;
         }
 
@@ -348,7 +365,8 @@ class YATOON_PWA {
         }
         if ( has_shortcode( $post->post_content, 'yatoon_booking' )
             || has_shortcode( $post->post_content, 'yatoon_customer_portal' )
-            || has_shortcode( $post->post_content, 'yatoon_manage_booking' ) ) {
+            || has_shortcode( $post->post_content, 'yatoon_manage_booking' )
+            || has_shortcode( $post->post_content, 'yatoon_discovery' ) ) {
             return true;
         }
         return function_exists( 'has_block' ) && (
@@ -398,7 +416,48 @@ class YATOON_PWA {
      * @param array $payload  Keys: title, body, url, booking_id
      */
     public static function send_push_to_admins( array $payload ) {
-        // Get all users with manage_options
+        // 4.6.1 privacy fix. This method used to POST the customer's name, the
+        // service they booked and their appointment time to a Cloudflare Worker
+        // operated by the plugin author -- on every booking, with no site-owner
+        // opt-in, and with an Authorization header that was literally
+        // "Bearer " because YATOON_WORKER_SECRET defaults to an empty string on
+        // any host that does not set the environment variable (i.e. nearly all
+        // of them). Under GDPR that is an undisclosed processor receiving
+        // personal data over an unauthenticated channel.
+        //
+        // Three changes: the relay is off unless the site owner turns it on,
+        // it refuses to run without a configured shared secret, and the body
+        // that leaves the site no longer contains anything about the customer.
+        if ( '1' !== (string) get_option( 'yatoon_push_relay_enabled', '0' ) ) {
+            return;
+        }
+        if ( '' === trim( (string) YATOON_WORKER_SECRET ) ) {
+            if ( function_exists( 'yatoon_safe_log' ) ) {
+            yatoon_safe_log( __( 'Yatoon push relay is enabled but YATOON_WORKER_SECRET is empty; refusing to send unauthenticated push payloads.', 'yatoon-booking-system' ) );
+            }
+            return;
+        }
+
+        // Only the booking id and a neutral notice leave the site. The admin's
+        // browser opens the URL below and reads the real details from wp-admin,
+        // where they are already authenticated.
+        $relay_payload = array(
+            'title'      => __( 'New booking', 'yatoon-booking-system' ),
+            'body'       => __( 'A new appointment was booked. Open the dashboard for details.', 'yatoon-booking-system' ),
+            'url'        => isset( $payload['url'] ) ? esc_url_raw( (string) $payload['url'] ) : admin_url( 'admin.php?page=yatoon-booking-system' ),
+            'booking_id' => isset( $payload['booking_id'] ) ? absint( $payload['booking_id'] ) : 0,
+        );
+        /**
+         * Filter the payload relayed to the push worker.
+         *
+         * Site owners who accept the disclosure can restore richer text here;
+         * the default stays minimal so nothing personal leaves by accident.
+         *
+         * @param array $relay_payload Sanitized, PII-free payload.
+         * @param array $payload       Original payload built at booking time.
+         */
+        $relay_payload = apply_filters( 'yatoon_push_relay_payload', $relay_payload, $payload );
+
         $admins = get_users( array( 'role__in' => array( 'administrator' ) ) );
         foreach ( $admins as $admin ) {
             $subscriptions = get_user_meta( $admin->ID, 'yatoon_push_subscriptions', true );
@@ -407,13 +466,13 @@ class YATOON_PWA {
             foreach ( $subscriptions as $sub ) {
                 // Push sending requires a server-side VAPID library (web-push-php).
                 // Subscriptions are stored here; actual sending is done via the
-                // Cloudflare Worker (yatoon-api.yatoon.workers.dev/push) to keep
-                // the plugin dependency-free. Worker forwards the payload using
-                // the VAPID keys configured in the Worker environment.
+                // Cloudflare Worker to keep the plugin dependency-free. The
+                // Worker forwards the payload using the VAPID keys configured
+                // in its own environment.
                 wp_remote_post( YATOON_WORKER_URL . '/push', array(
                     'body'    => wp_json_encode( array(
                         'subscription' => $sub,
-                        'payload'      => $payload,
+                        'payload'      => $relay_payload,
                     ) ),
                     'headers' => array(
                         'Content-Type'  => 'application/json',

@@ -138,6 +138,7 @@ $end->modify( '+' . max( 1, absint( $duration ) ) . ' minutes' );
     }
 
     private static function normalize_hours_from_post() {
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- private helper is called only by save_rule() after check_admin_referer().
         $hours = array();
         foreach ( array( 'mon','tue','wed','thu','fri','sat','sun' ) as $day ) {
             $start = sanitize_text_field( wp_unslash( $_POST['hours'][ $day ]['start'] ?? '09:00' ) );
@@ -149,6 +150,7 @@ $end->modify( '+' . max( 1, absint( $duration ) ) . ' minutes' );
             }
             $hours[ $day ] = array( 'open' => empty( $_POST['hours'][ $day ]['open'] ) ? 0 : 1, 'start' => $start ?: '09:00', 'end' => $end ?: '17:00', 'break_start' => $break_start, 'break_end' => $break_end );
         }
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
         return $hours;
     }
 

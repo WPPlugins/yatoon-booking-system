@@ -279,7 +279,7 @@ var __ = (function () {
             <div class="sbs-portal-card">
                 <div class="sbs-portal-header">
                     <div>
-                        <h2>👋 Hi, ${escHtml(name.split(' ')[0])}!</h2>
+                        <h2>👋 ${__('Hi,')} ${escHtml(name.split(' ')[0])}!</h2>
                         <div class="greeting">${escHtml(d.customer.email || d.customer.phone)}</div>
                     </div>
                     <div class="sbs-portal-account-actions" aria-label="${__('Account actions')}">
@@ -306,7 +306,7 @@ var __ = (function () {
                     </div>
                     <div class="sbs-portal-stat">
                         <div class="value">${d.upcoming.length}</div>
-                        <div class="label">Upcoming</div>
+                        <div class="label">${__('Upcoming')}</div>
                     </div>
                     <div class="sbs-portal-stat">
                         <div class="value">${escHtml(d.total_spent || '$0.00')}</div>
@@ -317,7 +317,7 @@ var __ = (function () {
                 ${next ? `
                 <div class="sbs-portal-next">
                     <div>
-                        <span class="sbs-portal-kicker">Next appointment</span>
+                        <span class="sbs-portal-kicker">${__('Next appointment')}</span>
                         <strong>${escHtml(next.services)}</strong>
                         <span>${escHtml(next.date)} · ${escHtml(next.time)}</span>
                     </div>
@@ -333,10 +333,10 @@ var __ = (function () {
                         ${cfg.strings.past}
                     </button>
                     <button class="sbs-portal-tab ${currentTab==='wallet'?'active':''}" data-tab="wallet">
-                        Wallet
+                        ${__('Wallet')}
                     </button>
                     <button class="sbs-portal-tab ${currentTab==='profile'?'active':''}" data-tab="profile">
-                        Profile
+                        ${__('Profile')}
                     </button>
                 </div>
 
@@ -396,8 +396,8 @@ var __ = (function () {
             const rebook = cfg.bookNewUrl && tab === 'past' && b.rebook && (b.rebook.services || []).length
                 ? `<button type="button" class="sbs-portal-btn-sm sbs-portal-btn-outline" data-action="rebook" data-id="${escHtml(b.id)}">${cfg.strings.rebook}</button>`
                 : '';
-            const payNow = b.pay_url ? `<a class="sbs-portal-btn-sm sbs-portal-btn-primary" href="${escHtml(b.pay_url)}">Pay now</a>` : '';
-            const invoice = b.invoice_url ? `<a class="sbs-portal-btn-sm sbs-portal-btn-outline" href="${escHtml(b.invoice_url)}" target="_blank" rel="noopener">Invoice</a>` : '';
+            const payNow = b.pay_url ? `<a class="sbs-portal-btn-sm sbs-portal-btn-primary" href="${escHtml(b.pay_url)}">${__('Pay now')}</a>` : '';
+            const invoice = b.invoice_url ? `<a class="sbs-portal-btn-sm sbs-portal-btn-outline" href="${escHtml(b.invoice_url)}" target="_blank" rel="noopener">${__('Invoice')}</a>` : '';
             const actions = b.can_cancel || b.can_reschedule || b.can_change_service || rebook || payNow || invoice ? `
                 <div class="sbs-portal-booking-actions">
                     ${payNow}
@@ -424,7 +424,7 @@ var __ = (function () {
                         <div class="time">⏰ ${escHtml(b.time)}</div>
                         <div class="sbs-portal-booking-meta">
                             <span class="sbs-status-badge ${statusCls}">${escHtml(b.status_label)}</span>
-                            <span class="sbs-portal-mini-pill">${escHtml(b.duration_min || 0)} min</span>
+                            <span class="sbs-portal-mini-pill">${escHtml(b.duration_min || 0)} ${__('min')}</span>
                             <span class="sbs-portal-mini-pill">${escHtml(moneyLabel(b.price))}</span>
                             ${b.payment_label ? `<span class="sbs-portal-mini-pill">${escHtml(b.payment_label)}</span>` : ''}
                         </div>
@@ -442,24 +442,24 @@ var __ = (function () {
         const membership = wallet.membership || { enabled: false, items: [], history: [] };
         const loyalty = wallet.loyalty || { enabled: false, points: 0, next_reward: '', rewards: [] };
         const giftDetail = gifts.items && gifts.items.length
-            ? gifts.items.map(item => `${escHtml(item.label)} ${escHtml(item.balance)}${item.expires ? ` · expires ${escHtml(item.expires)}` : ''}`).join('<br>')
+            ? gifts.items.map(item => `${escHtml(item.label)} ${escHtml(item.balance)}${item.expires ? ` · ${__('expires')} ${escHtml(item.expires)}` : ''}`).join('<br>')
             : (gifts.enabled ? __('No active gift cards on this account.') : __('Gift cards are not enabled by this business.'));
         const packageDetail = packages.items && packages.items.length
-            ? packages.items.map(item => `${escHtml(item.name)} · ${escHtml(item.remaining)} visit${Number(item.remaining) === 1 ? '' : 's'} left${item.expires ? ` · expires ${escHtml(item.expires)}` : ''}`).join('<br>')
+            ? packages.items.map(item => `${escHtml(item.name)} · ${escHtml(item.remaining)} ${Number(item.remaining) === 1 ? __('visit left') : __('visits left')}${item.expires ? ` · ${__('expires')} ${escHtml(item.expires)}` : ''}`).join('<br>')
             : (packages.enabled ? __('No active service packages.') : __('Packages are not enabled by this business.'));
         const membershipDetail = membership.items && membership.items.length
-            ? membership.items.map(item => `${escHtml(item.name)}${item.expires ? ` · through ${escHtml(item.expires)}` : ''}`).join('<br>')
+            ? membership.items.map(item => `${escHtml(item.name)}${item.expires ? ` · ${__('through')} ${escHtml(item.expires)}` : ''}`).join('<br>')
             : (membership.enabled ? __('No active membership.') : __('Memberships are not enabled by this business.'));
         const loyaltyDetail = loyalty.enabled
-            ? (loyalty.next_reward ? `Next reward: ${escHtml(loyalty.next_reward)}` : __('Your available rewards will appear here.'))
+            ? (loyalty.next_reward ? `${__('Next reward:')} ${escHtml(loyalty.next_reward)}` : __('Your available rewards will appear here.'))
             : __('Rewards are not enabled by this business.');
         const cleanSeparator = value => String(value || '').replace(/路/g, '&middot;');
         const paymentRows = (wallet.payment_history || []).map(item => `
             <div class="sbs-portal-wallet-history-row"><div><strong>${escHtml(item.status)}</strong><br><span>${escHtml(item.date)}</span></div><strong>${escHtml(item.amount)}</strong></div>`).join('');
         const rewardRows = (loyalty.rewards || []).map(reward => `
             <div class="sbs-portal-reward-row">
-                <div><strong>${escHtml(reward.name)}</strong><p>${escHtml(reward.points)} points &middot; ${escHtml(reward.value)} value</p></div>
-                <button type="button" class="sbs-portal-btn-sm ${reward.eligible ? 'sbs-portal-btn-primary' : 'sbs-portal-btn-outline'}" data-action="redeem-reward" data-reward-id="${escHtml(reward.id)}" ${reward.eligible ? '' : 'disabled'}>${reward.eligible ? __('Redeem') : `${Math.max(0, Number(reward.points) - Number(loyalty.points || 0))} more`}</button>
+                <div><strong>${escHtml(reward.name)}</strong><p>${escHtml(reward.points)} ${__('points')} &middot; ${escHtml(reward.value)} ${__('value')}</p></div>
+                <button type="button" class="sbs-portal-btn-sm ${reward.eligible ? 'sbs-portal-btn-primary' : 'sbs-portal-btn-outline'}" data-action="redeem-reward" data-reward-id="${escHtml(reward.id)}" ${reward.eligible ? '' : 'disabled'}>${reward.eligible ? __('Redeem') : `${Math.max(0, Number(reward.points) - Number(loyalty.points || 0))} ${__('more')}`}</button>
             </div>`).join('');
         const packageHistory = (packages.history || []).slice(0, 8).map(item => `
             <div class="sbs-portal-wallet-history-row"><div><strong>${escHtml(item.name)}</strong><br><span>${escHtml(item.status)}${item.purchased ? ` &middot; ${escHtml(item.purchased)}` : ''}</span></div><strong>${escHtml(item.remaining)}/${escHtml(item.total)}</strong></div>`).join('');
@@ -467,29 +467,29 @@ var __ = (function () {
             <section class="sbs-portal-wallet" aria-labelledby="sbs-wallet-title">
                 <div class="sbs-portal-wallet-head">
                     <div>
-                        <span class="sbs-portal-kicker">Your salon account</span>
-                        <h3 id="sbs-wallet-title">Wallet</h3>
-                        <p>Visits, spending, gift cards, packages, and rewards in one place.</p>
+                        <span class="sbs-portal-kicker">${__('Your salon account')}</span>
+                        <h3 id="sbs-wallet-title">${__('Wallet')}</h3>
+                        <p>${__('Visits, spending, gift cards, packages, and rewards in one place.')}</p>
                     </div>
                     <div class="sbs-portal-wallet-mark" aria-hidden="true">Y</div>
                 </div>
                 <div class="sbs-portal-wallet-grid">
-                    <div><span>Gift card balance</span><strong>${escHtml(gifts.balance || '$0.00')}</strong></div>
-                    <div><span>Package visits left</span><strong>${escHtml(packages.remaining || 0)}</strong></div>
-                    <div><span>Balance due</span><strong>${escHtml(wallet.balance_due || '$0.00')}</strong></div>
+                    <div><span>${__('Gift card balance')}</span><strong>${escHtml(gifts.balance || '$0.00')}</strong></div>
+                    <div><span>${__('Package visits left')}</span><strong>${escHtml(packages.remaining || 0)}</strong></div>
+                    <div><span>${__('Balance due')}</span><strong>${escHtml(wallet.balance_due || '$0.00')}</strong></div>
                 </div>
                 <div class="sbs-portal-wallet-assets">
-                    <div class="sbs-portal-wallet-asset"><div><strong>Gift cards</strong><p>${cleanSeparator(giftDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(gifts.balance || '$0.00')}</strong></div>
-                    <div class="sbs-portal-wallet-asset"><div><strong>Packages</strong><p>${cleanSeparator(packageDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(packages.remaining || 0)} left</strong></div>
-                    <div class="sbs-portal-wallet-asset"><div><strong>Membership</strong><p>${cleanSeparator(membershipDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${membership.items && membership.items.length ? __('Active') : 'None'}</strong></div>
-                    <div class="sbs-portal-wallet-asset"><div><strong>Rewards</strong><p>${loyaltyDetail}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(loyalty.points || 0)} points</strong></div>
+                    <div class="sbs-portal-wallet-asset"><div><strong>${__('Gift cards')}</strong><p>${cleanSeparator(giftDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(gifts.balance || '$0.00')}</strong></div>
+                    <div class="sbs-portal-wallet-asset"><div><strong>${__('Packages')}</strong><p>${cleanSeparator(packageDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(packages.remaining || 0)} ${__('left')}</strong></div>
+                    <div class="sbs-portal-wallet-asset"><div><strong>${__('Membership')}</strong><p>${cleanSeparator(membershipDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${membership.items && membership.items.length ? __('Active') : __('None')}</strong></div>
+                    <div class="sbs-portal-wallet-asset"><div><strong>${__('Rewards')}</strong><p>${loyaltyDetail}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(loyalty.points || 0)} ${__('points')}</strong></div>
                 </div>
-                ${rewardRows ? `<div class="sbs-portal-rewards"><h4>Available rewards</h4>${rewardRows}<p class="sbs-portal-reward-message" role="status" aria-live="polite"></p></div>` : ''}
-                <div class="sbs-portal-wallet-note"><span aria-hidden="true">&#10003;</span><div><strong>${escHtml(data.total_spent || '$0.00')} spent across ${escHtml(data.visit_count || 0)} completed visit${Number(data.visit_count) === 1 ? '' : 's'}</strong><p>Balances and benefits are read from your verified salon account.</p></div></div>
-                ${packageHistory ? `<div class="sbs-portal-wallet-history"><h4>Package history</h4>${packageHistory}</div>` : ''}
-                ${paymentRows ? `<div class="sbs-portal-wallet-history"><h4>Payment history</h4>${paymentRows}</div>` : ''}
-                ${next ? `<p class="sbs-portal-wallet-next"><span>Next visit</span><strong>${escHtml(next.date)} · ${escHtml(next.time)}</strong></p>` : ''}
-                ${cfg.bookNewUrl ? `<a href="${escHtml(freshBookingUrl(cfg.bookNewUrl))}" class="sbs-portal-btn sbs-portal-wallet-cta">Book an appointment</a>` : ''}
+                ${rewardRows ? `<div class="sbs-portal-rewards"><h4>${__('Available rewards')}</h4>${rewardRows}<p class="sbs-portal-reward-message" role="status" aria-live="polite"></p></div>` : ''}
+                <div class="sbs-portal-wallet-note"><span aria-hidden="true">&#10003;</span><div><strong>${escHtml(data.total_spent || '$0.00')} ${__('spent across')} ${escHtml(data.visit_count || 0)} ${Number(data.visit_count) === 1 ? __('completed visit') : __('completed visits')}</strong><p>${__('Balances and benefits are read from your verified salon account.')}</p></div></div>
+                ${packageHistory ? `<div class="sbs-portal-wallet-history"><h4>${__('Package history')}</h4>${packageHistory}</div>` : ''}
+                ${paymentRows ? `<div class="sbs-portal-wallet-history"><h4>${__('Payment history')}</h4>${paymentRows}</div>` : ''}
+                ${next ? `<p class="sbs-portal-wallet-next"><span>${__('Next visit')}</span><strong>${escHtml(next.date)} · ${escHtml(next.time)}</strong></p>` : ''}
+                ${cfg.bookNewUrl ? `<a href="${escHtml(freshBookingUrl(cfg.bookNewUrl))}" class="sbs-portal-btn sbs-portal-wallet-cta">${__('Book an appointment')}</a>` : ''}
             </section>`;
     }
 
@@ -497,17 +497,17 @@ var __ = (function () {
         const profile = (data.wallet && data.wallet.profile) || data.customer || {};
         return `
             <section class="sbs-portal-profile" aria-labelledby="sbs-profile-title">
-                <span class="sbs-portal-kicker">Verified account</span>
-                <h3 id="sbs-profile-title">Profile</h3>
-                <p class="sbs-portal-profile-intro">Keep your display name and appointment preferences up to date. Contact details stay read-only because they protect your sign-in.</p>
+                <span class="sbs-portal-kicker">${__('Verified account')}</span>
+                <h3 id="sbs-profile-title">${__('Profile')}</h3>
+                <p class="sbs-portal-profile-intro">${__('Keep your display name and appointment preferences up to date. Contact details stay read-only because they protect your sign-in.')}</p>
                 <div class="sbs-portal-profile-grid">
-                    <label><span>Name</span><input type="text" id="sbs-profile-name" class="sbs-portal-input" maxlength="120" value="${escHtml(profile.name || '')}"></label>
-                    <label><span>Email</span><input type="email" class="sbs-portal-input" value="${escHtml(profile.email || '')}" readonly aria-readonly="true"></label>
-                    <label><span>Phone</span><input type="tel" class="sbs-portal-input" value="${escHtml(profile.phone || '')}" readonly aria-readonly="true"></label>
-                    <label class="sbs-portal-profile-wide"><span>Appointment preferences</span><textarea id="sbs-profile-preferences" class="sbs-portal-input" rows="4" maxlength="1000" placeholder="Examples: preferred shape, sensitivities, or accessibility needs">${escHtml(profile.preferences || '')}</textarea></label>
+                    <label><span>${__('Name')}</span><input type="text" id="sbs-profile-name" class="sbs-portal-input" maxlength="120" value="${escHtml(profile.name || '')}"></label>
+                    <label><span>${__('Email')}</span><input type="email" class="sbs-portal-input" value="${escHtml(profile.email || '')}" readonly aria-readonly="true"></label>
+                    <label><span>${__('Phone')}</span><input type="tel" class="sbs-portal-input" value="${escHtml(profile.phone || '')}" readonly aria-readonly="true"></label>
+                    <label class="sbs-portal-profile-wide"><span>${__('Appointment preferences')}</span><textarea id="sbs-profile-preferences" class="sbs-portal-input" rows="4" maxlength="1000" placeholder="${__('Examples: preferred shape, sensitivities, or accessibility needs')}">${escHtml(profile.preferences || '')}</textarea></label>
                 </div>
-                <div class="sbs-portal-profile-actions"><button type="button" id="sbs-profile-save" class="sbs-portal-btn">Save profile</button><p id="sbs-profile-message" role="status" aria-live="polite"></p></div>
-                <div class="sbs-portal-privacy-note"><strong>Privacy</strong><p>Your profile is used only to support your appointments. Sign out when using a shared device.</p></div>
+                <div class="sbs-portal-profile-actions"><button type="button" id="sbs-profile-save" class="sbs-portal-btn">${__('Save profile')}</button><p id="sbs-profile-message" role="status" aria-live="polite"></p></div>
+                <div class="sbs-portal-privacy-note"><strong>${__('Privacy')}</strong><p>${__('Your profile is used only to support your appointments. Sign out when using a shared device.')}</p></div>
             </section>`;
     }
 
@@ -612,15 +612,15 @@ var __ = (function () {
             const $modal = $(`
                 <div id="yn-portal-cancel-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;">
                   <div style="background:#fff;border-radius:10px;padding:28px 30px;max-width:340px;width:90%;box-shadow:0 8px 32px rgba(0,0,0,.2);">
-                    <h3 style="margin:0 0 10px;font-size:16px;">Cancel Appointment</h3>
+                    <h3 style="margin:0 0 10px;font-size:16px;">${__('Cancel Appointment')}</h3>
                     <p style="margin:0 0 14px;color:#555;font-size:14px;">${escHtml(cfg.strings.confirmCancel)}</p>
                     <label style="display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:18px;cursor:pointer;">
                       <input type="checkbox" id="yn-portal-notify" checked style="width:16px;height:16px;">
-                      Send me a confirmation email
+                      ${__('Send me a confirmation email')}
                     </label>
                     <div style="display:flex;gap:10px;justify-content:flex-end;">
-                      <button id="yn-pcm-no"  style="padding:8px 16px;border:1px solid #ccc;border-radius:6px;background:#f5f5f5;cursor:pointer;">Keep</button>
-                      <button id="yn-pcm-yes" style="padding:8px 16px;border:none;border-radius:6px;background:#e53e3e;color:#fff;cursor:pointer;">Yes, Cancel</button>
+                      <button id="yn-pcm-no"  style="padding:8px 16px;border:1px solid #ccc;border-radius:6px;background:#f5f5f5;cursor:pointer;">${__('Keep')}</button>
+                      <button id="yn-pcm-yes" style="padding:8px 16px;border:none;border-radius:6px;background:#e53e3e;color:#fff;cursor:pointer;">${__('Yes, Cancel')}</button>
                     </div>
                   </div>
                 </div>`);
@@ -672,12 +672,12 @@ var __ = (function () {
                     <input type="date" id="sbs-reschedule-date" class="sbs-portal-input"
                            value="${todayStr}" min="${todayStr}" style="margin-bottom:0;">
                     <div id="sbs-reschedule-slots" style="margin-top:14px;min-height:60px;">
-                        <p style="color:#9ca3af;font-size:13px;text-align:center;">Select a date to see available times.</p>
+                        <p style="color:#9ca3af;font-size:13px;text-align:center;">${__('Select a date to see available times.')}</p>
                     </div>
                     <div class="sbs-portal-modal-footer"><button type="button" class="sbs-portal-btn-sm sbs-portal-btn-outline" id="sbs-reschedule-back">← ${__('Back to appointments')}</button></div>
                     <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:12px;cursor:pointer;">
                         <input type="checkbox" id="sbs-reschedule-notify" checked style="width:15px;height:15px;">
-                        Send me a confirmation email
+                        ${__('Send me a confirmation email')}
                     </label>
                     <p class="sbs-portal-msg" id="sbs-reschedule-msg" style="margin-top:10px;"></p>
                 </div>
@@ -707,6 +707,7 @@ var __ = (function () {
        real data, and nothing changes until the customer taps Confirm.
     ══════════════════════════════════════════════════════ */
     function openAiAssistantModal(bookingId) {
+        const consentText = escHtml(cfg.aiConsentText || __('I agree that this request may be sent to the AI provider configured by this site. I have not included medical, payment, or account details.'));
         $('body').append(`
             <div class="sbs-portal-modal-overlay" id="sbs-ai-assistant-overlay">
                 <div class="sbs-portal-modal">
@@ -719,11 +720,15 @@ var __ = (function () {
                             <input type="text" id="sbs-ai-reschedule-input" class="sbs-portal-input" placeholder="${__('e.g. "next Thursday afternoon"')}">
                             <button type="button" id="sbs-ai-reschedule-send" class="sbs-portal-btn-sm">${__('Ask')}</button>
                         </div>
+                        <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.45;margin-top:10px;cursor:pointer;">
+                            <input type="checkbox" id="sbs-ai-provider-consent" style="width:15px;height:15px;margin-top:2px;flex:0 0 auto;">
+                            <span>${consentText}</span>
+                        </label>
                     </div>
                     <div class="sbs-portal-modal-footer"><button type="button" class="sbs-portal-btn-sm sbs-portal-btn-outline" id="sbs-ai-modal-back">← ${__('Back to appointments')}</button></div>
                     <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:12px;cursor:pointer;">
                         <input type="checkbox" id="sbs-reschedule-notify" checked style="width:15px;height:15px;">
-                        Send me a confirmation email
+                        ${__('Send me a confirmation email')}
                     </label>
                 </div>
             </div>
@@ -752,22 +757,42 @@ var __ = (function () {
         const $input = $('#sbs-ai-reschedule-input');
         const message = ($input.val() || '').trim();
         if (!message) return;
+        if (!$('#sbs-ai-provider-consent').is(':checked')) {
+            appendAiChatBubble(__('Please agree before sending your request to the configured third-party AI provider.'), 'ai');
+            return;
+        }
 
-        appendAiChatBubble(message, 'user');
-        $input.val('');
         $input.prop('disabled', true);
         $('#sbs-ai-reschedule-send').prop('disabled', true).text(__('...'));
 
-        ajax('yatoon_portal_ai_assistant_message', { booking_id: bookingId, message }, function (data) {
+        const finish = function () {
             $input.prop('disabled', false);
             $('#sbs-ai-reschedule-send').prop('disabled', false).text(__('Ask'));
-            if (data.reply) appendAiChatBubble(data.reply, 'ai');
-            if (data.proposal) renderAiProposal(bookingId, data.proposal);
             $input.trigger('focus');
+        };
+
+        ajax('yatoon_ai_consent_receipt', { agreed: 1 }, function (consent) {
+            const receipt = consent && consent.receipt ? consent.receipt : '';
+            if (!receipt) {
+                finish();
+                appendAiChatBubble(__('Unable to record AI consent. Please try again.'), 'ai');
+                return;
+            }
+            appendAiChatBubble(message, 'user');
+            $input.val('');
+            ajax('yatoon_portal_ai_assistant_message', { booking_id: bookingId, message, ai_consent_receipt: receipt }, function (data) {
+                finish();
+                if (data.privacy_notice && data.privacy_notice !== data.reply) appendAiChatBubble(data.privacy_notice, 'ai');
+                if (data.reply) appendAiChatBubble(data.reply, 'ai');
+                if (data.proposal) renderAiProposal(bookingId, data.proposal);
+            }, function (d) {
+                finish();
+                if (d && d.privacy_notice) appendAiChatBubble(d.privacy_notice, 'ai');
+                appendAiChatBubble(d && d.message ? d.message : __('Sorry, something went wrong.'), 'ai');
+            });
         }, function (d) {
-            $input.prop('disabled', false);
-            $('#sbs-ai-reschedule-send').prop('disabled', false).text(__('Ask'));
-            appendAiChatBubble(d && d.message ? d.message : __('Sorry, something went wrong.'), 'ai');
+            finish();
+            appendAiChatBubble(d && d.message ? d.message : __('Unable to record AI consent. Please try again.'), 'ai');
         });
     }
 
@@ -828,7 +853,7 @@ var __ = (function () {
 
         ajax('yatoon_portal_get_reschedule_slots', { booking_id: bookingId, date }, function (data) {
             if (!data.slots.length) {
-                $('#sbs-reschedule-slots').html('<p style="color:#9ca3af;font-size:13px;text-align:center;padding:12px 0;">No available times on this date.</p>');
+                $('#sbs-reschedule-slots').html(`<p style="color:#9ca3af;font-size:13px;text-align:center;padding:12px 0;">${__('No available times on this date.')}</p>`);
                 return;
             }
             let html = '<div class="sbs-portal-slot-grid">';

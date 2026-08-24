@@ -15455,3 +15455,178 @@ msgid ""
 msgstr ""
 "Square confirmó la cita, pero WordPress no pudo guardarla localmente. Usa "
 "Volver a intentar para recuperar la misma cita de forma segura."
+
+#: assets/js/frontend.js
+msgid "Complete"
+msgstr "Completado"
+
+#: assets/js/frontend.js
+msgid "Your appointment details are below."
+msgstr "Los detalles de tu cita están abajo."
+
+#: assets/js/frontend.js
+msgid "Upload a reference photo for"
+msgstr "Sube una foto de referencia para"
+
+#: assets/js/frontend.js
+msgid "Change staff for this service"
+msgstr "Cambiar el profesional de este servicio"
+
+#: assets/js/frontend.js
+msgid "Move this service earlier"
+msgstr "Mover este servicio antes"
+
+#: assets/js/frontend.js
+msgid "Move this service later"
+msgstr "Mover este servicio después"
+
+#: assets/js/frontend.js
+msgid "Edit this service"
+msgstr "Editar este servicio"
+
+#: assets/js/frontend.js
+msgid "Remove this service"
+msgstr "Quitar este servicio"
+
+#: assets/js/frontend.js
+msgid "Remove service"
+msgstr "Quitar servicio"
+
+#: assets/js/frontend.js
+msgid "Remove selected service"
+msgstr "Quitar el servicio seleccionado"
+
+#: assets/js/frontend.js
+msgid "Appointment Length:"
+msgstr "Duración de la cita:"
+
+#: assets/js/frontend.js
+msgid "minutes"
+msgstr "minutos"
+
+#: assets/js/frontend.js
+msgid "March"
+msgstr "marzo"
+
+#: assets/js/frontend.js
+msgid "April"
+msgstr "abril"
+
+#: assets/js/frontend.js
+msgid "May"
+msgstr "mayo"
+
+#: assets/js/frontend.js
+msgid "June"
+msgstr "junio"
+
+#: assets/js/frontend.js
+msgid "July"
+msgstr "julio"
+
+#: assets/js/frontend.js
+msgid "Sun"
+msgstr "dom"
+
+#: assets/js/frontend.js
+msgid "Mon"
+msgstr "lun"
+
+#: assets/js/frontend.js
+msgid "Tue"
+msgstr "mar"
+
+#: assets/js/frontend.js
+msgid "Wed"
+msgstr "mié"
+
+#: assets/js/frontend.js
+msgid "Thu"
+msgstr "jue"
+
+#: assets/js/frontend.js
+msgid "Fri"
+msgstr "vie"
+
+#: assets/js/frontend.js
+msgid "Sat"
+msgstr "sáb"
+
+#: assets/js/frontend.js
+msgid "You can add up to"
+msgstr "Puedes agregar hasta"
+
+#: assets/js/frontend.js
+msgid "with this booking."
+msgstr "en esta reserva."
+
+#: assets/js/frontend.js
+msgid "Includes"
+msgstr "Incluye"
+
+#: assets/js/frontend.js
+msgid "Completing"
+msgstr "Completando"
+
+#: assets/js/frontend.js
+msgid "payment..."
+msgstr "pago..."
+
+#: assets/js/frontend.js
+msgid "Opening"
+msgstr "Abriendo"
+
+#: assets/js/frontend.js
+msgid "We are sending a verification code to"
+msgstr "Estamos enviando un código de verificación a"
+
+#: assets/js/frontend.js
+msgid "Please enter it below."
+msgstr "Ingrésalo abajo."
+
+#: assets/js/frontend.js
+msgid "Change or cancel for"
+msgstr "Cambiar o cancelar para"
+
+#: assets/js/frontend.js
+msgid "Step"
+msgstr "Paso"
+
+#: assets/js/frontend.js
+msgid "Deposit due now:"
+msgstr "Depósito a pagar ahora:"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Sun"
+msgstr "dom"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Mon"
+msgstr "lun"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Tue"
+msgstr "mar"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Wed"
+msgstr "mié"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Thu"
+msgstr "jue"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Fri"
+msgstr "vie"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Sat"
+msgstr "sáb"

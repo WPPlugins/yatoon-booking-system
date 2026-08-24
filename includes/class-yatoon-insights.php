@@ -26,7 +26,11 @@ class YATOON_Insights {
         add_action( 'yatoon_booking_created', array( __CLASS__, 'booking_created' ), 95, 1 );
         add_action( 'yatoon_booking_status_changed', array( __CLASS__, 'booking_status_changed' ), 95, 3 );
         add_action( 'yatoon_payment_status_changed', array( __CLASS__, 'payment_status_changed' ), 95, 4 );
+        add_action( 'yatoon_prune_funnel_events', array( __CLASS__, 'prune_funnel_events' ) );
         add_action( 'template_redirect', array( __CLASS__, 'maybe_render_ics' ), 1 );
+        if ( ! wp_next_scheduled( 'yatoon_prune_funnel_events' ) ) {
+            wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'yatoon_prune_funnel_events' );
+        }
         if ( defined( 'WP_CLI' ) && WP_CLI ) {
             \WP_CLI::add_command( 'yatoon dst-test', array( __CLASS__, 'cli_dst_test' ) );
         }
@@ -199,6 +203,9 @@ $format[] = '%d'; }
 
     public static function track_funnel() {
         check_ajax_referer( 'yatoon_frontend_nonce', 'nonce' );
+        if ( function_exists( 'yatoon_public_rate_limit' ) ) {
+            yatoon_public_rate_limit( 'funnel_event', 90, 10 );
+        }
         $allowed = array( 'view_services', 'select_service', 'select_time', 'enter_details', 'payment_started', 'booking_success', 'booking_error' );
         $event = sanitize_key( wp_unslash( $_POST['event'] ?? '' ) );
         if ( ! in_array( $event, $allowed, true ) ) {
@@ -226,6 +233,13 @@ $format[] = '%d'; }
         wp_send_json_success();
     }
 
+    /** Keep aggregate journey reporting useful without retaining old events forever. */
+    public static function prune_funnel_events() {
+        global $wpdb;
+        $cutoff = ( new DateTime( 'now', wp_timezone() ) )->modify( '-180 days' )->format( 'Y-m-d H:i:s' );
+        $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}yatoon_funnel_events WHERE created_at < %s", $cutoff ) );
+    }
+
     public static function add_menu() {
         add_submenu_page(
             'yatoon-booking-system',
@@ -250,6 +264,22 @@ $format[] = '%d'; }
         foreach ( $events as $event ) {
             $counts[ $event ] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT session_hash) FROM {$funnel_table} WHERE event=%s AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", $event ) );
         }
+        $journey = array( 'view_services', 'select_service', 'select_time', 'enter_details', 'payment_started', 'booking_success' );
+        $funnel_rows = array();
+        $previous = 0;
+        foreach ( $journey as $index => $event ) {
+            $count = $counts[ $event ];
+            $base  = $counts['view_services'];
+            $funnel_rows[] = array(
+                'event'      => $event,
+                'count'      => $count,
+                'conversion' => $base ? round( ( $count / $base ) * 100, 1 ) : 0,
+                'step_rate'   => $index && $previous ? round( ( $count / $previous ) * 100, 1 ) : 100,
+                'dropoff'     => $index ? max( 0, $previous - $count ) : 0,
+            );
+            $previous = $count;
+        }
+        $errors = $wpdb->get_results( "SELECT COALESCE(NULLIF(error_code,''),'unspecified') AS error_code, COUNT(*) AS total FROM {$funnel_table} WHERE event='booking_error' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY error_code ORDER BY total DESC LIMIT 8" );
         $audits = $wpdb->get_results( "SELECT * FROM {$audit_table} ORDER BY id DESC LIMIT 50" );
         $mail = $wpdb->get_results( "SELECT * FROM {$mail_table} ORDER BY id DESC LIMIT 50" );
         $recall          = array();
@@ -262,7 +292,19 @@ $format[] = '%d'; }
         $staff = $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 ORDER BY name" );
         ?>
         <div class="wrap"><h1><?php esc_html_e( 'Insights & Reliability', 'yatoon-booking-system' ); ?></h1>
-        <h2><?php esc_html_e( '30-day booking funnel', 'yatoon-booking-system' ); ?></h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px"><?php foreach ( $events as $event ) : ?><div style="background:#fff;border:1px solid #dcdcde;border-radius:10px;padding:16px"><strong><?php echo esc_html( ucwords( str_replace( '_', ' ', $event ) ) ); ?></strong><div style="font-size:26px"><?php echo esc_html( $counts[ $event ] ); ?></div></div><?php endforeach; ?></div>
+        <h2><?php esc_html_e( '30-day booking funnel', 'yatoon-booking-system' ); ?></h2>
+        <p><?php esc_html_e( 'Counts are unique, privacy-safe booking sessions. Conversion is measured from the service page; step rate shows how many customers continued from the previous stage.', 'yatoon-booking-system' ); ?></p>
+        <div class="yatoon-funnel-report" style="display:grid;gap:10px;max-width:920px">
+            <?php foreach ( $funnel_rows as $row ) : ?>
+            <div style="display:grid;grid-template-columns:minmax(150px,1fr) 90px 90px 90px;align-items:center;gap:12px;padding:14px 16px;background:#fff;border:1px solid #dcdcde;border-radius:12px">
+                <div><strong><?php echo esc_html( ucwords( str_replace( '_', ' ', $row['event'] ) ) ); ?></strong><div style="height:7px;margin-top:8px;overflow:hidden;border-radius:99px;background:#f1f5f9"><span style="display:block;width:<?php echo esc_attr( min( 100, $row['conversion'] ) ); ?>%;height:100%;background:#ec4899"></span></div></div>
+                <div><small><?php esc_html_e( 'Sessions', 'yatoon-booking-system' ); ?></small><br><strong><?php echo esc_html( $row['count'] ); ?></strong></div>
+                <div><small><?php esc_html_e( 'Conversion', 'yatoon-booking-system' ); ?></small><br><strong><?php echo esc_html( $row['conversion'] ); ?>%</strong></div>
+                <div><small><?php esc_html_e( 'Step rate', 'yatoon-booking-system' ); ?></small><br><strong><?php echo esc_html( $row['step_rate'] ); ?>%</strong><?php if ( $row['dropoff'] ) : ?><br><span style="color:#b42318;font-size:11px"><?php echo esc_html( sprintf( __( '%d dropped', 'yatoon-booking-system' ), $row['dropoff'] ) ); ?></span><?php endif; ?></div>
+            </div>
+            <?php endforeach; ?>
+        </div>
+        <?php if ( $errors ) : ?><h3><?php esc_html_e( 'Booking error reasons', 'yatoon-booking-system' ); ?></h3><div style="display:flex;flex-wrap:wrap;gap:8px"><?php foreach ( $errors as $error ) : ?><span style="padding:7px 10px;border:1px solid #fecaca;border-radius:999px;background:#fff7f7;color:#991b1b"><code><?php echo esc_html( $error->error_code ); ?></code> · <?php echo esc_html( $error->total ); ?></span><?php endforeach; ?></div><?php endif; ?>
         <h2><?php esc_html_e( 'Calendar subscription', 'yatoon-booking-system' ); ?></h2><p><?php esc_html_e( 'Paste a read-only feed URL into Apple Calendar, Google Calendar, Outlook, or a phone calendar. Regenerating the token immediately revokes every previous URL.', 'yatoon-booking-system' ); ?></p><p><label><?php esc_html_e( 'Business feed', 'yatoon-booking-system' ); ?><br><input class="large-text code" readonly value="<?php echo esc_attr( $business_feed ); ?>"></label></p>
         <?php foreach ( $staff as $person ) : $staff_token = hash_hmac( 'sha256', 'staff:' . $person->id, $token );
 $url = add_query_arg( array( 'yatoon_ics_feed' => $staff_token, 'staff_id' => $person->id ), home_url( '/' ) ); ?><p><label><?php echo esc_html( $person->name ); ?><br><input class="large-text code" readonly value="<?php echo esc_attr( $url ); ?>"></label></p><?php endforeach; ?>
@@ -339,6 +381,6 @@ $url = add_query_arg( array( 'yatoon_ics_feed' => $staff_token, 'staff_id' => $p
             }
             \WP_CLI::log( 'PASS ' . $zone . ' offsets ' . $spring->format( 'P' ) . ' / ' . $fall->format( 'P' ) );
         }
-        \WP_CLI::success( 'Yatoon DST regression checks completed.' );
+        \WP_CLI::success( __( 'Yatoon DST regression checks completed.', 'yatoon-booking-system' ) );
     }
 }

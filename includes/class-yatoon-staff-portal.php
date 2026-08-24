@@ -144,7 +144,7 @@ class YATOON_Staff_Portal {
         if ( ! $should_output ) { return;
         }
 
-        $name     = esc_attr( get_bloginfo( 'name' ) . ' Staff' );
+        $name     = esc_attr( sprintf( __( '%s Staff', 'yatoon-booking-system' ), get_bloginfo( 'name' ) ) );
         $color    = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
         $manifest = esc_url( home_url( '/yatoon-staff-manifest.json' ) );
         $icon_192 = esc_url( YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png' );
@@ -182,12 +182,12 @@ class YATOON_Staff_Portal {
 
         if ( $type === 'manifest' ) {
             header( 'Content-Type: application/manifest+json; charset=utf-8' );
-            $name  = html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES, 'UTF-8' ) . ' Staff';
+            $name  = sprintf( __( '%s Staff', 'yatoon-booking-system' ), html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES, 'UTF-8' ) );
             $color = get_option( 'yatoon_primary_color', '#ec4899' );
             echo wp_json_encode( array(
                 'name'             => $name,
-                'short_name'       => 'Staff',
-                'description'      => 'View your appointments and manage bookings.',
+                'short_name'       => __( 'Staff', 'yatoon-booking-system' ),
+                'description'      => __( 'View your appointments and manage bookings.', 'yatoon-booking-system' ),
                 'start_url'        => $portal_url,
                 'scope'            => $portal_scope,
                 'display'          => 'standalone',
@@ -558,7 +558,7 @@ class YATOON_Staff_Portal {
         $locked_until  = max( (int) $ip_attempts['locked_until'], (int) $dev_attempts['locked_until'], (int) $global_attempts['locked_until'] );
         if ( $locked_until > $now ) {
             wp_send_json_error( array(
-                'message'      => sprintf( 'Too many incorrect PIN attempts. Try again in %d minute(s).', max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ) ),
+                'message'      => sprintf( _n( 'Too many incorrect PIN attempts. Try again in %d minute.', 'Too many incorrect PIN attempts. Try again in %d minutes.', max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ), 'yatoon-booking-system' ), max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ) ),
                 'locked_until' => $locked_until,
             ) );
         }
@@ -658,7 +658,7 @@ class YATOON_Staff_Portal {
         $locked_until = max( (int) $ip_attempts['locked_until'], (int) $dev_attempts['locked_until'], (int) $global_attempts['locked_until'] );
         if ( $locked_until > $now ) {
             wp_send_json_error( array(
-                'message'      => sprintf( 'Too many incorrect PIN attempts. Try again in %d minute(s).', max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ) ),
+                'message'      => sprintf( _n( 'Too many incorrect PIN attempts. Try again in %d minute.', 'Too many incorrect PIN attempts. Try again in %d minutes.', max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ), 'yatoon-booking-system' ), max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ) ),
                 'locked_until' => $locked_until,
             ) );
         }
@@ -1001,7 +1001,7 @@ class YATOON_Staff_Portal {
                 YATOON_Business_Hours::normalize_staff_time_off_rules( implode( "\n", array_unique( $lines ) ) )
             );
         }
-        wp_send_json_success( array( 'message' => $decision === 'approved' ? 'Time off approved.' : 'Time off rejected.' ) );
+        wp_send_json_success( array( 'message' => $decision === 'approved' ? __( 'Time off approved.', 'yatoon-booking-system' ) : __( 'Time off rejected.', 'yatoon-booking-system' ) ) );
     }
 
     public static function ajax_get_booking_form_data() {
@@ -1419,12 +1419,12 @@ class YATOON_Staff_Portal {
         $business = get_option( 'yatoon_business_name', get_bloginfo( 'name' ) );
         $amount = '$' . number_format( (float) $booking->total_price, 2 );
         $message = sprintf(
-            'Hi %s, this is %s. Your appointment balance is %s for %s. %s',
-            $booking->customer_name ?: 'there',
+            __( 'Hi %1$s, this is %2$s. Your appointment balance is %3$s for %4$s. %5$s', 'yatoon-booking-system' ),
+            $booking->customer_name ?: __( 'there', 'yatoon-booking-system' ),
             $business,
             $amount,
-            $booking->service_name ?: 'your appointment',
-            $pay_url ? 'Pay here: ' . $pay_url : 'Please contact us to complete payment.'
+            $booking->service_name ?: __( 'your appointment', 'yatoon-booking-system' ),
+            $pay_url ? sprintf( __( 'Pay here: %s', 'yatoon-booking-system' ), $pay_url ) : __( 'Please contact us to complete payment.', 'yatoon-booking-system' )
         );
 
         if ( $channel === 'whatsapp' ) {
@@ -1568,7 +1568,7 @@ class YATOON_Staff_Portal {
 
     private static function square_booking_payload( $service, $staff_id, $start_dt, $name, $email, $phone, $notes, $option_ids = array(), $total_duration = 0 ) {
         if ( ! class_exists( 'YATOON_Square_API' ) ) {
-            return new WP_Error( 'square_missing', 'Square API is not available.' );
+            return new WP_Error( 'square_missing', __( 'Square API is not available.', 'yatoon-booking-system' ) );
         }
 
         global $wpdb;
@@ -1577,7 +1577,7 @@ class YATOON_Staff_Portal {
             $staff_id
         ) );
         if ( ! $staff || empty( $staff->square_id ) || empty( $service->square_id ) ) {
-            return new WP_Error( 'square_mapping_missing', 'This service or staff member is not mapped to Square.' );
+            return new WP_Error( 'square_mapping_missing', __( 'This service or staff member is not mapped to Square.', 'yatoon-booking-system' ) );
         }
 
         $square = new YATOON_Square_API();
@@ -1602,14 +1602,14 @@ class YATOON_Staff_Portal {
             if ( !is_wp_error( $cat ) && isset( $cat['object']['version'] ) ) { $main_version = intval( $cat['object']['version'] );
             }
         }
-        if ( !$main_square_id || !$main_version ) { return new WP_Error( 'square_version_missing', 'Could not read the selected Square service version.' );
+        if ( !$main_square_id || !$main_version ) { return new WP_Error( 'square_version_missing', __( 'Could not read the selected Square service version.', 'yatoon-booking-system' ) );
         }
 
         $addon_duration = array_sum( array_map( function ( $addon ) {
  return max( 1, intval( $addon->duration_minutes ) );
 }, $addons ) );
         $effective_total = $total_duration > 0 ? intval( $total_duration ) : max( 5, intval( $main ? $main->duration_minutes : $service->duration_minutes ) + $addon_duration );
-        if ( $effective_total <= $addon_duration ) { return new WP_Error( 'duration_too_short', 'Duration must be longer than the selected add-on time.' );
+        if ( $effective_total <= $addon_duration ) { return new WP_Error( 'duration_too_short', __( 'Duration must be longer than the selected add-on time.', 'yatoon-booking-system' ) );
         }
 
         $segments = array( array(
@@ -1634,7 +1634,7 @@ class YATOON_Staff_Portal {
 
         $customer_id = self::get_square_customer_id( $name, $email, $phone );
         if ( ! $customer_id ) {
-            return new WP_Error( 'square_customer_missing', 'Could not create or find the Square customer.' );
+            return new WP_Error( 'square_customer_missing', __( 'Could not create or find the Square customer.', 'yatoon-booking-system' ) );
         }
 
         return array(
@@ -1748,7 +1748,7 @@ break; }
                     $updated = $square->update_booking( $existing->square_booking_id, $payload, $version );
                     if ( is_wp_error( $updated ) || ! empty( $updated['errors'] ) ) {
                         $msg = is_wp_error( $updated ) ? $updated->get_error_message() : implode( ' ', wp_list_pluck( $updated['errors'], 'detail' ) );
-                        wp_send_json_error( array( 'message' => 'Square update failed: ' . $msg ) );
+                        wp_send_json_error( array( 'message' => sprintf( __( 'Square update failed: %s', 'yatoon-booking-system' ), $msg ) ) );
                     }
                     $square_booking_id = $existing->square_booking_id;
                     if ( !empty( $updated['booking'] ) ) { yatoon_reconcile_square_booking_segments( $updated['booking'] );
@@ -1757,8 +1757,8 @@ break; }
             } else {
                 $created = $square->create_booking( $payload );
                 if ( is_wp_error( $created ) || empty( $created['booking']['id'] ) ) {
-                    $msg = is_wp_error( $created ) ? $created->get_error_message() : ( ! empty( $created['errors'] ) ? implode( ' ', wp_list_pluck( $created['errors'], 'detail' ) ) : 'No Square booking ID returned.' );
-                    wp_send_json_error( array( 'message' => 'Square booking failed: ' . $msg ) );
+                    $msg = is_wp_error( $created ) ? $created->get_error_message() : ( ! empty( $created['errors'] ) ? implode( ' ', wp_list_pluck( $created['errors'], 'detail' ) ) : __( 'No Square booking ID returned.', 'yatoon-booking-system' ) );
+                    wp_send_json_error( array( 'message' => sprintf( __( 'Square booking failed: %s', 'yatoon-booking-system' ), $msg ) ) );
                 }
                 $square_booking_id = $created['booking']['id'];
             }
@@ -1856,7 +1856,7 @@ break; }
                 $cancel  = $square->cancel_booking( $row_to_cancel->square_booking_id, $version );
                 if ( is_wp_error( $cancel ) || ! empty( $cancel['errors'] ) ) {
                     $msg = is_wp_error( $cancel ) ? $cancel->get_error_message() : implode( ' ', wp_list_pluck( $cancel['errors'], 'detail' ) );
-                    wp_send_json_error( array( 'message' => 'Square cancel failed: ' . $msg ) );
+                    wp_send_json_error( array( 'message' => sprintf( __( 'Square cancel failed: %s', 'yatoon-booking-system' ), $msg ) ) );
                 }
                 $cancelled_square_ids[] = $row_to_cancel->square_booking_id;
             }
@@ -1878,7 +1878,7 @@ break; }
         }
         $count = count( $ids );
         wp_send_json_success( array(
-            'message'         => $count > 1 ? sprintf( '%d appointments cancelled.', $count ) : 'Appointment cancelled.',
+            'message'         => sprintf( _n( '%d appointment cancelled.', '%d appointments cancelled.', $count, 'yatoon-booking-system' ), $count ),
             'cancelled_ids'   => $ids,
             'cancelled_count' => $count,
         ) );

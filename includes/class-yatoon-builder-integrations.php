@@ -50,6 +50,7 @@ class YATOON_Builder_Integrations {
 			'service_menu'    => array( 'label' => __( 'Service Menu', 'yatoon-booking-system' ), 'shortcode' => 'yatoon_service_menu' ),
 			'catalog'         => array( 'label' => __( 'Service Catalog', 'yatoon-booking-system' ), 'shortcode' => 'yatoon_catalog' ),
 			'gallery'         => array( 'label' => __( 'Gallery', 'yatoon-booking-system' ), 'shortcode' => 'yatoon_gallery' ),
+			'reviews'         => array( 'label' => __( 'Reviews', 'yatoon-booking-system' ), 'shortcode' => 'yatoon_reviews' ),
 			'customer_portal' => array( 'label' => __( 'Customer Portal', 'yatoon-booking-system' ), 'shortcode' => 'yatoon_customer_portal' ),
 			'staff_portal'    => array( 'label' => __( 'Staff Portal', 'yatoon-booking-system' ), 'shortcode' => 'yatoon_staff_portal' ),
 			'manage_booking'  => array( 'label' => __( 'Manage Booking', 'yatoon-booking-system' ), 'shortcode' => 'yatoon_manage_booking' ),

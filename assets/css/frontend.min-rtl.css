@@ -3244,7 +3244,7 @@ details summary {
         background: #fff;
         border-top: 1px solid #e5e7eb;
         box-shadow: 0 -18px 38px rgba(15, 23, 42, .12);
-        padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+        padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
         gap: 12px;
         min-height: 78px;
         cursor: pointer;
@@ -3334,7 +3334,7 @@ details summary {
         grid-template-columns: minmax(76px, .75fr) minmax(0, 1.8fr) minmax(116px, 1.05fr);
         align-items: center;
         gap: 10px;
-        padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+        padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
     }
 
     #sbs-mobile-cart-bar.sbs-unified-step-2 #sbs-cart-avatar,
@@ -4765,7 +4765,7 @@ details summary {
 
     #sbs-mobile-cart-bar {
         min-height: 78px;
-        padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+        padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
         background: rgba(255, 255, 255, .96);
         backdrop-filter: blur(16px);
     }
@@ -4851,7 +4851,7 @@ details summary {
 #sbs-toast {
     position: fixed;
     right: 50%;
-    bottom: calc(92px + env(safe-area-inset-bottom));
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
     z-index: 100000;
     width: min(440px, calc(100vw - 28px));
     padding: 13px 16px;
@@ -5034,7 +5034,7 @@ details summary {
 
 @media (max-width: 768px) {
     #sbs-toast {
-        bottom: calc(88px + env(safe-area-inset-bottom));
+        bottom: calc(88px + env(safe-area-inset-bottom, 0px));
         font-size: 13px;
     }
 
@@ -5065,7 +5065,7 @@ details summary {
 
     .sbs-customer-form .sbs-navigation-buttons {
         position: sticky;
-        bottom: calc(86px + env(safe-area-inset-bottom));
+        bottom: calc(86px + env(safe-area-inset-bottom, 0px));
         z-index: 4;
         margin: 20px -4px 0;
         padding: 10px 0 0;
@@ -5230,7 +5230,7 @@ details summary {
     body.sbs-booking-immersive .sbs-booking-container {
         max-width: none;
         margin: 0;
-        padding: 12px 5px calc(48px + env(safe-area-inset-bottom));
+        padding: 12px 5px calc(48px + env(safe-area-inset-bottom, 0px));
         background: #fff;
     }
 
@@ -5376,7 +5376,7 @@ details summary {
     body.sbs-booking-immersive #sbs-mobile-cart-bar {
         grid-template-columns: auto minmax(0, 1fr) auto;
         gap: 8px;
-        padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
     }
 
     body.sbs-booking-immersive #sbs-cart-expand-btn {
@@ -7142,7 +7142,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
     body.sbs-booking-immersive #sbs-mobile-cart-bar {
         gap: 8px !important;
-        padding: 10px 12px calc(10px + env(safe-area-inset-bottom)) !important;
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
     }
 
     body.sbs-booking-immersive #sbs-cart-avatar {
@@ -8045,7 +8045,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 @media (max-width: 768px) {
     .sbs-booking-container,
     body.sbs-booking-immersive .sbs-booking-container {
-        padding-bottom: calc(48px + env(safe-area-inset-bottom)) !important;
+        padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)) !important;
     }
 
     .sbs-booking-main,
@@ -8769,7 +8769,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
 @media (max-width: 980px) {
     .sbs-booking-container {
-        padding: 12px 5px calc(48px + env(safe-area-inset-bottom)) !important;
+        padding: 12px 5px calc(48px + env(safe-area-inset-bottom, 0px)) !important;
     }
 
     .sbs-booking-container .sbs-booking-main {
@@ -8781,7 +8781,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 #sbs-toast {
     right: 50% !important;
     left: auto !important;
-    bottom: calc(22px + env(safe-area-inset-bottom)) !important;
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px)) !important;
     width: min(520px, calc(100vw - 28px)) !important;
     max-width: none !important;
     padding: 14px 18px !important;
@@ -9163,7 +9163,7 @@ body:has(.yatoon-booking-dialog[open]){overflow:hidden}
     outline-offset: 3px;
 }
 .sbs-booking-recovery:focus { outline: 3px solid #dc2626; outline-offset: 3px; }
-.sbs-booking-container .sbs-navigation-buttons { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+.sbs-booking-container .sbs-navigation-buttons { padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
 @media (max-width: 640px) {
     .sbs-booking-container :is(.sbs-btn,.sbs-time-slot,.sbs-booking-recovery-actions button) { min-height: 44px; }
     body.yatoon-booking-keyboard-open #sbs-mobile-cart-bar { display: none !important; }

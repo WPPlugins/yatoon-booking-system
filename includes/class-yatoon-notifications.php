@@ -376,7 +376,7 @@ We look forward to seeing you!
         if ( ! $booking || empty( $booking->customer_email ) ) { return;
         }
 
-        $subject  = $this->replace_vars( get_option( 'yatoon_review_subject', 'How was your visit to {business_name}?' ), $booking );
+        $subject  = $this->replace_vars( get_option( 'yatoon_review_subject', __( 'How was your visit to {business_name}?', 'yatoon-booking-system' ) ), $booking );
         $template = get_option( 'yatoon_review_template', $this->default_review_template() );
         $body     = $this->replace_vars( $template, $booking );
 
@@ -503,7 +503,7 @@ Thank you so much!
 
         $sent = wp_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), $headers );
         if ( $sent ) {
-            wp_send_json_success( array( 'message' => "Test reminder sent to $to" ) );
+            wp_send_json_success( array( 'message' => sprintf( __( 'Test reminder sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {
             wp_send_json_error( array( 'message' => __( 'Failed to send. Check your WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
@@ -537,7 +537,7 @@ Thank you so much!
 
         $sent = wp_mail( $to, '[TEST] ' . $subject, $html, $headers );
         if ( $sent ) {
-            wp_send_json_success( array( 'message' => "Test review request sent to $to" ) );
+            wp_send_json_success( array( 'message' => sprintf( __( 'Test review request sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {
             wp_send_json_error( array( 'message' => __( 'Failed to send. Check your WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
@@ -750,7 +750,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
         $fake = $this->fake_booking();
         $sent = $this->send_cancel_email( $fake );
         $to   = get_option( 'admin_email' );
-        if ( $sent ) { wp_send_json_success( array( 'message' => "Test cancel email sent to $to" ) );
+        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( __( 'Test cancel email sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
     }
@@ -762,7 +762,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
         $fake = $this->fake_booking();
         $sent = $this->send_reschedule_email( $fake );
         $to   = get_option( 'admin_email' );
-        if ( $sent ) { wp_send_json_success( array( 'message' => "Test reschedule email sent to $to" ) );
+        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( __( 'Test reschedule email sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
     }
@@ -778,7 +778,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
         $body     = $this->replace_vars( $template, $fake );
         $to       = get_option( 'admin_email' );
         $sent     = wp_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), array( 'Content-Type: text/html; charset=UTF-8' ) );
-        if ( $sent ) { wp_send_json_success( array( 'message' => "Test no-show follow-up sent to $to" ) );
+        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( __( 'Test no-show follow-up sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
     }

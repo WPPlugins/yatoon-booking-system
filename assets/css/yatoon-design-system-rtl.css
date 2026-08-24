@@ -549,7 +549,7 @@ body.yatoon-app-shell-on :is(button, a, input, select, textarea):focus-visible {
 }
 
 .ysp-schedule {
-  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 
 .ysp-booking-card,
@@ -571,7 +571,7 @@ body.yatoon-app-shell-on :is(button, a, input, select, textarea):focus-visible {
 
 .ysp-bottom-nav {
   right: 50%;
-  bottom: max(10px, env(safe-area-inset-bottom));
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
   width: min(560px, calc(100% - 20px));
   border: 1px solid color-mix(in srgb, var(--y4-border) 88%, transparent);
   border-radius: 20px;
@@ -806,7 +806,7 @@ body.yatoon-app-shell-on :is(.notice, .updated, .error) {
   }
 
   .ysp-topbar {
-    padding-top: env(safe-area-inset-top);
+    padding-top: env(safe-area-inset-top, 0px);
   }
 
   .ysp-view-switch {

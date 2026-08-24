@@ -17,4 +17,3 @@ class YATOON_Beaver_Module extends FLBuilderModule {
 		);
 	}
 }
-

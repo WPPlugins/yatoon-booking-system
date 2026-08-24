@@ -41,9 +41,9 @@ $_sbs_policy_text = get_option('yatoon_policy_text', 'Please let us know as soon
 $_sbs_policy_ack_label = get_option('yatoon_policy_ack_label', 'I have read and understand the cancellation and no-show policy.');
 $_sbs_show_success_next = get_option('yatoon_show_success_next', '1') === '1';
 $_sbs_success_next_title = get_option('yatoon_success_next_title', 'What happens next');
-$_sbs_success_pay_later_text = get_option('yatoon_success_pay_later_text', 'Please pay at the salon after your service is completed.');
-$_sbs_success_deposit_text = get_option('yatoon_success_deposit_text', 'Your deposit is recorded and applied to your visit.');
-$_sbs_success_followup_text = get_option('yatoon_success_followup_text', 'You can add this visit to your calendar, manage the booking, or book again below.');
+$_sbs_success_pay_later_text = get_option('yatoon_success_pay_later_text', __( 'Please pay at the salon after your service is completed.', 'yatoon-booking-system' ));
+$_sbs_success_deposit_text = get_option('yatoon_success_deposit_text', __( 'Your deposit is recorded and applied to your visit.', 'yatoon-booking-system' ));
+$_sbs_success_followup_text = get_option('yatoon_success_followup_text', __( 'You can add this visit to your calendar, manage the booking, or book again below.', 'yatoon-booking-system' ));
 $_sbs_show_availability_source_note = get_option('yatoon_show_availability_source_note', '1') === '1';
 $_sbs_popular_label = get_option('yatoon_service_popular_label', 'Popular');
 $_sbs_any_service_policy = false;
@@ -159,7 +159,7 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
         <div class="sbs-booking-main">
 
             <!-- Progress bar (hidden on step 1, visible step 2+, clickable to go back) -->
-            <div id="sbs-progress-bar" class="sbs-progress-bar" style="display:none;" role="navigation" aria-label="<?php esc_attr_e( 'Booking steps', 'yatoon-booking-system' ); ?>">
+            <div id="sbs-progress-bar" class="sbs-progress-bar sbs-progress-bar-reserved" style="display:none;" role="navigation" aria-label="<?php esc_attr_e( 'Booking steps', 'yatoon-booking-system' ); ?>">
                 <button type="button" class="sbs-prog-step" data-go="1" aria-label="<?php esc_attr_e('Go to service step', 'yatoon-booking-system'); ?>">
                     <span class="sbs-prog-dot">1</span>
                     <span class="sbs-prog-label"><?php esc_html_e( 'Service', 'yatoon-booking-system' ); ?></span>
@@ -419,6 +419,7 @@ $label = trim($label);
                     $yatoon_ai_status    = class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system');
                 $yatoon_ai_display_mode = get_option('yatoon_ai_display_mode', 'collapsed');
                 $yatoon_ai_frontend_title = trim((string) get_option('yatoon_ai_frontend_title', __('Not sure what to book?', 'yatoon-booking-system')));
+                // Exact historical option values; comparison keys are intentionally not translated.
                 if (in_array($yatoon_ai_frontend_title, array('AI Style Assistant', 'Need help choosing?', 'Need Help Booking? Let AI Help'), true)) { $yatoon_ai_frontend_title = __('Not sure what to book?', 'yatoon-booking-system'); }
                 if ($yatoon_ai_frontend_title === '') { $yatoon_ai_frontend_title = __('Not sure what to book?', 'yatoon-booking-system'); }
                 $yatoon_ai_font_size = min(24, max(11, absint(get_option('yatoon_ai_frontend_font_size', 14))));
@@ -441,11 +442,12 @@ $label = trim($label);
                         <?php if (!$yatoon_ai_available) : ?>
                             <p class="yatoon-ai-notice"><?php echo esc_html($yatoon_ai_status); ?></p>
                         <?php endif; ?>
-                        <textarea id="yatoon-ai-service-need" rows="2" placeholder="<?php esc_attr_e('Example: soft pink almond nails for a wedding, medium length, with simple nail art', 'yatoon-booking-system'); ?>" <?php disabled(!$yatoon_ai_available); ?>></textarea>
+                        <textarea id="yatoon-ai-service-need" rows="2" aria-label="<?php esc_attr_e( 'Describe the look you want', 'yatoon-booking-system' ); ?>" placeholder="<?php esc_attr_e('Example: soft pink almond nails for a wedding, medium length, with simple nail art', 'yatoon-booking-system'); ?>" <?php disabled(!$yatoon_ai_available); ?>></textarea>
                         <?php if ($yatoon_ai_privacy_note !== '') : ?>
                             <p class="yatoon-ai-privacy-note"><?php echo esc_html($yatoon_ai_privacy_note); ?></p>
-                        <?php endif; ?>
-                        <div class="yatoon-ai-helper-actions">
+                    <?php endif; ?>
+                    <p class="yatoon-ai-provider-consent"><label><input type="checkbox" id="yatoon-ai-provider-consent" value="1"> <?php esc_html_e('I agree that this request may be sent to the AI provider configured by this site. I have not included medical, payment, or account details.', 'yatoon-booking-system'); ?></label></p>
+                <div class="yatoon-ai-helper-actions">
                             <button type="button" class="sbs-btn" id="yatoon-ai-service-submit" <?php disabled(!$yatoon_ai_available); ?>><?php esc_html_e('Find My Best Match', 'yatoon-booking-system'); ?></button>
                             <span id="yatoon-ai-service-status" aria-live="polite"></span>
                         </div>
@@ -701,6 +703,7 @@ $label = trim($label);
                                                 <?php if (!empty($service->image_url)) : ?>
                                                     <img src="<?php echo esc_url($service->image_url); ?>"
                                                          alt="<?php echo esc_attr($service->name); ?>"
+                                                         width="640" height="480" decoding="async"
                                                          loading="lazy">
                                                 <?php else : ?>
                                                     <div class="sbs-service-image-fallback" aria-hidden="true">
@@ -944,7 +947,7 @@ $label = trim($label);
                         <div id="sbs-tip-custom-wrap" style="display:none;margin-top:8px;">
                             <div style="display:flex;align-items:center;gap:6px;">
                                 <span style="font-size:15px;font-weight:600;">$</span>
-                                <input type="number" id="sbs-tip-custom-amount" min="0" step="0.50" placeholder="0.00" style="width:100px;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;">
+                                <input type="number" id="sbs-tip-custom-amount" min="0" step="0.50" aria-label="<?php esc_attr_e( 'Custom tip amount', 'yatoon-booking-system' ); ?>" placeholder="0.00" style="width:100px;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;">
                             </div>
                         </div>
                         <input type="hidden" id="sbs-tip-amount" name="tip_amount" value="0">
@@ -957,7 +960,7 @@ $label = trim($label);
                     <div class="sbs-form-group sbs-gift-card-group" id="sbs-gift-card-group">
                         <label><?php esc_html_e('Gift Card', 'yatoon-booking-system'); ?></label>
                         <div class="sbs-gift-card-row">
-                            <input type="text" id="sbs-gift-card-code" name="gift_card_code" placeholder="<?php echo esc_attr__( 'Enter gift card code (e.g. A3B7-K9P2-X1Z4)', 'yatoon-booking-system' ); ?>" style="text-transform:uppercase;letter-spacing:.05em;" autocomplete="off">
+                            <input type="text" id="sbs-gift-card-code" name="gift_card_code" aria-label="<?php esc_attr_e( 'Gift card code', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Enter gift card code (e.g. A3B7-K9P2-X1Z4)', 'yatoon-booking-system' ); ?>" style="text-transform:uppercase;letter-spacing:.05em;" autocomplete="off">
                             <button type="button" id="sbs-gift-card-apply" class="sbs-gift-card-btn"><?php esc_html_e('Apply', 'yatoon-booking-system'); ?></button>
                         </div>
                         <div id="sbs-gift-card-result" style="display:none;margin-top:8px;font-size:13px;padding:8px 12px;border-radius:8px;"></div>
@@ -1005,6 +1008,32 @@ $label = trim($label);
                         </div>
                     </div>
                     <?php endif; ?>
+                    <?php
+                    // -- 4.6.1 Card on file ---------------------------------
+                    // Shown only when the salon has switched it on and Stripe
+                    // is configured. The card is collected by Stripe Elements
+                    // in an iframe, so no card data touches this page or this
+                    // server -- what comes back is a token we can charge later.
+                    $yatoon_cof_on = class_exists( 'YATOON_Card_On_File' ) && YATOON_Card_On_File::is_enabled();
+                    if ( $yatoon_cof_on ) :
+                        $yatoon_cof_required = 'required' === YATOON_Card_On_File::capture_mode();
+                        ?>
+                        <div class="sbs-form-group yatoon-cof-box" id="yatoon-cof-box"
+                             data-required="<?php echo esc_attr( $yatoon_cof_required ? '1' : '0' ); ?>">
+                            <h3 class="yatoon-cof-title"><?php echo $yatoon_cof_required
+                                ? esc_html__( 'Card to hold your appointment', 'yatoon-booking-system' )
+                                : esc_html__( 'Save a card (optional)', 'yatoon-booking-system' ); ?></h3>
+                            <p class="yatoon-cof-policy"><?php echo esc_html( YATOON_Card_On_File::policy_text() ); ?></p>
+                            <div id="yatoon-cof-element" class="yatoon-cof-element"></div>
+                            <label class="yatoon-cof-consent">
+                                <input type="checkbox" id="yatoon-cof-consent" name="cof_consent" value="1">
+                                <span><?php esc_html_e( 'I agree to the cancellation policy above and authorise this card to be charged under it.', 'yatoon-booking-system' ); ?></span>
+                            </label>
+                            <button type="button" class="sbs-btn yatoon-cof-save" id="yatoon-cof-save"><?php esc_html_e( 'Save card', 'yatoon-booking-system' ); ?></button>
+                            <p class="yatoon-cof-status" id="yatoon-cof-status" role="status" aria-live="polite"></p>
+                            <input type="hidden" name="cof_saved" id="yatoon-cof-saved" value="0">
+                        </div>
+                    <?php endif; ?>
                     <div class="sbs-navigation-buttons">
                         <button type="button" class="sbs-btn sbs-btn-back"><?php echo esc_html( $_sbs_lbl_back ); ?></button>
                         <button type="submit" class="sbs-btn sbs-btn-submit"><?php echo esc_html( $_sbs_lbl_confirm ); ?></button>
@@ -1020,6 +1049,7 @@ $label = trim($label);
                     <div style="margin:0 auto 16px;width:72px;height:72px;">
                         <img src="<?php echo esc_url($_sbs_logo); ?>"
                              alt="<?php echo esc_attr(get_option('yatoon_business_name', get_bloginfo('name'))); ?>"
+                             width="72" height="72" decoding="async" loading="lazy"
                              style="width:72px;height:72px;object-fit:contain;border-radius:16px;display:block;">
                     </div>
                     <?php else : ?>
@@ -1221,7 +1251,7 @@ $label = trim($label);
                 $business_name = get_option('yatoon_business_name', 'Your Business');
                 // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 if ($logo_url) :                 ?>
-                    <img src="<?php echo esc_url($logo_url); ?>" alt="<?php echo esc_attr($business_name); ?>" style="width:100%; height:100%; object-fit:cover;">
+                    <img src="<?php echo esc_url($logo_url); ?>" alt="<?php echo esc_attr($business_name); ?>" width="96" height="96" decoding="async" loading="lazy" style="width:100%; height:100%; object-fit:cover;">
                 <?php else : ?>
                     <span style="font-size:20px; font-weight:bold; color:#9ca3af;">
                         <?php echo esc_html(substr($business_name, 0, 1)); ?>
@@ -1235,9 +1265,9 @@ $label = trim($label);
             <button type="button" class="sbs-text-modal-close" aria-label="<?php echo esc_attr__( 'Close', 'yatoon-booking-system' ); ?>"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
         </div>
         <form id="sbs-text-us-form" class="sbs-text-modal-body">
-            <input type="text" name="name" placeholder="<?php echo esc_attr__( 'Name', 'yatoon-booking-system' ); ?>" required>
-            <input type="tel" name="phone" placeholder="<?php echo esc_attr__( 'Phone number', 'yatoon-booking-system' ); ?>" required>
-            <textarea name="message" placeholder="<?php echo esc_attr__( 'Message', 'yatoon-booking-system' ); ?>" rows="4" required></textarea>
+            <input type="text" name="name" aria-label="<?php esc_attr_e( 'Your name', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Name', 'yatoon-booking-system' ); ?>" required>
+            <input type="tel" name="phone" aria-label="<?php esc_attr_e( 'Phone number', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Phone number', 'yatoon-booking-system' ); ?>" required>
+            <textarea name="message" aria-label="<?php esc_attr_e( 'Your message', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Message', 'yatoon-booking-system' ); ?>" rows="4" required></textarea>
             <button type="submit" class="sbs-text-submit-btn"><?php esc_html_e( 'Send message', 'yatoon-booking-system' ); ?></button>
         </form>
         <div id="sbs-text-success" class="sbs-text-success" style="display:none;">
@@ -1262,7 +1292,7 @@ $label = trim($label);
                 $business_name = get_option('yatoon_business_name', 'Your Business');
                 // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 if ($logo_url) : ?>
-                    <img src="<?php echo esc_url($logo_url); ?>" alt="<?php echo esc_attr($business_name); ?>" style="width:100%; height:100%; object-fit:cover;">
+                    <img src="<?php echo esc_url($logo_url); ?>" alt="<?php echo esc_attr($business_name); ?>" width="96" height="96" decoding="async" loading="lazy" style="width:100%; height:100%; object-fit:cover;">
                 <?php else : ?>
                     <span style="font-size:20px; font-weight:bold; color:#9ca3af;"><?php echo esc_html(substr($business_name, 0, 1)); ?></span>
                 <?php endif; ?>
@@ -1280,9 +1310,9 @@ $label = trim($label);
             <!-- Contact Info -->
             <div style="margin-bottom:16px;">
                 <p style="font-size:12px; font-weight:600; color:#6b7280; text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Your Information', 'yatoon-booking-system' ); ?></p>
-                <input type="text"  name="name"  placeholder="<?php echo esc_attr__( 'Full name *', 'yatoon-booking-system' ); ?>"    required style="margin-bottom:8px;">
-                <input type="email" name="email" placeholder="<?php echo esc_attr__( 'Email address *', 'yatoon-booking-system' ); ?>" required style="margin-bottom:8px;">
-                <input type="tel"   name="phone" placeholder="<?php echo esc_attr__( 'Phone number *', 'yatoon-booking-system' ); ?>"  required>
+                <input type="text"  name="name"  aria-label="<?php esc_attr_e( 'Full name', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Full name *', 'yatoon-booking-system' ); ?>"    required style="margin-bottom:8px;">
+                <input type="email" name="email" aria-label="<?php esc_attr_e( 'Email address', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Email address *', 'yatoon-booking-system' ); ?>" required style="margin-bottom:8px;">
+                <input type="tel"   name="phone" aria-label="<?php esc_attr_e( 'Phone number', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Phone number *', 'yatoon-booking-system' ); ?>"  required>
             </div>
 
             <!-- Service Multi-Select -->
@@ -1355,7 +1385,7 @@ $label = trim($label);
             <!-- Notes -->
             <div style="margin-bottom:16px;">
                 <p style="font-size:12px; font-weight:600; color:#6b7280; text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Additional notes', 'yatoon-booking-system' ); ?></p>
-                <textarea name="notes" placeholder="<?php echo esc_attr__( 'Any specific requests or additional info...', 'yatoon-booking-system' ); ?>" rows="3" style="width:100%; padding:10px 12px; border:1.5px solid #e5e7eb; border-radius:8px; font-size:14px; resize:vertical; box-sizing:border-box;"></textarea>
+                <textarea name="notes" aria-label="<?php esc_attr_e( 'Notes for the salon', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Any specific requests or additional info...', 'yatoon-booking-system' ); ?>" rows="3" style="width:100%; padding:10px 12px; border:1.5px solid #e5e7eb; border-radius:8px; font-size:14px; resize:vertical; box-sizing:border-box;"></textarea>
             </div>
 
             <button type="submit" class="sbs-text-submit-btn" style="width:100%;"><?php esc_html_e( 'Join Waitlist &rarr;', 'yatoon-booking-system' ); ?></button>

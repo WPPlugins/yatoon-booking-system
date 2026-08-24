@@ -111,6 +111,15 @@ class YATOON_Salon_Operations {
         );
     }
 
+    /**
+     * 4.6.1: nonce verification moved back inside this guard.
+     *
+     * Pro had split it into `require_admin()` plus a separate
+     * `check_admin_referer()` at each of the four call sites. Two guards that
+     * must both be remembered is one guard too many -- a new handler that
+     * copies only the first line is a CSRF hole, and the split also made this
+     * file impossible to diff against the Free build. One call, both checks.
+     */
     private static function require_admin( $nonce_action ) {
         if ( ! current_user_can( 'manage_options' ) ) {
             wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
@@ -126,14 +135,14 @@ class YATOON_Salon_Operations {
         $types = array( 'percentage', 'fixed' );
         $default_type = sanitize_key( wp_unslash( $_POST['default_commission_type'] ?? 'percentage' ) );
         update_option( 'yatoon_default_commission_type', in_array( $default_type, $types, true ) ? $default_type : 'percentage' );
-        update_option( 'yatoon_default_commission_value', max( 0, (float) ( $_POST['default_commission_value'] ?? 0 ) ) );
+        update_option( 'yatoon_default_commission_value', max( 0, floatval( wp_unslash( $_POST['default_commission_value'] ?? 0 ) ) ) );
         $tip_modes = array( 'assigned', 'equal', 'service_revenue', 'custom' );
         $tip_mode = sanitize_key( wp_unslash( $_POST['tip_split_mode'] ?? 'assigned' ) );
         update_option( 'yatoon_tip_split_mode', in_array( $tip_mode, $tip_modes, true ) ? $tip_mode : 'assigned' );
 
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_commission_rules';
-        $rules = (array) ( $_POST['rules'] ?? array() );
+        $rules = (array) map_deep( wp_unslash( $_POST['rules'] ?? array() ), 'sanitize_text_field' );
         foreach ( $rules as $scope => $rule ) {
             $parts = explode( ':', sanitize_text_field( $scope ) );
             $staff_id = 'staff' === ( $parts[0] ?? '' ) ? absint( $parts[1] ?? 0 ) : 0;
@@ -163,16 +172,16 @@ class YATOON_Salon_Operations {
     public static function save_inventory_item() {
         self::require_admin( 'yatoon_save_inventory_item' );
         global $wpdb;
-        $id = absint( $_POST['item_id'] ?? 0 );
+        $id = absint( wp_unslash( $_POST['item_id'] ?? 0 ) );
         $data = array(
-            'location_id'        => absint( $_POST['location_id'] ?? 0 ),
+            'location_id'        => absint( wp_unslash( $_POST['location_id'] ?? 0 ) ),
             'name'               => sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) ),
             'sku'                => sanitize_text_field( wp_unslash( $_POST['sku'] ?? '' ) ),
             'square_catalog_id'  => sanitize_text_field( wp_unslash( $_POST['square_catalog_id'] ?? '' ) ),
-            'quantity'           => (float) ( $_POST['quantity'] ?? 0 ),
-            'low_stock_threshold'=> max( 0, (float) ( $_POST['low_stock_threshold'] ?? 0 ) ),
-            'retail_price'       => max( 0, (float) ( $_POST['retail_price'] ?? 0 ) ),
-            'unit_cost'          => max( 0, (float) ( $_POST['unit_cost'] ?? 0 ) ),
+            'quantity'           => floatval( wp_unslash( $_POST['quantity'] ?? 0 ) ),
+            'low_stock_threshold'=> max( 0, floatval( wp_unslash( $_POST['low_stock_threshold'] ?? 0 ) ) ),
+            'retail_price'       => max( 0, floatval( wp_unslash( $_POST['retail_price'] ?? 0 ) ) ),
+            'unit_cost'          => max( 0, floatval( wp_unslash( $_POST['unit_cost'] ?? 0 ) ) ),
             'is_active'          => isset( $_POST['is_active'] ) ? 1 : 0,
             'updated_at'         => current_time( 'mysql' ),
         );
@@ -195,8 +204,8 @@ class YATOON_Salon_Operations {
     public static function adjust_inventory() {
         self::require_admin( 'yatoon_adjust_inventory' );
         global $wpdb;
-        $item_id = absint( $_POST['item_id'] ?? 0 );
-        $change = (float) ( $_POST['quantity_change'] ?? 0 );
+        $item_id = absint( wp_unslash( $_POST['item_id'] ?? 0 ) );
+        $change = floatval( wp_unslash( $_POST['quantity_change'] ?? 0 ) );
         if ( ! $item_id || 0.0 === $change ) {
             wp_safe_redirect( admin_url( 'admin.php?page=yatoon-salon-operations&tab=inventory' ) );
             exit;
@@ -220,7 +229,7 @@ class YATOON_Salon_Operations {
     public static function delete_inventory_item() {
         self::require_admin( 'yatoon_delete_inventory_item' );
         global $wpdb;
-        $item_id = absint( $_GET['item_id'] ?? 0 );
+        $item_id = absint( wp_unslash( $_GET['item_id'] ?? 0 ) );
         $wpdb->delete( $wpdb->prefix . 'yatoon_inventory_items', array( 'id' => $item_id ), array( '%d' ) );
         if ( class_exists( 'YATOON_Insights' ) ) {
             YATOON_Insights::audit( 'inventory_item_deleted', __( 'Inventory item deleted.', 'yatoon-booking-system' ), 'inventory_item', $item_id );
@@ -337,9 +346,9 @@ class YATOON_Salon_Operations {
             }
             return $staff;
         }
-        if ( 'preferred_staff' === $strategy && ! empty( $_POST['customer_email'] ) ) {
+        if ( 'preferred_staff' === $strategy && ! empty( $_POST['customer_email'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- public booking input is authorized by the calling endpoint and treated as an untrusted lookup key only.
             global $wpdb;
-            $email = sanitize_email( wp_unslash( $_POST['customer_email'] ) );
+            $email = sanitize_email( wp_unslash( $_POST['customer_email'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- see authorization boundary above.
             $preferred = $wpdb->get_var( $wpdb->prepare( "SELECT preferred_staff FROM {$wpdb->prefix}yatoon_clients WHERE email=%s LIMIT 1", $email ) );
             if ( $preferred ) {
                 usort( $staff, static function ( $a, $b ) use ( $preferred ) {
@@ -360,7 +369,7 @@ class YATOON_Salon_Operations {
             if ( $ids ) {
                 $id_sql = implode( ',', array_map( 'absint', $ids ) );
                 // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- ID list contains only absint values; table name uses the WordPress prefix.
-                $rows = $wpdb->get_results( $wpdb->prepare( "SELECT staff_id, SUM(TIMESTAMPDIFF(MINUTE,start_time,end_time)) AS minutes FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id IN ({$id_sql}) AND DATE(start_time)=%s AND status NOT IN ('cancelled','no_show') GROUP BY staff_id", $date ) );
+                $rows = $wpdb->get_results( $wpdb->prepare( "SELECT staff_id, SUM(TIMESTAMPDIFF(MINUTE,start_time,end_time)) AS minutes FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id IN ({$id_sql}) AND DATE(start_time)=%s AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show') GROUP BY staff_id", $date ) );
                 foreach ( $rows as $row ) {
                     $loads[ (int) $row->staff_id ] = (int) $row->minutes;
                 }

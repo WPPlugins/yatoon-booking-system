@@ -95,7 +95,7 @@ class YATOON_Activator {
         $site_name = wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES);
         $business_name = get_option('yatoon_business_name', '');
         if (empty($business_name)) {
-            $business_name = $site_name ? $site_name : 'Yatoon Beauty Studio';
+            $business_name = $site_name ? $site_name : __( 'Yatoon Beauty Studio', 'yatoon-booking-system' );
             update_option('yatoon_business_name', $business_name);
         }
 
@@ -121,7 +121,7 @@ class YATOON_Activator {
                 'name' => 'Ava',
                 'email' => $contact_email,
                 'phone' => $phone,
-                'bio' => 'Gel extensions, clean cuticle work, and glossy structured manicures.',
+                'bio' => __( 'Gel extensions, clean cuticle work, and glossy structured manicures.', 'yatoon-booking-system' ),
                 'calendar_color' => '#ec4899',
                 'is_bookable' => 1,
                 'is_active' => 1,
@@ -132,7 +132,7 @@ class YATOON_Activator {
                 'name' => 'Mia',
                 'email' => $contact_email,
                 'phone' => $phone,
-                'bio' => 'Pedicures, dipping powder, natural nail care, and relaxed appointments.',
+                'bio' => __( 'Pedicures, dipping powder, natural nail care, and relaxed appointments.', 'yatoon-booking-system' ),
                 'calendar_color' => '#16a34a',
                 'is_bookable' => 1,
                 'is_active' => 1,
@@ -151,11 +151,11 @@ class YATOON_Activator {
         $service_rows = array(
             array(
                 'square_id' => 'local-service-acrylic-gel',
-                'name' => 'Acrylic Gel',
-                'description' => 'Modern nail enhancement with strength, shaping, and a polished finish.',
+                'name' => __( 'Acrylic Gel', 'yatoon-booking-system' ),
+                'description' => __( 'Modern nail enhancement with strength, shaping, and a polished finish.', 'yatoon-booking-system' ),
                 'duration_minutes' => 60,
                 'price' => 45.00,
-                'category' => 'Enhancements',
+                'category' => __( 'Enhancements', 'yatoon-booking-system' ),
                 'is_active' => 1,
                 'allow_staff_select' => 1,
                 'allow_design_upload' => 1,
@@ -164,11 +164,11 @@ class YATOON_Activator {
             ),
             array(
                 'square_id' => 'local-service-builder-gel',
-                'name' => 'Builder Gel',
-                'description' => 'Builder Gel experience for lasting strength with a smooth natural look.',
+                'name' => __( 'Builder Gel', 'yatoon-booking-system' ),
+                'description' => __( 'Builder Gel experience for lasting strength with a smooth natural look.', 'yatoon-booking-system' ),
                 'duration_minutes' => 55,
                 'price' => 55.00,
-                'category' => 'Enhancements',
+                'category' => __( 'Enhancements', 'yatoon-booking-system' ),
                 'is_active' => 1,
                 'allow_staff_select' => 1,
                 'allow_design_upload' => 1,
@@ -177,11 +177,11 @@ class YATOON_Activator {
             ),
             array(
                 'square_id' => 'local-service-dipping-powder',
-                'name' => 'Dipping Powder',
-                'description' => 'Natural-looking powder service with extra strength and long-lasting color.',
+                'name' => __( 'Dipping Powder', 'yatoon-booking-system' ),
+                'description' => __( 'Natural-looking powder service with extra strength and long-lasting color.', 'yatoon-booking-system' ),
                 'duration_minutes' => 55,
                 'price' => 45.00,
-                'category' => 'Enhancements',
+                'category' => __( 'Enhancements', 'yatoon-booking-system' ),
                 'is_active' => 1,
                 'allow_staff_select' => 1,
                 'allow_design_upload' => 1,
@@ -190,11 +190,11 @@ class YATOON_Activator {
             ),
             array(
                 'square_id' => 'local-service-gel-mani',
-                'name' => 'Gel Manicure',
-                'description' => 'Cuticle care, shaping, premium gel color, and a glossy salon finish.',
+                'name' => __( 'Gel Manicure', 'yatoon-booking-system' ),
+                'description' => __( 'Cuticle care, shaping, premium gel color, and a glossy salon finish.', 'yatoon-booking-system' ),
                 'duration_minutes' => 45,
                 'price' => 38.00,
-                'category' => 'Manicures',
+                'category' => __( 'Manicures', 'yatoon-booking-system' ),
                 'is_active' => 1,
                 'allow_staff_select' => 1,
                 'allow_design_upload' => 1,
@@ -203,11 +203,11 @@ class YATOON_Activator {
             ),
             array(
                 'square_id' => 'local-service-spa-pedi',
-                'name' => 'Luxury Spa Pedicure',
-                'description' => 'Warm soak, exfoliation, massage, detailed nail care, and polish.',
+                'name' => __( 'Luxury Spa Pedicure', 'yatoon-booking-system' ),
+                'description' => __( 'Warm soak, exfoliation, massage, detailed nail care, and polish.', 'yatoon-booking-system' ),
                 'duration_minutes' => 60,
                 'price' => 60.00,
-                'category' => 'Pedicures',
+                'category' => __( 'Pedicures', 'yatoon-booking-system' ),
                 'is_active' => 1,
                 'allow_staff_select' => 1,
                 'allow_design_upload' => 0,
@@ -216,11 +216,11 @@ class YATOON_Activator {
             ),
             array(
                 'square_id' => 'local-service-simple-art',
-                'name' => 'Simple Nail Art',
-                'description' => 'Accent art, chrome, French tips, or detail work added to a manicure.',
+                'name' => __( 'Simple Nail Art', 'yatoon-booking-system' ),
+                'description' => __( 'Accent art, chrome, French tips, or detail work added to a manicure.', 'yatoon-booking-system' ),
                 'duration_minutes' => 20,
                 'price' => 15.00,
-                'category' => 'Nail Art',
+                'category' => __( 'Nail Art', 'yatoon-booking-system' ),
                 'is_active' => 1,
                 'allow_staff_select' => 0,
                 'allow_design_upload' => 1,
@@ -231,24 +231,24 @@ class YATOON_Activator {
 
         $industry_presets = array(
             'hair' => array(
-                array( 'Haircut & Finish', 60, 65, 'Hair', 'Consultation, tailored cut, shampoo, and finished style.' ),
-                array( 'Color Retouch', 90, 95, 'Color', 'Root color refresh with professional finish.' ),
-                array( 'Blowout', 45, 50, 'Styling', 'Shampoo and polished blow-dry style.' ),
+                array( __( 'Haircut & Finish', 'yatoon-booking-system' ), 60, 65, __( 'Hair', 'yatoon-booking-system' ), __( 'Consultation, tailored cut, shampoo, and finished style.', 'yatoon-booking-system' ) ),
+                array( __( 'Color Retouch', 'yatoon-booking-system' ), 90, 95, __( 'Color', 'yatoon-booking-system' ), __( 'Root color refresh with professional finish.', 'yatoon-booking-system' ) ),
+                array( __( 'Blowout', 'yatoon-booking-system' ), 45, 50, __( 'Styling', 'yatoon-booking-system' ), __( 'Shampoo and polished blow-dry style.', 'yatoon-booking-system' ) ),
             ),
             'massage' => array(
-                array( 'Swedish Massage', 60, 90, 'Massage', 'Relaxing full-body massage with customized pressure.' ),
-                array( 'Deep Tissue Massage', 60, 110, 'Massage', 'Focused therapeutic pressure for persistent tension.' ),
-                array( 'Hot Stone Massage', 75, 135, 'Massage', 'Heated stones and massage for deep relaxation.' ),
+                array( __( 'Swedish Massage', 'yatoon-booking-system' ), 60, 90, __( 'Massage', 'yatoon-booking-system' ), __( 'Relaxing full-body massage with customized pressure.', 'yatoon-booking-system' ) ),
+                array( __( 'Deep Tissue Massage', 'yatoon-booking-system' ), 60, 110, __( 'Massage', 'yatoon-booking-system' ), __( 'Focused therapeutic pressure for persistent tension.', 'yatoon-booking-system' ) ),
+                array( __( 'Hot Stone Massage', 'yatoon-booking-system' ), 75, 135, __( 'Massage', 'yatoon-booking-system' ), __( 'Heated stones and massage for deep relaxation.', 'yatoon-booking-system' ) ),
             ),
             'medspa' => array(
-                array( 'Skin Consultation', 30, 50, 'Consultations', 'Personalized assessment and treatment plan.' ),
-                array( 'Signature Facial', 60, 145, 'Facials', 'Customized cleanse, treatment, hydration, and aftercare.' ),
-                array( 'Chemical Peel', 45, 175, 'Skin Treatments', 'Professional peel with suitability review and aftercare.' ),
+                array( __( 'Skin Consultation', 'yatoon-booking-system' ), 30, 50, __( 'Consultations', 'yatoon-booking-system' ), __( 'Personalized assessment and treatment plan.', 'yatoon-booking-system' ) ),
+                array( __( 'Signature Facial', 'yatoon-booking-system' ), 60, 145, __( 'Facials', 'yatoon-booking-system' ), __( 'Customized cleanse, treatment, hydration, and aftercare.', 'yatoon-booking-system' ) ),
+                array( __( 'Chemical Peel', 'yatoon-booking-system' ), 45, 175, __( 'Skin Treatments', 'yatoon-booking-system' ), __( 'Professional peel with suitability review and aftercare.', 'yatoon-booking-system' ) ),
             ),
             'tattoo' => array(
-                array( 'Tattoo Consultation', 30, 0, 'Consultations', 'Discuss placement, sizing, design direction, and estimate.' ),
-                array( 'Small Tattoo Session', 90, 150, 'Tattoo', 'Reserved session for a small custom tattoo.' ),
-                array( 'Half-Day Tattoo Session', 240, 500, 'Tattoo', 'Extended custom tattoo appointment with planned breaks.' ),
+                array( __( 'Tattoo Consultation', 'yatoon-booking-system' ), 30, 0, __( 'Consultations', 'yatoon-booking-system' ), __( 'Discuss placement, sizing, design direction, and estimate.', 'yatoon-booking-system' ) ),
+                array( __( 'Small Tattoo Session', 'yatoon-booking-system' ), 90, 150, __( 'Tattoo', 'yatoon-booking-system' ), __( 'Reserved session for a small custom tattoo.', 'yatoon-booking-system' ) ),
+                array( __( 'Half-Day Tattoo Session', 'yatoon-booking-system' ), 240, 500, __( 'Tattoo', 'yatoon-booking-system' ), __( 'Extended custom tattoo appointment with planned breaks.', 'yatoon-booking-system' ) ),
             ),
         );
         if ( isset( $industry_presets[ $industry ] ) ) {
@@ -311,7 +311,20 @@ class YATOON_Activator {
         }
     }
 
-    public static function activate() {
+    public static function activate( $network_wide = false ) {
+        if ( $network_wide && is_multisite() ) {
+            $site_ids = get_sites( array( 'fields' => 'ids', 'number' => 0 ) );
+            foreach ( $site_ids as $site_id ) {
+                switch_to_blog( (int) $site_id );
+                try {
+                    self::activate( false );
+                } finally {
+                    restore_current_blog();
+                }
+            }
+            return;
+        }
+
         global $wpdb;
 
         yatoon_record_onboarding_milestone( 'activated' );
@@ -484,6 +497,8 @@ class YATOON_Activator {
             KEY location_schedule (location_id, start_time, status),
             KEY status_start (status, start_time),
             KEY reminder_due (reminder_sent, start_time, status),
+            KEY customer_email (customer_email),
+            KEY customer_phone (customer_phone),
             KEY square_booking_id (square_booking_id),
             KEY client_reference (client_reference),
             KEY reminder_sent (reminder_sent),
@@ -753,15 +768,37 @@ function yatoon_create_waitlist_table() {
         matched_date date DEFAULT NULL,
         matched_time varchar(50) DEFAULT NULL,
         matched_start_at varchar(100) DEFAULT NULL,
+        claim_token varchar(64) DEFAULT NULL,
+        claim_expires_at datetime DEFAULT NULL,
+        claim_status varchar(20) DEFAULT NULL,
         created_at datetime DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
         KEY service_id (service_id),
         KEY preferred_date (preferred_date),
-        KEY status (status)
+        KEY status (status),
+        UNIQUE KEY claim_token (claim_token),
+        KEY claim_expiry (claim_status, claim_expires_at)
     ) $charset_collate;";
 
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta($sql);
+}
+
+/** Privacy-safe, cross-device customer service favorites. */
+function yatoon_create_customer_favorites_table() {
+    global $wpdb;
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+    $table = $wpdb->prefix . 'yatoon_customer_favorites';
+    $charset = $wpdb->get_charset_collate();
+    dbDelta( "CREATE TABLE {$table} (
+        id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+        customer_key char(64) NOT NULL,
+        service_id bigint(20) unsigned NOT NULL,
+        created_at datetime DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY customer_service (customer_key, service_id),
+        KEY service_id (service_id)
+    ) {$charset};" );
 }
 
 /**
@@ -818,7 +855,7 @@ if ( $review_index ) {
 
 function yatoon_booking_performance_indexes() {
 
-    if ( get_option( 'yatoon_booking_index_schema', '' ) === '4.4.0' ) {
+    if ( get_option( 'yatoon_booking_index_schema', '' ) === '4.6.1' ) {
         return;
     }
     global $wpdb;
@@ -828,6 +865,8 @@ function yatoon_booking_performance_indexes() {
         'location_schedule' => '(location_id, start_time, status)',
         'status_start'      => '(status, start_time)',
         'reminder_due'      => '(reminder_sent, start_time, status)',
+        'customer_email'    => '(customer_email)',
+        'customer_phone'    => '(customer_phone)',
     );
     $complete = true;
     foreach ( $indexes as $name => $columns ) {
@@ -837,7 +876,7 @@ function yatoon_booking_performance_indexes() {
         }
     }
     if ( $complete ) {
-        update_option( 'yatoon_booking_index_schema', '4.4.0', false );
+        update_option( 'yatoon_booking_index_schema', '4.6.1', false );
     }
 }
 
@@ -1250,6 +1289,9 @@ function yatoon_waitlist_table_migrations() {
         'matched_date'     => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN matched_date date DEFAULT NULL AFTER notified_at",
         'matched_time'     => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN matched_time varchar(50) DEFAULT NULL AFTER matched_date",
         'matched_start_at' => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN matched_start_at varchar(100) DEFAULT NULL AFTER matched_time",
+        'claim_token'      => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN claim_token varchar(64) DEFAULT NULL AFTER matched_start_at",
+        'claim_expires_at' => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN claim_expires_at datetime DEFAULT NULL AFTER claim_token",
+        'claim_status'     => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN claim_status varchar(20) DEFAULT NULL AFTER claim_expires_at",
     );
     foreach ($columns as $column => $sql) {
         $exists = $wpdb->get_col("SHOW COLUMNS FROM {$wpdb->prefix}yatoon_waitlist LIKE '{$column}'");
@@ -1258,7 +1300,15 @@ function yatoon_waitlist_table_migrations() {
             $wpdb->query($sql);
         }
     }
+    $table = $wpdb->prefix . 'yatoon_waitlist';
+    if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name=%s", 'claim_token' ) ) ) {
+        $wpdb->query( "ALTER TABLE `{$table}` ADD UNIQUE KEY claim_token (claim_token)" );
+    }
+    if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name=%s", 'claim_expiry' ) ) ) {
+        $wpdb->query( "ALTER TABLE `{$table}` ADD KEY claim_expiry (claim_status, claim_expires_at)" );
+    }
     add_option('yatoon_waitlist_auto_notify', '1');
+    add_option('yatoon_waitlist_claim_minutes', '30');
 }
 
 // -- Reviews table ------------------------------------------------------------
@@ -1784,7 +1834,7 @@ function yatoon_run_versioned_schema_migrations( $force = false ) {
 
     global $wpdb;
 $marker_option = 'yatoon_versioned_schema_manifest';
-$manifest_revision = '4';
+$manifest_revision = '6';
 if ( ! $force && YATOON_DB_VERSION === (string) get_option( $marker_option, '' ) && $manifest_revision === (string) get_option( 'yatoon_schema_manifest_revision', '' ) ) {
         return true;
 }
@@ -1804,6 +1854,7 @@ if ( $lock_time && ( $now - $lock_time ) < 10 * MINUTE_IN_SECONDS ) {
 
     $steps = array(
         'yatoon_create_waitlist_table',
+        'yatoon_create_customer_favorites_table',
         'yatoon_booking_notification_schema_repair',
         'yatoon_booking_performance_indexes',
         'yatoon_booking_slot_guard_migration',
@@ -1841,6 +1892,7 @@ foreach ( $steps as $step ) {
 
     $required_tables = array(
         'yatoon_waitlist',
+        'yatoon_customer_favorites',
         'yatoon_reviews',
         'yatoon_recurring',
         'yatoon_service_images',
@@ -1866,7 +1918,7 @@ break;
             array_keys( yatoon_booking_required_column_definitions() ),
             array( 'reminder_sent', 'review_requested', 'deposit_intent_id', 'tax_rate', 'tax_amount', 'net_amount', 'tax_inclusive', 'invoice_number', 'invoice_issued_at', 'booking_timezone', 'created_at_gmt', 'tip_amount', 'custom_field_values', 'package_redemption_id' )
         ),
-        'yatoon_waitlist' => array( 'notified_at', 'matched_date', 'matched_time', 'matched_start_at' ),
+        'yatoon_waitlist' => array( 'notified_at', 'matched_date', 'matched_time', 'matched_start_at', 'claim_token', 'claim_expires_at', 'claim_status' ),
         'yatoon_services' => array( 'is_featured', 'tax_rate' ),
         'yatoon_clients'  => array( 'loyalty_points' ),
         'yatoon_staff'    => array( 'portal_pin', 'portal_pin_lookup', 'portal_permissions', 'portal_role' ),
@@ -1886,8 +1938,10 @@ break 2;
     // publish the manifest marker when a restricted database account allowed
     // the column but rejected the index migration.
     $bookings_table = $wpdb->prefix . 'yatoon_bookings';
-    if ( $complete && ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$bookings_table}` WHERE Key_name = %s", 'client_reference' ) ) ) {
-        $complete = false;
+    foreach ( array( 'client_reference', 'customer_email', 'customer_phone' ) as $required_index ) {
+        if ( $complete && ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$bookings_table}` WHERE Key_name = %s", $required_index ) ) ) {
+            $complete = false;
+        }
     }
 
     if ( $complete ) {

@@ -79,7 +79,7 @@ $uid = 'yg' . uniqid();
     <div class="ygg-grid">
         <?php foreach ($images as $i => $img): ?>
         <div class="ygg-item" data-index="<?php echo esc_attr($i); ?>" data-src="<?php echo esc_url($img->image_url); ?>" data-caption="<?php echo esc_attr($img->service_name ?? ''); ?>">
-            <img src="<?php echo esc_url($img->image_url); ?>" alt="<?php echo esc_attr($img->service_name ?? ''); ?>" loading="lazy">
+            <img src="<?php echo esc_url($img->image_url); ?>" alt="<?php echo esc_attr($img->service_name ?? ''); ?>" width="600" height="600" decoding="async" loading="lazy">
             <div class="ygg-overlay">
                 <?php if ($img->service_name): ?>
                 <span class="ygg-service"><?php echo esc_html($img->service_name); ?></span>
@@ -331,7 +331,7 @@ document.addEventListener('DOMContentLoaded',function(){
         <div class="yg-track">
             <?php foreach ($images as $img): ?>
             <div class="yg-slide">
-                <img src="<?php echo esc_url($img->image_url); ?>" alt="<?php echo esc_attr($img->service_name ?? ''); ?>" loading="lazy">
+                <img src="<?php echo esc_url($img->image_url); ?>" alt="<?php echo esc_attr($img->service_name ?? ''); ?>" width="600" height="600" decoding="async" loading="lazy">
                 <?php if ($show_captions || !empty($img->service_name)): ?>
                 <div class="yg-caption">
                     <?php if (!empty($img->service_name)): ?>

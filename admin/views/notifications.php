@@ -1,6 +1,16 @@
 <?php
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
+if ( ! class_exists( 'YATOON_Notifications' ) && class_exists( 'YATOON_Feature_Modules' ) ) {
+	YATOON_Feature_Modules::ensure_loaded( 'notifications' );
+}
+if ( ! class_exists( 'YATOON_Notifications' ) ) {
+	echo '<div class="wrap"><h1>' . esc_html__( 'Notifications', 'yatoon-booking-system' ) . '</h1><div class="notice notice-warning"><p>'
+		. esc_html__( 'The Notifications module is switched off for this site, so these settings are not available. Turn it back on under Yatoon > Feature Modules.', 'yatoon-booking-system' )
+		. '</p></div></div>';
+	return;
+}
+
 $notif = new YATOON_Notifications();
 
 $reminder_enabled      = get_option( 'yatoon_reminder_enabled', '1' );
@@ -10,7 +20,7 @@ $reminder_template     = get_option( 'yatoon_reminder_template', $notif->default
 
 $review_enabled        = get_option( 'yatoon_review_enabled', '1' );
 $review_hours_after    = get_option( 'yatoon_review_hours_after', 2 );
-$review_subject        = get_option( 'yatoon_review_subject', 'How was your visit to {business_name}?' );
+$review_subject        = get_option( 'yatoon_review_subject', __( 'How was your visit to {business_name}?', 'yatoon-booking-system' ) );
 $review_template       = get_option( 'yatoon_review_template', $notif->default_review_template() );
 $review_google_link    = get_option( 'yatoon_review_google_link', '' );
 

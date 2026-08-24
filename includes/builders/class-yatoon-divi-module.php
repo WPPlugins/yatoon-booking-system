@@ -28,4 +28,3 @@ class YATOON_Divi_Module extends ET_Builder_Module {
 		return YATOON_Builder_Integrations::render_surface( $this->props['surface'] ?? 'booking', $this->props );
 	}
 }
-

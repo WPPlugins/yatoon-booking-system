@@ -378,7 +378,7 @@ $var_ver = $svc->square_version ?? null; }
         // Fetch booking profiles from Square
         $profiles_resp = $this->square_api->get_team_member_booking_profiles();
         if (is_wp_error($profiles_resp)) {
-            wp_send_json_error(array('message' => 'Failed to fetch Square booking profiles: ' . $profiles_resp->get_error_message()));
+            wp_send_json_error(array('message' => sprintf( __( 'Failed to fetch Square booking profiles: %s', 'yatoon-booking-system' ), $profiles_resp->get_error_message() )));
         }
 
         $staff_service_map = array(); // square_staff_id => [square_variation_ids]
@@ -444,9 +444,9 @@ $var_ver = $svc->square_version ?? null; }
             }
         }
 
-        $note = $preserved ? " Preserved existing assignments for $preserved staff member(s) without explicit Square service data." : '';
+        $note = $preserved ? ' ' . sprintf( __( 'Preserved existing assignments for %d staff member(s) without explicit Square service data.', 'yatoon-booking-system' ), $preserved ) : '';
         wp_send_json_success(array(
-            'message' => "OK Done! Updated $updated staff member(s) with service assignments.$note $skipped skipped.",
+            'message' => sprintf( __( 'Done. Updated %1$d staff member(s) with service assignments.%2$s %3$d skipped.', 'yatoon-booking-system' ), $updated, $note, $skipped ),
             'updated' => $updated,
             'skipped' => $skipped,
             'fallback' => false,
@@ -657,7 +657,7 @@ $var_ver = $svc->square_version ?? null; }
         // -- Global closed dates check ------------------------------------------
         if ($date) {
             $closed_raw   = get_option('yatoon_closed_dates', '');
-            $closed_label = get_option('yatoon_closed_label', 'We are closed on this date.');
+        $closed_label = get_option('yatoon_closed_label', __( 'We are closed on this date.', 'yatoon-booking-system' ));
             $closed_list  = array_filter(array_map('trim', explode("\n", $closed_raw)));
             if (in_array($date, $closed_list, true)) {
                 wp_send_json_success(array(
@@ -997,10 +997,33 @@ $var_ver = $svc->square_version ?? null; }
                     return max(1, intval($svc_dur ?: 60));
                 };
 
-                $eligible_local_staff = function ( $svc_id, $selected_staff_id ) use ( $wpdb, $table_staff_services, $table_staff, $requested_location_id ) {
+                // 4.6.1 availability cache.
+                //
+                // The closures below are called once per candidate staff member
+                // per time slot per service segment. With a 2-service cart,
+                // "any staff" across 4 staff and 18 slots that was ~84 queries;
+                // with multi-location rules on it measured 618 for a single
+                // page of times, none of them cached. Every one of those
+                // answers is constant for the duration of one request, so they
+                // are memoized here and the per-window booking lookup is
+                // replaced by one query per (staff, day) whose result is then
+                // scanned in memory.
+                $availability_cache = array(
+                    'staff'    => array(),
+                    'hours'    => array(),
+                    'bookings' => array(),
+                );
+
+                $eligible_local_staff = function ( $svc_id, $selected_staff_id ) use ( $wpdb, $table_staff_services, $table_staff, $requested_location_id, &$availability_cache ) {
                     $selected_staff_id = intval($selected_staff_id);
+                    $memo_key = intval($svc_id) . '|' . $selected_staff_id;
+                    if ( isset( $availability_cache['staff'][ $memo_key ] ) ) {
+                        return $availability_cache['staff'][ $memo_key ];
+                    }
                     if ($selected_staff_id > 0) {
-                        return class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::is_assigned( $selected_staff_id, $svc_id, $requested_location_id ) ? array() : array($selected_staff_id);
+                        $resolved = class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::is_assigned( $selected_staff_id, $svc_id, $requested_location_id ) ? array() : array($selected_staff_id);
+                        $availability_cache['staff'][ $memo_key ] = $resolved;
+                        return $resolved;
                     }
                     $assigned = yatoon_db_get_col($wpdb->prepare(
                         "SELECT s.id
@@ -1023,15 +1046,19 @@ $var_ver = $svc->square_version ?? null; }
                             return YATOON_Staff_Locations::is_assigned( $candidate, $svc_id, $requested_location_id );
                         } ) );
                     }
+                    $availability_cache['staff'][ $memo_key ] = $assigned;
                     return $assigned;
                 };
 
-                $staff_window_is_free = function ( $staff_id, $service_for_window, DateTime $win_start, DateTime $win_end, array $assigned_windows ) use ( $wpdb, $table_bookings, $local_tz_obj, $requested_location_id ) {
+                $staff_window_is_free = function ( $staff_id, $service_for_window, DateTime $win_start, DateTime $win_end, array $assigned_windows ) use ( $wpdb, $table_bookings, $local_tz_obj, $requested_location_id, &$availability_cache ) {
                     if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $staff_id, $service_for_window, $requested_location_id, $win_start, $win_end ) ) {
                         return false;
                     }
                     $slot_date = $win_start->format('Y-m-d');
-                    $day_hours = YATOON_Business_Hours::get_day_hours($slot_date);
+                    if ( ! array_key_exists( $slot_date, $availability_cache['hours'] ) ) {
+                        $availability_cache['hours'][ $slot_date ] = YATOON_Business_Hours::get_day_hours($slot_date);
+                    }
+                    $day_hours = $availability_cache['hours'][ $slot_date ];
                     if (!$day_hours) {
                         return false;
                     }
@@ -1056,19 +1083,31 @@ $var_ver = $svc->square_version ?? null; }
                         }
                     }
 
-                    $conflict = yatoon_db_get_var($wpdb->prepare(
-                        "SELECT id FROM $table_bookings
-                          WHERE staff_id = %d
-                            AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show')
-                            AND start_time < %s
-                            AND end_time > %s
-                          LIMIT 1",
-                        intval($staff_id),
-                        $win_end->format('Y-m-d H:i:s'),
-                        $win_start->format('Y-m-d H:i:s')
-                    ));
-                    if ($conflict) {
-                        return false;
+                    // One query per (staff member, calendar day) instead of one
+                    // per candidate window. 'Y-m-d H:i:s' sorts lexically, so
+                    // the overlap test below is exactly the SQL predicate it
+                    // replaces.
+                    $window_start_sql = $win_start->format('Y-m-d H:i:s');
+                    $window_end_sql   = $win_end->format('Y-m-d H:i:s');
+                    $day_from         = $win_start->format('Y-m-d') . ' 00:00:00';
+                    $day_to           = $win_end->format('Y-m-d') . ' 23:59:59';
+                    $bookings_key     = intval($staff_id) . '|' . $win_start->format('Y-m-d') . '|' . $win_end->format('Y-m-d');
+                    if ( ! isset( $availability_cache['bookings'][ $bookings_key ] ) ) {
+                        $availability_cache['bookings'][ $bookings_key ] = (array) yatoon_db_get_results($wpdb->prepare(
+                            "SELECT start_time, end_time FROM $table_bookings
+                              WHERE staff_id = %d
+                                AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show')
+                                AND start_time < %s
+                                AND end_time > %s",
+                            intval($staff_id),
+                            $day_to,
+                            $day_from
+                        ), ARRAY_A);
+                    }
+                    foreach ( $availability_cache['bookings'][ $bookings_key ] as $busy ) {
+                        if ( (string) $busy['start_time'] < $window_end_sql && (string) $busy['end_time'] > $window_start_sql ) {
+                            return false;
+                        }
                     }
 
                     // 4.4.3: external calendar busy time (two-way Google sync).
@@ -2995,6 +3034,15 @@ break; } // one staff has no avail
             ),));
         }
 
+        // Decode and re-encode before attachment creation. WordPress image
+        // editors discard camera metadata (including GPS EXIF).
+        $editor = wp_get_image_editor( $upload['file'] );
+        $cleaned = is_wp_error( $editor ) ? $editor : $editor->save( $upload['file'] );
+        if ( is_wp_error( $cleaned ) ) {
+            wp_delete_file( $upload['file'] );
+            wp_send_json_error(array('message' => __('The design image could not be safely processed. Please choose another image.', 'yatoon-booking-system')));
+        }
+
         $attachment = array(
             'post_mime_type' => $upload['type'],
             'post_title'     => sanitize_file_name(pathinfo($upload['file'], PATHINFO_FILENAME)),
@@ -3032,6 +3080,26 @@ break; } // one staff has no avail
         if (get_option('yatoon_allow_design_upload', '1') !== '1') {
             wp_send_json_error(array('message' => __('Design image uploads are currently disabled.', 'yatoon-booking-system')));
         }
+
+        // 4.6.1: this is an unauthenticated write into the media library. It
+        // used to check only the site-wide switch, never the per-service
+        // "allow_design_upload" flag -- so any visitor could push 4 MB images
+        // into wp-content/uploads and get back a public URL, on a salon that
+        // had enabled the feature for one nail-art service. The upload card is
+        // only rendered once a service or option that permits it is selected,
+        // so a real client always has that context to send; no context means
+        // the request did not come from the booking form.
+        $design_service_id = isset($_POST['service_id']) ? absint(wp_unslash($_POST['service_id'])) : 0;
+        $design_option_ids = isset($_POST['option_ids'])
+            ? array_values(array_filter(array_map('absint', (array) wp_unslash($_POST['option_ids']))))
+            : array();
+        if (!$design_service_id && !$design_option_ids) {
+            wp_send_json_error(array('message' => __('Please choose a service before uploading a reference photo.', 'yatoon-booking-system')));
+        }
+        if (!$this->service_allows_design_reference($design_service_id, $design_option_ids)) {
+            wp_send_json_error(array('message' => __('This service does not accept reference photos.', 'yatoon-booking-system')));
+        }
+
         if (empty($_FILES['design_reference']['tmp_name'])) {
             wp_send_json_error(array('message' => __('Please choose an image first.', 'yatoon-booking-system')));
         }
@@ -3173,6 +3241,32 @@ break; } // one staff has no avail
         $customer_name   = isset($_POST['customer_name'])   ? sanitize_text_field( wp_unslash( $_POST['customer_name'] ) ) : '';
         $customer_email  = isset($_POST['customer_email'])  ? sanitize_email( wp_unslash( $_POST['customer_email'] ) )  : '';
         $customer_phone  = isset($_POST['customer_phone'])  ? sanitize_text_field( wp_unslash( $_POST['customer_phone'] ) ) : '';
+
+        // 4.6.1: create_booking is the most expensive public write in the
+        // plugin -- it holds a day lock, calls Square, sends mail/SMS and can
+        // occupy calendar time -- yet it was the ONLY public endpoint in this
+        // file with no rate limit at all (contact 5/10min, design upload
+        // 8/10min, waitlist 5/10min, available times 60/1min all had one).
+        // The honeypot field and 3-second timing trap it relied on are trivial
+        // for a script to satisfy, and Turnstile is off by default and
+        // fails open when its verification endpoint is unreachable.
+        // Two dimensions: per-IP catches a single flooding host, per-contact
+        // catches a distributed flood aimed at one salon's inbox/SMS budget.
+        // Staff creating bookings on a customer's behalf through the public
+        // form are not the traffic shape this guards against, so anyone who
+        // can already manage bookings in wp-admin is exempt.
+        $yatoon_booking_is_privileged = is_user_logged_in()
+            && ( current_user_can( 'yatoon_manage_bookings' ) || current_user_can( 'manage_options' ) );
+        if ( ! $yatoon_booking_is_privileged ) {
+            $this->enforce_public_rate_limit( 'create_booking', 8, 10 );
+            $booking_contact_key = $customer_email !== ''
+                ? strtolower( $customer_email )
+                : YATOON_Request_Guard::normalize_phone_digits( $customer_phone );
+            if ( '' !== $booking_contact_key ) {
+                YATOON_Request_Guard::enforce( 'create_booking_contact', 6, 60, $booking_contact_key );
+            }
+        }
+
         $otp_channel     = isset($_POST['otp_channel'])     ? sanitize_key( wp_unslash( $_POST['otp_channel'] ) ) : '';
         $otp_verified_key = isset($_POST['otp_verified_key']) ? sanitize_text_field( wp_unslash( $_POST['otp_verified_key'] ) ) : '';
         $notes           = isset($_POST['notes'])           ? sanitize_textarea_field( wp_unslash( $_POST['notes'] ) )  : '';
@@ -3215,7 +3309,7 @@ break; } // one staff has no avail
             // Some managed database services disable advisory locks. Square's
             // stable idempotency key and the persisted reference still protect
             // retries, so degrade gracefully instead of blocking every booking.
-            yatoon_safe_log( 'Booking attempt advisory lock is unavailable; continuing with idempotency protection.' );
+                yatoon_safe_log( __( 'Booking attempt advisory lock is unavailable; continuing with idempotency protection.', 'yatoon-booking-system' ) );
         }
 
         // The versioned migration verifies both the column and its lookup index.
@@ -4831,7 +4925,7 @@ break;
 
                 if ( class_exists( 'YATOON_PWA' ) ) { YATOON_PWA::send_push_to_admins(array(
                     'title'      => 'New Booking',
-                    'body'       => $customer_name . ' - ' . $all_services_info[0]['service']->name . ' at ' . wp_date('g:i A', strtotime($all_services_info[0]['start_time'])),
+                    'body'       => $customer_name . ' - ' . $all_services_info[0]['service']->name . ' at ' . yatoon_format_local('g:i A', $all_services_info[0]['start_time']),
                     'url'        => admin_url('admin.php?page=yatoon-booking-system'),
                     'booking_id' => $first_booking_id,
                 )); }
@@ -5054,7 +5148,7 @@ break;
 
             if ( class_exists( 'YATOON_PWA' ) ) { YATOON_PWA::send_push_to_admins(array(
                 'title'      => 'New Booking',
-                'body'       => $customer_name . ' - ' . $service->name . ' at ' . wp_date('g:i A', strtotime($booking_data['start_time'])),
+                'body'       => $customer_name . ' - ' . $service->name . ' at ' . yatoon_format_local('g:i A', $booking_data['start_time']),
                 'url'        => admin_url('admin.php?page=yatoon-booking-system'),
                 'booking_id' => $booking_id,
             )); }
@@ -6493,7 +6587,7 @@ Best regards,
         // WhatsApp link
         if (get_option('yatoon_whatsapp_enabled', '0') === '1') {
             $wa_number = preg_replace('/[^0-9]/', '', get_option('yatoon_whatsapp_number', get_option('yatoon_business_phone', '')));
-            $wa_prefill = get_option('yatoon_whatsapp_prefill', 'Hi! I just booked an appointment.');
+        $wa_prefill = get_option('yatoon_whatsapp_prefill', __( 'Hi! I just booked an appointment.', 'yatoon-booking-system' ));
             if ($wa_number) {
                 $supplemental_lines[] = 'Message us on WhatsApp: https://wa.me/' . $wa_number . '?text=' . rawurlencode($wa_prefill);
             }
@@ -6827,7 +6921,7 @@ Best regards,
         if ($notes) {
             $message .= "\nNotes:\n$notes\n";
         }
-        $message .= "\nCheck your admin panel for details.";
+            $message .= "\n" . __( 'Check your admin panel for details.', 'yatoon-booking-system' );
 
         wp_mail($admin_email, $subject, $message);
     }
@@ -7148,7 +7242,7 @@ Best regards,
 
         wp_send_json_success(array(
             'message'   => sprintf(
-                'Sync complete: %d status(es) updated, %d new booking(s) inserted, %d removed-from-Square marked cancelled.',
+            __( 'Sync complete: %d status(es) updated, %d new booking(s) inserted, %d removed-from-Square marked cancelled.', 'yatoon-booking-system' ),
                 $updated, $inserted, $cancelled
             ),
             'updated'   => $updated,
@@ -7242,7 +7336,7 @@ Best regards,
 
         if (!empty($sq_errors)) {
             wp_send_json_success(array(
-                'message'   => 'Booking cancelled locally. Square warning: ' . implode('; ', $sq_errors),
+                'message'   => sprintf( __( 'Booking cancelled locally. Square warning: %s', 'yatoon-booking-system' ), implode('; ', $sq_errors) ),
                 'cancelled' => count($ids_to_cancel),
             ));
         } else {
@@ -7280,7 +7374,7 @@ Best regards,
                         'notes'          => $primary->notes          ?? '',
                     );
 
-                    if (in_array($notify_method, array('email', 'both', 'email_whatsapp', 'all'), true)) {
+                    if (in_array($notify_method, array('email', 'both', 'email_whatsapp', 'all'), true) && class_exists('YATOON_Notifications')) {
                         $notif = new YATOON_Notifications();
                         $notif->send_cancel_email($notify_data);
                     }
@@ -7301,7 +7395,7 @@ Best regards,
 
     public function debug_square_availability() {
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
         }
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
         if ( ! $this->admin_diagnostics_enabled() ) {
@@ -7396,7 +7490,7 @@ Best regards,
 
     public function debug_date_bookings() {
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
         }
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
         if ( ! $this->admin_diagnostics_enabled() ) {
@@ -7476,19 +7570,19 @@ $end_utc->setTimezone($tz_utc);
      */
     public function diagnose_service() {
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
         }
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
 
         $service_id = isset($_POST['service_id']) ? intval($_POST['service_id']) : 0;
-        if (!$service_id) { wp_send_json_error('Missing service_id');
+        if (!$service_id) { wp_send_json_error(__( 'Missing service_id', 'yatoon-booking-system' ));
         }
 
         global $wpdb;
         $service = yatoon_db_get_row($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id = %d", $service_id
         ));
-        if (!$service) { wp_send_json_error('Service not found');
+        if (!$service) { wp_send_json_error(__( 'Service not found', 'yatoon-booking-system' ));
         }
 
         $options = yatoon_db_get_results($wpdb->prepare(
@@ -7584,7 +7678,7 @@ $end_utc->setTimezone($tz_utc);
      */
     public function fix_variation_ids() {
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
         }
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
 
@@ -7593,7 +7687,7 @@ $end_utc->setTimezone($tz_utc);
         $fixes      = json_decode($fixes_raw, true);
 
         if (!$service_id || empty($fixes)) {
-            wp_send_json_error('Missing parameters');
+            wp_send_json_error(__( 'Missing parameters', 'yatoon-booking-system' ));
         }
 
         global $wpdb;
@@ -7634,19 +7728,19 @@ $end_utc->setTimezone($tz_utc);
  * AJAX: Google Calendar OAuth callback
  */
 add_action('wp_ajax_yatoon_google_cal_callback', function () {
-    if (!current_user_can('manage_options')) { wp_die('Permission denied');
+    if (!current_user_can('manage_options')) { wp_die(__( 'Permission denied', 'yatoon-booking-system' ));
     }
     if ( ! class_exists( 'YATOON_License' ) || ! YATOON_License::is_pro() ) {
-        wp_die('Google Calendar sync requires an active Pro license.');
+        wp_die(__( 'Google Calendar sync requires an active Pro license.', 'yatoon-booking-system' ));
     }
     $state = sanitize_text_field($_GET['state'] ?? '');
     if ( empty($state) || !YATOON_Google_Calendar::verify_oauth_state($state) ) {
-        wp_die('Invalid OAuth state.');
+        wp_die(__( 'Invalid OAuth state.', 'yatoon-booking-system' ));
     }
 
     $code = sanitize_text_field($_GET['code'] ?? '');
     if (empty($code)) {
-        wp_die('No authorization code received from Google.');
+        wp_die(__( 'No authorization code received from Google.', 'yatoon-booking-system' ));
     }
 
     $result = YATOON_Google_Calendar::exchange_code($code);
@@ -7661,8 +7755,44 @@ add_action('wp_ajax_yatoon_google_cal_callback', function () {
 /**
  * AJAX: Create / update a staff member (manual CRUD)
  */
+/**
+ * Keep the per-employee sign-in allow lists in step with the Staff editor.
+ *
+ * Google and email/SMS code sign-in were previously only reachable from the
+ * separate "Identity & Sign-in" screen, so nobody editing an employee could
+ * tell whether that employee could actually sign in. The Staff editor now
+ * owns the same two options; this keeps both screens writing one source of
+ * truth instead of drifting apart.
+ *
+ * @param int  $staff_id Employee row ID.
+ * @param bool $google   Allow Google sign-in for this employee.
+ * @param bool $otp      Allow email/SMS code sign-in for this employee.
+ */
+function yatoon_sync_staff_login_authorization( $staff_id, $google, $otp ) {
+    $staff_id = absint( $staff_id );
+    if ( ! $staff_id ) {
+        return;
+    }
+    foreach ( array(
+        'yatoon_staff_google_login_ids' => (bool) $google,
+        'yatoon_staff_otp_login_ids'    => (bool) $otp,
+    ) as $option => $allowed ) {
+        $ids = array_values( array_unique( array_filter( array_map( 'absint', (array) get_option( $option, array() ) ) ) ) );
+        $has = in_array( $staff_id, $ids, true );
+        if ( $allowed === $has ) {
+            continue;
+        }
+        if ( $allowed ) {
+            $ids[] = $staff_id;
+        } else {
+            $ids = array_values( array_diff( $ids, array( $staff_id ) ) );
+        }
+        update_option( $option, $ids, false );
+    }
+}
+
 add_action('wp_ajax_yatoon_save_staff', function () {
-    if (!current_user_can('manage_options')) { wp_send_json_error('Permission denied');
+    if (!current_user_can('manage_options')) { wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
     }
     check_ajax_referer('yatoon_admin_nonce', 'nonce');
 
@@ -7693,6 +7823,12 @@ add_action('wp_ajax_yatoon_save_staff', function () {
     $portal_permissions = function_exists('yatoon_normalize_staff_portal_permissions')
         ? yatoon_normalize_staff_portal_permissions($portal_permissions_raw)
         : 'view_schedule';
+
+    // Portal sign-in methods, edited inline on the Staff screen. Absent keys
+    // mean "this form did not manage the field" so older callers stay safe.
+    $manages_login = isset($_POST['manages_login_methods']) && '1' === (string) $_POST['manages_login_methods'];
+    $allow_google  = ! empty($_POST['allow_google_login']);
+    $allow_otp     = ! empty($_POST['allow_otp_login']);
 
     if (empty($name)) {
         wp_send_json_error(array('message' => __( 'Staff name is required.', 'yatoon-booking-system' )));
@@ -7750,6 +7886,9 @@ add_action('wp_ajax_yatoon_save_staff', function () {
                 YATOON_Business_Hours::normalize_staff_time_off_rules($time_off_rules)
             );
         }
+        if ($manages_login) {
+            yatoon_sync_staff_login_authorization($id, $allow_google, $allow_otp);
+        }
         wp_send_json_success(array('message' => __( 'Staff updated.', 'yatoon-booking-system' ), 'id' => $id));
     } else {
         // New staff member
@@ -7772,13 +7911,16 @@ add_action('wp_ajax_yatoon_save_staff', function () {
 
         $result = yatoon_db_insert($table, $data);
         if ($result === false) {
-            wp_send_json_error(array('message' => 'Database error: ' . $wpdb->last_error));
+            wp_send_json_error(array('message' => sprintf( __( 'Database error: %s', 'yatoon-booking-system' ), $wpdb->last_error )));
         }
         if (class_exists('YATOON_Business_Hours')) {
             update_option(
                 YATOON_Business_Hours::get_staff_time_off_option_key($wpdb->insert_id),
                 YATOON_Business_Hours::normalize_staff_time_off_rules($time_off_rules)
             );
+        }
+        if ($manages_login) {
+            yatoon_sync_staff_login_authorization($wpdb->insert_id, $allow_google, $allow_otp);
         }
         wp_send_json_success(array('message' => __( 'Staff member added.', 'yatoon-booking-system' ), 'id' => $wpdb->insert_id));
     }
@@ -7805,7 +7947,7 @@ add_action('wp_ajax_yatoon_save_staff_assignment_strategy', function () {
  * AJAX: Delete a staff member
  */
 add_action('wp_ajax_yatoon_delete_staff', function () {
-    if (!current_user_can('manage_options')) { wp_send_json_error('Permission denied');
+    if (!current_user_can('manage_options')) { wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
     }
     check_ajax_referer('yatoon_admin_nonce', 'nonce');
 
@@ -7852,13 +7994,13 @@ add_action('wp_ajax_yatoon_delete_staff', function () {
  * AJAX: Get single staff member for editing
  */
 add_action('wp_ajax_yatoon_get_staff_member', function () {
-    if (!current_user_can('manage_options')) { wp_send_json_error('Permission denied');
+    if (!current_user_can('manage_options')) { wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
     }
     check_ajax_referer('yatoon_admin_nonce', 'nonce');
 
     global $wpdb;
     $id = intval($_GET['staff_id'] ?? 0);
-    if (!$id) { wp_send_json_error('Invalid ID');
+    if (!$id) { wp_send_json_error(__( 'Invalid ID', 'yatoon-booking-system' ));
     }
 
     $member = yatoon_db_get_row($wpdb->prepare(
@@ -7866,7 +8008,7 @@ add_action('wp_ajax_yatoon_get_staff_member', function () {
         $id
     ));
 
-    if (!$member) { wp_send_json_error('Not found');
+    if (!$member) { wp_send_json_error(__( 'Not found', 'yatoon-booking-system' ));
     }
     wp_send_json_success(array('staff' => $member));
 });
@@ -8040,7 +8182,7 @@ function yatoon_send_otp_handler() {
             $cap_key = 'yatoon_otp_sms_hourly';
             $sent_this_hour = YATOON_Request_Guard::consume_counter($cap_key, HOUR_IN_SECONDS);
             if ($sent_this_hour > $sms_cap) {
-                yatoon_safe_log(sprintf('Yatoon: hourly verification-SMS cap (%d) reached; further SMS suppressed.', $sms_cap));
+            yatoon_safe_log(sprintf( __( 'Yatoon: hourly verification-SMS cap (%d) reached; further SMS suppressed.', 'yatoon-booking-system' ), $sms_cap));
                 wp_send_json_error(array('message' => __('SMS verification is temporarily unavailable. Please choose email verification instead.', 'yatoon-booking-system')));
             }
         }
@@ -8053,7 +8195,11 @@ function yatoon_send_otp_handler() {
     $key     = md5($channel . $email . $phone);
 
     // Store transiently (per-channel, per-contact)
-    set_transient('yatoon_otp_' . $key, array('otp' => $otp, 'expires' => $expires), $expiry * 60 + 30);
+    set_transient('yatoon_otp_' . $key, array(
+        'otp_hash' => hash( 'sha256', $otp ),
+        'expires'  => $expires,
+        'attempts' => 0,
+    ), $expiry * 60 + 30);
 
     $biz = get_option('yatoon_business_name', get_bloginfo('name'));
 
@@ -8138,9 +8284,17 @@ function yatoon_verify_otp_handler() {
         delete_transient('yatoon_otp_' . $key);
         wp_send_json_error(array('message' => __('Verification code has expired. Please request a new one.', 'yatoon-booking-system')));
     }
-    if (!hash_equals($stored['otp'], $code)) {
+    $expected_hash = isset( $stored['otp_hash'] ) ? (string) $stored['otp_hash'] : hash( 'sha256', (string) ( $stored['otp'] ?? '' ) );
+    if ( ! hash_equals( $expected_hash, hash( 'sha256', $code ) ) ) {
+        $stored['attempts'] = absint( $stored['attempts'] ?? 0 ) + 1;
+        if ( $stored['attempts'] >= 5 ) {
+            delete_transient('yatoon_otp_' . $key);
+            wp_send_json_error(array('message' => __('Too many incorrect attempts. Please request a new code.', 'yatoon-booking-system')));
+        }
+        set_transient('yatoon_otp_' . $key, $stored, max( 1, (int) $stored['expires'] - time() ) );
         wp_send_json_error(array('message' => __('Incorrect code. Please try again.', 'yatoon-booking-system')));
     }
+    delete_transient('yatoon_otp_' . $key);
 
     // OTP is correct.
     //
@@ -8332,6 +8486,28 @@ add_action('admin_init', function () {
 // phpcs:enable
 
 // -- Staff Portal PIN management ------------------------------------------------
+/**
+ * Save the salon-wide staff PIN length from the Staff editor.
+ *
+ * This is a global setting living inside a per-employee editor, so it is
+ * saved on its own the moment it changes rather than riding along with the
+ * employee record - cancelling the employee editor must not quietly leave a
+ * changed PIN length behind, and saving an employee must not quietly change
+ * one either.
+ */
+add_action('wp_ajax_yatoon_set_staff_pin_length', function () {
+    check_ajax_referer('yatoon_set_staff_pin', 'nonce');
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error(array('message' => __('Permission denied.', 'yatoon-booking-system')));
+    }
+    $length = absint($_POST['pin_length'] ?? 0);
+    if (!in_array($length, array(4, 6), true)) {
+        wp_send_json_error(array('message' => __('PIN length must be 4 or 6 digits.', 'yatoon-booking-system')));
+    }
+    update_option('yatoon_staff_pin_length', $length, false);
+    wp_send_json_success(array('pin_length' => $length));
+});
+
 add_action('wp_ajax_yatoon_set_staff_pin', function () {
     check_ajax_referer('yatoon_set_staff_pin', 'nonce');
     if (!current_user_can('manage_options')) { wp_send_json_error(array('message' => __( 'Permission denied.', 'yatoon-booking-system' )));
@@ -8444,7 +8620,7 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
             'yatoon_policy_title', 'yatoon_policy_text', 'yatoon_policy_ack_label',
             'yatoon_consent_enabled', 'yatoon_consent_title', 'yatoon_consent_text',
             'yatoon_consent_signature_label',
-            'yatoon_waitlist_enabled', 'yatoon_waitlist_auto_notify',
+            'yatoon_waitlist_enabled', 'yatoon_waitlist_auto_notify', 'yatoon_waitlist_claim_minutes',
             'yatoon_multi_appointment', 'yatoon_max_guests_together',
             'yatoon_multi_location_enabled', 'yatoon_booking_immersive_mode',
             'yatoon_show_next_opening', 'yatoon_show_availability_source_note',
@@ -8601,7 +8777,7 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
         'yatoon_consent_enabled', 'yatoon_consent_title', 'yatoon_consent_text',
         'yatoon_consent_signature_label',
         // Waitlist
-        'yatoon_waitlist_enabled', 'yatoon_waitlist_auto_notify',
+        'yatoon_waitlist_enabled', 'yatoon_waitlist_auto_notify', 'yatoon_waitlist_claim_minutes',
         // Booking options
         'yatoon_multi_appointment', 'yatoon_max_guests_together',
         'yatoon_multi_location_enabled', 'yatoon_booking_immersive_mode',
@@ -8768,7 +8944,7 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
                 'yatoon_verify_email_otp', 'yatoon_verify_sms_otp',
                 'yatoon_policy_enabled', 'yatoon_policy_require_ack',
                 'yatoon_consent_enabled', 'yatoon_waitlist_enabled',
-                'yatoon_waitlist_auto_notify', 'yatoon_multi_appointment',
+                'yatoon_waitlist_auto_notify', 'yatoon_waitlist_claim_minutes', 'yatoon_multi_appointment',
                 'yatoon_show_next_opening', 'yatoon_show_availability_source_note',
                 'yatoon_show_success_next', 'yatoon_show_venue_hero',
                 'yatoon_show_portal_banner', 'yatoon_portal_new_tab',

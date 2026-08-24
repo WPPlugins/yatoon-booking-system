@@ -28,9 +28,8 @@ class YATOON_Bricks_Element extends \Bricks\Element {
 	public function render() {
 		$settings = is_array( $this->settings ) ? $this->settings : array();
 		$this->set_attribute( '_root', 'class', 'yatoon-builder-surface' );
-		echo '<div ' . $this->render_attributes( '_root' ) . '>';
+		echo '<div ' . $this->render_attributes( '_root' ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Bricks renders and escapes its registered attribute collection.
 		echo YATOON_Builder_Integrations::render_surface( $settings['surface'] ?? 'booking', $settings ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- trusted shortcode output.
 		echo '</div>';
 	}
 }
-

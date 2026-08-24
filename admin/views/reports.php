@@ -488,7 +488,7 @@ jQuery(function($){
         $.post(ajaxurl, {action:'yatoon_send_recall_email', nonce, name:$btn.data('name'), email:$btn.data('email'), phone:$btn.data('phone')}, function(resp){
             $btn.text(resp.success ? 'Sent' : 'Failed');
             if (!resp.success) {
-                alert(resp.data && resp.data.message ? resp.data.message : 'Could not send recall email.');
+                    alert(resp.data && resp.data.message ? resp.data.message : <?php echo wp_json_encode( __( 'Could not send recall email.', 'yatoon-booking-system' ) ); ?>);
                 $btn.prop('disabled', false).text('Send Recall');
             }
         }).fail(function(){

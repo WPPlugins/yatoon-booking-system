@@ -29,10 +29,6 @@
     "yatoon-booking-bundle.css": {
       "sha256": "2b9f874ee912d2a42e2fedb93d045eb82c813e8713301f0a757b0f18cf144473",
       "bytes": 416
-    },
-    "yatoon-booking-enhancements.css": {
-      "sha256": "511c9cf5b83ec9bb5eeec2900b030bf1db5a7f08b5c1c143e8a2e36dd64aff32",
-      "bytes": 209
     }
   },
   "css_outputs": {
@@ -55,14 +51,6 @@
     "yatoon-booking-bundle.min-rtl.css": {
       "sha256": "55053c1da6b7424f6ba0b3c835d8739212e0f1323f4c09bc8b0fb9a3fa019124",
       "bytes": 273869
-    },
-    "yatoon-booking-enhancements.min.css": {
-      "sha256": "6e9664694b7e082d491e59811c75f9f6cdc0f16ff89f8142b8d24b5858899936",
-      "bytes": 127910
-    },
-    "yatoon-booking-enhancements.min-rtl.css": {
-      "sha256": "fe2e63a41fc89ed4e8842582c44c62e9126d80dc009fd3250eba6adcc7854193",
-      "bytes": 127964
     }
   }
 }

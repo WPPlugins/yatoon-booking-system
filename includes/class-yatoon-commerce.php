@@ -268,6 +268,55 @@ $total = max( 0, $subtotal + $tip );
         self::recalculate( $order->id );
     }
 
+    /**
+     * Record a fee taken outside the normal checkout, against a booking.
+     *
+     * 4.6.1: added for card-on-file no-show and late-cancellation fees. Those
+     * are real money and have to appear in the ledger and in reporting like
+     * any other payment, but the existing entry points are either an
+     * admin-post handler (record_payment) or private. This is the seam.
+     *
+     * @param int    $booking_id Booking the fee belongs to.
+     * @param float  $amount     Amount in store currency.
+     * @param string $method     'no_show_fee' | 'late_cancel_fee' | 'fee'
+     * @param string $provider   'stripe' | 'square' | ...
+     * @param string $reference  Provider reference (e.g. PaymentIntent id).
+     * @param string $note       Human-readable note.
+     * @return int Payment row id, or 0 when nothing could be recorded.
+     */
+    public static function record_booking_fee( $booking_id, $amount, $method, $provider, $reference, $note = '' ) {
+        global $wpdb;
+        $booking_id = absint( $booking_id );
+        $amount     = round( (float) $amount, 2 );
+        if ( ! $booking_id || $amount <= 0 ) {
+            return 0;
+        }
+        $orders = $wpdb->prefix . 'yatoon_orders';
+        $order_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$orders} WHERE primary_booking_id=%d ORDER BY id DESC LIMIT 1", $booking_id ) );
+        if ( ! $order_id ) {
+            self::create_for_booking( array( 'booking_id' => $booking_id ) );
+            $order_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$orders} WHERE primary_booking_id=%d ORDER BY id DESC LIMIT 1", $booking_id ) );
+        }
+        if ( ! $order_id ) {
+            return 0;
+        }
+        $payment_id = self::insert_payment(
+            $order_id,
+            $booking_id,
+            'payment',
+            $amount,
+            $method,
+            $provider,
+            $reference,
+            $note,
+            0,
+            'succeeded',
+            $reference ? 'fee:' . $reference : ''
+        );
+        self::recalculate( $order_id );
+        return (int) $payment_id;
+    }
+
     private static function insert_payment( $order_id, $booking_id, $type, $amount, $method, $provider, $reference, $note, $parent_payment_id = 0, $provider_status = '', $idempotency_key = '' ) {
 
         global $wpdb;
@@ -452,7 +501,7 @@ return $order ? max( 0, (float) $order->paid_total - (float) $order->refunded_to
         ) );
         if ( ! $invoice ) {
             status_header( 404 );
-            exit( 'Invoice not found.' );
+            exit( esc_html__( 'Invoice not found.', 'yatoon-booking-system' ) );
         }
         $items = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d ORDER BY id", $invoice->order_id ) );
         status_header( 200 );

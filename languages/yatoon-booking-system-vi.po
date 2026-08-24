@@ -15256,3 +15256,178 @@ msgid ""
 msgstr ""
 "Square đã xác nhận lịch hẹn nhưng WordPress không thể lưu cục bộ. Hãy dùng "
 "Thử lại để khôi phục chính lịch hẹn đó một cách an toàn."
+
+#: assets/js/frontend.js
+msgid "Complete"
+msgstr "Hoàn tất"
+
+#: assets/js/frontend.js
+msgid "Your appointment details are below."
+msgstr "Chi tiết lịch hẹn của bạn ở bên dưới."
+
+#: assets/js/frontend.js
+msgid "Upload a reference photo for"
+msgstr "Tải ảnh tham khảo cho"
+
+#: assets/js/frontend.js
+msgid "Change staff for this service"
+msgstr "Đổi nhân viên cho dịch vụ này"
+
+#: assets/js/frontend.js
+msgid "Move this service earlier"
+msgstr "Chuyển dịch vụ này lên trước"
+
+#: assets/js/frontend.js
+msgid "Move this service later"
+msgstr "Chuyển dịch vụ này xuống sau"
+
+#: assets/js/frontend.js
+msgid "Edit this service"
+msgstr "Sửa dịch vụ này"
+
+#: assets/js/frontend.js
+msgid "Remove this service"
+msgstr "Xóa dịch vụ này"
+
+#: assets/js/frontend.js
+msgid "Remove service"
+msgstr "Xóa dịch vụ"
+
+#: assets/js/frontend.js
+msgid "Remove selected service"
+msgstr "Xóa dịch vụ đã chọn"
+
+#: assets/js/frontend.js
+msgid "Appointment Length:"
+msgstr "Thời lượng lịch hẹn:"
+
+#: assets/js/frontend.js
+msgid "minutes"
+msgstr "phút"
+
+#: assets/js/frontend.js
+msgid "March"
+msgstr "Tháng 3"
+
+#: assets/js/frontend.js
+msgid "April"
+msgstr "Tháng 4"
+
+#: assets/js/frontend.js
+msgid "May"
+msgstr "Tháng 5"
+
+#: assets/js/frontend.js
+msgid "June"
+msgstr "Tháng 6"
+
+#: assets/js/frontend.js
+msgid "July"
+msgstr "Tháng 7"
+
+#: assets/js/frontend.js
+msgid "Sun"
+msgstr "CN"
+
+#: assets/js/frontend.js
+msgid "Mon"
+msgstr "T2"
+
+#: assets/js/frontend.js
+msgid "Tue"
+msgstr "T3"
+
+#: assets/js/frontend.js
+msgid "Wed"
+msgstr "T4"
+
+#: assets/js/frontend.js
+msgid "Thu"
+msgstr "T5"
+
+#: assets/js/frontend.js
+msgid "Fri"
+msgstr "T6"
+
+#: assets/js/frontend.js
+msgid "Sat"
+msgstr "T7"
+
+#: assets/js/frontend.js
+msgid "You can add up to"
+msgstr "Bạn có thể thêm tối đa"
+
+#: assets/js/frontend.js
+msgid "with this booking."
+msgstr "trong lần đặt này."
+
+#: assets/js/frontend.js
+msgid "Includes"
+msgstr "Bao gồm"
+
+#: assets/js/frontend.js
+msgid "Completing"
+msgstr "Đang hoàn tất"
+
+#: assets/js/frontend.js
+msgid "payment..."
+msgstr "thanh toán..."
+
+#: assets/js/frontend.js
+msgid "Opening"
+msgstr "Đang mở"
+
+#: assets/js/frontend.js
+msgid "We are sending a verification code to"
+msgstr "Chúng tôi đang gửi mã xác minh đến"
+
+#: assets/js/frontend.js
+msgid "Please enter it below."
+msgstr "Vui lòng nhập bên dưới."
+
+#: assets/js/frontend.js
+msgid "Change or cancel for"
+msgstr "Thay đổi hoặc hủy cho"
+
+#: assets/js/frontend.js
+msgid "Step"
+msgstr "Bước"
+
+#: assets/js/frontend.js
+msgid "Deposit due now:"
+msgstr "Tiền cọc cần trả ngay:"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Sun"
+msgstr "CN"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Mon"
+msgstr "T2"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Tue"
+msgstr "T3"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Wed"
+msgstr "T4"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Thu"
+msgstr "T5"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Fri"
+msgstr "T6"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Sat"
+msgstr "T7"

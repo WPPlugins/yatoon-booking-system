@@ -74,7 +74,7 @@ class YATOON_Growth_Storefront {
         if ( $schema_complete ) {
             update_option( 'yatoon_growth_storefront_schema_version', YATOON_DB_VERSION, false );
         } else {
-            yatoon_safe_log( 'Yatoon: growth storefront schema remains incomplete and will be retried.' );
+            yatoon_safe_log( __( 'Yatoon: growth storefront schema remains incomplete and will be retried.', 'yatoon-booking-system' ) );
         }
     }
 
@@ -130,11 +130,31 @@ class YATOON_Growth_Storefront {
         }
 
         ob_start();
-        // Inline assets - keep the storefront self-contained so it works on
+        // The storefront brings its own stylesheet and script so it works on
         // any page without depending on the booking form being loaded too.
+        // Both are real files rather than inline blocks: this shortcode can
+        // appear on a page a customer visits repeatedly, and inline assets are
+        // re-sent in full every single time.
+        $storefront_ver = defined( 'SBS_VERSION' ) ? SBS_VERSION : false;
+        $storefront_rtl = ( function_exists( 'is_rtl' ) && is_rtl() ) ? '-rtl' : '';
+        wp_enqueue_style(
+            'yatoon-storefront',
+            SBS_PLUGIN_URL . 'assets/css/yatoon-storefront' . YATOON_ASSET_SUFFIX . $storefront_rtl . '.css',
+            array(),
+            $storefront_ver
+        );
         if ( $stripe_ready ) {
             wp_enqueue_script( 'yatoon-stripe-js', 'https://js.stripe.com/v3/', array(), '3', true );
         }
+        // In the footer, and after Stripe: the script binds against markup this
+        // shortcode has already printed.
+        wp_enqueue_script(
+            'yatoon-storefront',
+            SBS_PLUGIN_URL . 'assets/js/yatoon-storefront' . YATOON_ASSET_SUFFIX . '.js',
+            $stripe_ready ? array( 'yatoon-stripe-js' ) : array(),
+            $storefront_ver,
+            true
+        );
 
         $nonce = wp_create_nonce( 'yatoon_storefront_nonce' );
         ?>
@@ -212,240 +232,7 @@ class YATOON_Growth_Storefront {
             </div>
         </div>
 
-        <style>
-            .yatoon-storefront{max-width:980px;margin:24px auto;font-family:inherit}
-            .yatoon-storefront-title{margin:0 0 12px;font-size:1.6em}
-            .yatoon-storefront-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin:12px 0 28px}
-            .yatoon-storefront-card{border:1px solid #e2e2e6;border-radius:10px;padding:18px;background:#fff;display:flex;flex-direction:column;justify-content:space-between}
-            .yatoon-storefront-card h4{margin:0 0 6px;font-size:1.15em}
-            .yatoon-storefront-card .ys-desc{margin:0 0 10px;color:#555;font-size:0.95em}
-            .yatoon-storefront-card .ys-meta{margin:0 0 12px;color:#222}
-            .yatoon-storefront-card .ys-meta strong{font-size:1.15em}
-            .ys-buy-btn{background:#111;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-weight:600;cursor:pointer}
-            .ys-buy-btn:hover{background:#000}
-            .yatoon-storefront-modal{position:fixed;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px}
-            .yatoon-storefront-modal[hidden]{display:none}
-            .ys-modal-inner{background:#fff;border-radius:12px;padding:24px;max-width:460px;width:100%;position:relative;box-shadow:0 10px 30px rgba(0,0,0,0.2)}
-            .ys-modal-close{position:absolute;top:8px;right:12px;background:none;border:0;font-size:1.6em;line-height:1;cursor:pointer;color:#666}
-            .ys-modal-title{margin:0 0 6px}
-            .ys-modal-summary{margin:0 0 16px;color:#444}
-            .ys-purchase-form input[type=text],.ys-purchase-form input[type=email],.ys-purchase-form input[type=tel]{width:100%;padding:8px 10px;border:1px solid #ccd0d4;border-radius:6px}
-            .ys-card-wrap{margin:12px 0}
-            .ys-payment-element{padding:10px;border:1px solid #ccd0d4;border-radius:6px;background:#fff}
-            .ys-card-error{color:#b32d2e;font-size:0.9em;min-height:1.2em;margin-top:4px}
-            .ys-status{min-height:1.2em;margin:8px 0;color:#444}
-            .ys-status.ys-success{color:#0a7d3b;font-weight:600}
-            .ys-status.ys-error{color:#b32d2e;font-weight:600}
-            .ys-submit{background:#0a7d3b;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:600;cursor:pointer;width:100%}
-            .ys-submit:disabled{opacity:0.6;cursor:not-allowed}
-            .ys-notice{background:#fffbe6;border:1px solid #f0c36d;padding:10px;border-radius:6px;font-size:0.95em}
-        </style>
 
-        <script>
-        (function(){
-            var root = document.currentScript && document.currentScript.previousElementSibling;
-            // Fallback: locate the storefront DOM by class.
-            var nodes = document.querySelectorAll('.yatoon-storefront');
-            nodes.forEach(function(node){
-                if ( node.dataset.bound === '1' ) return;
-                node.dataset.bound = '1';
-                var stripeReady = node.dataset.stripe === '1';
-                var pk          = node.dataset.pk;
-                var ajaxUrl     = node.dataset.ajax;
-                var nonce       = node.dataset.nonce;
-
-                var modal = node.querySelector('.yatoon-storefront-modal');
-                var form  = node.querySelector('.ys-purchase-form');
-                var status = node.querySelector('.ys-status');
-                var titleEl = node.querySelector('.ys-modal-title');
-                var sumEl   = node.querySelector('.ys-modal-summary');
-                var submit  = node.querySelector('.ys-submit');
-                var errEl   = node.querySelector('.ys-card-error');
-                var current = { type:'', id:0, label:'' };
-
-                // 4.4.3: Payment Element instead of the legacy Card Element.
-                //
-                // The backend has always created PaymentIntents with
-                // automatic_payment_methods enabled, but the browser only ever
-                // rendered a card field -- so iDEAL, Bancontact, SEPA, Klarna,
-                // Alipay and WeChat Pay were being offered by Stripe and then
-                // silently thrown away here. Payment Element renders whatever
-                // the merchant has enabled and the buyer's country supports.
-                //
-                // Uses deferred-intent mode ({mode, amount, currency}) so the
-                // form can mount before we know which item the customer picks;
-                // the amount is pushed in via elements.update() when the modal
-                // opens.
-                var stripe = null, elements = null, paymentElement = null;
-                var currency = (node.dataset.currency || 'usd').toLowerCase();
-                if ( stripeReady && pk && window.Stripe ) {
-                    try {
-                        stripe   = window.Stripe(pk);
-                        elements = stripe.elements({
-                            mode: 'payment',
-                            amount: 1000,          // placeholder, replaced on open
-                            currency: currency
-                        });
-                        paymentElement = elements.create('payment');
-                        paymentElement.mount(node.querySelector('.ys-payment-element'));
-                        paymentElement.on('change', function(e){ errEl.textContent = e.error ? e.error.message : ''; });
-                    } catch(e){ console.error('Stripe init failed', e); stripeReady = false; }
-                }
-
-                // Some methods (iDEAL, Bancontact, Alipay...) take the customer
-                // off-site and return via return_url. Finish those here.
-                (function resumeRedirectPayment(){
-                    if ( !stripe ) { return; }
-                    var params = new URLSearchParams(window.location.search);
-                    var secret = params.get('payment_intent_client_secret');
-                    var pending = params.get('yatoon_purchase');
-                    if ( !secret || !pending ) { return; }
-
-                    stripe.retrievePaymentIntent(secret).then(function(res){
-                        var pi = res && res.paymentIntent;
-                        if ( !pi ) { return; }
-                        if ( pi.status !== 'succeeded' && pi.status !== 'processing' ) {
-                            status.className = 'ys-status ys-error';
-                            status.textContent = 'Payment was not completed.';
-                            return;
-                        }
-                        var fd = new FormData();
-                        fd.append('action','yatoon_growth_confirm_purchase');
-                        fd.append('nonce', nonce);
-                        fd.append('purchase_id', pending);
-                        fd.append('intent_id', pi.id);
-                        fetch(ajaxUrl, { method:'POST', body:fd, credentials:'same-origin' })
-                            .then(function(r){ return r.json(); })
-                            .then(function(json){
-                                status.className = 'ys-status ' + ((json && json.success) ? 'ys-success' : 'ys-error');
-                                status.textContent = (json && json.data && json.data.message)
-                                    ? json.data.message
-                                    : ((json && json.success) ? 'Activated!' : 'Activation failed. Please contact us.');
-                            });
-                    });
-                })();
-
-                function openModal(card){
-                    current.type  = card.dataset.type;
-                    current.id    = parseInt(card.dataset.id, 10);
-                    current.label = card.querySelector('h4').textContent.trim();
-                    // Payment Element decides which methods to offer partly from
-                    // the amount, so it has to know the real one before display.
-                    var amount = parseInt(card.dataset.amount, 10);
-                    if ( elements && amount > 0 ) {
-                        try { elements.update({ amount: amount }); } catch(e){}
-                    }
-                    titleEl.textContent = current.label;
-                    sumEl.textContent   = card.querySelector('.ys-meta').textContent.trim();
-                    status.textContent  = '';
-                    status.className    = 'ys-status';
-                    modal.hidden = false;
-                }
-                function closeModal(){ modal.hidden = true; }
-
-                node.querySelectorAll('.ys-buy-btn').forEach(function(btn){
-                    btn.addEventListener('click', function(){ openModal(btn.closest('.yatoon-storefront-card')); });
-                });
-                node.querySelector('.ys-modal-close').addEventListener('click', closeModal);
-                modal.addEventListener('click', function(e){ if(e.target===modal) closeModal(); });
-
-                form.addEventListener('submit', function(ev){
-                    ev.preventDefault();
-                    submit.disabled = true;
-                    status.className = 'ys-status';
-                    status.textContent = '...';
-
-                    var fd = new FormData();
-                    fd.append('action', 'yatoon_growth_create_purchase');
-                    fd.append('nonce', nonce);
-                    fd.append('item_type', current.type);
-                    fd.append('item_id', current.id);
-                    fd.append('customer_name',  form.customer_name.value);
-                    fd.append('customer_email', form.customer_email.value);
-                    fd.append('customer_phone', form.customer_phone.value);
-
-                    fetch(ajaxUrl, { method:'POST', body: fd, credentials:'same-origin' })
-                        .then(function(r){ return r.json(); })
-                        .then(function(json){
-                            if (!json || !json.success) {
-                                status.className = 'ys-status ys-error';
-                                status.textContent = (json && json.data && json.data.message) ? json.data.message : 'Could not start purchase.';
-                                submit.disabled = false;
-                                return;
-                            }
-                            var purchaseId = json.data.purchase_id;
-                            if ( stripeReady && json.data.client_secret && stripe && elements ) {
-                                status.textContent = 'Confirming payment...';
-                                // return_url carries the purchase id so the
-                                // redirect handler above can finish activation
-                                // for off-site methods. redirect:'if_required'
-                                // keeps cards inline exactly as before.
-                                var returnUrl = new URL(window.location.href);
-                                returnUrl.searchParams.set('yatoon_purchase', purchaseId);
-                                elements.submit().then(function(subRes){
-                                    if (subRes && subRes.error) {
-                                        status.className = 'ys-status ys-error';
-                                        status.textContent = subRes.error.message || 'Payment failed.';
-                                        submit.disabled = false;
-                                        return null;
-                                    }
-                                    return stripe.confirmPayment({
-                                        elements: elements,
-                                        clientSecret: json.data.client_secret,
-                                        confirmParams: {
-                                            return_url: returnUrl.toString(),
-                                            payment_method_data: {
-                                                billing_details: {
-                                                    name:  form.customer_name.value,
-                                                    email: form.customer_email.value
-                                                }
-                                            }
-                                        },
-                                        redirect: 'if_required'
-                                    });
-                                }).then(function(result){
-                                    if (!result) { return; }
-                                    if (result.error) {
-                                        status.className = 'ys-status ys-error';
-                                        status.textContent = result.error.message || 'Payment failed.';
-                                        submit.disabled = false;
-                                        return;
-                                    }
-                                    var fd2 = new FormData();
-                                    fd2.append('action','yatoon_growth_confirm_purchase');
-                                    fd2.append('nonce', nonce);
-                                    fd2.append('purchase_id', purchaseId);
-                                    fd2.append('intent_id', result.paymentIntent.id);
-                                    fetch(ajaxUrl, { method:'POST', body:fd2, credentials:'same-origin' })
-                                        .then(function(r){ return r.json(); })
-                                        .then(function(json2){
-                                            if (json2 && json2.success) {
-                                                status.className = 'ys-status ys-success';
-                                                status.textContent = json2.data.message || 'Activated!';
-                                                form.reset();
-                                            } else {
-                                                status.className = 'ys-status ys-error';
-                                                status.textContent = (json2 && json2.data && json2.data.message) ? json2.data.message : 'Activation failed. Please contact us.';
-                                            }
-                                            submit.disabled = false;
-                                        });
-                                });
-                            } else {
-                                status.className = 'ys-status ys-success';
-                                status.textContent = json.data.message || 'Request received. We will contact you shortly.';
-                                form.reset();
-                                submit.disabled = false;
-                            }
-                        })
-                        .catch(function(){
-                            status.className = 'ys-status ys-error';
-                            status.textContent = 'Network error. Please try again.';
-                            submit.disabled = false;
-                        });
-                });
-            });
-        })();
-        </script>
         <?php
         return ob_get_clean();
     }
@@ -569,7 +356,7 @@ class YATOON_Growth_Storefront {
             wp_send_json_error( array( 'message' => __( 'Missing data.', 'yatoon-booking-system' ) ) );
         }
 
-        $verify = class_exists( 'Yatoon_Stripe' ) ? Yatoon_Stripe::verify_payment( $intent_id ) : new WP_Error( 'no_stripe', 'Stripe unavailable.' );
+        $verify = class_exists( 'Yatoon_Stripe' ) ? Yatoon_Stripe::verify_payment( $intent_id ) : new WP_Error( 'no_stripe', __( 'Stripe unavailable.', 'yatoon-booking-system' ) );
         if ( is_wp_error( $verify ) ) {
             wp_send_json_error( array( 'message' => $verify->get_error_message() ) );
         }

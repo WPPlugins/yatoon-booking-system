@@ -26,6 +26,7 @@ if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true
             $yatoon_ai_status    = class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system');
                 $yatoon_ai_display_mode = get_option('yatoon_ai_display_mode', 'collapsed');
                 $yatoon_ai_frontend_title = trim((string) get_option('yatoon_ai_frontend_title', __('Not sure what to book?', 'yatoon-booking-system')));
+                // Exact historical option values; comparison keys are intentionally not translated.
                 if (in_array($yatoon_ai_frontend_title, array('AI Style Assistant', 'Need help choosing?', 'Need Help Booking? Let AI Help'), true)) { $yatoon_ai_frontend_title = __('Not sure what to book?', 'yatoon-booking-system'); }
                 if ($yatoon_ai_frontend_title === '') { $yatoon_ai_frontend_title = __('Not sure what to book?', 'yatoon-booking-system'); }
                 $yatoon_ai_font_size = min(24, max(11, absint(get_option('yatoon_ai_frontend_font_size', 14))));
@@ -52,6 +53,7 @@ if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true
                     <?php if ($yatoon_ai_privacy_note !== '') : ?>
                         <p class="yatoon-ai-privacy-note"><?php echo esc_html($yatoon_ai_privacy_note); ?></p>
                     <?php endif; ?>
+                    <p class="yatoon-ai-provider-consent"><label><input type="checkbox" id="yatoon-ai-provider-consent" value="1"> <?php esc_html_e('I agree that this request may be sent to the AI provider configured by this site. I have not included medical, payment, or account details.', 'yatoon-booking-system'); ?></label></p>
                 <div class="yatoon-ai-helper-actions">
                     <button type="button" class="sbs-btn" id="yatoon-ai-service-submit" <?php disabled(!$yatoon_ai_available); ?>><?php esc_html_e('Find My Best Match', 'yatoon-booking-system'); ?></button>
                     <span id="yatoon-ai-service-status" aria-live="polite"></span>

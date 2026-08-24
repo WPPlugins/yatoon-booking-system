@@ -280,7 +280,7 @@ class YATOON_REST_API {
         }
         $id = (int) $wpdb->insert_id;
         do_action( 'yatoon_booking_created', array( 'booking_id' => $id, 'source' => 'rest_api' ) );
-        YATOON_Activity_Log::record( 'booking_api_created', 'Booking created through REST API.', array( 'booking_id' => $id ) );
+        YATOON_Activity_Log::record( 'booking_api_created', __( 'Booking created through REST API.', 'yatoon-booking-system' ), array( 'booking_id' => $id ) );
         $request->set_param( 'id', $id );
         YATOON_Booking_Lock::release( $booking_locks );
         return new WP_REST_Response( self::get_booking( $request ), 201 );
@@ -367,7 +367,7 @@ class YATOON_REST_API {
         }
         if ( isset( $changes['status'] ) && $changes['status'] !== $existing->status ) { do_action( 'yatoon_booking_status_changed', $id, $changes['status'], $existing->status );
         }
-        YATOON_Activity_Log::record( 'booking_api_updated', 'Booking updated through REST API.', array( 'booking_id' => $id ) );
+        YATOON_Activity_Log::record( 'booking_api_updated', __( 'Booking updated through REST API.', 'yatoon-booking-system' ), array( 'booking_id' => $id ) );
         return self::get_booking( $request );
     }
 

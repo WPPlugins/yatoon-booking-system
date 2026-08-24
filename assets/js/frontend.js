@@ -22,6 +22,27 @@ var __ = (function () {
     return function (s) { return s; };
 })();
 
+/**
+ * Context-aware translation, for msgids that are ambiguous on their own.
+ *
+ * "Sun" is the case that forced this: as a bare msgid several locales had
+ * already translated it as the star, so the weekday row of the date picker
+ * read "太阳 Mon Tue...". The PHP side and the .po/.mo/.json catalogues use
+ * msgctxt "weekday abbreviation"; this is the browser half of that.
+ *
+ * 4.6.1 V4: this shim was missing entirely -- _x() was called seven times in
+ * the month view and defined nowhere, so opening the month view threw
+ * ReferenceError and the calendar never rendered. Same fallback contract as
+ * __(): return the original English rather than take the booking form down.
+ */
+var _x = (function () {
+    var d = 'yatoon-booking-system';
+    if (typeof window !== 'undefined' && window.wp && window.wp.i18n && typeof window.wp.i18n._x === 'function') {
+        return function (s, c) { return window.wp.i18n._x(s, c, d); };
+    }
+    return function (s) { return s; };
+})();
+
 (function($) {
     'use strict';
     // Yatoon booking frontend.
@@ -227,18 +248,29 @@ var __ = (function () {
             return Math.max(0, topBarH);
         }
 
+        _scrollToTarget($target, gap) {
+            if (!$target || !$target.length) return;
+            const target = $target.get(0);
+
+            // Step changes can render preloaded/AJAX content and update the
+            // sidebar in the same tick. Coalesce every request into one final
+            // scroll after layout, otherwise the page visibly moves up, down,
+            // then up again while competing timers target different anchors.
+            if (this._stepScrollFrame) window.cancelAnimationFrame(this._stepScrollFrame);
+            this._stepScrollFrame = window.requestAnimationFrame(() => {
+                this._stepScrollFrame = null;
+                if (!target || !document.documentElement.contains(target)) return;
+                const topBarH = this._topObstructionHeight();
+                const scrollTo = Math.max(0, $(target).offset().top - topBarH - gap);
+                if (Math.abs(window.scrollY - scrollTo) < 2) return;
+                $('html, body').stop(true, true);
+                window.scrollTo({ top: scrollTo, behavior: 'auto' });
+            });
+        }
+
         _scrollToFormTop() {
-            const $target = $('.sbs-booking-container');
-            if (!$target.length) return;
-
-            const topBarH = this._topObstructionHeight();
             const mobileExtraGap = window.innerWidth <= 768 ? 28 : 0;
-            const scrollTo = Math.max(0, $target.offset().top - topBarH - 12 - mobileExtraGap);
-
-            $('html, body').stop(true, true);
-            window.scrollTo({ top: scrollTo, behavior: 'instant' });
-            setTimeout(() => window.scrollTo({ top: scrollTo, behavior: 'instant' }), 50);
-            setTimeout(() => window.scrollTo({ top: scrollTo, behavior: 'instant' }), 200);
+            this._scrollToTarget($('.sbs-booking-container'), 12 + mobileExtraGap);
         }
 
         _scrollToStaffChoices() {
@@ -248,14 +280,9 @@ var __ = (function () {
                 return;
             }
 
-            // Use the same top-offset logic as _scrollToFormTop, but anchor the
-            // staff cards themselves so mobile users see the full choice set.
-            this._scrollToFormTop();
-            setTimeout(() => {
-                const topBarH = this._topObstructionHeight();
-                const scrollTo = Math.max(0, $target.offset().top - topBarH - 32);
-                window.scrollTo({ top: scrollTo, behavior: 'instant' });
-            }, 80);
+            // Go directly to the final anchor. Scrolling to the form first and
+            // the staff cards second caused the visible vertical bounce.
+            this._scrollToTarget($target, 32);
         }
 
         _esc(value) {
@@ -614,11 +641,11 @@ var __ = (function () {
             if ($mobileHeader.length) {
                 $mobileHeader.html(`
                     <div>
-                        <span class="sbs-mobile-flow-step">Complete</span>
-                        <strong>Booking confirmed</strong>
-                        <p>Your appointment details are below.</p>
+                        <span class="sbs-mobile-flow-step">${__('Complete')}</span>
+                        <strong>${__('Booking confirmed')}</strong>
+                        <p>${__('Your appointment details are below.')}</p>
                     </div>
-                    <span class="sbs-mobile-flow-count">Booked</span>
+                    <span class="sbs-mobile-flow-count">${__('Booked')}</span>
                     <span class="sbs-mobile-flow-progress" aria-hidden="true"><i style="width:100%"></i></span>
                 `).addClass('is-complete');
             }
@@ -639,6 +666,7 @@ var __ = (function () {
                 $(this)
                     .removeClass('active')
                     .addClass('completed clickable')
+                    .removeAttr('aria-current')
                     .prop('disabled', false);
             });
             $('.sbs-prog-line').addClass('done');
@@ -658,7 +686,9 @@ var __ = (function () {
                     $('#sbs-selected-start-at').val('');
                 }
             }
-            this.goToStep(target, true);
+            // Staff/options loaders scroll once after their final content is
+            // rendered. Do not move to a temporary anchor first.
+            this.goToStep(target, target !== 2 && target !== 3);
             if (target === 2) this.loadServiceOptions();
             if (target === 3) this.loadAvailableStaff();
             if (target === 4) {
@@ -737,7 +767,7 @@ var __ = (function () {
                 $('#sbs-design-preview').html(
                     '<img src="' + this._esc(this.designUploadImageUrl) + '" alt="">' +
                     '<span class="yatoon-design-file-name" title="' + this._esc(restoredName) + '">' + this._esc(restoredName) + '</span>' +
-                    '<span class="yatoon-design-upload-status is-success" role="status" aria-live="polite">Uploaded</span>'
+                    '<span class="yatoon-design-upload-status is-success" role="status" aria-live="polite">' + __('Uploaded') + '</span>'
                 ).show();
             }
 
@@ -765,7 +795,7 @@ var __ = (function () {
                     .replace(/\s*\([^)]*\)\s*$/, '')
                     .trim();
                 $card.find('.yatoon-design-upload-copy strong').text(
-                    targetName ? 'Upload a reference photo for ' + targetName : __('Upload a reference photo')
+                    targetName ? __('Upload a reference photo for') + ' ' + targetName : __('Upload a reference photo')
                 );
             } else {
                 this._parkDesignUploadCard();
@@ -1252,7 +1282,7 @@ var __ = (function () {
             const existingGuestLabels = this._guestLabelsInProgress();
             if (existingGuestLabels.length >= maxGuests) {
                 const guestWord = maxGuests === 1 ? 'guest' : 'guests';
-                this._showToast('You can add up to ' + maxGuests + ' ' + guestWord + ' with this booking.', 'error');
+                this._showToast(__('You can add up to') + ' ' + maxGuests + ' ' + guestWord + ' ' + __('with this booking.'), 'error');
                 return false;
             }
 
@@ -1967,11 +1997,11 @@ var __ = (function () {
                 const dis     = isBusy ? ' disabled' : '';
                 const sty     = isBusy ? ' style="color:#d1d5db;"' : '';
                 const sfx     = isBusy ? ' (busy)' : '';
-                return `<option value="${st.id}" data-name="${st.name}"${sel}${dis}${sty}>${self.getFirstName(st.name)}${sfx}</option>`;
+                return `<option value="${st.id}" data-name="${self._esc(st.name)}"${sel}${dis}${sty}>${self._esc(self.getFirstName(st.name))}${sfx}</option>`;
             }).join('');
 
             return `<select class="sbs-inline-staff-sel"
-                title="Change staff" aria-label="Change staff for this service"
+                title="${__('Change staff')}" aria-label="${__('Change staff for this service')}"
                 data-svc-id="${svcId}"
                 data-pending-idx="${typeof pendingIdx === 'number' ? pendingIdx : ''}">${opts}</select>`;
         }
@@ -2008,7 +2038,7 @@ var __ = (function () {
                 // FIX: hide option names that duplicate the service name or category name (e.g. "Custom Design / Nail Art + Custom Design / Nail Art")
                 const _filteredOpts = this._filterOptNames(s.options, s.service);
                 const optName   = ''; // Now handled inside _svcDisplayLabel
-                const staffName = s.staff ? '&middot; ' + this.getFirstName(s.staff.name) : '';
+                const staffName = s.staff ? '&middot; ' + this._esc(this.getFirstName(s.staff.name)) : '';
                 const staffSelectHtml = this._buildStaffSelect(s, idx);
                 // Duration = main option (single-select) duration + add-on durations
                 // If no options, use service base duration
@@ -2026,11 +2056,11 @@ var __ = (function () {
                 const personCount = personServiceCount[personLbl] || 1;
                 const upBtn   = (idx > 0 && personCount > 1 && (this.pendingServices[idx-1].guestLabel || 'Me') === personLbl)
                     ? `<button type="button" class="sbs-banner-move-up" data-idx="${idx}"
-                            title="Move this service earlier" aria-label="Move this service earlier">&uarr;</button>`
+                            title="${__('Move this service earlier')}" aria-label="${__('Move this service earlier')}">&uarr;</button>`
                     : '';
                 const downBtn = (idx < totalServices - 1 && personCount > 1 && (this.pendingServices[idx+1].guestLabel || 'Me') === personLbl)
                     ? `<button type="button" class="sbs-banner-move-down" data-idx="${idx}"
-                            title="Move this service later" aria-label="Move this service later">&darr;</button>`
+                            title="${__('Move this service later')}" aria-label="${__('Move this service later')}">&darr;</button>`
                     : '';
 
                 let orderLabel = '';
@@ -2055,9 +2085,9 @@ var __ = (function () {
                     <div class="sbs-banner-service-actions">
                         ${upBtn}${downBtn}
                         <button type="button" class="sbs-banner-edit-btn" data-idx="${idx}"
-                                aria-label="Edit this service">Edit</button>
+                                aria-label="${__('Edit this service')}">${__('Edit')}</button>
                         <button type="button" class="sbs-banner-remove-btn" data-idx="${idx}"
-                                aria-label="Remove this service">Remove</button>
+                                aria-label="${__('Remove this service')}">${__('Remove')}</button>
                     </div>
                 </div>`;
             }).join('');
@@ -2195,7 +2225,7 @@ var __ = (function () {
             // Duration + total
             const totalDur = this._durationByGuest(all).totalDuration;
             const totalPrice = all.reduce((sum, s) => sum + this._optionsPrice(s.service, s.options), 0);
-            $('#sbs-summary-duration').text(totalDur ? 'Appointment Length: ' + totalDur + ' minutes' : '-');
+            $('#sbs-summary-duration').text(totalDur ? __('Appointment Length:') + ' ' + totalDur + ' ' + __('minutes') : '-');
             this._renderSummaryTax(totalPrice);
         }
 
@@ -2287,7 +2317,7 @@ var __ = (function () {
 
             const label  = this._esc(cfg.label || 'Tax');
             const pretty = usedRates.length === 1 ? String(usedRates[0]).replace(/\.0+$/, '') + '%' : 'mixed rates';
-            const text   = inclusive ? ('Includes ' + label + ' (' + pretty + ')')
+            const text   = inclusive ? (__('Includes') + ' ' + label + ' (' + pretty + ')')
                                      : (label + ' (' + pretty + ')');
 
             return {
@@ -2385,7 +2415,7 @@ var __ = (function () {
                     if (target <= 3) self.selectedStaff = null;
                     if (target <= 4) self.selectedDateTime = null;
                 }
-                self.goToStep(target, true);  // scroll=true: user explicitly navigated
+                self.goToStep(target, target !== 3);  // Staff scrolls after its cards render.
                 if (target === 3) self.loadAvailableStaff();
             }
             $(document).on('click', '.sbs-prog-step', function(e) {
@@ -2448,7 +2478,7 @@ var __ = (function () {
             }
             function _setMoreButtonState(open) {
                 const $button = $('#sbs-cat-more-btn');
-                const selectedLabel = $button.attr('data-selected-label') || 'More';
+                const selectedLabel = $button.attr('data-selected-label') || __('More');
                 $button.text(selectedLabel + (open ? ' ⌃' : ' ⌄'));
                 $button.attr('aria-expanded', open ? 'true' : 'false');
             }
@@ -2866,6 +2896,7 @@ var __ = (function () {
                 const $need = $('#yatoon-ai-service-need');
                 const $status = $('#yatoon-ai-service-status');
                 const $result = $('#yatoon-ai-service-result');
+                const $consent = $('#yatoon-ai-provider-consent');
                 const need = ($need.val() || '').trim();
 
                 if (!ai.serviceHelperEnabled || !ai.available) {
@@ -2877,6 +2908,11 @@ var __ = (function () {
                     $need.trigger('focus');
                     return;
                 }
+                if (!$consent.is(':checked')) {
+                    $status.text(__('Please agree before sending your request to the configured third-party AI provider.'));
+                    $consent.trigger('focus');
+                    return;
+                }
 
                 $btn.prop('disabled', true).text(__('Finding matches...'));
                 $status.text('');
@@ -2885,55 +2921,85 @@ var __ = (function () {
                     $status.text(__('Still working — checking the fastest available route...'));
                 }, 4000);
 
+                const finishRequest = function() {
+                    window.clearTimeout(slowNotice);
+                    $btn.prop('disabled', false).text(__('Find My Best Match'));
+                };
+
                 $.ajax({
                     url: yatoonData.ajax_url,
                     method: 'POST',
-                    timeout: 16000,
+                    timeout: 8000,
                     data: {
-                        action: 'yatoon_ai_service_recommendations',
+                        action: 'yatoon_ai_consent_receipt',
                         nonce: yatoonData.nonce,
-                        need: need
+                        agreed: '1'
                     }
-                }).done(function(resp) {
-                    if (resp && resp.success && resp.data && resp.data.answer) {
-                        window.clearTimeout(slowNotice);
-                        $status.text('');
-                        let recHtml = '';
-                        const recs = Array.isArray(resp.data.recommendations) ? resp.data.recommendations : [];
-                        if (recs.length) {
-                            recHtml += '<div class="yatoon-ai-recommendation-actions">';
-                            recHtml += '<strong>Recommended services</strong>';
-                            recHtml += '<div class="yatoon-ai-recommendation-list">';
-                            recs.forEach(function(rec) {
-                                const name = $('<div>').text(rec.name || __('Service')).html();
-                                const duration = parseInt(rec.duration, 10) || 0;
-                                const price = parseFloat(rec.price) || 0;
-                                const meta = [
-                                    duration ? duration + ' min' : '',
-                                    price ? '$' + price.toFixed(2).replace(/\.00$/, '') : ''
-                                ].filter(Boolean).join(' - ');
-                                const nextOpening = rec.next_opening ? $('<div>').text(rec.next_opening).html() : '';
-                                recHtml += '<button type="button" class="yatoon-ai-pick-service" data-service-id="' + parseInt(rec.id, 10) + '">';
-                                recHtml += '<span>' + name + '</span>';
-                                if (meta) recHtml += '<small>' + meta + '</small>';
-                                if (nextOpening) recHtml += '<small>Next: ' + nextOpening + '</small>';
-                                recHtml += '</button>';
-                            });
-                            recHtml += '</div>';
-                            recHtml += '</div>';
+                }).done(function(consentResp) {
+                    const receipt = consentResp && consentResp.success && consentResp.data ? consentResp.data.receipt : '';
+                    if (!receipt) {
+                        $status.text(consentResp && consentResp.data && consentResp.data.message
+                            ? consentResp.data.message
+                            : __('AI could not verify your consent. Please try again.'));
+                        finishRequest();
+                        return;
+                    }
+                    $.ajax({
+                        url: yatoonData.ajax_url,
+                        method: 'POST',
+                        timeout: 16000,
+                        data: {
+                            action: 'yatoon_ai_service_recommendations',
+                            nonce: yatoonData.nonce,
+                            need: need,
+                            ai_consent_receipt: receipt
                         }
-                        $result.html(recHtml + resp.data.answer).show();
-                    } else {
-                        const msg = resp && resp.data && resp.data.message ? resp.data.message : __('AI could not help right now.');
-                        $status.text(msg);
-                    }
+                    }).done(function(resp) {
+                        if (resp && resp.success && resp.data && resp.data.answer) {
+                            window.clearTimeout(slowNotice);
+                            $status.text('');
+                            let recHtml = '';
+                            const recs = Array.isArray(resp.data.recommendations) ? resp.data.recommendations : [];
+                            if (recs.length) {
+                                recHtml += '<div class="yatoon-ai-recommendation-actions">';
+                                recHtml += '<strong>Recommended services</strong>';
+                                recHtml += '<div class="yatoon-ai-recommendation-list">';
+                                recs.forEach(function(rec) {
+                                    const name = $('<div>').text(rec.name || __('Service')).html();
+                                    const duration = parseInt(rec.duration, 10) || 0;
+                                    const price = parseFloat(rec.price) || 0;
+                                    const meta = [
+                                        duration ? duration + ' min' : '',
+                                        price ? '$' + price.toFixed(2).replace(/\.00$/, '') : ''
+                                    ].filter(Boolean).join(' - ');
+                                    const nextOpening = rec.next_opening ? $('<div>').text(rec.next_opening).html() : '';
+                                    recHtml += '<button type="button" class="yatoon-ai-pick-service" data-service-id="' + parseInt(rec.id, 10) + '">';
+                                    recHtml += '<span>' + name + '</span>';
+                                    if (meta) recHtml += '<small>' + meta + '</small>';
+                                    if (nextOpening) recHtml += '<small>Next: ' + nextOpening + '</small>';
+                                    recHtml += '</button>';
+                                });
+                                recHtml += '</div>';
+                                recHtml += '</div>';
+                            }
+                            if (resp.data.privacy_notice && !resp.data.local_only) {
+                                recHtml += '<div class="yatoon-ai-privacy-notice">' + $('<div>').text(resp.data.privacy_notice).html() + '</div>';
+                            }
+                            $result.html(recHtml + resp.data.answer).show();
+                        } else {
+                            const msg = resp && resp.data && resp.data.message ? resp.data.message : __('AI could not help right now.');
+                            $status.text(msg);
+                        }
+                    }).fail(function(xhr, textStatus) {
+                        $status.text(textStatus === 'timeout'
+                            ? __('AI is taking longer than expected. Please try once more or choose a service below.')
+                            : __('AI could not help right now.'));
+                    }).always(finishRequest);
                 }).fail(function(xhr, textStatus) {
                     $status.text(textStatus === 'timeout'
-                        ? __('AI is taking longer than expected. Please try once more or choose a service below.')
+                        ? __('AI could not verify your consent. Please try again.')
                         : __('AI could not help right now.'));
-                }).always(function() {
-                    window.clearTimeout(slowNotice);
-                    $btn.prop('disabled', false).text(__('Find My Best Match'));
+                    finishRequest();
                 });
             });
 
@@ -3028,7 +3094,7 @@ var __ = (function () {
                         })
                     );
                     if (_dupInMain || _dupInOpts) {
-                        const _svcName = $item.data('service-name');
+                        const _svcName = self._esc($item.data('service-name'));
                         const _$savedItem = $item;
                         $('#sbs-dup-overlay').remove();
                         $('body').append(`
@@ -3071,7 +3137,6 @@ var __ = (function () {
                             self.selectedDateTime = null;
                             self._saveSession();
                             self.updateSummary();
-                            self._scrollToFormTop();
                             self.loadServiceOptions();
                             self.goToStep(2);
                         });
@@ -3102,9 +3167,6 @@ var __ = (function () {
                 
                 self.updateSummary();
                 self._updateMobileCartBar(); // only shows if cart has items
-
-                // Scroll to top immediately - works for both mobile and desktop
-                self._scrollToFormTop();
 
                 self._saveSession();
                 $('#sbs-guest-pick-banner').remove(); // clear guest banner if present
@@ -3562,6 +3624,17 @@ var __ = (function () {
                 uploadData.append('action', 'yatoon_upload_design_reference');
                 uploadData.append('nonce', yatoonData.nonce || '');
                 uploadData.append('design_reference', file);
+                // 4.6.1: tell the server which service/options this photo is
+                // for so it can verify they actually accept reference photos.
+                const designServiceId = (self.selectedService && self.selectedService.id) ? self.selectedService.id : 0;
+                if (designServiceId) {
+                    uploadData.append('service_id', designServiceId);
+                }
+                (self.selectedOptions || []).forEach(function (option) {
+                    if (option && option.id) {
+                        uploadData.append('option_ids[]', option.id);
+                    }
+                });
                 $.ajax({
                     url: ajaxUrl,
                     type: 'POST',
@@ -3763,7 +3836,6 @@ var __ = (function () {
             this.updateSummary();
             this.goToStep(3);
             this.loadAvailableStaff();
-            setTimeout(() => this._scrollToStaffChoices(), 120);
             return true;
         }
 
@@ -3925,7 +3997,7 @@ var __ = (function () {
                         </div>
                         <button type="button" class="sbs-gr-remove-svc" data-idx="${idx}"
                             style="background:none;border:none;color:#d1d5db;font-size:18px;cursor:pointer;padding:4px;line-height:1;flex-shrink:0;"
-                            aria-label="Remove service" title="Remove service">&times;</button>
+                            aria-label="${__('Remove service')}" title="${__('Remove service')}">&times;</button>
                     </div>`;
                 }).join('');
 
@@ -4136,7 +4208,7 @@ var __ = (function () {
             }
             
             if (step === 1) {
-                $('#sbs-progress-bar').hide();
+                $('#sbs-progress-bar').addClass('sbs-progress-bar-reserved').hide();
                 // Show appointment-type selector only when no services are pending
                 // (i.e. fresh start). Hide it once the user is actively adding services.
                 const hasPendingOnStep1 = this.pendingServices && this.pendingServices.length > 0;
@@ -4149,12 +4221,20 @@ var __ = (function () {
                     if (maxG > 0) $('#sbs-appt-type-wrap').show();
                 }
             } else {
-                $('#sbs-progress-bar').show();
+                $('#sbs-progress-bar').removeClass('sbs-progress-bar-reserved').show();
                 $('.sbs-prog-step').each(function() {
                     const s = parseInt($(this).data('go'));
                     $(this).removeClass('active completed clickable');
                     if (s === step) $(this).addClass('active');
                     if (s < step)  $(this).addClass('completed clickable');
+                    // 4.6.1: the step indicator communicated position through
+                    // CSS classes only, so a screen-reader user had no way to
+                    // tell which of the five steps they were on.
+                    if (s === step) {
+                        $(this).attr('aria-current', 'step');
+                    } else {
+                        $(this).removeAttr('aria-current');
+                    }
                     // Never set disabled - we handle navigation in the click handler
                     $(this).prop('disabled', false);
                 });
@@ -4191,7 +4271,8 @@ var __ = (function () {
             
             // Only scroll when explicitly requested (e.g. progress bar click), NOT on service/option clicks
             if (step > 1 && scrollToTop) {
-                this._scrollToFormTop();
+                if (step === 3) this._scrollToStaffChoices();
+                else this._scrollToFormTop();
             }
             
             if (step === 4) {
@@ -4317,7 +4398,7 @@ var __ = (function () {
                     container.html('<div class="sbs-option-empty-note">No additional options are required. You may add a reference photo below.</div>');
                     self._ensureOptionActionSummary();
                     self._syncDesignUploadCard();
-                    setTimeout(function() { self._scrollToFormTop(); }, 100);
+                    self._scrollToFormTop();
                     return true;
                 }
                 return false;
@@ -4485,8 +4566,7 @@ var __ = (function () {
                         self._updateOptionActionSummary();
                         self._syncDesignUploadCard();
 
-                        // setTimeout 100ms ensures iOS Safari doesn't override our scroll
-                        setTimeout(function() { self._scrollToFormTop(); }, 100);
+                        self._scrollToFormTop();
             return true;
         }
 
@@ -4501,7 +4581,7 @@ var __ = (function () {
             }
             self._parkDesignUploadCard();
             container.html('<div class="sbs-loading"><span class="spinner"></span> Loading options...</div>');
-            self.goToStep(2, true);
+            self.goToStep(2);
 
             const preloaded = self._getPreloadedServiceOptions(requestServiceId);
             if (preloaded) {
@@ -4511,9 +4591,8 @@ var __ = (function () {
                 }
                 container.html('');
                 self.selectedOptions = [];
-                self.goToStep(3, true);
+                self.goToStep(3);
                 self.loadAvailableStaff();
-                setTimeout(function() { self._scrollToFormTop(); }, 100);
                 return;
             }
             
@@ -4533,9 +4612,8 @@ var __ = (function () {
                     } else {
                         container.html('');
                         self.selectedOptions = [];
-                        self.goToStep(3, true);
+                        self.goToStep(3);
                         self.loadAvailableStaff();
-                        setTimeout(function() { self._scrollToFormTop(); }, 100);
                     }
                 },
                 error: function(xhr, status) {
@@ -4559,7 +4637,7 @@ var __ = (function () {
                 const step = parseInt($(this).data('goto'));
                 if (!step) return;
                 if (step === 3) {
-                    self.goToStep(3, true);
+                    self.goToStep(3);
                     self.loadAvailableStaff();
                 } else {
                     self.goToStep(step, true);
@@ -4656,7 +4734,7 @@ var __ = (function () {
                 self._selectStaffCard($anyCard);
             }
             self._instantStaffId = null;
-            setTimeout(() => self._scrollToStaffChoices(), 50);
+            self._scrollToStaffChoices();
             return true;
         }
 
@@ -5325,8 +5403,8 @@ var __ = (function () {
             const isNetwork = lower.includes('network') || lower.includes('timeout') || lower.includes('request failed');
             const isConnection = lower.includes('square') || lower.includes('vagaro') || lower.includes('connection') || lower.includes('api');
             const isClosed = lower.includes('closed') || lower.includes('passed') || lower.includes('business hours');
-            const staffName = this.selectedStaff && parseInt(this.selectedStaff.id) !== 0 ? this.getFirstName(this.selectedStaff.name) : null;
-            const serviceName = this.selectedService && this.selectedService.name ? this.selectedService.name : 'this service';
+            const staffName = this.selectedStaff && parseInt(this.selectedStaff.id) !== 0 ? this._esc(this.getFirstName(this.selectedStaff.name)) : null;
+            const serviceName = this.selectedService && this.selectedService.name ? this._esc(this.selectedService.name) : 'this service';
             const pendingCount = this.pendingServices ? this.pendingServices.length : 0;
             const serviceLabel = pendingCount > 1 ? `your ${pendingCount}-service appointment` : serviceName;
             const dateLabel = this._dateLabel(dateStr);
@@ -5407,7 +5485,7 @@ var __ = (function () {
             if (this.bookingCart.length > 0) {
                 let cartRows = '';
                 this.bookingCart.forEach(function(item, idx) {
-                    const title    = 'Appointment ' + (idx + 1);
+                    const title    = __('Appointment') + ' ' + (idx + 1);
                     const services = item.services || [{ service: item.service, options: item.options, staff: item.staff }];
                     const svcSummary = services.map(function(s) {
                         const label     = self._svcDisplayLabelHtml(s.service, s.options);
@@ -5488,7 +5566,7 @@ var __ = (function () {
                                     <button type="button" class="sbs-pending-edit-btn" data-idx="${idx}"
                                             style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;">Edit</button>
                                     <button type="button" class="sbs-pending-remove-btn sbs-summary-remove-service-btn" data-idx="${idx}"
-                                            aria-label="Remove this service" title="Remove service">Remove</button>
+                                            aria-label="${__('Remove this service')}" title="${__('Remove service')}">${__('Remove')}</button>
                                 </div>
                             </div>
                         </div>`;
@@ -5584,7 +5662,7 @@ var __ = (function () {
                 const duration       = calcResult.duration;
                 const price          = calcResult.price;
                 const hasExact       = calcResult.hasExact;
-                const selectedStaffName = this.selectedStaff ? this.getFirstName(this.selectedStaff.name) : __('Not selected');
+                const selectedStaffName = this.selectedStaff ? this._esc(this.getFirstName(this.selectedStaff.name)) : __('Not selected');
                 let serviceDisplay   = __('No services added yet');
                 if (this.selectedService) {
                     serviceDisplay = this.selectedService.category
@@ -5632,7 +5710,7 @@ var __ = (function () {
                             <button type="button" class="sbs-summary-edit-btn" data-goto="1"
                                     style="background:#f3f4f6;color:#374151;border:none;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;">Edit</button>
                             <button type="button" class="sbs-summary-remove-btn sbs-summary-remove-service-btn" data-remove="service"
-                                    aria-label="Remove selected service" title="Remove service">Remove</button>
+                                    aria-label="${__('Remove selected service')}" title="${__('Remove service')}">${__('Remove')}</button>
                         </div>` : ''}
                     </div>
                     ${optRow}
@@ -5954,7 +6032,7 @@ var __ = (function () {
         initMobileCart() {
             const self = this;
             if (!$('#sbs-cart-back-btn').length) {
-                $('#sbs-mobile-cart-bar').prepend('<button type="button" id="sbs-cart-back-btn" aria-label="Back">Back</button>');
+                $('#sbs-mobile-cart-bar').prepend('<button type="button" id="sbs-cart-back-btn" aria-label="' + __('Back') + '">' + __('Back') + '</button>');
             }
             $(document).on('click touchend', '#sbs-mobile-cart-bar', function(e) {
                 if ($(e.target).closest('#sbs-cart-next-btn, #sbs-cart-back-btn').length) return;
@@ -6301,7 +6379,7 @@ var __ = (function () {
                 const targetStep = parseInt($(this).data('step'));
                 self._closeDrawer();
                 if (targetStep === 2) { self.goToStep(2, true); self.loadServiceOptions(); }
-                else if (targetStep === 3) { self.goToStep(3, true); self.loadAvailableStaff(); }
+                else if (targetStep === 3) { self.goToStep(3); self.loadAvailableStaff(); }
                 else { self.goToStep(targetStep, true); }
             }).on('click.drawerC touchend.drawerC', '.sbs-drawer-del-service', function(e) {
                 e.preventDefault();
@@ -6488,7 +6566,7 @@ var __ = (function () {
                             else $('.sbs-step-5').prepend($box);
                         }
                         $('#sbs-stripe-payment-element').empty();
-                        $('#sbs-stripe-payment-amount').text('Deposit due now: ' + (json.data.deposit_display || ''));
+                        $('#sbs-stripe-payment-amount').text(__('Deposit due now:') + ' ' + (json.data.deposit_display || ''));
                         const stripe = window.Stripe(yatoonData.stripePublishableKey);
                         const elements = stripe.elements({ clientSecret: json.data.client_secret });
                         const paymentElement = elements.create('payment');
@@ -6811,7 +6889,7 @@ var __ = (function () {
 
         _finishSquareTokenPayment(payload, token, method) {
             const self = this;
-            $('#sbs-square-payment-status').text('Completing ' + (method || __('Square')) + ' payment...');
+            $('#sbs-square-payment-status').text(__('Completing') + ' ' + (method || __('Square')) + ' ' + __('payment...'));
             return this._sendSquareTokenPayment(payload, token)
                 .then(function(paymentId) {
                     self._squarePreparedPaymentId = paymentId;
@@ -6828,7 +6906,7 @@ var __ = (function () {
 
         _handleSquareWalletButton(payload, paymentMethod, method) {
             const self = this;
-            $('#sbs-square-payment-status').text('Opening ' + (method === 'apple_pay' ? __('Apple Pay') : __('Square wallet')) + '...');
+            $('#sbs-square-payment-status').text(__('Opening') + ' ' + (method === 'apple_pay' ? __('Apple Pay') : __('Square wallet')) + '...');
             return paymentMethod.tokenize()
                 .then(function(result) {
                     if (!result || result.status !== 'OK' || !result.token) {
@@ -6951,7 +7029,7 @@ var __ = (function () {
                     document.getElementById('sbs-otp-prompt').textContent =
                         channel === 'sms'
                         ? __('We are sending a verification code to your phone. Please enter it below.')
-                        : 'We are sending a verification code to ' + email + '. Please enter it below.';
+                        : __('We are sending a verification code to') + ' ' + email + '. ' + __('Please enter it below.');
                     // Send OTP automatically if not yet sent
                     if (!otpSection.dataset.sent) {
                         otpSection.dataset.sent = '1';
@@ -7162,13 +7240,13 @@ var __ = (function () {
                                 let btnText;
                                 if (guestLabel) {
                                     // Guest group booking: label by guest name
-                                    btnText = 'Change or cancel for ' + guestLabel;
+                                    btnText = __('Change or cancel for') + ' ' + guestLabel;
                                 } else if (hasGuestLabels) {
                                     // Mixed: some guests, this one is "Me"
                                     btnText = __('Change or cancel my appointment');
                                 } else {
                                     // Multi-service same person: label by service name
-                                    const svcName = (r.data && r.data.service_name) ? r.data.service_name : ('Appointment ' + (i + 1));
+                                    const svcName = (r.data && r.data.service_name) ? r.data.service_name : (__('Appointment') + ' ' + (i + 1));
                                     btnText = 'Change or cancel: ' + svcName;
                                 }
                                 $('<a/>', {
@@ -7739,7 +7817,7 @@ var __ = (function () {
             // -- Calculate totals ---------------------------------------------
             let totalPrice = 0, totalDuration = 0, nameText = '', metaText = '';
             const publicStep = this._publicStepMeta(this.currentStep);
-            const stepLabel = 'Step ' + publicStep.current + '/' + publicStep.total;
+            const stepLabel = __('Step') + ' ' + publicStep.current + '/' + publicStep.total;
 
             if (hasCart) {
                 // Completed cart items
@@ -8020,9 +8098,9 @@ var __ = (function () {
                 const maxDate = ysSiteNow(); maxDate.setDate(maxDate.getDate() + 60);
                 const year  = self._monthDate.getFullYear();
                 const month = self._monthDate.getMonth();
-                const monthNames = [__('January'),__('February'),'March','April','May','June',
-                                    'July',__('August'),__('September'),__('October'),__('November'),__('December')];
-                const dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+                const monthNames = [__('January'),__('February'),__('March'),__('April'),__('May'),__('June'),
+                                    __('July'),__('August'),__('September'),__('October'),__('November'),__('December')];
+                const dayNames = [_x('Sun','weekday abbreviation'),_x('Mon','weekday abbreviation'),_x('Tue','weekday abbreviation'),_x('Wed','weekday abbreviation'),_x('Thu','weekday abbreviation'),_x('Fri','weekday abbreviation'),_x('Sat','weekday abbreviation')];
                 const firstDay = new Date(year, month, 1).getDay();
                 const daysInMonth = new Date(year, month + 1, 0).getDate();
 
@@ -8093,7 +8171,7 @@ var __ = (function () {
                     weekEnd.toLocaleDateString('en-US', rangeOpts)
                 );
                 const today    = ysSiteNow(); today.setHours(0,0,0,0);
-                const dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+                const dayNames = [_x('Sun','weekday abbreviation'),_x('Mon','weekday abbreviation'),_x('Tue','weekday abbreviation'),_x('Wed','weekday abbreviation'),_x('Thu','weekday abbreviation'),_x('Fri','weekday abbreviation'),_x('Sat','weekday abbreviation')];
                 let html = '';
                 for (let i = 0; i < 7; i++) {
                     const date   = new Date(weekStart);
@@ -8435,7 +8513,6 @@ var __ = (function () {
             self.updateSummary();
             self.goToStep(3);
             self.loadAvailableStaff();
-            self._scrollToFormTop();
         });
 
 
@@ -8448,7 +8525,6 @@ var __ = (function () {
             self.updateSummary();
             self.goToStep(3);
             self.loadAvailableStaff();
-            self._scrollToFormTop();
         });
 
         $(document).on('click', '.sbs-text-us-inline', function(e) {

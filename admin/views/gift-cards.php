@@ -200,7 +200,7 @@ jQuery(function($){
     // Create gift card
     $('#ygc-create-btn').on('click', function(){
         const amount = parseFloat($('#ygc-amount').val());
-        if (!amount || amount <= 0){ alert('Please enter an amount.'); return; }
+            if (!amount || amount <= 0){ alert(<?php echo wp_json_encode( __( 'Please enter an amount.', 'yatoon-booking-system' ) ); ?>); return; }
         const $btn = $(this).prop('disabled', true).text('Creating...');
         $.post(ajaxurl, {
             action:          'yatoon_create_gift_card',
@@ -225,7 +225,7 @@ jQuery(function($){
 
     // Void
     $(document).on('click', '.ygc-void-btn', function(){
-        if (!confirm('Void this gift card? This cannot be undone.')) return;
+            if (!confirm(<?php echo wp_json_encode( __( 'Void this gift card? This cannot be undone.', 'yatoon-booking-system' ) ); ?>)) return;
         const $btn = $(this).prop('disabled', true);
         $.post(ajaxurl, { action: 'yatoon_void_gift_card', nonce, id: $(this).data('id') }, function(r){
             if (r.success) location.reload();

@@ -15,13 +15,17 @@ class YATOON_Job_Queue {
         add_action( 'yatoon_process_jobs', array( __CLASS__, 'process' ) );
         add_action( 'yatoon_process_jobs_now', array( __CLASS__, 'process' ) );
         add_action( 'admin_post_yatoon_retry_job', array( __CLASS__, 'retry_job' ) );
+        if ( 'five-minutes-v1' !== get_option( 'yatoon_job_queue_schedule_revision', '' ) ) {
+            wp_clear_scheduled_hook( 'yatoon_process_jobs' );
+            update_option( 'yatoon_job_queue_schedule_revision', 'five-minutes-v1', false );
+        }
         if ( ! wp_next_scheduled( 'yatoon_process_jobs' ) ) {
-            wp_schedule_event( time() + 60, 'yatoon_minute', 'yatoon_process_jobs' );
+            wp_schedule_event( time() + 300, 'yatoon_five_minutes', 'yatoon_process_jobs' );
         }
     }
 
     public static function cron_schedules( $schedules ) {
-        $schedules['yatoon_minute'] = array( 'interval' => 60, 'display' => 'Every minute' );
+        $schedules['yatoon_five_minutes'] = array( 'interval' => 5 * MINUTE_IN_SECONDS, 'display' => __( 'Every five minutes', 'yatoon-booking-system' ) );
         return $schedules;
     }
 
@@ -158,7 +162,7 @@ class YATOON_Job_Queue {
             $booking_id
         ) );
         if ( ! $booking ) {
-            throw new RuntimeException( 'Booking no longer exists.' );
+            throw new RuntimeException( __( 'Booking no longer exists.', 'yatoon-booking-system' ) );
         }
         $business = get_option( 'yatoon_business_name', get_bloginfo( 'name' ) );
         $manage_url = ! empty( $booking->manage_token ) && class_exists( 'Yatoon_Manage_Booking' )
@@ -170,7 +174,7 @@ class YATOON_Job_Queue {
             $booking->customer_name,
             $booking->service_name ?: 'Service',
             $booking->staff_name ?: 'Any available staff',
-            wp_date( 'F j, Y g:i A', strtotime( $booking->start_time ) ),
+            yatoon_format_local( 'F j, Y g:i A', $booking->start_time ),
             number_format( (float) $booking->total_price, 2 ),
             $manage_url ? 'Manage appointment: ' . $manage_url : '',
             $business
@@ -224,7 +228,7 @@ class YATOON_Job_Queue {
             (object) array( 'name' => $booking['staff_name'] ?? '' )
         );
         if ( ! $event_id ) {
-            throw new RuntimeException( 'Google Calendar did not return an event ID.' );
+            throw new RuntimeException( __( 'Google Calendar did not return an event ID.', 'yatoon-booking-system' ) );
         }
         $wpdb->update(
             $wpdb->prefix . 'yatoon_bookings',
@@ -237,7 +241,7 @@ class YATOON_Job_Queue {
 
     public static function retry_job() {
         if ( ! current_user_can( 'manage_options' ) ) {
-            wp_die( 'Permission denied.' );
+            wp_die( __( 'Permission denied.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_retry_job' );
         global $wpdb;

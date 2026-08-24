@@ -336,7 +336,7 @@ class YATOON_Locations {
 
             $(document).on('click', '.yloc-delete', function() {
                 var id = $(this).data('id');
-                if (!confirm('Delete this location? This cannot be undone.')) return;
+                if (!confirm(<?php echo wp_json_encode( __( 'Delete this location? This cannot be undone.', 'yatoon-booking-system' ) ); ?>)) return;
                 $.post(ajaxurl, { action: 'yatoon_delete_location', nonce: nonce, id: id }, function(r) {
                     if (r.success) location.reload();
                     else alert((r.data && r.data.message) || 'Error.');

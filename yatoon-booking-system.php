@@ -3,7 +3,7 @@
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
  * Description: Mobile-first salon scheduling with Square and Vagaro workflows, payments, reminders, staff tools, and customer self-service.
- * Version:     4.6.0
+ * Version:     4.6.1
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -33,7 +33,7 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.6.0' );
+define( 'YATOON_VERSION', '4.6.1' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
 // Free/Pro 3.3.20 on any Pro site whose stored yatoon_schema_version option
@@ -69,6 +69,7 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-facebook-identity.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-feature-modules.php';
 YATOON_Feature_Modules::bootstrap();
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-privacy.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-data-retention.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-conversion-telemetry.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-release-polish.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-seo-compatibility.php';
@@ -76,8 +77,10 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-seo-compatibility.php';
 // bootstrap, so Pro customers had neither the infrastructure nor the native
 // Gutenberg/Elementor integration that Free already had.
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-activity-log.php';
+// Funnel measurement is part of the core booking journey; the heavier salon
+// operations dashboard remains profile-controlled.
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-insights.php';
 if ( YATOON_Feature_Modules::enabled( 'insights' ) ) {
-    require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-insights.php';
     require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-salon-operations.php';
 }
 if ( YATOON_Feature_Modules::enabled( 'insights' ) || YATOON_Feature_Modules::enabled( 'operations' ) ) {
@@ -85,6 +88,9 @@ if ( YATOON_Feature_Modules::enabled( 'insights' ) || YATOON_Feature_Modules::en
 }
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-job-queue.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-booking-lock.php';
+// 4.6.2: unconditional on purpose -- see the header comment in this file for
+// why a feature-module-gated require is exactly the mistake to avoid here.
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-client-looks.php';
 if ( YATOON_Feature_Modules::enabled( 'operations' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-operations.php'; }
 if ( YATOON_Feature_Modules::enabled( 'commerce' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-commerce.php'; }
 if ( YATOON_Feature_Modules::enabled( 'resources' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-resources.php'; }
@@ -283,6 +289,100 @@ if ( !defined( 'YATOON_WORKER_SECRET' ) ) {
     define( 'YATOON_WORKER_SECRET', ( getenv( 'YATOON_WORKER_SECRET' ) ?: '' ) );
 }
 // -- Freemius Integration ---------------------------------------------------
+if ( ! function_exists( 'yatoon_cleanup_site_after_uninstall' ) ) {
+    /**
+     * Remove runtime state and, only after explicit opt-in, Yatoon business data.
+     *
+     * Freemius owns the WordPress uninstall callback for SDK-managed plugins,
+     * so this runs from its after_uninstall event rather than uninstall.php.
+     */
+    function yatoon_cleanup_site_after_uninstall() {
+        global $wpdb;
+
+        $cron = _get_cron_array();
+        foreach ( (array) $cron as $hooks ) {
+            foreach ( array_keys( (array) $hooks ) as $hook ) {
+                if ( 0 === strpos( $hook, 'yatoon_' ) || 0 === strpos( $hook, 'sbs_' ) ) {
+                    wp_clear_scheduled_hook( $hook );
+                }
+            }
+        }
+
+        // Rate limits, locks and other transient runtime state are not user data.
+        $transient_prefixes = array( '_transient_yatoon_', '_transient_timeout_yatoon_', '_site_transient_yatoon_', '_site_transient_timeout_yatoon_' );
+        $transient_patterns = array_map( static function ( $prefix ) use ( $wpdb ) { return $wpdb->esc_like( $prefix ) . '%'; }, $transient_prefixes );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- uninstall must remove plugin-owned runtime state directly.
+        $wpdb->query( $wpdb->prepare(
+            "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
+            $transient_patterns[0],
+            $transient_patterns[1],
+            $transient_patterns[2],
+            $transient_patterns[3]
+        ) );
+
+        if ( '1' !== get_option( 'yatoon_delete_data_on_uninstall', '0' ) ) {
+            return;
+        }
+
+        $table_pattern = $wpdb->esc_like( $wpdb->prefix . 'yatoon_' ) . '%';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- uninstall must enumerate plugin-owned tables.
+        $tables = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_pattern ) );
+        foreach ( (array) $tables as $table ) {
+            if ( 0 === strpos( $table, $wpdb->prefix . 'yatoon_' ) ) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.PreparedSQL.NotPrepared -- table name is constrained to the current site's Yatoon prefix.
+                $wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( $table ) . '`' );
+            }
+        }
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.PreparedSQL.NotPrepared -- fixed plugin-owned prefix.
+        $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'yatoon\\_%'" );
+
+        // sbs_ predates the Yatoon name and is not an exclusive namespace.
+        // Delete only legacy keys this plugin actually owned instead of
+        // sweeping unrelated plugins that happen to share those initials.
+        $legacy_options = array(
+            'sbs_business_address', 'sbs_business_phone', 'sbs_business_logo', 'sbs_business_logo_id', 'sbs_business_website',
+            'sbs_business_hours', 'sbs_slot_interval', 'sbs_header_offset', 'sbs_local_tz', 'sbs_utc_tz', 'sbs_tz_string',
+            'sbs_square_environment', 'sbs_square_booking_widget_id', 'sbs_text_us_enabled', 'sbs_show_availability_source_note',
+            'sbs_show_success_next', 'sbs_success_next_title', 'sbs_success_deposit_text', 'sbs_success_pay_later_text', 'sbs_success_followup_text',
+            'sbs_consent_enabled', 'sbs_consent_title', 'sbs_consent_text', 'sbs_consent_signature_label',
+            'sbs_policy_enabled', 'sbs_policy_require_ack', 'sbs_policy_title', 'sbs_policy_text', 'sbs_policy_ack_label',
+            'sbs_readmore_color', 'sbs_font_family', 'sbs_heading_font', 'sbs_heading_color', 'sbs_heading_size', 'sbs_main_title_size', 'sbs_cat_tab_size',
+            'sbs_btn_font', 'sbs_button_radius', 'sbs_card_radius', 'sbs_popular_label', 'sbs_max_guests',
+            'sbs_continue_btn_label', 'sbs_continue_btn_size', 'sbs_continue_btn_text_color', 'sbs_continue_btn_bg_color', 'sbs_continue_btn_font', 'sbs_continue_btn_radius',
+            'sbs_addmore_btn_label', 'sbs_addmore_btn_size', 'sbs_addmore_btn_text_color', 'sbs_addmore_btn_bg_color', 'sbs_addmore_btn_font', 'sbs_addmore_btn_radius',
+            'sbs_addmore2_btn_label', 'sbs_addmore2_btn_size', 'sbs_addmore2_btn_text_color', 'sbs_addmore2_btn_bg_color', 'sbs_addmore2_btn_font', 'sbs_addmore2_btn_radius',
+            'sbs_addmore3_btn_label', 'sbs_addmore3_btn_size', 'sbs_addmore3_btn_text_color', 'sbs_addmore3_btn_bg_color', 'sbs_addmore3_btn_font', 'sbs_addmore3_btn_radius',
+            'sbs_add_for_person_btn_label', 'sbs_add_for_person_btn_size', 'sbs_add_for_person_btn_text_color', 'sbs_add_for_person_btn_bg_color', 'sbs_add_for_person_btn_font', 'sbs_add_for_person_btn_radius',
+            'sbs_add_guest_btn_label', 'sbs_add_guest_btn_size', 'sbs_add_guest_btn_text_color', 'sbs_add_guest_btn_bg_color', 'sbs_add_guest_btn_font', 'sbs_add_guest_btn_radius',
+            'sbs_confirm_btn_label', 'sbs_confirm_btn_size', 'sbs_confirm_btn_text_color', 'sbs_confirm_btn_bg_color', 'sbs_confirm_btn_font', 'sbs_confirm_btn_radius',
+            'sbs_confirm_single_btn_label', 'sbs_confirm_single_btn_size', 'sbs_confirm_single_btn_text_color', 'sbs_confirm_single_btn_bg_color', 'sbs_confirm_single_btn_radius'
+        );
+        foreach ( $legacy_options as $legacy_option ) {
+            delete_option( $legacy_option );
+        }
+    }
+}
+
+if ( ! function_exists( 'yatoon_after_freemius_uninstall' ) ) {
+    /**
+     * Freemius after_uninstall callback. Supports network uninstall safely.
+     */
+    function yatoon_after_freemius_uninstall() {
+        if ( is_multisite() ) {
+            $site_ids = get_sites( array( 'fields' => 'ids', 'number' => 0 ) );
+            foreach ( $site_ids as $site_id ) {
+                switch_to_blog( (int) $site_id );
+                yatoon_cleanup_site_after_uninstall();
+                restore_current_blog();
+            }
+            return;
+        }
+
+        yatoon_cleanup_site_after_uninstall();
+    }
+}
+
 if ( !function_exists( 'ybs_fs' ) ) {
     class YBS_Freemius_Stub {
         public function can_use_premium_code() {
@@ -333,13 +433,25 @@ if ( !function_exists( 'ybs_fs' ) ) {
                 ),
                 'is_live'         => true,
             ) );
+            if ( is_object( $ybs_fs ) && method_exists( $ybs_fs, 'add_action' ) ) {
+                $ybs_fs->add_action( 'after_uninstall', 'yatoon_after_freemius_uninstall' );
+            }
         }
         return $ybs_fs;
     }
 
+    // Initialize the SDK while the main plugin file is being included. During
+    // uninstall WordPress includes this file after plugins_loaded has already
+    // fired, so deferring initialization exclusively to that hook leaves the
+    // Freemius uninstall callback class and our after_uninstall listener
+    // unavailable. The cached ybs_fs() call remains safe on normal requests.
+    ybs_fs();
+
     add_action( 'plugins_loaded', function () {
         ybs_fs();
         do_action( 'ybs_fs_loaded' );
+        // Covers a site that already has WP_ENVIRONMENT_TYPE=local set at the
+        // time it's browsed (works on every page load, not just activation).
         if ( function_exists( 'wp_get_environment_type' ) && 'local' === wp_get_environment_type() ) {
             try {
                 if ( method_exists( ybs_fs(), 'skip_connection' ) && !ybs_fs()->is_registered() ) {
@@ -349,6 +461,45 @@ if ( !function_exists( 'ybs_fs' ) ) {
             }
         }
     }, 1 );
+
+    // Until the Freemius opt-in/connect decision is made, its own admin_menu
+    // handler (Freemius::_prepare_admin_menu, priority 999999999) leaves the
+    // plugin in "activation mode": every submenu page under
+    // 'yatoon-booking-system' except the top-level Settings screen -- Dashboard,
+    // Bookings, Calendar, Clients, Services, Staff, Reports, AI Assistant,
+    // Add-ons, and Brand & Colors -- 403s with WordPress's generic "Sorry, you
+    // are not allowed to access this page", and Settings itself just shows
+    // Freemius's own connect/skip prompt instead of the real settings UI. A
+    // real admin normally clears this the moment they load wp-admin after
+    // clicking Activate, by seeing that prompt and choosing Skip or Connect.
+    // An activation run through WP-CLI (`wp plugin activate`), which hosts,
+    // staging clones, and migration scripts commonly use, never shows that
+    // prompt to anyone, so the site is left stuck with no explanation
+    // anywhere in the UI -- found this session by activating the plugin
+    // headlessly end to end and confirming every one of those pages 403s.
+    //
+    // This has to run from register_activation_hook, not plugins_loaded:
+    // WordPress fires 'plugins_loaded' for already-active plugins BEFORE
+    // include()-ing the file of the plugin currently being activated, so a
+    // plugins_loaded callback registered in this file never runs during the
+    // activation request itself -- and by the next request WP_CLI is no
+    // longer defined (it's only true inside the wp-cli process), so a
+    // WP_CLI check placed in plugins_loaded can never observe a WP-CLI
+    // activation. register_activation_hook's callback, by contrast, runs
+    // synchronously in the same WP-CLI process that ran the activation, so
+    // WP_CLI is still correctly set when it checks.
+    register_activation_hook( __FILE__, function () {
+        if ( ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+            return;
+        }
+        try {
+            $fs = ybs_fs();
+            if ( method_exists( $fs, 'skip_connection' ) && !$fs->is_registered() ) {
+                $fs->skip_connection();
+            }
+        } catch ( \Throwable $e ) {
+        }
+    } );
     add_action( 'admin_notices', function () {
         if ( file_exists( YATOON_PLUGIN_DIR . 'vendor/freemius/start.php' ) ) {
             return;
@@ -387,6 +538,11 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-health-history.php';
 if ( YATOON_Feature_Modules::enabled( 'data_tools' ) ) {
     require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-data-portability.php';
     require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-backup-migration.php';
+    // 4.6.1: moving in from a salon SaaS (Fresha, Booksy, Vagaro). Kept next
+    // to the other data tools, but separate from data-portability, which only
+    // reads other WordPress plugins' tables.
+    require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-saas-import.php';
+    YATOON_SaaS_Import::init();
 }
 if ( YATOON_Feature_Modules::enabled( 'insights' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-reporting.php'; }
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-deactivator.php';
@@ -403,6 +559,8 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-manage-booking.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-calendar-links.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-builder-integrations.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-service-menu.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-reviews.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-discovery.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-locations.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-staff-portal.php';
 if ( YATOON_Feature_Modules::enabled( 'ai' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ai.php'; }
@@ -414,13 +572,13 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ajax.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-cron.php';
 if ( YATOON_Feature_Modules::enabled( 'customer_portal' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-customer-portal.php'; }
 // -- PWA Support ------------------------------------------------------------
-if ( YATOON_Feature_Modules::enabled( 'pwa' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-pwa.php'; }
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-pwa.php';
 // -- PRO / FREE Feature Classes ---------------------------------------------
 // Pro package always has premium code. Freemius validates license validity.
 function yatoon_missing_feature_notice( $label ) {
     add_action( 'admin_notices', function () use ( $label ) {
         if ( current_user_can( 'manage_options' ) ) {
-            echo '<div class="notice notice-error"><p>' . esc_html( sprintf( 'Yatoon Booking System package is incomplete: %s integration file is missing. Please reinstall the latest ZIP package.', $label ) ) . '</p></div>';
+        echo '<div class="notice notice-error"><p>' . esc_html( sprintf( __( 'Yatoon Booking System package is incomplete: %s integration file is missing. Please reinstall the latest ZIP package.', 'yatoon-booking-system' ), $label ) ) . '</p></div>';
         }
     } );
 }
@@ -443,7 +601,7 @@ function yatoon_define_safe_integration_stub( $class_name, $label, $show_missing
             public function test_connection() {
                 return array(
                     'success' => false,
-                    'error'   => 'Square integration file is missing.',
+                'error'   => __( 'Square integration file is missing.', 'yatoon-booking-system' ),
                 );
             }
 
@@ -476,7 +634,7 @@ function yatoon_define_safe_integration_stub( $class_name, $label, $show_missing
             public function test_connection() {
                 return array(
                     'success' => false,
-                    'error'   => 'Vagaro integration file is missing.',
+                'error'   => __( 'Vagaro integration file is missing.', 'yatoon-booking-system' ),
                 );
             }
 
@@ -993,15 +1151,27 @@ add_action( 'plugins_loaded', 'yatoon_run_migrations', 5 );
 function yatoon_init() {
     YATOON_Feature_Modules::init();
     YATOON_Privacy::init();
+    YATOON_Data_Retention::init();
     // Restored in 4.1.5 to match Free -- see the require_once block above.
     if ( class_exists( 'YATOON_Insights' ) ) {
         YATOON_Insights::init();
+    }
+    // 4.6.0.1 fix: class-yatoon-insights.php is required unconditionally while
+    // class-yatoon-salon-operations.php is only required when the "insights"
+    // module is enabled. Gating this call on class_exists( 'YATOON_Insights' )
+    // was therefore always true, so every install whose runtime profile leaves
+    // insights off -- which includes the "local" and "square_single" defaults
+    // chosen for a fresh install -- fataled on plugins_loaded with
+    // "Class YATOON_Salon_Operations not found" and showed the WordPress
+    // critical-error page on both the front end and wp-admin.
+    if ( class_exists( 'YATOON_Salon_Operations' ) ) {
         YATOON_Salon_Operations::init();
     }
     if ( class_exists( 'YATOON_Performance' ) ) {
         YATOON_Performance::init();
     }
     YATOON_Job_Queue::init();
+    YATOON_Client_Looks::init();
     YATOON_Google_Identity::init();
     YATOON_Apple_Identity::init();
     YATOON_Facebook_Identity::init();
@@ -1029,6 +1199,8 @@ function yatoon_init() {
         new YATOON_App_Shell();
     }
     new YATOON_Service_Menu();
+    new YATOON_Reviews();
+    new YATOON_Discovery();
     // Register shortcode on both frontend and admin.
     YATOON_Locations::init();
     YATOON_Staff_Portal::init();

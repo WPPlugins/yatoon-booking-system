@@ -56,6 +56,7 @@ class YATOON_App_Shell {
 			'yatoon-orders',
 			'yatoon-operations',
 			'yatoon-import',
+			'yatoon-migrate',
 			'yatoon-performance',
 			'yatoon-staff-locations',
 			'yatoon-salon-operations',
@@ -232,6 +233,9 @@ class YATOON_App_Shell {
 		</style>';
 
 		$current_page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		if ( 'yatoon-migrate' === $current_page ) {
+			$current_page = 'yatoon-import';
+		}
 		$groups       = self::get_nav_groups();
 		$book_url     = get_option( 'yatoon_book_new_url', '' );
 		if ( ! $book_url ) {

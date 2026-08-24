@@ -139,7 +139,7 @@ endif; ?>
             <div class="yff-body" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
                 <?php
                 $templates = array(
-                    array('Allergy Notes', 'textarea', 'Any skin allergies or sensitivities?', '', 0),
+            array( __( 'Allergy Notes', 'yatoon-booking-system' ), 'textarea', __( 'Any skin allergies or sensitivities?', 'yatoon-booking-system' ), '', 0),
                     array('Reference Image', 'url', 'Paste a link to your reference photo', '', 0),
                     array('First Visit?', 'select', '', "First visit\nReturning client", 0),
                     array('Skin Type', 'select', '', "Normal\nDry\nOily\nSensitive\nCombination", 0),
@@ -212,7 +212,7 @@ jQuery(function($) {
     // Save field
     $('#yff-save-btn').on('click', function() {
         const label = $('#yff-label').val().trim();
-        if (!label) { alert('Field label is required.'); return; }
+            if (!label) { alert(<?php echo wp_json_encode( __( 'Field label is required.', 'yatoon-booking-system' ) ); ?>); return; }
         const $btn = $(this).prop('disabled', true).text('Saving...');
         $.post(ajaxurl, {
             action: 'yatoon_save_form_field',

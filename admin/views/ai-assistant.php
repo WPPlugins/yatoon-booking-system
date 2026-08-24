@@ -10,10 +10,12 @@ $ai_status    = class_exists( 'YATOON_AI' ) ? YATOON_AI::status_message() : __( 
 $is_pro       = function_exists( 'yatoon_is_pro' ) && yatoon_is_pro();
 $connector_url = admin_url( 'options-connectors.php' );
 $frontend_title_value = trim( (string) get_option( 'yatoon_ai_frontend_title', __( 'Not sure what to book?', 'yatoon-booking-system' ) ) );
+// Exact historical option values: keep untranslated so previously saved English defaults can be upgraded safely.
 if ( in_array( $frontend_title_value, array( 'AI Style Assistant', 'Need help choosing?', 'Need Help Booking? Let AI Help' ), true ) || $frontend_title_value === '' ) {
     $frontend_title_value = __( 'Not sure what to book?', 'yatoon-booking-system' );
 }
 $privacy_note_value = trim( (string) get_option( 'yatoon_ai_privacy_note', __( 'Please do not include medical, payment, or other sensitive information.', 'yatoon-booking-system' ) ) );
+// Exact historical option values: these are comparison keys, not text rendered to the user.
 if ( in_array( $privacy_note_value, array( 'Privacy note: Please avoid sensitive, medical, or payment details.', 'For your privacy, please avoid sharing sensitive or payment information.' ), true ) || $privacy_note_value === '' ) {
     $privacy_note_value = __( 'Please do not include medical, payment, or other sensitive information.', 'yatoon-booking-system' );
 }
@@ -68,9 +70,9 @@ $model_choices = array(
     ),
 );
 $model_defaults = array(
-    'google'    => 'gemini-2.0-flash',
-    'openai'    => 'gpt-4o-mini',
-    'anthropic' => 'claude-3-5-haiku-20241022',
+    'google'    => 'gemini-3.7-flash',
+    'openai'    => 'gpt-5.6-luna',
+    'anthropic' => 'claude-haiku-4-5',
 );
 ?>
 <div class="wrap sbs-admin-page yatoon-settings-page yatoon-ai-admin-page">
@@ -240,6 +242,7 @@ $model_defaults = array(
                         <th scope="row"><?php esc_html_e( 'AI Providers & Models', 'yatoon-booking-system' ); ?></th>
                         <td>
                             <p class="description" style="margin-top:0;"><?php esc_html_e( 'Choose the provider fallback order and model for each provider. Yatoon tries row 1 first, then row 2, then row 3 when available through WordPress Connectors. Catalog verified against provider documentation on August 21, 2026.', 'yatoon-booking-system' ); ?></p>
+                            <p class="notice notice-warning inline" style="padding:10px 12px;"><?php esc_html_e( 'Data flow: after the customer checks the consent box, their AI-helper text and a limited service/availability snapshot may be sent to the first available configured provider. Yatoon does not send customer contact details and does not store the raw request; providers may retain data under their own terms. Do not enable this feature until your privacy notice identifies the providers and applicable retention terms.', 'yatoon-booking-system' ); ?></p>
                             <?php for ( $i = 0; $i < 3; $i++ ) : ?>
                                 <?php $current_provider = $provider_order[ $i ] ?? array_keys( $provider_labels )[ $i ]; ?>
                                 <div class="yatoon-ai-provider-row">

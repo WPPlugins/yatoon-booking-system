@@ -159,7 +159,7 @@ jQuery(function($){
     });
 
     $(document).on('click', '.ypk-delete-btn', function(){
-        if (!confirm('Delete this package?')) return;
+            if (!confirm(<?php echo wp_json_encode( __( 'Delete this package?', 'yatoon-booking-system' ) ); ?>)) return;
         $.post(ajaxurl, { action: 'yatoon_delete_package', nonce, id: $(this).data('id') }, function(r){ if (r.success) location.reload(); });
     });
 

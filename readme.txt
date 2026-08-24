@@ -4,7 +4,7 @@ Tags: booking, appointments, salon, spa, square
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.6.0
+Stable tag: 4.6.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,8 @@ Square is not required. Local mode runs inside WordPress and gives service busin
 * Secure customer self-service for viewing, cancelling, rescheduling, rebooking, and adding appointments to a calendar
 * Staff Portal schedule view for day-to-day mobile access
 * Service menu, waitlist, form fields, brand basics, privacy tools, and a guided one-click migration from Bookly or Amelia (Pro also migrates from LatePoint)
+* SEO-ready local discovery storefront with portfolio, popular services, multi-location links, private favorites, and quick rebooking
+* Privacy-safe booking-funnel reporting and an installable lightweight customer app for home-screen access
 * Gutenberg blocks, Elementor widgets, shortcodes, responsive layouts, RTL styles, and maintained language catalogs
 * Up to two staff members in the Free plan
 
@@ -44,6 +46,7 @@ Upgrade when your business needs Square, payments, automation, more staff, or br
 * Stripe and PayPal payment options, deposits, prepayment, invoices, taxes, and refund workflows
 * SMS reminders through Twilio and optional WhatsApp workflows (Pro adds full Meta WhatsApp Cloud API templates)
 * Packages, memberships, gift cards, coupons, loyalty, recurring appointments, waitlist automation, broadcasts, and review requests
+* Verified-appointment review badges and one-customer-at-a-time timed waitlist claim links
 * Advanced customer self-service, including changing services safely
 * Multi-location rules, shared resources, inventory, commissions, dynamic pricing, group classes, reports, and automations
 * Advanced brand controls, operational diagnostics, authenticated REST integrations, and priority support
@@ -61,6 +64,7 @@ Pro's Operations health center adds recent sync activity, webhook status, stale-
 = Add Yatoon anywhere =
 
 * `[yatoon_booking]` - complete booking form
+* `[yatoon_discovery]` - indexable salon discovery storefront, portfolio, favorites, reviews, and booking entry points
 * `[yatoon_service_menu]` - visual service menu with Book buttons
 * `[yatoon_customer_portal]` - customer self-service portal
 * `[yatoon_staff_portal]` - mobile staff schedule portal
@@ -122,7 +126,7 @@ Yes. Each guest can have separate services, staff assignments, timing, and refer
 
 = Can customers and staff manage appointments from a phone? =
 
-Yes. The Customer Portal provides secure self-service and the installable Staff Portal is designed for mobile daily operations.
+Yes. Customers can install the lightweight booking app from a supported browser for fast access to booking, discovery, and My Appointments. The Customer Portal provides secure self-service, and the installable Staff Portal is designed for mobile daily operations.
 
 = Does it support deposits and online payments? =
 
@@ -157,7 +161,41 @@ Site owners are responsible for obtaining required consent, publishing an accura
 
 == Changelog ==
 
+= 4.6.1 =
+* Fixed the booking form jumping up and down when moving from services or options to the next step by coalescing competing scroll targets into one stable position.
+* Extended one-time AI consent, sensitive-data screening, and the site-wide provider budget to the customer-portal reschedule/cancel assistant; completed a systematic gettext pass across settings, portals, operational tools, provider errors, and notification defaults.
+* Hardened client-IP rate limits with an opt-in trusted-proxy allowlist; forwarded headers remain ignored by default.
+* Added an explicit uninstall data policy: appointments, customers, services, staff, settings, and integration data are preserved unless permanent deletion was deliberately enabled.
+* Fixed network activation on WordPress Multisite so every existing site receives the complete Yatoon schema before migrations run.
+* Added explicit customer consent and sensitive-data screening before frontend AI requests can reach a configured third-party provider.
+* Added idempotent booking contact indexes and reduced the durable job queue's fallback poll from every minute to every five minutes while retaining prompt single-run jobs.
+* Hashed OTP codes, limited failed attempts, stripped uploaded-image metadata by re-encoding, and translated direct JSON/error responses.
+* New: client Look History. The client profile now has a place to log what color, style, or product a visit used, with an optional photo, tied to that client and (when logged from a booking) that appointment automatically.
+* New: keep a card on file. Customers can save a card when they book, after agreeing to your cancellation policy — the exact wording they agreed to is stored with the card, with the date. Cards are held by Stripe; nothing in your database can be used to reconstruct a card number.
+* New: charge for missed appointments and late cancellations, as a fixed amount or a percentage of the booking. Manual by default, with an option to charge automatically.
+* New: move in from Fresha, Booksy, Vagaro or any system that exports a CSV. Customers, appointment history, remaining package visits and gift card balances all come across, with a preview before anything is written and every import reversible.
+* Staff Portal sign-in — PIN, Google, and email/text-message codes — is now set up directly from the employee editor instead of a separate Identity screen, and setting a PIN no longer reloads the page.
+* Fixed a site activated through WP-CLI or another headless/staging tool never getting past the licensing library's one-time connect-or-skip prompt: 10 admin pages returned a bare "Sorry, you are not allowed to access this page" until that prompt was seen in a browser.
+* Fixed the Settings page itself being able to disappear from the admin menu on some installs, from the plugin registering its other pages before its own Settings page instead of first.
+* Fixed a JavaScript error on every Settings tab except General, and on five locked feature-preview pages, from a script reading a Deposit/Prepay control that only exists on the General tab.
+* Fixed the setup wizard creating a duplicate "My Appointments" customer page and silently switching every customer-facing link to it, instead of reusing the page the plugin already creates automatically on activation.
+* Fixed the Clients screen showing "No clients yet" directly under a heading that said how many customers you have — three of the five sort columns used SQL the database rejects.
+* Fixed the month view of the booking date picker, which threw a JavaScript error and never rendered.
+* Fixed five Settings sub-pages (SMS, Google Calendar, Deposit & Prepay, No-show Tracking, Waitlist) rendering their controls without the script driving them.
+* Fixed a fatal error on every fresh install from the salon-operations dashboard loading on a profile switch it did not belong to.
+* Fixed double-booking on customer self-service: rescheduling and changing services now take the same per-day lock new bookings already used.
+* Added rate limiting to the booking endpoint, per visitor and per contact detail.
+* Fixed appointment times shown in Zoom invitations, confirmation emails, admin notifications and waitlist notices, which were shifted by the site's UTC offset.
+* API credentials are no longer silently stored in plain text when a server cannot encrypt; saving now fails with a clear notice instead.
+* Reference-photo uploads now verify the chosen service actually accepts them, instead of only checking the site-wide switch.
+* Push notifications no longer send customer names, services or appointment times to an external relay.
+* Escaped staff names in the booking form, added accessible names to form controls, translated 60+ booking-flow strings, raised touch targets to 44x44, and fixed a text colour below the accessibility contrast floor.
+* Availability lookups now cache within a request: a multi-location, multi-service search dropped from hundreds of database queries to a handful.
+* Free and Pro no longer drift on cancelled-appointment workload counting, webhook health checks, or the Reviews builder widget.
+
 = 4.6.0 =
+* Added a polished local discovery storefront, favorites sync, quick rebooking, verified review trust signals, privacy-safe booking-funnel analytics, timed waitlist claim links, and an installable customer PWA.
+* Balanced the mobile whitespace above the Your appointments card and shortened guest sign-in guidance across the booking flow.
 * Added a fast, free-tier-friendly frontend AI mode with conditional availability checks, shorter prompts, bounded retries, provider-aware failover, answer caching, and clickable local-menu fallback instead of a dead-end busy message.
 * Added configurable frontend AI performance and cache controls plus a clearer progress state for slower provider responses.
 * Fixed multi-service owner and customer emails so every selected variation and add-on is listed with its segment duration.
@@ -209,80 +247,4 @@ Site owners are responsible for obtaining required consent, publishing an accura
 * Added post-migration table verification so failed optional-module migrations retry instead of being marked complete.
 * Added direct-access guards to remaining core integration classes and expanded executable release contracts.
 
-= 4.5.5 =
-* Expanded the release preflight to inventory AJAX registrations package-wide and reject public actions without authenticated twins or nonce/auth/rate-limit primitives.
-* Unified booking-day concurrency locks across customer booking, REST updates, and Staff Portal writes to prevent overlapping appointments under parallel requests.
-* Made OTP and Staff Portal PIN abuse counters atomic and made add-on/main-option controls expose their correct checkbox/radio semantics.
-* Recheck growth, automation, and loyalty database postconditions before recording a migration as complete.
-* Documented that automatic pre-upgrade snapshots run before migrations from every older recorded schema version, not only from 4.5.4.
-* Prevented duplicate appointments when customers retry after a timeout or interrupted connection by persisting a privacy-safe attempt reference.
-* Made local multi-service bookings transactional: every service is saved together or none are saved.
-* Added clear recovery guidance when WordPress cannot confirm a booking outcome.
-* Removed a schema-inspection query from normal booking requests and added a verified lookup index for duplicate-safe retries.
-* Preserved booking availability when restricted database hosts cannot install the new retry index, with diagnostics instead of a blocked checkout.
-
-= 4.5.4 =
-* Restored the merchant-facing Square note for single-service Any Staff bookings while retaining the concrete team member chosen from live availability.
-* Rebuilt saved appointment cards after a checkout-page refresh and prevented completed-step navigation from opening a misleading empty appointment.
-* Prevented mixed-language AM/PM markers inside a single appointment time range when the visitor and site use different locales.
-* Fixed MySQL 8 upgrade snapshots and restores for booking tables that contain generated conflict-guard columns.
-* Made the Commerce order-number migration compatible with legacy non-unique indexes while retaining a separate uniqueness guarantee when data permits.
-* Distinguished historical timing rows from detailed diagnostic samples, added an image-upload threshold, and kept small samples in a neutral collecting state.
-* Preserved the exact Square team member that made an Any Staff slot available and revalidated the same assignment at confirmation.
-* Added actionable booking-failure recovery with retry, choose-another-time, and choose-staff actions while keeping customer form data intact.
-* Added privacy-safe booking reference numbers for support correlation and clearer availability, network, payment, and conflict failure categories.
-* Expanded Square staging acceptance coverage, immutable-build release checks, support diagnostics, and activation/shortcode troubleshooting.
-* Added slow-request percentages and tail-latency guidance to Performance & Reliability without adding work to the public booking path.
-* Added P50/P95/P99 timing, database-query and provider-time attribution, payload classification, and privacy-safe bottleneck reporting for real booking traffic.
-* Polished the five-minute setup path with progress, starter content, launch readiness, and a required test-booking milestone.
-* Improved mobile-keyboard behavior, long-label wrapping, focus visibility, reduced-motion support, touch targets, and recovery-panel focus handling.
-* Expanded Chrome, WebKit, Pixel, and iPhone automation plus failure-recovery, performance, acceptance, case-study, and video documentation.
-
-= 4.5.3 =
-* Added tested runtime profiles for Square single-store, Square multi-store, Local lean, and the complete platform.
-* New installations default to a lean profile; upgrades preserve every existing module choice until an administrator deliberately changes profiles.
-* Disabled modules and unconfigured payment/integration providers now skip their PHP boot, hooks, routes, cron jobs, menus, and search entries.
-* Prevented Stripe.js from loading alongside active Square Online Payments and added release contracts for Square-only operation.
-* Replaced broad machine-generated locale bundling with a smaller maintained language set; Spanish and Vietnamese received terminology, brand, booking-context, placeholder, and catalog compilation review.
-
-= 4.5.2 =
-* Corrected WordPress dbDelta schema syntax, rebuilt audited production assets, strengthened multi-service pricing, and completed 24-locale release validation.
-* Improved checkout total alignment in desktop sidebars, mobile drawers, and RTL layouts.
-
-= 4.5.1 =
-* Replaced per-request schema DDL with a locked, versioned migration manifest that writes its completion marker only after verification.
-* Added privacy-safe diagnostic redaction for credentials, email addresses, phone numbers, and sensitive query parameters.
-* Corrected Free/Pro licensing metadata, release titles, version constants, locale counts, and translation-coverage claims.
-* Added deterministic release checks for PHP, JavaScript, JSON, gettext catalogs, package tiers, and archive contents.
-* Expanded bundled locale catalogs with explicit coverage reporting and safe English fallback.
-
-= 4.5.0 =
-* Added public throttling and generic failure responses for gift-card/coupon validation, plus a 60-request-per-minute availability budget.
-* Added explicit local and UTC creation timestamps for appointments so optional Pro background jobs never depend on the MySQL server timezone.
-* Added safe cleanup of optional WooCommerce background jobs when switching from Pro to Free.
-* Pro adds optional WooCommerce checkout, signed webhooks for Zapier/Make/n8n, Zoom meetings and Google Meet.
-* Added an Integrations settings entry with a clear Pro upgrade gate; integrations remain off by default.
-* Includes all search, staff assignment, payment, WhatsApp and reliability improvements prepared for the previous release candidate.
-
-= 4.4.5 =
-* Expanded topbar search into a complete catalog of Yatoon pages, hidden tools, settings tabs, settings sections, runtime menus, and English/Chinese aliases with relevance ranking.
-* Added editable Staff Priority to employee profiles; smaller numbers appear first and new employees default to the end of the list.
-* Pro adds PayPal Checkout and restores Stripe deposit checkout; payment gateways remain a Pro feature.
-* Pro adds Meta WhatsApp Cloud API transactional notifications through approved templates.
-* Removed an unreferenced JavaScript build artifact and added release/package validation guidance.
-* Added a visible single-writer database deployment warning to Platform settings.
-* Expanded the admin topbar search with feature keywords and English/Chinese aliases while keeping Pro-only results hidden.
-* Added direct topbar search results for Complete Backup & Restore, including backup, restore, migration, snapshot, 备份, and 恢复 keywords.
-* Hardened admin diagnostics: raw booking and Square inspection endpoints now require WP_DEBUG or YATOON_ENABLE_ADMIN_DIAGNOSTICS, reject invalid dates/service IDs, and HTML-escape database/API output.
-* Enlarged the Add guests and services remove control to a clear 42px circular target and added direct Remove beside Edit on Step 4; confirmation now refreshes the group review only after the service is actually deleted.
-* Added an accessible one-click Remove action beside Edit in the appointment summary; it clears the selected service and dependent options, staff and time without leaving stale totals.
-* Expanded the Customer Account Center with editable profile preferences, balance payment links, signed invoice downloads, package and membership history, and atomic loyalty reward redemption.
-* Added a recommended admin settings view that keeps common store controls visible while placing developer credentials and synchronization internals behind an accessible Advanced toggle.
-* Rebuilt the Step 4 appointment summary as calm, responsive person/service cards with readable staff selection and accessible edit, remove and reorder controls.
-* Removed technical timing offsets and competing green treatments from the customer flow; booking typography is now isolated from theme heading styles.
-* Upgraded Customer Wallet from a placeholder to verified account data for gift cards, packages, memberships, loyalty points, balance due and payment history.
-* Extended Brand & Colors live preview to include page, card, border and primary-action styling before saving.
-* Added a real-salon case study, public trust checklist, three short video storyboards, desktop/mobile regression matrix and automated release-contract checks.
-* Preserved the group-booking return flow introduced in 4.4.4 and retained all established booking, staff and admin workflows.
-
-For the complete version history, see `changelog.txt` included with the plugin.
+Older release notes are preserved in the project release archive; the plugin package intentionally carries only recent upgrade-relevant history.

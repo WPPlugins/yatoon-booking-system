@@ -733,7 +733,8 @@ if ( !function_exists( 'yatoon_main_schema_migration_complete' ) ) {
             'yatoon_staff'           => array('calendar_color', 'portal_role'),
             'yatoon_staff_time_off_requests' => array('id', 'staff_id', 'start_at', 'end_at', 'status'),
             'yatoon_clients'         => array('id', 'preferences'),
-            'yatoon_waitlist'        => array('notified_at', 'matched_date', 'matched_time', 'matched_start_at'),
+            'yatoon_waitlist'        => array('notified_at', 'matched_date', 'matched_time', 'matched_start_at', 'claim_token', 'claim_expires_at', 'claim_status'),
+            'yatoon_customer_favorites' => array('id', 'customer_key', 'service_id'),
         );
 
         foreach ( $required as $table => $columns ) {

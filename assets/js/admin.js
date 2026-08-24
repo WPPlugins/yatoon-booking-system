@@ -3,10 +3,9 @@
 
     // -- Shared notify-method popup ------------------------------------------
     // Square-style choice, asked fresh each time an admin action might reach the
-    // customer: "Don't notify / Email / Text message / Email & Text". Text-message
-    // options are hidden automatically when Twilio SMS isn't configured.
+    // customer through enabled email, SMS and WhatsApp channels.
     // Usage: yatoonPromptNotifyMethod({title, message}, function(method){ ... });
-    // `method` is one of 'none' | 'email' | 'sms' | 'both'. The callback is never
+    // `method` is one of the supported channel combinations. The callback is never
     // invoked if the admin dismisses the popup (Cancel / click-away) - callers
     // should treat that as "don't proceed with the action at all".
     window.yatoonPromptNotifyMethod = function(options, callback) {

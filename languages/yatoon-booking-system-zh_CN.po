@@ -14422,3 +14422,178 @@ msgid ""
 "Square confirmed the appointment, but WordPress could not save it locally. "
 "Use Try again to recover the same appointment safely."
 msgstr "Square 已确认预约，但 WordPress 无法在本地保存。请点击“重试”，安全恢复同一预约。"
+
+#: assets/js/frontend.js
+msgid "Complete"
+msgstr "完成"
+
+#: assets/js/frontend.js
+msgid "Your appointment details are below."
+msgstr "以下是您的预约详情。"
+
+#: assets/js/frontend.js
+msgid "Upload a reference photo for"
+msgstr "上传参考图片："
+
+#: assets/js/frontend.js
+msgid "Change staff for this service"
+msgstr "更换此项服务的技师"
+
+#: assets/js/frontend.js
+msgid "Move this service earlier"
+msgstr "把这项服务往前调"
+
+#: assets/js/frontend.js
+msgid "Move this service later"
+msgstr "把这项服务往后调"
+
+#: assets/js/frontend.js
+msgid "Edit this service"
+msgstr "编辑此项服务"
+
+#: assets/js/frontend.js
+msgid "Remove this service"
+msgstr "移除此项服务"
+
+#: assets/js/frontend.js
+msgid "Remove service"
+msgstr "移除服务"
+
+#: assets/js/frontend.js
+msgid "Remove selected service"
+msgstr "移除已选服务"
+
+#: assets/js/frontend.js
+msgid "Appointment Length:"
+msgstr "预约时长："
+
+#: assets/js/frontend.js
+msgid "minutes"
+msgstr "分钟"
+
+#: assets/js/frontend.js
+msgid "March"
+msgstr "三月"
+
+#: assets/js/frontend.js
+msgid "April"
+msgstr "四月"
+
+#: assets/js/frontend.js
+msgid "May"
+msgstr "五月"
+
+#: assets/js/frontend.js
+msgid "June"
+msgstr "六月"
+
+#: assets/js/frontend.js
+msgid "July"
+msgstr "七月"
+
+#: assets/js/frontend.js
+msgid "Sun"
+msgstr "日"
+
+#: assets/js/frontend.js
+msgid "Mon"
+msgstr "一"
+
+#: assets/js/frontend.js
+msgid "Tue"
+msgstr "二"
+
+#: assets/js/frontend.js
+msgid "Wed"
+msgstr "三"
+
+#: assets/js/frontend.js
+msgid "Thu"
+msgstr "四"
+
+#: assets/js/frontend.js
+msgid "Fri"
+msgstr "五"
+
+#: assets/js/frontend.js
+msgid "Sat"
+msgstr "六"
+
+#: assets/js/frontend.js
+msgid "You can add up to"
+msgstr "最多可添加"
+
+#: assets/js/frontend.js
+msgid "with this booking."
+msgstr "（本次预约）。"
+
+#: assets/js/frontend.js
+msgid "Includes"
+msgstr "含"
+
+#: assets/js/frontend.js
+msgid "Completing"
+msgstr "正在完成"
+
+#: assets/js/frontend.js
+msgid "payment..."
+msgstr "支付……"
+
+#: assets/js/frontend.js
+msgid "Opening"
+msgstr "正在打开"
+
+#: assets/js/frontend.js
+msgid "We are sending a verification code to"
+msgstr "我们正在把验证码发送至"
+
+#: assets/js/frontend.js
+msgid "Please enter it below."
+msgstr "请在下方输入。"
+
+#: assets/js/frontend.js
+msgid "Change or cancel for"
+msgstr "更改或取消："
+
+#: assets/js/frontend.js
+msgid "Step"
+msgstr "第"
+
+#: assets/js/frontend.js
+msgid "Deposit due now:"
+msgstr "现在需支付定金："
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Sun"
+msgstr "周日"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Mon"
+msgstr "周一"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Tue"
+msgstr "周二"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Wed"
+msgstr "周三"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Thu"
+msgstr "周四"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Fri"
+msgstr "周五"
+
+#: assets/js/frontend.js
+msgctxt "weekday abbreviation"
+msgid "Sat"
+msgstr "周六"

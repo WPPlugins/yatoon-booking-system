@@ -74,7 +74,17 @@ class YATOON_Data_Portability {
 			<style>
 			.yatoon-import-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;max-width:1120px;margin-top:18px}.yatoon-import-card{background:#fff;border:1px solid #dcdcde;border-radius:12px;padding:20px}.yatoon-import-card h2{margin-top:0}.yatoon-import-card label{display:block;font-weight:600;margin:14px 0 5px}.yatoon-import-card select,.yatoon-import-card input[type=file]{width:100%;max-width:100%}.yatoon-import-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.yatoon-import-status{display:inline-flex;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;background:#f3f4f6}.yatoon-import-status.is-ready{background:#dcfce7;color:#166534}.yatoon-import-help{color:#646970;font-size:13px}.yatoon-import-checklist{line-height:1.8}.yatoon-export-card,.yatoon-full-backup-card,.yatoon-target-export-card{max-width:1080px}.yatoon-export-card,.yatoon-full-backup-card{border-color:#a7d7b8;background:linear-gradient(135deg,#fff 0%,#f4fbf6 100%)}.yatoon-export-layout,.yatoon-backup-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,1fr);gap:24px}.yatoon-export-layout{align-items:end}.yatoon-full-backup-card,.yatoon-target-export-card{margin-top:18px}.yatoon-backup-columns>form{border:1px solid #dcdcde;border-radius:10px;padding:16px;background:#fff}.yatoon-backup-columns h3{margin-top:0}.yatoon-restore-confirm{color:#8a2424}.yatoon-export-note{margin:14px 0 0;padding:10px 12px;border-left:4px solid #dba617;background:#fff8e5}@media(max-width:782px){.yatoon-export-layout,.yatoon-backup-columns{grid-template-columns:1fr}}
 			</style>
-			<?php YATOON_Backup_Migration::render_controls(); ?>
+			<?php
+			// 4.6.1: both files happen to sit behind the same "data_tools"
+			// switch today, which is the only reason this static call has not
+			// fataled yet. Load on demand instead of relying on that coupling.
+			if ( ! class_exists( 'YATOON_Backup_Migration' ) && class_exists( 'YATOON_Feature_Modules' ) ) {
+				YATOON_Feature_Modules::ensure_loaded( 'data_tools' );
+			}
+			if ( class_exists( 'YATOON_Backup_Migration' ) ) {
+				YATOON_Backup_Migration::render_controls();
+			}
+			?>
 			<section class="yatoon-import-card yatoon-export-card">
 				<div class="yatoon-export-layout">
 					<div>
@@ -109,6 +119,16 @@ class YATOON_Data_Portability {
 						<div class="yatoon-import-actions"><button class="button button-primary" type="submit"><?php esc_html_e( 'Check CSV', 'yatoon-booking-system' ); ?></button></div>
 					</form>
 				</section>
+
+				<?php if ( class_exists( 'YATOON_SaaS_Import' ) ) : ?>
+					<?php foreach ( array_intersect_key( YATOON_SaaS_Import::sources(), array_flip( array( 'fresha', 'booksy', 'vagaro' ) ) ) as $source => $label ) : ?>
+						<section class="yatoon-import-card yatoon-saas-import-card">
+							<h2><?php echo esc_html( $label ); ?></h2>
+							<p class="yatoon-import-help"><?php esc_html_e( 'Import customers, appointment history, remaining package visits, and gift card balances from a CSV export. You can preview column matching before anything is saved and undo a completed import.', 'yatoon-booking-system' ); ?></p>
+							<div class="yatoon-import-actions"><a class="button button-primary" href="<?php echo esc_url( add_query_arg( array( 'page' => 'yatoon-migrate', 'source' => $source ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Open importer', 'yatoon-booking-system' ); ?></a></div>
+						</section>
+					<?php endforeach; ?>
+				<?php endif; ?>
 
 				<?php foreach ( array( 'bookly' => 'Bookly', 'amelia' => 'Amelia' ) as $source => $label ) : ?>
 					<section class="yatoon-import-card">

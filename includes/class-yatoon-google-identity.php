@@ -177,7 +177,8 @@ class YATOON_Google_Identity {
         // managed hosts and reverse proxies route the final booking page to a
         // different worker or cache layer. The destination consumes this
         // opaque, single-use handoff and establishes its own customer session.
-        $handoff = YATOON_Customer_Portal::get_instance()->create_login_handoff( $customer );
+        $portal  = class_exists( 'YATOON_Customer_Portal' ) ? YATOON_Customer_Portal::get_instance() : null;
+        $handoff = $portal ? $portal->create_login_handoff( $customer ) : '';
         $redirect_args = array( 'yatoon_google_login' => 'success' );
         if ( $handoff ) {
             $redirect_args['yatoon_customer_handoff'] = rawurlencode( $handoff );
@@ -311,7 +312,7 @@ class YATOON_Google_Identity {
         $challenge = wp_generate_password( 40, false, false );
         set_transient( 'ysp_otp_challenge_' . hash( 'sha256', $challenge ), array( 'staff_id' => (int) $staff->id, 'hash' => wp_hash_password( $code ), 'fingerprint' => self::fingerprint() ), self::OTP_TTL );
         $sent = false;
-        if ( 'sms' === $channel && class_exists( 'YATOON_Twilio' ) ) { $sent = (bool) YATOON_Twilio::send( $staff->phone, sprintf( 'Your %s staff sign-in code is %s. It expires in 10 minutes.', get_bloginfo( 'name' ), $code ) ); }
+        if ( 'sms' === $channel && class_exists( 'YATOON_Twilio' ) ) { $sent = (bool) YATOON_Twilio::send( $staff->phone, sprintf( __( 'Your %1$s staff sign-in code is %2$s. It expires in 10 minutes.', 'yatoon-booking-system' ), get_bloginfo( 'name' ), $code ) ); }
         if ( 'email' === $channel ) { $sent = wp_mail( $staff->email, sprintf( '[%s] Staff sign-in code', get_bloginfo( 'name' ) ), sprintf( "Your staff sign-in code is %s.\n\nIt expires in 10 minutes.", $code ) ); }
         if ( ! $sent ) { delete_transient( 'ysp_otp_challenge_' . hash( 'sha256', $challenge ) ); wp_send_json_error( array( 'message' => __( 'The sign-in code could not be delivered.', 'yatoon-booking-system' ) ) ); }
         wp_send_json_success( array( 'challenge' => $challenge, 'message' => __( 'A 6-digit sign-in code was sent.', 'yatoon-booking-system' ) ) );

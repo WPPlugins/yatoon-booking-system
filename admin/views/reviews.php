@@ -136,7 +136,7 @@ $nonce = wp_create_nonce('yatoon_admin_nonce');
                 <button class="yr-btn reject" onclick="yrAction(<?php echo esc_attr( $r->id ); ?>,'reject',this)"><?php esc_html_e( 'Reject', 'yatoon-booking-system' ); ?></button>
             <?php endif; ?>
             <button class="yr-btn feature" onclick="yrAction(<?php echo esc_attr( $r->id ); ?>,'feature',this)"><?php echo $r->is_featured ? 'Unfeature' : 'Feature'; ?></button>
-            <button class="yr-btn" style="color:#dc2626;" onclick="if(confirm('Delete this review?'))yrAction(<?php echo esc_attr( $r->id ); ?>,'delete',this)"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></button>
+            <button class="yr-btn" style="color:#dc2626;" onclick="if(confirm('<?php echo esc_js( __( 'Delete this review?', 'yatoon-booking-system' ) ); ?>'))yrAction(<?php echo esc_attr( $r->id ); ?>,'delete',this)"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></button>
         </div>
     </div>
     <div class="yr-actions-col">

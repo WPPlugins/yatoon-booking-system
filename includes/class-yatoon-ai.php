@@ -15,8 +15,40 @@ class YATOON_AI {
     public function __construct() {
         add_action( 'wp_ajax_yatoon_ai_service_recommendations', array( $this, 'ajax_service_recommendations' ) );
         add_action( 'wp_ajax_nopriv_yatoon_ai_service_recommendations', array( $this, 'ajax_service_recommendations' ) );
+        add_action( 'wp_ajax_yatoon_ai_consent_receipt', array( $this, 'ajax_consent_receipt' ) );
+        add_action( 'wp_ajax_nopriv_yatoon_ai_consent_receipt', array( $this, 'ajax_consent_receipt' ) );
         add_action( 'wp_ajax_yatoon_ai_message_reply', array( $this, 'ajax_message_reply' ) );
         add_action( 'wp_ajax_yatoon_ai_service_description', array( $this, 'ajax_service_description' ) );
+    }
+
+    public static function consent_text() {
+        return __( 'I agree that this request may be sent to the AI provider configured by this site. I have not included medical, payment, or account details.', 'yatoon-booking-system' );
+    }
+
+    public function ajax_consent_receipt() {
+        $nonce = isset( $_REQUEST['nonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['nonce'] ) ) : '';
+        // The same receipt protects the public booking helper and the verified
+        // customer portal. Keep the original check_ajax_referer() path for the
+        // public form while accepting the portal's independently scoped nonce.
+        if ( ! wp_verify_nonce( $nonce, 'yatoon_portal_nonce' ) ) {
+            check_ajax_referer( 'yatoon_frontend_nonce', 'nonce' );
+        }
+        if ( '1' !== (string) ( $_POST['agreed'] ?? '' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Please agree before sending your request to the configured third-party AI provider.', 'yatoon-booking-system' ) ) );
+        }
+        YATOON_Request_Guard::enforce( 'ai_consent_receipt', 30, 10 );
+
+        $token = wp_generate_password( 40, false, false );
+        set_transient(
+            'yatoon_ai_consent_' . hash( 'sha256', $token ),
+            array(
+                'consented_at' => current_time( 'mysql', true ),
+                'text_hash'    => hash( 'sha256', wp_strip_all_tags( self::consent_text() ) ),
+                'client_hash'  => $this->client_hash(),
+            ),
+            15 * MINUTE_IN_SECONDS
+        );
+        wp_send_json_success( array( 'receipt' => $token ) );
     }
 
     public static function is_text_available() {
@@ -54,9 +86,30 @@ class YATOON_AI {
             wp_send_json_error( array( 'message' => __( 'AI service helper is disabled.', 'yatoon-booking-system' ) ) );
         }
 
+        $consent_receipt = isset( $_POST['ai_consent_receipt'] ) ? sanitize_text_field( wp_unslash( $_POST['ai_consent_receipt'] ) ) : '';
+        if ( ! $this->consume_consent_receipt( $consent_receipt ) ) {
+            wp_send_json_error( array( 'message' => __( 'Please agree before sending your request to the configured third-party AI provider.', 'yatoon-booking-system' ) ) );
+        }
+
         $need = isset( $_POST['need'] ) ? sanitize_textarea_field( wp_unslash( $_POST['need'] ) ) : '';
         if ( strlen( $need ) < 3 ) {
             wp_send_json_error( array( 'message' => __( 'Tell us what you are looking for first.', 'yatoon-booking-system' ) ) );
+        }
+        $screened = $this->screen_ai_input( $need );
+        if ( ! empty( $screened['blocked'] ) ) {
+            wp_send_json_error( array( 'message' => __( 'For your privacy, remove payment-card, password, or account details before using the AI helper.', 'yatoon-booking-system' ) ) );
+        }
+        $need           = (string) $screened['safe_text'];
+        $privacy_notice = ! empty( $screened['redacted'] )
+            ? __( 'A sentence containing health information was kept on this device and was not sent to the AI provider. Contact the salon directly for advice involving allergies, pregnancy, medication, or other health needs.', 'yatoon-booking-system' )
+            : '';
+        if ( strlen( trim( $need ) ) < 3 ) {
+            wp_send_json_success( array(
+                'answer'          => wp_kses_post( wpautop( $privacy_notice ) ),
+                'recommendations' => array(),
+                'privacy_notice'  => $privacy_notice,
+                'local_only'      => true,
+            ) );
         }
 
         $services = $this->get_services_for_prompt();
@@ -84,7 +137,8 @@ class YATOON_AI {
         // uses. The burst guard counts every valid submission; the larger quota
         // counts only successful recommendations.
         $this->enforce_rate_limit( 'ai_service_burst', 12, 1 );
-        $this->check_rate_limit( 'ai_service_success', 20, 10 );
+        $this->enforce_rate_limit( 'ai_service_provider', 20, 10 );
+        $this->enforce_global_ai_cap();
 
         // A style, maintenance, or budget question does not need fourteen days
         // of schedule generation. Only pay that cost when the customer actually
@@ -101,8 +155,9 @@ class YATOON_AI {
         if ( ! empty( $availability ) ) {
             $prompt .= "Realtime availability snapshot from the booking system:\n" . wp_json_encode( array_values( $availability ) ) . "\n\n";
         }
-        $prompt .= "Recommend up to 3 matching services. Use exact service names from the available services list so the booking form can make them clickable. Use the customer's language when possible. Be concise, friendly, and practical. Format as clean plain text with numbered recommendations. Do not use Markdown, asterisks, headings, or tables. For each recommendation include: service name, why it matches, and any useful note about length, art, maintenance, budget, or availability. If the customer asks when, earliest, latest, today, tomorrow, available staff, or free time, use the realtime availability snapshot when available. Do not invent appointment times, staff, prices, durations, policies, medical advice, or guarantees. Say that the customer should pick a service on the booking form to confirm the live time slot before submitting. If the customer mentions age, allergies, pregnancy, medical conditions, damaged nails, or uncertainty, add a short safety note to check with the salon or a parent/guardian when appropriate.";
+        $prompt .= "Recommend up to 3 matching services. Use exact service names from the available services list so the booking form can make them clickable. Use the customer's language when possible. Be concise, friendly, and practical. Format as clean plain text with numbered recommendations. Do not use Markdown, asterisks, headings, or tables. For each recommendation include: service name, why it matches, and any useful note about length, art, maintenance, budget, or availability. If the customer asks when, earliest, latest, today, tomorrow, available staff, or free time, use the realtime availability snapshot when available. Do not invent appointment times, staff, prices, durations, policies, medical advice, or guarantees. Say that the customer should pick a service on the booking form to confirm the live time slot before submitting.";
 
+        // Provider instruction, not UI copy: keep stable and untranslated so locale changes do not alter AI behavior.
         $text = $this->generate_text( $prompt, 'You are a polished salon consultation assistant. You help customers describe their desired result and choose from the provided service menu only.', $profile );
         if ( is_wp_error( $text ) ) {
             $fallback = $this->local_service_fallback( $need, $services, $availability );
@@ -119,11 +174,10 @@ class YATOON_AI {
             'answer'          => $clean_text,
             'recommendations' => $recommendations,
         ), $cache_minutes * MINUTE_IN_SECONDS );
-        $this->record_rate_limit( 'ai_service_success', 10 );
-
         wp_send_json_success( array(
             'answer'          => wp_kses_post( wpautop( $clean_text ) ),
             'recommendations' => $recommendations,
+            'privacy_notice'  => $privacy_notice,
         ) );
     }
 
@@ -162,6 +216,7 @@ class YATOON_AI {
         $prompt .= "Customer message:\n" . sanitize_textarea_field( $msg->message ) . "\n\n";
         $prompt .= 'Keep it under 120 words. Sound warm and professional. Do not promise a booking time, price, refund, diagnosis, or medical/safety outcome. If the question needs staff confirmation, say the team will confirm.';
 
+        // Provider instruction, not UI copy: keep stable and untranslated so locale changes do not alter AI behavior.
         $text = $this->generate_text( $prompt, 'You write short customer-service reply drafts for a salon booking team.' );
         if ( is_wp_error( $text ) ) {
             wp_send_json_error( array( 'message' => $text->get_error_message(), 'status' => self::status_message() ) );
@@ -206,6 +261,7 @@ class YATOON_AI {
         }
         $prompt .= "\nCreate 2 to 4 short sentences that help a customer understand the result, who it is best for, and what to mention when booking. Make it useful for AI service matching too. Do not use Markdown, headings, asterisks, emojis, or bullet points. Do not invent policies, guarantees, medical claims, exact products, discounts, or hidden inclusions. Keep the tone professional, clear, and inviting.";
 
+        // Provider instruction, not UI copy: keep stable and untranslated so locale changes do not alter AI behavior.
         $text = $this->generate_text( $prompt, 'You write accurate, polished service descriptions for salon and spa booking menus. Use only the supplied service details and avoid unsupported claims.' );
         if ( is_wp_error( $text ) ) {
             wp_send_json_error( array( 'message' => $text->get_error_message(), 'status' => self::status_message() ) );
@@ -298,6 +354,7 @@ class YATOON_AI {
 
             $openings = $this->get_next_openings_for_service( $service_id, 14, 4, $intent );
 
+            // Provider context, not rendered UI: keep stable and untranslated to avoid locale-dependent model behavior.
             $snapshot[ $service_id ] = array(
                 'service_id'      => $service_id,
                 'service_name'    => sanitize_text_field( $service['name'] ?? '' ),
@@ -722,9 +779,9 @@ class YATOON_AI {
         }
 
         $defaults = array(
-            'google'    => 'gemini-2.0-flash',
-            'openai'    => 'gpt-4o-mini',
-            'anthropic' => 'claude-3-5-haiku-20241022',
+            'google'    => 'gemini-3.7-flash',
+            'openai'    => 'gpt-5.6-luna',
+            'anthropic' => 'claude-haiku-4-5',
         );
         $supported_models = array(
             'google'    => array( 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-flash-8b' ),
@@ -778,48 +835,93 @@ class YATOON_AI {
         $text = wp_strip_all_tags( (string) $text );
         $text = str_replace( array( '**', '__', '*', '###', '##', '#' ), '', $text );
         $text = trim( preg_replace( "/[ \t]+\n/", "\n", $text ) );
-        return mb_substr( $text, 0, 2000 );
+        return function_exists( 'mb_substr' ) ? mb_substr( $text, 0, 2000 ) : substr( $text, 0, 2000 );
     }
 
     private function get_client_ip() {
-        $ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+        $ip = class_exists( 'YATOON_Request_Guard' ) ? YATOON_Request_Guard::client_ip() : '';
         return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
     }
 
+    public function screen_ai_input( $text ) {
+        $text = trim( wp_strip_all_tags( (string) $text ) );
+        $lower = function_exists( 'mb_strtolower' ) ? mb_strtolower( $text ) : strtolower( $text );
+        $blocked_terms = array( 'credit card', 'debit card', 'card number', 'cvv', 'password', 'social security', 'account number', '信用卡', '银行卡', '密码', '账号' );
+        foreach ( $blocked_terms as $term ) {
+            if ( false !== strpos( $lower, $term ) ) {
+                return array( 'safe_text' => '', 'redacted' => false, 'blocked' => true );
+            }
+        }
+        if ( preg_match( '/(?:\d[ -]*?){13,19}/', $lower ) ) {
+            return array( 'safe_text' => '', 'redacted' => false, 'blocked' => true );
+        }
+
+        $health_terms = array( 'allerg', 'pregnan', 'diagnos', 'medication', 'medical condition', 'health condition', '过敏', '怀孕', '疾病', '诊断', '药物' );
+        $sentences = preg_split( '/(?<=[.!?。！？\n])\s*/u', $text, -1, PREG_SPLIT_NO_EMPTY );
+        $safe      = array();
+        $redacted  = false;
+        foreach ( (array) $sentences as $sentence ) {
+            $sentence_lower = function_exists( 'mb_strtolower' ) ? mb_strtolower( $sentence ) : strtolower( $sentence );
+            $sensitive = false;
+            foreach ( $health_terms as $term ) {
+                if ( false !== strpos( $sentence_lower, $term ) ) {
+                    $sensitive = true;
+                    break;
+                }
+            }
+            if ( $sensitive ) {
+                $redacted = true;
+            } else {
+                $safe[] = $sentence;
+            }
+        }
+        return array( 'safe_text' => trim( implode( ' ', $safe ) ), 'redacted' => $redacted, 'blocked' => false );
+    }
+
     private function enforce_rate_limit( $scope, $limit = 5, $minutes = 10 ) {
-        $this->check_rate_limit( $scope, $limit, $minutes );
-        $this->record_rate_limit( $scope, $minutes );
+        YATOON_Request_Guard::enforce( $scope, $limit, $minutes );
     }
 
-    private function rate_limit_key( $scope ) {
-        $client_ip = $this->get_client_ip();
-        if ( $client_ip === '' ) {
-            return '';
-        }
-        return 'yatoon_public_' . sanitize_key( $scope ) . '_' . md5( $client_ip );
-    }
-
-    private function check_rate_limit( $scope, $limit, $minutes ) {
-        $key = $this->rate_limit_key( $scope );
-        if ( '' === $key ) {
-            return;
-        }
-        $count = (int) get_transient( $key );
-        if ( $count >= $limit ) {
+    public function enforce_global_ai_cap() {
+        $limit = max( 0, (int) apply_filters( 'yatoon_ai_provider_hourly_cap', 120 ) );
+        if ( $limit > 0 && YATOON_Request_Guard::consume_counter( 'yatoon_ai_provider_hourly', HOUR_IN_SECONDS ) > $limit ) {
             wp_send_json_error( array(
-                'message' => 1 === (int) $minutes
-                    ? __( 'Please wait a moment before asking AI again.', 'yatoon-booking-system' )
-                    : sprintf( __( 'AI has helped several times recently. Please wait about %d minutes and try again.', 'yatoon-booking-system' ), $minutes ),
+                'message' => __( 'AI is temporarily at capacity for this site. Please try again later or contact the salon directly.', 'yatoon-booking-system' ),
             ) );
         }
     }
 
-    private function record_rate_limit( $scope, $minutes ) {
-        $key = $this->rate_limit_key( $scope );
-        if ( '' === $key ) {
-            return;
+    private function client_hash() {
+        $ip = $this->get_client_ip();
+        return '' === $ip ? '' : hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) );
+    }
+
+    public function consume_consent_receipt( $receipt ) {
+        if ( '' === (string) $receipt ) {
+            return false;
         }
-        $count = (int) get_transient( $key );
-        set_transient( $key, $count + 1, $minutes * MINUTE_IN_SECONDS );
+        $key    = 'yatoon_ai_consent_' . hash( 'sha256', (string) $receipt );
+        $stored = get_transient( $key );
+        delete_transient( $key );
+        if ( ! is_array( $stored ) ) {
+            return false;
+        }
+        $expected_text = hash( 'sha256', wp_strip_all_tags( self::consent_text() ) );
+        if ( ! hash_equals( $expected_text, (string) ( $stored['text_hash'] ?? '' ) ) ) {
+            return false;
+        }
+        $stored_client = (string) ( $stored['client_hash'] ?? '' );
+        $current_client = $this->client_hash();
+        if ( '' !== $stored_client && ! hash_equals( $stored_client, $current_client ) ) {
+            return false;
+        }
+        if ( class_exists( 'YATOON_Activity_Log' ) ) {
+        YATOON_Activity_Log::record( 'ai_consent_accepted', __( 'Third-party AI consent accepted.', 'yatoon-booking-system' ), array(
+                'consented_at' => (string) ( $stored['consented_at'] ?? '' ),
+                'text_hash'    => $expected_text,
+                'receipt_id'   => substr( hash( 'sha256', (string) $receipt ), 0, 16 ),
+            ) );
+        }
+        return true;
     }
 }

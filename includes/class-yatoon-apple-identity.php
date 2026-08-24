@@ -46,37 +46,9 @@ class YATOON_Apple_Identity {
         return '<span class="sbs-apple-signin-mark" aria-hidden="true"><svg width="17" height="20" style="display:block;width:17px!important;height:20px!important;max-width:17px!important;max-height:20px!important" viewBox="0 0 17 20" focusable="false"><path fill="currentColor" d="M14.18 10.57c.02-2.19 1.79-3.24 1.87-3.29a4.02 4.02 0 0 0-3.17-1.72c-1.33-.14-2.63.8-3.31.8-.7 0-1.75-.79-2.89-.76a4.2 4.2 0 0 0-3.54 2.16c-1.53 2.64-.39 6.52 1.08 8.65.74 1.04 1.6 2.2 2.74 2.16 1.11-.05 1.53-.7 2.87-.7 1.33 0 1.72.7 2.88.68 1.2-.02 1.95-1.04 2.66-2.09a8.64 8.64 0 0 0 1.22-2.48 3.79 3.79 0 0 1-2.41-3.41ZM12 4.15A3.83 3.83 0 0 0 12.88 1a3.92 3.92 0 0 0-2.54 1.5 3.66 3.66 0 0 0-.9 3.05A3.24 3.24 0 0 0 12 4.15Z"/></svg></span>';
     }
 
-    /** Describe only the customer sign-in methods that are actually available. */
+    /** Keep the guest-booking choice clear without repeating the menu options below. */
     public static function customer_banner_subtext( $portal_url = '' ) {
-        $methods = array();
-        if ( class_exists( 'YATOON_Google_Identity' ) && YATOON_Google_Identity::google_enabled( 'customer' ) ) {
-            $methods[] = __( 'Google', 'yatoon-booking-system' );
-        }
-        if ( self::enabled() ) {
-            $methods[] = __( 'Apple', 'yatoon-booking-system' );
-        }
-        if ( class_exists( 'YATOON_Facebook_Identity' ) && YATOON_Facebook_Identity::enabled() ) {
-            $methods[] = __( 'Facebook', 'yatoon-booking-system' );
-        }
-        if ( $portal_url && '1' === (string) get_option( 'yatoon_portal_email_login_enabled', '1' ) ) {
-            $methods[] = __( 'email', 'yatoon-booking-system' );
-        }
-        if ( $portal_url && '1' === (string) get_option( 'yatoon_portal_sms_login_enabled', '1' ) && class_exists( 'YATOON_Twilio' ) && YATOON_Twilio::is_enabled() ) {
-            $methods[] = __( 'phone', 'yatoon-booking-system' );
-        }
-
-        if ( ! $methods ) {
-            return __( 'Sign in or create an account to view and manage your appointments.', 'yatoon-booking-system' );
-        }
-        $last = array_pop( $methods );
-        if ( ! $methods ) {
-            $method_list = $last;
-        } elseif ( 1 === count( $methods ) ) {
-            $method_list = sprintf( _x( '%1$s or %2$s', 'two available sign-in methods', 'yatoon-booking-system' ), $methods[0], $last );
-        } else {
-            $method_list = sprintf( _x( '%1$s, or %2$s', 'three or more available sign-in methods', 'yatoon-booking-system' ), implode( ', ', $methods ), $last );
-        }
-        return sprintf( __( 'Optional: sign in with %s to manage appointments later. You can book without an account.', 'yatoon-booking-system' ), $method_list );
+        return __( 'Sign in to manage appointments, or continue as guest.', 'yatoon-booking-system' );
     }
 
     /** Upgrade the original returning-customer-only copy without replacing merchant custom text. */
@@ -187,7 +159,7 @@ JS
                 <?php if ( $sms ) : ?><a href="<?php echo esc_url( add_query_arg( array_merge( $portal_args, array( 'yatoon_auth' => 'sms' ) ), $portal_url ) ); ?>" class="sbs-code-signin"><span class="sbs-code-signin-icon" aria-hidden="true">&#9679;</span><span><?php echo esc_html( self::sms_signin_label() ); ?></span></a><?php endif; ?>
                 <div class="sbs-signin-return-note"><?php esc_html_e( 'You will return here after signing in.', 'yatoon-booking-system' ); ?></div>
             </div>
-            <?php if ( $wide ) : ?><div class="sbs-signin-optional-note"><?php esc_html_e( 'Optional — continue below to book without signing in.', 'yatoon-booking-system' ); ?></div><?php endif; ?>
+            <?php if ( $wide ) : ?><div class="sbs-signin-optional-note"><?php esc_html_e( 'Optional — continue as guest.', 'yatoon-booking-system' ); ?></div><?php endif; ?>
         </div>
         <?php
         return (string) ob_get_clean();

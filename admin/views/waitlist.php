@@ -296,7 +296,7 @@ jQuery(document).ready(function($) {
         const btn = $(this);
         const id = btn.data('id');
         if (!id) return;
-        if (!confirm('Email this customer that an opening may be available?')) return;
+                if (!confirm(<?php echo wp_json_encode( __( 'Email this customer that an opening may be available?', 'yatoon-booking-system' ) ); ?>)) return;
         btn.prop('disabled', true).text('Sending...');
         $.post(ajaxurl, {
             action: 'yatoon_notify_waitlist_customer',
@@ -307,7 +307,7 @@ jQuery(document).ready(function($) {
                 btn.closest('tr').find('td').eq(9).html('<span style="display:inline-block;background:#dcfce7;color:#166534;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">Notified</span>');
                 btn.remove();
             } else {
-                alert((resp.data && resp.data.message) ? resp.data.message : 'Could not notify customer.');
+                    alert((resp.data && resp.data.message) ? resp.data.message : <?php echo wp_json_encode( __( 'Could not notify customer.', 'yatoon-booking-system' ) ); ?>);
                 btn.prop('disabled', false).text('Notify');
             }
         });

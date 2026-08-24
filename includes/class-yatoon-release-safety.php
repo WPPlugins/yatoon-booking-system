@@ -94,19 +94,19 @@ class YATOON_Release_Safety {
             $backup = substr( $wpdb->prefix . 'ytnbak_' . $stamp . '_' . $suffix, 0, 64 );
             if ( false === $wpdb->query( "CREATE TABLE `{$backup}` LIKE `{$source}`" ) ) {
                 self::drop_manifest_tables( $manifest );
-                return new WP_Error( 'backup_schema_failed', sprintf( 'Could not create backup table for %s.', $short ) );
+            return new WP_Error( 'backup_schema_failed', sprintf( __( 'Could not create backup table for %s.', 'yatoon-booking-system' ), $short ) );
             }
             $columns = self::writable_columns( $source );
             if ( empty( $columns ) ) {
                 $wpdb->query( "DROP TABLE IF EXISTS `{$backup}`" );
                 self::drop_manifest_tables( $manifest );
-                return new WP_Error( 'backup_columns_failed', sprintf( 'Could not inspect backup columns for %s.', $short ) );
+            return new WP_Error( 'backup_columns_failed', sprintf( __( 'Could not inspect backup columns for %s.', 'yatoon-booking-system' ), $short ) );
             }
             $column_sql = '`' . implode( '`,`', $columns ) . '`';
             if ( false === $wpdb->query( "INSERT INTO `{$backup}` ({$column_sql}) SELECT {$column_sql} FROM `{$source}`" ) ) {
                 $wpdb->query( "DROP TABLE IF EXISTS `{$backup}`" );
                 self::drop_manifest_tables( $manifest );
-                return new WP_Error( 'backup_copy_failed', sprintf( 'Could not copy backup data for %s.', $short ) );
+            return new WP_Error( 'backup_copy_failed', sprintf( __( 'Could not copy backup data for %s.', 'yatoon-booking-system' ), $short ) );
             }
             $manifest['tables'][ $short ] = $backup;
         }

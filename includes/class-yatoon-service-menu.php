@@ -297,7 +297,7 @@ class YATOON_Service_Menu {
         if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error(); }
         $json  = isset( $_POST['order_json'] ) ? wp_unslash( $_POST['order_json'] ) : '[]';
         $order = json_decode( $json, true );
-        if ( ! is_array( $order ) ) { wp_send_json_error( 'Invalid order data' ); }
+        if ( ! is_array( $order ) ) { wp_send_json_error( __( 'Invalid order data', 'yatoon-booking-system' ) ); }
         $order = array_map( 'sanitize_text_field', $order );
         update_option( 'yatoon_menu_cat_order', $order );
         wp_send_json_success();

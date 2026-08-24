@@ -103,7 +103,7 @@ class YATOON_Facebook_Identity {
         $subject = sanitize_text_field( $profile['id'] ?? '' );
         if ( ! is_array( $profile ) || ! $subject ) { self::redirect_error( $return_url, 'invalid_profile' ); }
         $claims = array( 'sub' => $subject, 'email' => sanitize_email( $profile['email'] ?? '' ), 'name' => sanitize_text_field( $profile['name'] ?? '' ) );
-        $portal = YATOON_Customer_Portal::get_instance();
+        $portal = class_exists( 'YATOON_Customer_Portal' ) ? YATOON_Customer_Portal::get_instance() : null;
         $customer = $portal ? $portal->login_from_facebook( $claims ) : new WP_Error( 'portal_unavailable' );
         if ( is_wp_error( $customer ) ) { self::redirect_error( $return_url, $customer->get_error_code() ); }
         self::remember_link( absint( $customer['local_client_id'] ?? 0 ), $claims, sanitize_text_field( $customer['square_id'] ?? '' ) );

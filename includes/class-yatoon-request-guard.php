@@ -11,8 +11,134 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class YATOON_Request_Guard {
     public static function client_ip() {
-        $ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+        $remote = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+        if ( ! filter_var( $remote, FILTER_VALIDATE_IP ) ) {
+            return '';
+        }
+
+        // Forwarded headers are attacker-controlled unless the TCP peer is a
+        // proxy the site owner explicitly trusts. The feature is opt-in so an
+        // upgrade can never silently change existing rate-limit identities.
+        if ( '1' !== get_option( 'yatoon_trusted_proxy_enabled', '0' ) ) {
+            return $remote;
+        }
+        $ranges = preg_split( '/[\s,]+/', (string) get_option( 'yatoon_trusted_proxy_ranges', '' ), -1, PREG_SPLIT_NO_EMPTY );
+        $ranges = (array) apply_filters( 'yatoon_trusted_proxy_ranges', $ranges );
+        if ( ! self::ip_in_ranges( $remote, $ranges ) ) {
+            return $remote;
+        }
+
+        $header = sanitize_key( (string) get_option( 'yatoon_trusted_proxy_header', 'x_forwarded_for' ) );
+        /**
+         * Select the forwarded-client header used behind an explicitly trusted proxy.
+         *
+         * Accepted values: auto, cf_connecting_ip, x_forwarded_for, x_real_ip.
+         * Returning any other value safely falls back to REMOTE_ADDR.
+         *
+         * @param string $header Configured header identifier.
+         * @param string $remote Validated REMOTE_ADDR value.
+         */
+        $header = sanitize_key( (string) apply_filters( 'yatoon_trusted_proxy_header', $header, $remote ) );
+        $allowed = array( 'auto', 'cf_connecting_ip', 'x_forwarded_for', 'x_real_ip' );
+        if ( ! in_array( $header, $allowed, true ) ) {
+            return $remote;
+        }
+
+        if ( in_array( $header, array( 'auto', 'cf_connecting_ip' ), true ) ) {
+            $candidate = self::server_ip( 'HTTP_CF_CONNECTING_IP' );
+            if ( '' !== $candidate ) {
+                return $candidate;
+            }
+        }
+        if ( in_array( $header, array( 'auto', 'x_forwarded_for' ), true ) ) {
+            $forwarded = isset( $_SERVER['HTTP_X_FORWARDED_FOR'] )
+                ? explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) )
+                : array();
+            $chain = array_values( array_filter( array_map( 'trim', $forwarded ), static function ( $ip ) {
+                return false !== filter_var( $ip, FILTER_VALIDATE_IP );
+            } ) );
+            // Walk from the nearest hop toward the client. Trusted proxy hops
+            // are discarded; the first untrusted address is the client edge.
+            for ( $i = count( $chain ) - 1; $i >= 0; $i-- ) {
+                if ( ! self::ip_in_ranges( $chain[ $i ], $ranges ) ) {
+                    return $chain[ $i ];
+                }
+            }
+        }
+        if ( in_array( $header, array( 'auto', 'x_real_ip' ), true ) ) {
+            $candidate = self::server_ip( 'HTTP_X_REAL_IP' );
+            if ( '' !== $candidate ) {
+                return $candidate;
+            }
+        }
+        return $remote;
+    }
+
+    private static function server_ip( $key ) {
+        $ip = isset( $_SERVER[ $key ] ) ? trim( sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) ) ) : '';
         return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
+    }
+
+    public static function ip_in_ranges( $ip, $ranges ) {
+        $packed_ip = @inet_pton( (string) $ip );
+        if ( false === $packed_ip ) {
+            return false;
+        }
+        foreach ( (array) $ranges as $range ) {
+            $range = trim( (string) $range );
+            if ( '' === $range ) {
+                continue;
+            }
+            $parts   = explode( '/', $range, 2 );
+            $network = @inet_pton( $parts[0] );
+            if ( false === $network || strlen( $network ) !== strlen( $packed_ip ) ) {
+                continue;
+            }
+            $bits = isset( $parts[1] ) ? (int) $parts[1] : strlen( $network ) * 8;
+            if ( $bits < 0 || $bits > strlen( $network ) * 8 ) {
+                continue;
+            }
+            $bytes = intdiv( $bits, 8 );
+            $rest  = $bits % 8;
+            if ( substr( $packed_ip, 0, $bytes ) !== substr( $network, 0, $bytes ) ) {
+                continue;
+            }
+            if ( 0 === $rest || ( ord( $packed_ip[ $bytes ] ) & ( 0xff << ( 8 - $rest ) ) ) === ( ord( $network[ $bytes ] ) & ( 0xff << ( 8 - $rest ) ) ) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Validate and normalize administrator-supplied trusted proxy ranges.
+     *
+     * @param string $raw Newline, comma, or whitespace-separated IPs/CIDRs.
+     * @return array{valid: string[], invalid: string[]}
+     */
+    public static function validate_proxy_ranges( $raw ) {
+        $valid = array();
+        $invalid = array();
+        $ranges = preg_split( '/[\s,]+/', (string) $raw, -1, PREG_SPLIT_NO_EMPTY );
+        foreach ( (array) $ranges as $range ) {
+            $range = trim( (string) $range );
+            $parts = explode( '/', $range, 2 );
+            $packed = @inet_pton( $parts[0] );
+            $max_bits = false === $packed ? 0 : strlen( $packed ) * 8;
+            $bits = isset( $parts[1] ) ? $parts[1] : (string) $max_bits;
+            $is_valid = false !== $packed
+                && ctype_digit( (string) $bits )
+                && (int) $bits >= 0
+                && (int) $bits <= $max_bits
+                && ! ( 0 === (int) $bits );
+            if ( ! $is_valid ) {
+                $invalid[] = $range;
+                continue;
+            }
+            $normalized = $parts[0] . ( isset( $parts[1] ) ? '/' . (int) $bits : '' );
+            $valid[] = $normalized;
+        }
+        return array( 'valid' => array_values( array_unique( $valid ) ), 'invalid' => array_values( array_unique( $invalid ) ) );
     }
 
     public static function normalize_phone_digits( $phone ) {

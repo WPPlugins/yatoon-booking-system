@@ -25,6 +25,7 @@ class YATOON_Cron {
         add_action('yatoon_check_waitlist_availability', array($this, 'check_waitlist_availability'));
         add_action('yatoon_send_reminders',              array($this, 'send_appointment_reminders'));
         add_action('yatoon_send_review_requests',        array($this, 'send_review_requests'));
+        add_action('template_redirect',                  array($this, 'handle_waitlist_claim'));
 
         // Waitlist cron
         if (!wp_next_scheduled('yatoon_check_waitlist_availability')) {
@@ -89,8 +90,8 @@ class YATOON_Cron {
     }
 
     /**
-     * Check active waitlist requests and notify when a matching opening appears.
-     * This is intentionally notification-only; it never creates or holds bookings.
+     * Check active waitlist requests and send one expiring offer per opening.
+     * Final availability is always revalidated by the normal booking checkout.
      */
     public function check_waitlist_availability( $limit = 25 ) {
         if (get_option('yatoon_waitlist_auto_notify', '1') !== '1') {
@@ -99,6 +100,7 @@ class YATOON_Cron {
 
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_waitlist';
+        $wpdb->query( "UPDATE {$table} SET status='expired', claim_status='expired' WHERE status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at IS NOT NULL AND claim_expires_at<UTC_TIMESTAMP()" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $items = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             "SELECT w.*, s.name AS service_name
              FROM $table w
@@ -118,8 +120,16 @@ class YATOON_Cron {
             if (!$match) {
                 continue;
             }
+            $already_offered = (int) $wpdb->get_var( $wpdb->prepare(
+                "SELECT COUNT(*) FROM {$table} WHERE id<>%d AND status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at>UTC_TIMESTAMP() AND service_id=%d AND matched_start_at=%s",
+                absint( $item->id ), absint( $item->service_id ), (string) $match['start_at']
+            ) );
+            if ( $already_offered ) { continue; }
+            $claim_minutes = min( 120, max( 10, absint( get_option( 'yatoon_waitlist_claim_minutes', 30 ) ) ) );
+            $claim_token   = wp_generate_password( 48, false, false );
+            $claim_expires = gmdate( 'Y-m-d H:i:s', time() + ( $claim_minutes * MINUTE_IN_SECONDS ) );
 
-            if ($this->send_waitlist_opening_notice($item, $match)) {
+            if ($this->send_waitlist_opening_notice($item, $match, $claim_token, $claim_minutes)) {
                 $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
                     $table,
                     array(
@@ -128,9 +138,12 @@ class YATOON_Cron {
                         'matched_date'     => $match['date'],
                         'matched_time'     => $match['time'],
                         'matched_start_at' => $match['start_at'],
+                        'claim_token'      => $claim_token,
+                        'claim_expires_at' => $claim_expires,
+                        'claim_status'     => 'offered',
                     ),
                     array('id' => intval($item->id)),
-                    array('%d', '%s', '%s', '%s', '%s'),
+                    array('%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s'),
                     array('%d')
                 );
                 ++$notified;
@@ -198,23 +211,29 @@ class YATOON_Cron {
         return ( intval($parts[0] ?? 0) * 60 ) + intval($parts[1] ?? 0);
     }
 
-    private function send_waitlist_opening_notice( $item, $match ) {
-        $business_name = get_option('yatoon_business_name', get_bloginfo('name'));
-        $business_email = get_option('yatoon_business_email', get_option('admin_email'));
+    private function waitlist_booking_url() {
         $booking_url = get_option('yatoon_book_new_url', '');
         if (!$booking_url) {
             $booking_page = get_page_by_path('booking');
             $booking_url = $booking_page ? get_permalink($booking_page->ID) : get_option('yatoon_booking_page_url', home_url('/'));
         }
-        $date_label = date_i18n('l, F j, Y', strtotime($match['date']));
+        return $booking_url;
+    }
+
+    private function send_waitlist_opening_notice( $item, $match, $claim_token, $claim_minutes ) {
+        $business_name = get_option('yatoon_business_name', get_bloginfo('name'));
+        $business_email = get_option('yatoon_business_email', get_option('admin_email'));
+        $booking_url = add_query_arg( 'yatoon_waitlist_claim', rawurlencode( $claim_token ), home_url( '/' ) );
+        $date_label = yatoon_format_local('l, F j, Y', $match['date']);
 
         $subject = sprintf('Opening available for %s - %s', $item->service_name ?: 'your service', $business_name);
         $message = sprintf(
-            "Hi %s,\n\nGood news - an opening may be available for your waitlist request.\n\nService: %s\nDate: %s\nTime: %s\n\nPlease book online or contact us as soon as possible. This opening is not held automatically and may be taken by another customer.\n\nBook online: %s\n\n%s",
+            "Hi %s,\n\nGood news - we found an opening for your waitlist request.\n\nService: %s\nDate: %s\nTime: %s\n\nYour private booking link is active for %d minutes. We confirm availability again when you finish booking.\n\nClaim this opening: %s\n\n%s",
             $item->customer_name,
             $item->service_name ?: 'Selected service',
             $date_label,
             $match['time'],
+            $claim_minutes,
             $booking_url,
             $business_name
         );
@@ -236,6 +255,32 @@ class YATOON_Cron {
         wp_mail($business_email, $admin_subject, $admin_message, $headers);
 
         return (bool) $sent_customer;
+    }
+
+    /** Validate an expiring waitlist offer and hand it to the normal booking flow. */
+    public function handle_waitlist_claim() {
+        if ( empty( $_GET['yatoon_waitlist_claim'] ) ) { return; } // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The random single-purpose token is the credential.
+        $token = sanitize_text_field( wp_unslash( $_GET['yatoon_waitlist_claim'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        if ( strlen( $token ) < 32 ) { wp_die( esc_html__( 'This waitlist offer is invalid.', 'yatoon-booking-system' ), '', array( 'response' => 400 ) ); }
+        global $wpdb;
+        $table = $wpdb->prefix . 'yatoon_waitlist';
+        $item = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE claim_token=%s LIMIT 1", $token ) );
+        if ( ! $item || 'active' !== $item->status || ! in_array( $item->claim_status, array( 'offered', 'clicked' ), true ) ) {
+            wp_die( esc_html__( 'This waitlist offer is no longer active.', 'yatoon-booking-system' ), '', array( 'response' => 410 ) );
+        }
+        if ( ! $item->claim_expires_at || strtotime( $item->claim_expires_at . ' UTC' ) < time() ) {
+            $wpdb->update( $table, array( 'status' => 'expired', 'claim_status' => 'expired' ), array( 'id' => $item->id ), array( '%s', '%s' ), array( '%d' ) );
+            wp_die( esc_html__( 'This waitlist offer has expired. Please join the waitlist again for another opening.', 'yatoon-booking-system' ), '', array( 'response' => 410 ) );
+        }
+        $wpdb->update( $table, array( 'claim_status' => 'clicked' ), array( 'id' => $item->id ), array( '%s' ), array( '%d' ) );
+        $url = add_query_arg( array(
+            'yatoon_service'        => absint( $item->service_id ),
+            'yatoon_waitlist_offer' => rawurlencode( $token ),
+            'yatoon_offer_date'     => sanitize_text_field( $item->matched_date ),
+            'yatoon_offer_time'     => sanitize_text_field( $item->matched_time ),
+        ), $this->waitlist_booking_url() );
+        wp_safe_redirect( $url );
+        exit;
     }
 
     /**
@@ -1157,7 +1202,7 @@ class YATOON_Cron {
              WHERE b.start_time BETWEEN %s AND %s
                AND b.status NOT IN ('cancelled','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','no_show')
                AND b.reminder_sent = 0
-               AND b.customer_email != ''",
+               AND (b.customer_email != '' OR b.customer_phone != '')",
             $window_s, $window_e
         ) );
 
@@ -1172,13 +1217,15 @@ class YATOON_Cron {
                 }
             }
 
-            // SMS reminder (no-op in Free until the merchant upgrades, but if a real
-            // Twilio integration is ever active here, only count it as sent when it
-            // actually succeeds instead of overwriting the email result with true).
+            // SMS reminder
             if ( class_exists( 'YATOON_Twilio' ) && get_option( 'yatoon_twilio_reminder_sms', '0' ) === '1' ) {
                 $sent = YATOON_Twilio::send_reminder( (array) $booking ) || $sent;
-            }
+}
 
+            // WhatsApp reminder via an approved Meta template.
+            if ( class_exists( 'YATOON_WhatsApp' ) && get_option( 'yatoon_whatsapp_reminder_enabled', '0' ) === '1' ) {
+                $sent = YATOON_WhatsApp::send_reminder( (array) $booking ) || $sent;
+            }
             if ( $sent ) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
                 $wpdb->update( $table, array( 'reminder_sent' => 1 ), array( 'id' => $booking->id ), array( '%d' ), array( '%d' ) );

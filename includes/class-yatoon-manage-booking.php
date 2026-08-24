@@ -1091,6 +1091,28 @@ break; }
 
         $platform = $this->get_active_platform();
 
+        // 4.6.1: changing services changes the appointment's duration, which
+        // means it claims (or frees) calendar time. The per-appointment change
+        // lock above only stops two edits to the SAME booking; it shares no
+        // namespace with the day lock every other write path uses, so a service
+        // change could still race a new booking for the freed/claimed minutes.
+        // Locking the appointment's calendar day puts this path in the same
+        // serialization domain as create_booking, REST and the staff portal.
+        $day_locks = class_exists( 'YATOON_Booking_Lock' )
+            ? YATOON_Booking_Lock::acquire( $start_dt )
+            : array();
+        if ( false === $day_locks ) {
+            if ( $change_lock && class_exists( 'YATOON_Change_Service_Safety' ) ) {
+                YATOON_Change_Service_Safety::release( $change_lock );
+            }
+            wp_send_json_error( array( 'message' => __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ) ) );
+        }
+        if ( $day_locks ) {
+            // Shutdown release keeps this correct across the ~20 exit points
+            // this handler already has, without threading a release into each.
+            register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $day_locks );
+        }
+
         $items_raw = isset( $_POST['items'] ) ? wp_unslash( $_POST['items'] ) : '';
         if ( is_string( $items_raw ) && strlen( $items_raw ) > 32768 ) {
             wp_send_json_error( array( 'message' => __( 'Too many services were submitted. Please refresh and try again.', 'yatoon-booking-system' ) ) );
@@ -2655,6 +2677,25 @@ break; }
 
         $duration_min = intval( $booking->duration_minutes ?: 60 );
         $new_end_local  = ( clone $new_start_local )->modify( "+{$duration_min} minutes" );
+
+        // 4.6.1: take the SAME per-calendar-day advisory lock that
+        // create_booking, the REST API and the staff portal use. Without it the
+        // availability re-check below and the UPDATE further down were a
+        // textbook TOCTOU window: two customers rescheduling onto overlapping
+        // slots for one staff member both passed the check and both wrote.
+        // The slot_guard UNIQUE index cannot close this -- it is
+        // (staff_id, start_time), so it only rejects identical start times and
+        // lets 10:00-11:00 vs 10:30-11:30 through.
+        $booking_locks = class_exists( 'YATOON_Booking_Lock' )
+            ? YATOON_Booking_Lock::acquire( $new_start_local, $new_end_local )
+            : array();
+        if ( false === $booking_locks ) {
+            wp_send_json_error( array( 'message' => __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ) ) );
+        }
+        if ( $booking_locks ) {
+            // Released on shutdown so every wp_send_json_* exit below is covered.
+            register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $booking_locks );
+        }
 
         // Validate the selected slot again and ensure it still fits every
         // service/staff segment in a multi-service appointment.

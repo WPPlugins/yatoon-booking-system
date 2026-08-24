@@ -318,60 +318,48 @@ class YATOON_Frontend {
         // Keep the Google control compact even when a theme/page builder applies
         // broad SVG rules. This is attached to the stylesheet that is actually
         // enqueued in both bundled production and SCRIPT_DEBUG modes.
-        wp_add_inline_style( $final_style_handle, '
-            @media(min-width:1600px){
-                .sbs-booking-container{width:min(1660px,calc(100% - 48px))!important;max-width:min(1660px,calc(100vw - 48px))!important;font-size:16px!important}
-                .sbs-booking-layout{grid-template-columns:minmax(0,1fr) minmax(330px,360px)!important;gap:32px!important}
-                .sbs-booking-container :is(#sbs-main-title,.sbs-form-step>h3){font-size:26px!important;line-height:1.18!important}
-                .sbs-booking-container :is(.sbs-service-name,.sbs-appt-type-title){font-size:16px!important;line-height:1.35!important}
-                .sbs-booking-container :is(.sbs-service-details,.sbs-service-brief,.sbs-service-desc-wrap,.sbs-appt-type-sub,.sbs-summary-item span,.yatoon-ai-helper p,.yatoon-ai-privacy-note){font-size:14px!important;line-height:1.5!important}
-                .sbs-booking-container :is(.sbs-appt-type-label,.sbs-summary-label){font-size:12px!important;line-height:1.35!important}
-                .sbs-booking-container :is(.sbs-cat-tab,#sbs-cat-more-btn,.sbs-book-btn,.sbs-portal-manage-link,.sbs-portal-banner-signout){font-size:13px!important}
-                .sbs-booking-container .yatoon-ai-helper-header strong{font-size:clamp(14px,var(--yatoon-ai-title-size,14px),22px)!important}
-                .sbs-booking-container .yatoon-ai-helper textarea{font-size:15px!important;line-height:1.5!important}
-                .sbs-booking-container .sbs-booking-sidebar>h3{font-size:20px!important;line-height:1.3!important}
-            }
-            .sbs-booking-container .sbs-portal-banner{display:flex!important;align-items:center!important;justify-content:space-between!important;flex-wrap:wrap!important;gap:18px!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0 0 18px!important;padding:22px 20px!important;overflow:visible!important;box-sizing:border-box!important;border:1px solid #e3e7ee!important;border-radius:16px!important;background:#f8fafc!important;background:linear-gradient(135deg,#f8fafc,#fff)!important;box-shadow:0 8px 24px rgba(15,23,42,.05)!important}
-            .sbs-booking-container .sbs-portal-banner[hidden]{display:none!important}
-            .sbs-booking-container .sbs-portal-banner-copy{display:grid!important;flex:1 1 280px!important;min-height:0!important;gap:3px!important}
-            .sbs-booking-container .sbs-portal-banner-text{color:#18202d!important;font-size:14px!important;font-weight:800!important;line-height:1.3!important}
-            .sbs-booking-container .sbs-portal-banner-subtext{display:block!important;color:#667085!important;font-size:12px!important;line-height:1.45!important}
-            .sbs-booking-container .sbs-google-signin{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:9px!important;min-height:40px!important;padding:5px 14px 5px 6px!important;border:1px solid #d9dde5!important;border-radius:10px!important;background:#fff!important;color:#3c4043!important;box-shadow:0 1px 2px rgba(15,23,42,.08)!important;font-size:14px!important;font-weight:650!important;line-height:1.2!important;text-decoration:none!important;white-space:nowrap!important}
-            .sbs-booking-container .sbs-google-signin:hover{border-color:#c6cbd4!important;background:#fff!important;box-shadow:0 4px 12px rgba(15,23,42,.10)!important;color:#202124!important;transform:translateY(-1px)}
-            .sbs-booking-container .sbs-portal-manage-link{display:inline-flex!important;align-items:center!important;justify-content:center!important;min-height:42px!important;padding:9px 16px!important;box-sizing:border-box!important;border:1px solid #f0b8d1!important;border-radius:11px!important;background:#fff5fa!important;color:#9d174d!important;box-shadow:0 3px 10px rgba(157,23,77,.08)!important;font-size:13px!important;font-weight:800!important;line-height:1.2!important;text-decoration:none!important;white-space:nowrap!important}
-            .sbs-booking-container .sbs-portal-manage-link:hover{border-color:#e889b3!important;background:#fce7f3!important;color:#831843!important;box-shadow:0 6px 16px rgba(157,23,77,.13)!important;transform:translateY(-1px)}
-            .sbs-booking-container .sbs-portal-banner-actions{display:flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 1 auto!important;gap:10px!important;min-width:0!important}
-            .sbs-booking-container .sbs-portal-banner-signout-form{display:block!important;flex:0 0 auto!important;margin:0!important;padding:0!important;background:none!important;border:0!important;box-shadow:none!important}
-            .sbs-booking-container .sbs-portal-banner-signout-form input[type=hidden]{display:none!important}
-            .sbs-booking-container .sbs-portal-banner-signout{display:inline-flex!important;align-items:center!important;justify-content:center!important;min-height:42px!important;margin:0!important;padding:9px 13px!important;box-sizing:border-box!important;border:1px solid #d8dee8!important;border-radius:11px!important;background:#fff!important;color:#475569!important;box-shadow:none!important;font:inherit!important;font-size:12px!important;font-weight:750!important;line-height:1.2!important;text-decoration:none!important;white-space:nowrap!important;cursor:pointer!important}
-            .sbs-booking-container .sbs-portal-banner-signout:hover,.sbs-booking-container .sbs-portal-banner-signout:focus-visible{border-color:#94a3b8!important;background:#f8fafc!important;color:#0f172a!important;box-shadow:0 0 0 3px rgba(148,163,184,.18)!important;outline:0!important}
-            .sbs-booking-container .sbs-google-signin-mark{display:grid!important;place-items:center!important;overflow:hidden!important;flex:0 0 26px!important;width:26px!important;height:26px!important;min-width:26px!important;max-width:26px!important;min-height:26px!important;max-height:26px!important;background:#fff!important}
-            .sbs-booking-container .sbs-google-signin-mark svg{display:block!important;flex:none!important;width:16px!important;height:16px!important;min-width:16px!important;max-width:16px!important;min-height:16px!important;max-height:16px!important;inline-size:16px!important;block-size:16px!important}
-            .sbs-booking-container .sbs-signin-options>a{display:flex!important;align-items:center!important;justify-content:center!important;gap:9px!important;text-align:center!important}
-            .sbs-booking-container .sbs-signin-options>a:not(.sbs-apple-signin){width:100%!important;min-height:40px!important;margin:0!important;padding:7px 12px!important;box-sizing:border-box!important;border:1px solid #d7dee8!important;border-radius:10px!important;background:#fff!important;color:#374151!important;box-shadow:0 1px 2px rgba(15,23,42,.06)!important;font:inherit!important;font-size:13px!important;font-weight:700!important;line-height:1.2!important;text-decoration:none!important}
-            .sbs-booking-container .sbs-signin-options>a:not(.sbs-apple-signin):hover,.sbs-booking-container .sbs-signin-options>a:not(.sbs-apple-signin):focus-visible{border-color:#f472b6!important;background:#fff7fb!important;color:#111827!important;box-shadow:0 0 0 3px rgba(244,114,182,.12)!important;outline:0!important}
-            .sbs-booking-container .sbs-signin-options>a>.sbs-google-signin-mark,.sbs-booking-container .sbs-signin-options>a>.sbs-apple-signin-mark,.sbs-booking-container .sbs-signin-options>a>.sbs-facebook-signin-mark,.sbs-booking-container .sbs-signin-options>a>.sbs-code-signin-icon{position:static!important;inset:auto!important;margin:0!important}
-            .sbs-booking-container .sbs-signin-options>a.sbs-code-signin{padding:7px 12px!important}
-            .sbs-booking-container .sbs-signin-options>a.sbs-code-signin>span:last-child{display:inline!important;width:auto!important;margin:0!important;text-align:center!important}
-            .sbs-booking-container .sbs-signin-menu>.sbs-signin-trigger{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:9px!important;width:100%!important;min-height:44px!important;margin:0!important;padding:7px 11px!important;box-sizing:border-box!important;border:1px solid #d7dee8!important;border-radius:11px!important;background:var(--sbs-signin-trigger-bg,#f8fafc)!important;color:var(--sbs-signin-trigger-text,#1f2937)!important;box-shadow:0 4px 12px rgba(15,23,42,.06)!important;font:inherit!important;font-size:13px!important;font-weight:750!important;line-height:1.2!important;text-align:left!important;text-transform:none!important;letter-spacing:normal!important;cursor:pointer!important;-webkit-appearance:none!important;appearance:none!important}
-            .sbs-booking-container .sbs-signin-menu>.sbs-signin-trigger:hover,.sbs-booking-container .sbs-signin-menu>.sbs-signin-trigger:focus-visible,.sbs-booking-container .sbs-signin-menu.is-open>.sbs-signin-trigger{border-color:#f472b6!important;background:var(--sbs-signin-trigger-bg,#f8fafc)!important;color:var(--sbs-signin-trigger-text,#1f2937)!important;box-shadow:0 0 0 3px rgba(244,114,182,.14)!important;outline:0!important}
-            .sbs-booking-container .sbs-signin-trigger-icon{display:grid!important;place-items:center!important;flex:0 0 30px!important;width:30px!important;height:30px!important;border-radius:9px!important;background:rgba(236,72,153,.1)!important;color:#db2777!important}
-            .sbs-booking-container .sbs-signin-trigger-icon svg{display:block!important;width:20px!important;height:20px!important}
-            .sbs-booking-container .sbs-signin-trigger-label{min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
-            .sbs-booking-container .sbs-signin-chevron{display:grid!important;place-items:center!important;flex:0 0 18px!important;margin-inline-start:auto!important;transition:transform .16s ease!important}
-            .sbs-booking-container .sbs-signin-menu.is-open .sbs-signin-chevron{transform:rotate(180deg)!important}
-            .sbs-booking-container .sbs-portal-banner .sbs-signin-menu{position:relative!important;z-index:10000!important;align-self:center!important;min-width:252px!important;overflow:visible!important}
-            .sbs-booking-container .sbs-portal-banner .sbs-signin-menu>.sbs-signin-options{position:absolute!important;z-index:10001!important;top:calc(100% + 10px)!important;right:0!important;left:auto!important;display:grid!important;gap:8px!important;width:min(320px,calc(100vw - 36px))!important;margin:0!important;padding:12px!important;box-sizing:border-box!important;border:1px solid #dce2ea!important;border-radius:14px!important;background:var(--sbs-signin-panel-bg,#fff)!important;box-shadow:0 18px 48px rgba(15,23,42,.2)!important;color:#172033!important}
-            .sbs-booking-container .sbs-signin-menu:not(.is-open)>.sbs-signin-options{display:none!important}
-            .sbs-booking-container .sbs-signin-menu.is-open>.sbs-signin-options{display:grid!important}
-            .sbs-booking-container .sbs-signin-optional-note{margin:9px 2px 0!important;color:#64748b!important;font-size:12px!important;font-weight:600!important;line-height:1.45!important;text-align:left!important}
-            .sbs-booking-container .sbs-customer-form .sbs-form-group:first-child>.sbs-signin-menu-wide{margin:0 0 22px!important}
-            .sbs-booking-container .yatoon-ai-helper-actions{display:grid!important;grid-template-columns:minmax(0,1fr)!important;align-items:stretch!important;gap:9px!important}
-            .sbs-booking-container .yatoon-ai-helper-actions .sbs-btn{width:100%!important;max-width:none!important;white-space:normal!important}
-            .sbs-booking-container #yatoon-ai-service-status{display:none!important;width:100%!important;box-sizing:border-box!important;margin:0!important;padding:9px 11px!important;border:1px solid #fed7aa!important;border-radius:9px!important;background:#fff7ed!important;color:#9a3412!important;font-size:13px!important;font-weight:650!important;line-height:1.4!important}
-            .sbs-booking-container #yatoon-ai-service-status:not(:empty){display:block!important}
-            @media(max-width:640px){.sbs-booking-container{padding-top:14px!important}.sbs-booking-container #sbs-progress-bar{scroll-margin-top:150px!important}.sbs-booking-container .sbs-customer-form .sbs-form-group:first-child>.sbs-signin-menu-wide{margin-bottom:26px!important}.sbs-booking-container .sbs-portal-banner{align-items:stretch!important;flex-direction:column!important;flex-wrap:nowrap!important;gap:18px!important;padding:17px 18px 20px!important}.sbs-booking-container .sbs-portal-banner-copy{flex:0 0 auto!important;width:100%!important;min-height:0!important}.sbs-booking-container .sbs-google-signin{flex:0 0 auto!important;width:100%!important;box-sizing:border-box!important}.sbs-booking-container .sbs-portal-banner-actions{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;width:100%!important}.sbs-booking-container .sbs-portal-manage-link{width:100%!important}.sbs-booking-container .sbs-portal-banner-signout{min-width:78px!important}.sbs-booking-container .sbs-portal-banner .sbs-signin-menu{width:100%!important;min-width:0!important}.sbs-booking-container .sbs-portal-banner .sbs-signin-menu>.sbs-signin-options{position:static!important;width:100%!important;margin-top:8px!important;box-shadow:0 8px 24px rgba(15,23,42,.12)!important}}
-        ' );
+        // 4.6.1 V2: the static override layer moved out of this file and into
+        // assets/css/yatoon-booking-final.css so browsers can cache it. It is
+        // enqueued last, and depends on the final stylesheet handle, so it still
+        // wins every cascade fight it was written to win.
+        // Same RTL convention the bundle uses: "<name>.min-rtl.css".
+        $final_css_rtl  = is_rtl() ? '-rtl' : '';
+        $final_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-final' . YATOON_ASSET_SUFFIX . $final_css_rtl . '.css';
+        if ( ! file_exists( $final_css_file ) ) {
+            $final_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-final' . $final_css_rtl . '.css';
+        }
+        if ( ! file_exists( $final_css_file ) ) {
+            $final_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-final.css';
+        }
+        $final_css_rel  = str_replace( SBS_PLUGIN_DIR, '', $final_css_file );
+        wp_enqueue_style(
+            'yatoon-booking-final',
+            SBS_PLUGIN_URL . $final_css_rel,
+            array( $final_style_handle ),
+            SBS_VERSION . '.' . ( file_exists( $final_css_file ) ? filemtime( $final_css_file ) : '0' )
+        );
+        $final_style_handle = 'yatoon-booking-final';
+
+        // 4.6.1: card on file. Stripe.js has to come from Stripe's own domain --
+        // PCI rules forbid self-hosting it, and a stale local copy would be a
+        // security problem rather than a performance win. Both files load only
+        // when the salon has actually switched the feature on.
+        if ( class_exists( 'YATOON_Card_On_File' ) && YATOON_Card_On_File::is_enabled() ) {
+            // Fall back to the unminified file rather than 404ing if a build
+            // step was skipped -- a missing card script means the customer
+            // cannot save a card at all.
+            $cof_suffix = ( $min_js && file_exists( SBS_PLUGIN_DIR . 'assets/js/yatoon-card-on-file' . $min_js . '.js' ) ) ? $min_js : '';
+            $cof_file   = SBS_PLUGIN_DIR . 'assets/js/yatoon-card-on-file' . $cof_suffix . '.js';
+            $cof_ver    = file_exists( $cof_file ) ? SBS_VERSION . '.' . filemtime( $cof_file ) : SBS_VERSION;
+            wp_enqueue_script( 'stripe-js', 'https://js.stripe.com/v3/', array(), null, true ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
+            wp_enqueue_script( 'yatoon-card-on-file', SBS_PLUGIN_URL . 'assets/js/yatoon-card-on-file' . $cof_suffix . '.js', array( 'jquery', 'stripe-js' ), $cof_ver, true );
+            wp_localize_script( 'yatoon-card-on-file', 'yatoonCof', array(
+                'ajaxUrl'        => admin_url( 'admin-ajax.php' ),
+                'nonce'          => wp_create_nonce( 'yatoon_frontend_nonce' ),
+                'publishableKey' => YATOON_Card_On_File::publishable_key(),
+                'required'       => 'required' === YATOON_Card_On_File::capture_mode() ? 1 : 0,
+            ) );
+        }
 
         if ( ! $is_debug && file_exists( SBS_PLUGIN_DIR . 'assets/js/yatoon-booking-bundle.min.js' ) ) {
             $script_bundle = SBS_PLUGIN_DIR . 'assets/js/yatoon-booking-bundle.min.js';
@@ -938,9 +926,9 @@ class YATOON_Frontend {
                 'relatedTitle'      => sanitize_text_field(get_option('yatoon_option_related_title', 'Choose what fits your visit')),
                 'relatedHint'       => sanitize_text_field(get_option('yatoon_option_related_hint', 'Tap to select')),
                 'mainGroupLabel'    => sanitize_text_field(get_option('yatoon_option_main_group_label', 'Choose one option')),
-                'mainGroupHelp'     => sanitize_text_field(get_option('yatoon_option_main_group_help', 'Pick the main style or variation for this service.')),
+            'mainGroupHelp'     => sanitize_text_field(get_option('yatoon_option_main_group_help', __( 'Pick the main style or variation for this service.', 'yatoon-booking-system' ))),
                 'addonGroupLabel'   => sanitize_text_field(get_option('yatoon_option_addon_group_label', 'Recommended add-ons')),
-                'addonGroupHelp'    => sanitize_text_field(get_option('yatoon_option_addon_group_help', 'Optional extras you can add to this appointment.')),
+            'addonGroupHelp'    => sanitize_text_field(get_option('yatoon_option_addon_group_help', __( 'Optional extras you can add to this appointment.', 'yatoon-booking-system' ))),
                 'recommendedBadge'  => sanitize_text_field(get_option('yatoon_option_recommended_badge_label', 'Recommended')),
                 'popularBadge'      => sanitize_text_field(get_option('yatoon_option_popular_badge_label', 'Popular')),
                 'addonBadge'        => sanitize_text_field(get_option('yatoon_option_addon_badge_label', 'Add-on')),
@@ -974,11 +962,11 @@ class YATOON_Frontend {
             'whatsappEnabled'   => get_option('yatoon_whatsapp_enabled', '0') === '1',
             'whatsappNumber'    => preg_replace('/[^0-9]/', '', get_option('yatoon_whatsapp_number', get_option('yatoon_business_phone', ''))),
             'whatsappLabel'     => sanitize_text_field(get_option('yatoon_whatsapp_label', 'Message us on WhatsApp')),
-            'successNote'       => sanitize_text_field(get_option('yatoon_success_action_note', 'Your booking is confirmed. You can add it to your calendar, manage changes, or book another visit.')),
+            'successNote'       => sanitize_text_field(get_option('yatoon_success_action_note', __( 'Your booking is confirmed. You can add it to your calendar, manage changes, or book another visit.', 'yatoon-booking-system' ))),
             'isPro'             => yatoon_is_pro(),
-            'rebookingNudgeText'=> sanitize_text_field(get_option('yatoon_rebooking_nudge_text', 'Most clients rebook every 2-3 weeks. Want us to remind you?')),
+            'rebookingNudgeText'=> sanitize_text_field(get_option('yatoon_rebooking_nudge_text', __( 'Most clients rebook every 2-3 weeks. Want us to remind you?', 'yatoon-booking-system' ))),
             'rebookingNudgeBtn' => sanitize_text_field(get_option('yatoon_rebooking_nudge_btn', 'Book next visit')),
-            'availabilityHelp'  => sanitize_text_field(get_option('yatoon_availability_help_text', 'Try another date, choose another staff member, or text us and we can help.')),
+            'availabilityHelp'  => sanitize_text_field(get_option('yatoon_availability_help_text', __( 'Try another date, choose another staff member, or text us and we can help.', 'yatoon-booking-system' ))),
             'ai'                => array(
                 'serviceHelperEnabled' => get_option('yatoon_ai_service_helper_enabled', '1') === '1',
                 'available'             => class_exists('YATOON_AI') && YATOON_AI::is_text_available(),
@@ -1001,6 +989,26 @@ class YATOON_Frontend {
             ),
         ));
 
+        // Privacy-safe funnel telemetry. A random per-tab identifier measures
+        // where the journey loses customers without storing names, email,
+        // phone, IP-derived identifiers, or free-form field values.
+        wp_add_inline_script( 'sbs-frontend-js', <<<'YATOON_FUNNEL_JS'
+(function(){
+    if(!window.yatoonData||!yatoonData.ajaxUrl||!yatoonData.nonce)return;
+    var sessionKey='yatoon_funnel_session_v1',sentKey='yatoon_funnel_sent_v1';
+    function randomHex(){var bytes=new Uint8Array(24);if(window.crypto&&crypto.getRandomValues){crypto.getRandomValues(bytes);return Array.from(bytes,function(v){return v.toString(16).padStart(2,'0');}).join('');}return(String(Date.now())+Math.random().toString(16).slice(2)).replace(/[^a-f0-9]/g,'').padEnd(32,'0');}
+    var session=sessionStorage.getItem(sessionKey)||randomHex();sessionStorage.setItem(sessionKey,session);
+    var sent={};try{sent=JSON.parse(sessionStorage.getItem(sentKey)||'{}');}catch(e){}
+    function track(event,extra){var marker=event+(extra&&extra.error_code?':'+extra.error_code:'');if(sent[marker])return;sent[marker]=true;sessionStorage.setItem(sentKey,JSON.stringify(sent));var body=new URLSearchParams({action:'yatoon_track_funnel',nonce:yatoonData.nonce,event:event,session_hash:session,client_timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||''});Object.keys(extra||{}).forEach(function(key){if(extra[key])body.set(key,String(extra[key]));});fetch(yatoonData.ajaxUrl,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:body.toString(),keepalive:true}).catch(function(){});}
+    function serviceId(target){var row=target&&target.closest?target.closest('[data-service-id]'):null;return row?row.getAttribute('data-service-id'):'';}
+    document.addEventListener('click',function(e){if(e.target.closest('.sbs-service-item,.sbs-book-btn'))track('select_service',{service_id:serviceId(e.target)});if(e.target.closest('.sbs-time-slot'))track('select_time',{});if(e.target.closest('.sbs-btn-submit,#sbs-confirm-booking,#sbs-square-pay-button,[data-payment-provider]'))track('payment_started',{});},true);
+    function visible(selector){var el=document.querySelector(selector);return !!(el&&getComputedStyle(el).display!=='none'&&el.getClientRects().length);}
+    function scan(){if(visible('.sbs-step-5,.sbs-customer-form'))track('enter_details',{});if(visible('.sbs-step-success'))track('booking_success',{});var error=document.querySelector('.sbs-error:not([hidden]),.sbs-booking-error:not([hidden])');if(error&&visible('.sbs-error:not([hidden]),.sbs-booking-error:not([hidden])'))track('booking_error',{error_code:error.getAttribute('data-error-code')||'booking_error'});}
+    document.addEventListener('DOMContentLoaded',function(){track('view_services',{});scan();var preset=document.querySelector('.sbs-booking-container[data-preselect-service]');var id=preset&&preset.getAttribute('data-preselect-service');if(id&&/^\d+$/.test(id)){var card=document.querySelector('.sbs-service-item[data-service-id="'+id+'"]');if(card)setTimeout(function(){card.click();},80);}new MutationObserver(scan).observe(document.body,{subtree:true,attributes:true,attributeFilter:['style','class']});});
+})();
+YATOON_FUNNEL_JS
+        );
+
         // Payment SDKs are deliberately not enqueued on page load. The booking
         // client loads only the configured provider when checkout actually needs it.
     }
@@ -1022,6 +1030,14 @@ class YATOON_Frontend {
             'category'    => '',
             'mode'        => 'standard',
         ), $atts);
+        // Service-menu, discovery, rebook, and waitlist links all converge on
+        // this one safe public parameter. Shortcode attributes still win.
+        if ( empty( $atts['service_id'] ) && isset( $_GET['yatoon_service'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preselection.
+            $atts['service_id'] = absint( wp_unslash( $_GET['yatoon_service'] ) );
+        }
+        if ( empty( $atts['location'] ) && empty( $atts['location_id'] ) && isset( $_GET['yatoon_location'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preselection.
+            $atts['location'] = sanitize_title( wp_unslash( $_GET['yatoon_location'] ) );
+        }
         $atts['service_id'] = absint( $atts['service_id'] );
         $atts['staff_id']   = absint( $atts['staff_id'] );
         $atts['category']   = sanitize_text_field( $atts['category'] );
@@ -1037,7 +1053,15 @@ class YATOON_Frontend {
 
         ob_start();
         $this->render_booking_form($atts, $yatoon_location);
-        return ob_get_clean();
+        $html = ob_get_clean();
+        if ( ! empty( $_GET['yatoon_waitlist_offer'] ) && ! empty( $_GET['yatoon_offer_date'] ) && ! empty( $_GET['yatoon_offer_time'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only offer context; checkout revalidates availability.
+            $date = sanitize_text_field( wp_unslash( $_GET['yatoon_offer_date'] ) );
+            $time = sanitize_text_field( wp_unslash( $_GET['yatoon_offer_time'] ) );
+            $offer = '<div class="sbs-waitlist-offer-context" role="status"><strong>' . esc_html__( 'Your waitlist opening is ready', 'yatoon-booking-system' ) . '</strong><span>' . esc_html( sprintf( __( '%1$s at %2$s — complete the steps below to confirm availability.', 'yatoon-booking-system' ), date_i18n( get_option( 'date_format' ), strtotime( $date ) ), $time ) ) . '</span></div>';
+            $html = $offer . $html;
+            wp_add_inline_style( 'sbs-frontend-css', '.sbs-waitlist-offer-context{display:grid;gap:3px;max-width:1180px;margin:0 auto 14px;padding:13px 16px;border:1px solid #86efac;border-radius:13px;background:#f0fdf4;color:#14532d}.sbs-waitlist-offer-context span{font-size:13px}' );
+        }
+        return $html;
     }
 
     public function catalog_shortcode( $atts ) {

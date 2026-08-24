@@ -164,12 +164,12 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         if ( $schema_complete ) {
             update_option( 'yatoon_growth_modules_schema', YATOON_DB_VERSION, false );
         } else {
-            yatoon_safe_log( 'Yatoon: growth modules schema remains incomplete and will be retried.' );
+            yatoon_safe_log( __( 'Yatoon: growth modules schema remains incomplete and will be retried.', 'yatoon-booking-system' ) );
         }
     }
     public static function handle_save() {
         if ( ! current_user_can( 'manage_options' ) ) {
-            wp_die( 'Permission denied' );
+            wp_die( __( 'Permission denied', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_growth_save' );
 
@@ -551,7 +551,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
                 return array(
                     'total'         => 0,
                     'discount'      => $total,
-                    'note'          => sprintf( 'Package visit applied: %s (%d remaining after booking).', $package->package_name ?: 'Package', max( 0, intval( $package->remaining_visits ) - 1 ) ),
+                'note'          => sprintf( __( 'Package visit applied: %1$s (%2$d remaining after booking).', 'yatoon-booking-system' ), $package->package_name ?: __( 'Package', 'yatoon-booking-system' ), max( 0, intval( $package->remaining_visits ) - 1 ) ),
                     'package_id'    => intval( $package->id ),
                     'membership_id' => 0,
                     'type'          => 'package',
@@ -566,7 +566,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             return array(
                 'total'      => max( 0, round( $total - $discount, 2 ) ),
                 'discount'   => $discount,
-                'note'       => sprintf( 'Membership %s applied: -%s%%.', $membership->membership_name ?: 'discount', rtrim( rtrim( number_format( $percent, 2 ), '0' ), '.' ) ),
+                'note'       => sprintf( __( 'Membership %1$s applied: -%2$s%%.', 'yatoon-booking-system' ), $membership->membership_name ?: __( 'discount', 'yatoon-booking-system' ), rtrim( rtrim( number_format( $percent, 2 ), '0' ), '.' ) ),
                 'package_id' => 0,
                 'membership_id' => intval( $membership->id ),
                 'type'       => 'membership',
@@ -676,7 +676,7 @@ if ( empty( $result['valid'] ) ) {
             if ( class_exists( 'YATOON_Admin' ) ) {
                 YATOON_Admin::render_pro_gate(
                     'Growth Modules',
-                    'Activate your Yatoon Pro license to use coupons, service packages, memberships, storefront purchases, and automatic benefit redemption.'
+            __( 'Activate your Yatoon Pro license to use coupons, service packages, memberships, storefront purchases, and automatic benefit redemption.', 'yatoon-booking-system' )
                 );
             } else {
                 echo '<div class="wrap"><h1>Growth Modules</h1><p>An active Yatoon Pro license is required.</p></div>';
@@ -1053,7 +1053,7 @@ $rows[] = $r; }
     }
 
     public static function handle_activate_purchase() {
-        if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Permission denied' );
+        if ( ! current_user_can( 'manage_options' ) ) { wp_die( __( 'Permission denied', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_growth_activate' );
         global $wpdb;

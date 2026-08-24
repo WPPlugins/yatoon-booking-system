@@ -3982,7 +3982,7 @@ body.yatoon-staff-portal-page {
     align-items: center !important;
     min-height: 92px !important;
     margin: 0 -18px 20px !important;
-    padding: max(18px, env(safe-area-inset-top)) 18px 12px !important;
+    padding: max(18px, env(safe-area-inset-top, 0px)) 18px 12px !important;
     border-bottom: 1px solid #eef0f3 !important;
     background: rgba(255,255,255,.98) !important;
     backdrop-filter: blur(12px) !important;

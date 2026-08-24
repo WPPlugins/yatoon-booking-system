@@ -131,6 +131,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 $yatoon_ai_status    = class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system');
                 $yatoon_ai_display_mode = get_option('yatoon_ai_display_mode', 'collapsed');
                 $yatoon_ai_frontend_title = trim((string) get_option('yatoon_ai_frontend_title', __('Not sure what to book?', 'yatoon-booking-system')));
+                // Exact historical option values; comparison keys are intentionally not translated.
                 if (in_array($yatoon_ai_frontend_title, array('AI Style Assistant', 'Need help choosing?', 'Need Help Booking? Let AI Help'), true)) { $yatoon_ai_frontend_title = __('Not sure what to book?', 'yatoon-booking-system'); }
                 if ($yatoon_ai_frontend_title === '') { $yatoon_ai_frontend_title = __('Not sure what to book?', 'yatoon-booking-system'); }
                 $yatoon_ai_font_size = min(24, max(11, absint(get_option('yatoon_ai_frontend_font_size', 14))));
@@ -157,7 +158,8 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                     <?php if ($yatoon_ai_privacy_note !== '') : ?>
                         <p class="yatoon-ai-privacy-note"><?php echo esc_html($yatoon_ai_privacy_note); ?></p>
                     <?php endif; ?>
-                    <div class="yatoon-ai-helper-actions">
+                    <p class="yatoon-ai-provider-consent"><label><input type="checkbox" id="yatoon-ai-provider-consent" value="1"> <?php esc_html_e('I agree that this request may be sent to the AI provider configured by this site. I have not included medical, payment, or account details.', 'yatoon-booking-system'); ?></label></p>
+                <div class="yatoon-ai-helper-actions">
                         <button type="button" class="sbs-btn" id="yatoon-ai-service-submit" <?php disabled(!$yatoon_ai_available); ?>><?php esc_html_e('Find My Best Match', 'yatoon-booking-system'); ?></button>
                         <span id="yatoon-ai-service-status" aria-live="polite"></span>
                     </div>
@@ -242,7 +244,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                              data-category="<?php echo esc_attr($service->category ?: 'uncategorized'); ?>">
                             <div class="ybs-svc-hero">
                                 <?php if (!empty($service->image_url)) : ?>
-                                    <img src="<?php echo esc_url($service->image_url); ?>" alt="<?php echo esc_attr($service->name); ?>" loading="lazy">
+                                    <img src="<?php echo esc_url($service->image_url); ?>" alt="<?php echo esc_attr($service->name); ?>" width="640" height="480" decoding="async" loading="lazy">
                                 <?php else : ?>
                                     <div class="ybs-svc-hero-fallback" aria-hidden="true">
                                         <span><?php echo esc_html( mb_substr( trim( (string) $service->name ), 0, 1 ) ); ?></span>
@@ -594,7 +596,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 $yatoon_whatsapp_raw     = get_option('yatoon_whatsapp_number', get_option('yatoon_business_phone', ''));
                 $yatoon_whatsapp_number  = preg_replace('/[^0-9+]/', '', $yatoon_whatsapp_raw);
                 $yatoon_whatsapp_label   = get_option('yatoon_whatsapp_label', 'Message us on WhatsApp');
-                $yatoon_whatsapp_prefill = get_option('yatoon_whatsapp_prefill', 'Hi! I just booked an appointment.');
+$yatoon_whatsapp_prefill = get_option('yatoon_whatsapp_prefill', __( 'Hi! I just booked an appointment.', 'yatoon-booking-system' ));
                 if ($yatoon_whatsapp_enabled && $yatoon_whatsapp_number): ?>
                 <div class="sbs-success-whatsapp">
                     <a href="https://wa.me/<?php echo esc_attr(ltrim($yatoon_whatsapp_number, '+')); ?>?text=<?php echo rawurlencode($yatoon_whatsapp_prefill); ?>" target="_blank" rel="noopener" class="sbs-whatsapp-btn">
@@ -609,7 +611,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                         <span class="sbs-rebooking-icon">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z" fill="currentColor"/></svg>
                         </span>
-                        <span class="sbs-rebooking-text"><?php echo esc_html(get_option('yatoon_rebooking_nudge_text', 'Most clients rebook every 2-3 weeks. Want us to remind you?')); ?></span>
+                    <span class="sbs-rebooking-text"><?php echo esc_html(get_option('yatoon_rebooking_nudge_text', __( 'Most clients rebook every 2-3 weeks. Want us to remind you?', 'yatoon-booking-system' ))); ?></span>
                         <button type="button" class="sbs-rebooking-btn sbs-success-book-again"><?php echo esc_html(get_option('yatoon_rebooking_nudge_btn', 'Book next visit')); ?></button>
                     </div>
                 </div>

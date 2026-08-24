@@ -284,11 +284,11 @@ class YATOON_Operations {
         $message = strtr( (string) ( $workflow['message'] ?? '' ), $replace );
         if ( 'email_admin' === $workflow['action'] ) {
             if ( ! wp_mail( get_option( 'admin_email' ), $subject, $message ) ) {
-                throw new RuntimeException( 'Administrator email could not be queued.' );
+            throw new RuntimeException( __( 'Administrator email could not be queued.', 'yatoon-booking-system' ) );
             }
         } elseif ( 'email_customer' === $workflow['action'] && ! empty( $booking['customer_email'] ) ) {
             if ( ! wp_mail( $booking['customer_email'], $subject, $message ) ) {
-                throw new RuntimeException( 'Customer email could not be queued.' );
+            throw new RuntimeException( __( 'Customer email could not be queued.', 'yatoon-booking-system' ) );
             }
         } elseif ( 'webhook' === $workflow['action'] && ! empty( $workflow['target'] ) ) {
             $response = wp_remote_post( esc_url_raw( $workflow['target'] ), array(
@@ -297,7 +297,7 @@ class YATOON_Operations {
                 'body' => wp_json_encode( array( 'event' => $event, 'condition' => $condition, 'booking' => $booking ) ),
             ) );
             if ( is_wp_error( $response ) || wp_remote_retrieve_response_code( $response ) >= 400 ) {
-                throw new RuntimeException( 'Webhook delivery failed.' );
+            throw new RuntimeException( __( 'Webhook delivery failed.', 'yatoon-booking-system' ) );
             }
         } elseif ( 'internal_note' === $workflow['action'] && $booking_id ) {
             $existing = trim( (string) ( $booking['notes'] ?? '' ) );
@@ -403,7 +403,7 @@ class YATOON_Operations {
         }
         $webhook_url = esc_url_raw( get_option( 'yatoon_webhook_url', '' ) );
         if ( $webhook_url ) {
-            $add( 'webhook', 'Outgoing webhook', (bool) wp_http_validate_url( $webhook_url ), 'Valid HTTPS destination recommended' );
+            $add( 'webhook', 'Outgoing webhook', 'https' === wp_parse_url( $webhook_url, PHP_URL_SCHEME ) && (bool) wp_http_validate_url( $webhook_url ) && (bool) $secret( 'yatoon_webhook_secret' ), 'Valid HTTPS destination and HMAC signing secret' );
         }
         $migration = (array) get_option( 'yatoon_migration_status_v1', array() );
         $migration_state = sanitize_key( $migration['status'] ?? 'complete' );
@@ -430,9 +430,9 @@ class YATOON_Operations {
             $check['ok'] ? \WP_CLI::log( "PASS {$check['label']}" ) : \WP_CLI::warning( "CHECK {$check['label']}: {$check['detail']}" );
         }
         if ( $failed ) {
-            \WP_CLI::error( 'Yatoon database smoke test failed.' );
+            \WP_CLI::error( __( 'Yatoon database smoke test failed.', 'yatoon-booking-system' ) );
         }
-        \WP_CLI::success( sprintf( 'Yatoon %s smoke test completed.', YATOON_VERSION ) );
+        \WP_CLI::success( sprintf( __( 'Yatoon %s smoke test completed.', 'yatoon-booking-system' ), YATOON_VERSION ) );
     }
 
     public static function run_health_job() {
@@ -497,7 +497,7 @@ class YATOON_Operations {
             $id
         ) );
         if ( ! $booking ) {
-            wp_die( 'Booking not found.' );
+            wp_die( __( 'Booking not found.', 'yatoon-booking-system' ) );
         }
         $tax_rate = isset( $booking->tax_rate ) ? (float) $booking->tax_rate : 0.0;
         $tax      = isset( $booking->tax_amount ) ? (float) $booking->tax_amount : 0.0;
@@ -565,7 +565,7 @@ class YATOON_Operations {
         <section class="yatoon-ops-panel yatoon-square-recovery"><div class="panel-title"><div><h2>Square recovery center</h2><p>When Square Calendar or POS does not match the website, start here.</p></div><div class="yatoon-job-row"><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_run_health_job' ); ?><input type="hidden" name="action" value="yatoon_run_health_job"><input type="hidden" name="health_job" value="sync"><button class="button button-primary">Sync Square now</button></form><a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_export_diagnostics' ), 'yatoon_export_diagnostics' ) ); ?>">Download diagnostics</a></div></div><div class="yatoon-recovery-steps"><div><strong>1. Sync</strong><span>Pull recent Square appointments into WordPress.</span></div><div><strong>2. Check</strong><span>Review the latest sync, webhook, and failed-job status below.</span></div><div><strong>3. Retry</strong><span>Retry failed jobs after Square or the network is healthy again.</span></div><div><strong>4. Export</strong><span>Send diagnostics to support before changing credentials.</span></div></div></section>
         <div class="yatoon-ops-grid">
             <section class="yatoon-ops-panel"><h2>Square sync health</h2><div class="yatoon-health-facts"><p><strong>Latest sync:</strong> <?php echo esc_html( $sync_health['status'] ?? 'Not recorded' ); ?></p><p><strong>Checked:</strong> <?php echo esc_html( $sync_health['checked_at'] ?? '-' ); ?></p><p><strong>Duration:</strong> <?php echo isset( $sync_health['duration_ms'] ) ? esc_html( $sync_health['duration_ms'] . ' ms' ) : '-'; ?></p><p><strong>Latest webhook:</strong> <?php echo esc_html( $webhook_health['status'] ?? 'Not recorded' ); ?> <?php echo ! empty( $webhook_health['checked_at'] ) ? esc_html( '(' . $webhook_health['checked_at'] . ')' ) : ''; ?></p><?php if ( ! empty( $sync_health['error'] ) || ! empty( $webhook_health['error'] ) ) : ?><div class="notice notice-error inline"><p><?php echo esc_html( $sync_health['error'] ?? $webhook_health['error'] ); ?></p></div><?php endif; ?></div></section>
-            <section class="yatoon-ops-panel"><h2>Upgrade protection</h2><p><strong>Migration:</strong> <?php echo esc_html( $migration['status'] ?? 'No upgrade recorded' ); ?></p><p><strong>Database:</strong> <?php echo esc_html( get_option( 'yatoon_schema_version', '-' ) ); ?> / <?php echo esc_html( YATOON_DB_VERSION ); ?></p><div class="yatoon-job-row"><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_create_backup' ); ?><input type="hidden" name="action" value="yatoon_create_backup"><button class="button">Create database snapshot</button></form><a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_export_diagnostics' ), 'yatoon_export_diagnostics' ) ); ?>">Download diagnostics</a></div><?php if ( $backups ) : ?><div class="yatoon-backup-list"><?php foreach ( array_reverse( $backups, true ) as $backup_id => $backup ) : ?><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('Restore this snapshot? Current Yatoon data in the protected tables will be replaced.');"><?php wp_nonce_field( 'yatoon_restore_backup' ); ?><input type="hidden" name="action" value="yatoon_restore_backup"><input type="hidden" name="backup_id" value="<?php echo esc_attr( $backup_id ); ?>"><span><?php echo esc_html( ( $backup['created'] ?? $backup_id ) . ' · ' . ( $backup['version'] ?? '-' ) ); ?></span><button class="button button-small">Restore</button></form><?php endforeach; ?></div><?php endif; ?></section>
+            <section class="yatoon-ops-panel"><h2><?php esc_html_e( 'Upgrade protection', 'yatoon-booking-system' ); ?></h2><p><strong><?php esc_html_e( 'Migration:', 'yatoon-booking-system' ); ?></strong> <?php echo esc_html( $migration['status'] ?? __( 'No upgrade recorded', 'yatoon-booking-system' ) ); ?></p><p><strong><?php esc_html_e( 'Database:', 'yatoon-booking-system' ); ?></strong> <?php echo esc_html( get_option( 'yatoon_schema_version', '-' ) ); ?> / <?php echo esc_html( YATOON_DB_VERSION ); ?></p><div class="yatoon-job-row"><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_create_backup' ); ?><input type="hidden" name="action" value="yatoon_create_backup"><button class="button"><?php esc_html_e( 'Create database snapshot', 'yatoon-booking-system' ); ?></button></form><a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_export_diagnostics' ), 'yatoon_export_diagnostics' ) ); ?>"><?php esc_html_e( 'Download diagnostics', 'yatoon-booking-system' ); ?></a></div><?php if ( $backups ) : ?><div class="yatoon-backup-list"><?php foreach ( array_reverse( $backups, true ) as $backup_id => $backup ) : ?><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('<?php echo esc_js( __( 'Restore this snapshot? Current Yatoon data in the protected tables will be replaced.', 'yatoon-booking-system' ) ); ?>');"><?php wp_nonce_field( 'yatoon_restore_backup' ); ?><input type="hidden" name="action" value="yatoon_restore_backup"><input type="hidden" name="backup_id" value="<?php echo esc_attr( $backup_id ); ?>"><span><?php echo esc_html( ( $backup['created'] ?? $backup_id ) . ' · ' . ( $backup['version'] ?? '-' ) ); ?></span><button class="button button-small"><?php esc_html_e( 'Restore', 'yatoon-booking-system' ); ?></button></form><?php endforeach; ?></div><?php endif; ?></section>
         </div>
         <div class="yatoon-ops-grid">
             <section class="yatoon-ops-panel"><h2>7-day integration trend</h2><div class="yatoon-trend-grid"><div><strong><?php echo absint( $trend['total'] ); ?></strong><span>events</span></div><div><strong><?php echo absint( $trend['success'] ); ?></strong><span>successful</span></div><div><strong><?php echo absint( $trend['retry'] ); ?></strong><span>retried</span></div><div><strong><?php echo absint( $trend['failed'] ); ?></strong><span>failed</span></div></div><p class="description">Average completed sync time: <?php echo absint( $trend['average_ms'] ); ?> ms. History is privacy-safe and limited to the latest 250 events.</p></section>
@@ -574,7 +574,7 @@ class YATOON_Operations {
         <section class="yatoon-ops-panel"><div class="panel-title"><div><h2>Failed and retrying jobs</h2><p>Automatic retries remain active; use Retry when an external service has recovered.</p></div></div><div class="yatoon-table-scroll"><table class="widefat striped"><thead><tr><th>Job</th><th>Status</th><th>Attempts</th><th>Next try</th><th>Error</th><th></th></tr></thead><tbody><?php if ( ! $failed_jobs ) : ?><tr><td colspan="6" class="yatoon-empty-state">No failed background jobs.</td></tr><?php endif; ?><?php foreach ( $failed_jobs as $failed_job ) : ?><tr><td>#<?php echo absint( $failed_job->id ); ?> <?php echo esc_html( $failed_job->job_type ); ?></td><td><?php echo esc_html( $failed_job->status ); ?></td><td><?php echo absint( $failed_job->attempts ); ?></td><td><?php echo esc_html( $failed_job->available_at ); ?></td><td><?php echo esc_html( $failed_job->last_error ); ?></td><td><a class="button button-small" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_retry_job&job_id=' . absint( $failed_job->id ) ), 'yatoon_retry_job' ) ); ?>">Retry</a></td></tr><?php endforeach; ?></tbody></table></div></section>
         <section class="yatoon-ops-panel"><h2>Multi-store validation kit</h2><p>For each beta salon, export diagnostics before and after testing: fresh install or upgrade, Square connection, create/change/reschedule/cancel, POS visibility, webhook delivery, mobile booking, reminders, and rollback snapshot. Diagnostics exclude stored API secrets and customer rows.</p></section>
         <style>.yatoon-recovery-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}.yatoon-recovery-steps>div{padding:14px;border:1px solid #eaecf0;border-radius:10px;background:#f8fafc}.yatoon-recovery-steps strong,.yatoon-recovery-steps span{display:block}.yatoon-recovery-steps span{margin-top:5px;color:#667085;line-height:1.45}@media(max-width:782px){.yatoon-recovery-steps{grid-template-columns:1fr}}</style>
-        <script>document.addEventListener('click',function(e){var b=e.target.closest('.yatoon-copy-summary');if(!b)return;var t=document.getElementById(b.getAttribute('data-target'));if(!t)return;t.select();t.setSelectionRange(0,t.value.length);var done=function(){var s=b.closest('.yatoon-ops-panel').querySelector('.yatoon-copy-status');if(s)s.textContent='Copied to clipboard.';};if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t.value).then(done);}else{document.execCommand('copy');done();}});</script>
+        <script>document.addEventListener('click',function(e){var b=e.target.closest('.yatoon-copy-summary');if(!b)return;var t=document.getElementById(b.getAttribute('data-target'));if(!t)return;t.select();t.setSelectionRange(0,t.value.length);var done=function(){var s=b.closest('.yatoon-ops-panel').querySelector('.yatoon-copy-status');if(s)s.textContent=<?php echo wp_json_encode( __( 'Copied to clipboard.', 'yatoon-booking-system' ) ); ?>;};if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t.value).then(done);}else{document.execCommand('copy');done();}});</script>
         <?php self::styles(); ?>
         <?php
     }

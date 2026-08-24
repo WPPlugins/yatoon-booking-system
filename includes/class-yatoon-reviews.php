@@ -117,7 +117,7 @@ if ( false === $end_ts ) { return;
         $business_name  = get_option('yatoon_business_name', get_bloginfo('name'));
         $primary_color  = get_option('yatoon_primary_color', '#C2185B');
         $submit_base    = home_url('/');
-        $rating_subject = get_option('yatoon_rating_subject', 'How was your visit to {business_name}?');
+        $rating_subject = get_option('yatoon_rating_subject', __( 'How was your visit to {business_name}?', 'yatoon-booking-system' ));
         $rating_subject = str_replace('{business_name}', $business_name, $rating_subject);
 
         $first_name = explode(' ', $booking->customer_name, 2)[0] ?: 'there';
@@ -347,7 +347,7 @@ p{color:#6b7280;font-size:15px;line-height:1.6;margin-bottom:24px;}
         $out  = '<div class="yatoon-reviews-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin:24px 0;">';
         foreach ($reviews as $r) {
             $rating = max(0, min(5, intval($r->rating)));
-            $stars = str_repeat('*', $rating) . str_repeat('-', 5 - $rating);
+            $stars = str_repeat( '★', $rating ) . str_repeat( '☆', 5 - $rating );
             $initials = strtoupper(substr($r->customer_name, 0, 1) ?: 'G');
             $out .= '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px;">';
             $out .= '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">';
@@ -359,6 +359,7 @@ p{color:#6b7280;font-size:15px;line-height:1.6;margin-bottom:24px;}
             $out .= '<div style="color:#f59e0b;font-size:18px;margin-bottom:8px;">' . esc_html($stars) . '</div>';
             if ($r->review_text) { $out .= '<p style="font-size:14px;color:#374151;line-height:1.6;margin:0;">' . esc_html($r->review_text) . '</p>';
             }
+            $out .= '<span class="yatoon-verified-review" aria-label="' . esc_attr__( 'Verified appointment review', 'yatoon-booking-system' ) . '">&#10003; ' . esc_html__( 'Verified appointment', 'yatoon-booking-system' ) . '</span>';
             $out .= '</div>';
         }
         $out .= '</div>';

@@ -86,10 +86,20 @@ class YATOON_Crypto {
 
     /**
      * Encrypt a plain-text credential for storage using the current
-     * (v2, AES-256-GCM) format. Returns the original value unchanged
-     * if OpenSSL/GCM isn't available (fails open rather than losing
-     * the credential) or falls back to v1 CBC if only that's present
-     * (older PHP builds without GCM support).
+     * (v2, AES-256-GCM) format, falling back to v1 CBC on older PHP
+     * builds without GCM support.
+     *
+     * 4.6.1: this used to `return $plain` when no cipher was usable --
+     * "fail open rather than lose the credential". On a shared host with a
+     * trimmed OpenSSL build, or one where disable_functions covers
+     * openssl_encrypt, that wrote live Square access tokens, Stripe
+     * sk_live_ keys and Twilio auth tokens into wp_options in plain text
+     * while the settings screen still said "saved". Silent downgrade to no
+     * encryption is worse than a visible failure, so this now returns false
+     * and the caller refuses to store anything.
+     *
+     * @return string|false Encrypted value, or false if this server cannot
+     *                      encrypt at all.
      */
     public static function encrypt( $plain ) {
         $plain = (string) $plain;
@@ -118,7 +128,39 @@ class YATOON_Crypto {
             }
         }
 
-        return $plain; // no usable cipher on this server; fail open
+        // No usable cipher. Fail closed: the caller must not persist this.
+        return false;
+    }
+
+    /**
+     * True when this server can actually encrypt credentials.
+     *
+     * Used by the settings screens and the admin notice below so the failure
+     * is visible before an administrator pastes a live API key into a field
+     * that cannot protect it.
+     */
+    public static function encryption_available() {
+        return self::cipher_available( self::CIPHER_V2 ) || self::cipher_available( self::CIPHER_V1 );
+    }
+
+    /**
+     * True when the site defines its own salts in wp-config.php.
+     *
+     * The encryption key is derived from wp_salt(). When AUTH_KEY and friends
+     * are not defined as constants, WordPress generates them and stores them
+     * in wp_options -- which puts the key and the ciphertext in the same SQL
+     * dump and defeats the database-only threat model this class documents.
+     * Two sites cloned from one wp-config also share a key and can decrypt
+     * each other's credentials.
+     */
+    public static function salts_are_configured() {
+        foreach ( array( 'AUTH_KEY', 'AUTH_SALT', 'SECURE_AUTH_KEY', 'SECURE_AUTH_SALT' ) as $constant ) {
+            if ( ! defined( $constant ) || '' === (string) constant( $constant )
+                || false !== strpos( (string) constant( $constant ), 'put your unique phrase here' ) ) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -204,7 +246,20 @@ class YATOON_Crypto {
         if ( $value === '' ) {
             return update_option( $option, '' );
         }
-        return update_option( $option, self::encrypt( $value ) );
+        $encrypted = self::encrypt( $value );
+        if ( false === $encrypted ) {
+            // Record it so the admin notice can explain why the credential
+            // did not stick, and leave whatever was stored before untouched.
+            update_option( 'yatoon_crypto_unavailable', '1', true );
+            if ( function_exists( 'yatoon_safe_log' ) ) {
+                yatoon_safe_log( 'Yatoon: refused to store credential "' . $option . '" -- this server has no usable OpenSSL cipher, and storing it unencrypted is not acceptable.' );
+            }
+            return false;
+        }
+        if ( '1' === (string) get_option( 'yatoon_crypto_unavailable', '0' ) ) {
+            delete_option( 'yatoon_crypto_unavailable' );
+        }
+        return update_option( $option, $encrypted );
     }
 
     /**
@@ -226,3 +281,36 @@ class YATOON_Crypto {
 }
 
 add_action( 'admin_init', array( 'YATOON_Crypto', 'migrate_plaintext_options' ), 5 );
+
+/**
+ * 4.6.1: make credential-storage failures visible.
+ *
+ * Two separate problems, two separate notices. Both used to be silent, which
+ * is how a site could run for months believing its API keys were encrypted.
+ */
+add_action( 'admin_notices', function () {
+    if ( ! current_user_can( 'manage_options' ) ) {
+        return;
+    }
+
+    if ( ! YATOON_Crypto::encryption_available() || '1' === (string) get_option( 'yatoon_crypto_unavailable', '0' ) ) {
+        echo '<div class="notice notice-error"><p><strong>' .
+            esc_html__( 'Yatoon: API credentials cannot be stored on this server.', 'yatoon-booking-system' ) .
+            '</strong> ' .
+            esc_html__( 'PHP has no usable OpenSSL cipher here, so payment and messaging credentials would have to be saved as plain text. Yatoon refuses to do that, which means Square, Stripe, Twilio and Google settings will not save. Ask your host to enable the OpenSSL extension (and to stop disabling openssl_encrypt / openssl_decrypt).', 'yatoon-booking-system' ) .
+            '</p></div>';
+        return;
+    }
+
+    if ( ! YATOON_Crypto::salts_are_configured() ) {
+        $dismissed = '1' === (string) get_user_meta( get_current_user_id(), 'yatoon_salt_notice_dismissed', true );
+        if ( $dismissed ) {
+            return;
+        }
+        echo '<div class="notice notice-warning"><p><strong>' .
+            esc_html__( 'Yatoon: your encryption keys live in the database.', 'yatoon-booking-system' ) .
+            '</strong> ' .
+            esc_html__( 'wp-config.php does not define AUTH_KEY / SECURE_AUTH_KEY, so WordPress generated them and stored them in wp_options. Yatoon derives its credential-encryption key from those salts, which means a database dump would contain both the encrypted API keys and the key that unlocks them. Generate salts at api.wordpress.org/secret-key/1.1/salt/ and paste them into wp-config.php.', 'yatoon-booking-system' ) .
+            '</p></div>';
+    }
+} );
