@@ -59,9 +59,30 @@ class YATOON_Recurring {
         $recurring_table = $wpdb->prefix . 'yatoon_recurring';
 
         // Verify token
+        // 4.6.2: this lookup matched on id + manage_token alone, with no
+        // expiry clause, on a wp_ajax_nopriv_ endpoint. A manage link that had
+        // already lapsed -- forwarded, indexed, or dug out of an old email
+        // months later -- could still open a twelve-appointment series on the
+        // salon's calendar. ajax_cancel_series() below already gates on
+        // manage_token_expires; this is the same gate, applied here.
+        //
+        // The cutoff is passed in from PHP with gmdate() rather than written
+        // as SQL NOW(): manage_token_expires is a plain `datetime` column
+        // (class-yatoon-activator.php:502) written in UTC with gmdate()
+        // (class-yatoon-manage-booking.php:120), so NOW() would compare UTC
+        // data against the database server's local time zone and expire
+        // tokens hours early or late depending on where the host is.
+        // Rows written before the column existed carry NULL, and some import
+        // paths leave it empty (which MySQL reads as the zero datetime), so
+        // both count as "no expiry set" rather than "expired" -- otherwise
+        // this fix would lock legitimate older bookings out of the feature.
         $booking = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM $bookings_table WHERE id = %d AND manage_token = %s LIMIT 1",
-            $booking_id, $manage_token
+            "SELECT * FROM $bookings_table
+             WHERE id = %d
+               AND manage_token = %s
+               AND (manage_token_expires IS NULL OR manage_token_expires = '' OR manage_token_expires >= %s)
+             LIMIT 1",
+            $booking_id, $manage_token, gmdate( 'Y-m-d H:i:s' )
         ));
 
         if (!$booking) {
@@ -254,8 +275,11 @@ $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
         $valid = $wpdb->get_var($wpdb->prepare(
             "SELECT r.id FROM $recurring_table r
              JOIN $bookings_table b ON b.id = r.booking_id
-             WHERE r.series_id = %s AND b.manage_token = %s LIMIT 1",
-            $series_id, $manage_token
+             WHERE r.series_id = %s
+               AND b.manage_token = %s
+               AND (b.manage_token_expires IS NULL OR b.manage_token_expires >= %s)
+             LIMIT 1",
+            $series_id, $manage_token, gmdate( 'Y-m-d H:i:s' )
         ));
 
         if (!$valid) {

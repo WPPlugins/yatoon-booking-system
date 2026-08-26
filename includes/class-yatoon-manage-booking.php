@@ -232,6 +232,15 @@ class Yatoon_Manage_Booking {
         }
 
         $token   = sanitize_text_field( $token );
+        // yatoon-release-checks: expiry-checked-in-php
+        // 4.6.2: the expiry IS enforced, just below, and deliberately not in the
+        // WHERE clause. An already-cancelled booking stays readable after its
+        // token expires so that a customer following a stale link out of a
+        // cancellation email sees "this was cancelled" instead of a dead error
+        // page. That makes the expiry and the cancelled-status test one
+        // decision, which a single SQL condition cannot express. Keep the two
+        // halves together: if the status test below is ever removed, the expiry
+        // belongs back in this query.
         $booking = yatoon_db_get_row( $wpdb->prepare(
             "SELECT b.*, s.name AS service_name, s.duration_minutes,
                     st.name AS staff_name

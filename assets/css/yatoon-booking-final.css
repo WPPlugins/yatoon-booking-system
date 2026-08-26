@@ -86,16 +86,26 @@
                  below the 4.5:1 WCAG AA floor.
                - Layout: the progress bar shipped as display:none and was
                  revealed by JS, pushing everything below it down 83px on
-                 first paint. It now reserves its own height instead. */
+                 first paint. It now reserves height instead.
+                 4.6.2: that reserve was a full 84px, which bought CLS
+                 protection for one case -- a restored session resuming past
+                 step 1 -- by charging every visitor 84px of dead space at the
+                 top of step 1, the screen where booking actually converts.
+                 On desktop .sbs-booking-main only contributes 12px of padding,
+                 so the reserve WAS the gap merchants were seeing above "Your
+                 appointments". Cut to a 10px spacer (8px under 640px): the
+                 first screen gets ~77% of that space back, and the shift it
+                 used to absorb now only happens after a click, on a panel that
+                 is swapping its whole contents anyway. */
             .sbs-booking-container .sbs-portal-manage-link,
             .sbs-booking-container .sbs-portal-banner-signout{min-height:44px!important}
             .sbs-booking-container .sbs-cat-tab,
             .sbs-booking-container #sbs-cat-more-btn{min-height:44px!important}
             .sbs-booking-container .sbs-prog-step{min-width:44px!important;min-height:44px!important}
             .sbs-booking-container .sbs-appt-type-label{color:#6b7280!important}
-            .sbs-booking-container #sbs-progress-bar.sbs-progress-bar-reserved{display:block!important;visibility:hidden!important;height:84px!important;min-height:84px!important;overflow:hidden!important;pointer-events:none!important}
+            .sbs-booking-container #sbs-progress-bar.sbs-progress-bar-reserved{display:block!important;visibility:hidden!important;height:10px!important;min-height:10px!important;overflow:hidden!important;pointer-events:none!important}
             @media(max-width:640px){
-                .sbs-booking-container #sbs-progress-bar.sbs-progress-bar-reserved{height:72px!important;min-height:72px!important}
+                .sbs-booking-container #sbs-progress-bar.sbs-progress-bar-reserved{height:8px!important;min-height:8px!important}
             }
             /* Dead rule removal: .sbs-navigation-buttons carried
                bottom:calc(86px + env(safe-area-inset-bottom, 0px)) which a later
@@ -117,3 +127,189 @@
             .sbs-booking-container .yatoon-cof-status.is-error{color:#b4232b!important}
             .sbs-booking-container .yatoon-cof-status.is-success{color:#2d6b52!important;font-weight:700!important}
             .sbs-booking-container .yatoon-cof-status.is-working{color:#667085!important}
+
+            /* Safari zooms focused controls below 16px. Cover large phones,
+               landscape phones, foldables and small tablets, not only <=480px. */
+            @media(max-width:768px){
+                .sbs-booking-container :is(input,select,textarea){font-size:16px!important}
+            }
+
+/* 4.6.2: calendar day-density states.
+   The week/month renderers are gaining two classes on the date buttons:
+   .sbs-day-full  - that day is fully booked
+   .sbs-day-busy  - that day has only a few slots left
+   Both are purely visual. Neither sets pointer-events on the button, because
+   whether a date can be clicked is decided in frontend.js, and a CSS rule that
+   quietly swallows clicks would put the two out of sync. (pointer-events IS set
+   on the two pseudo-elements below - an overlay that ate its own button's
+   clicks would be a bug.)
+
+   Why the cues are what they are:
+   - .sbs-day-full is signalled three ways: a diagonal hatch, a strike through
+     the date number, and lowered contrast. Colour alone would fail WCAG 1.4.1,
+     and colour alone is also just bad on a small square: "slightly greyer than
+     the one next to it" is not a state anyone reads at a glance.
+   - .sbs-day-busy is a single small mark. It is a nudge, not a verdict - the
+     day is still bookable, and the button already carries the real information
+     in its aria-label ("N times available", set in _updateDateAvailabilityMeter).
+
+   Why currentColor and not fixed greys: this widget has no dark theme of its
+   own, but host themes do restyle it, and a hard-coded #6b7280 that reads fine
+   on white disappears on a dark card. Deriving from currentColor means both
+   states track whatever palette is actually in force. A flat fallback is
+   declared first for engines without color-mix().
+
+   No !important anywhere here, deliberately - this sheet loads last, so
+   .sbs-booking-container .sbs-day-button.sbs-day-full (0,3,0) already outranks
+   or ties-and-wins against every base rule in frontend.css. The one thing it
+   does NOT beat is `.sbs-month-cell:not(.disabled):not(.empty):hover
+   {background:#f3f4f6!important}` in frontend.css - which is exactly why the
+   hatch lives on a pseudo-element instead of on the button's own background,
+   so hovering a full month cell cannot wipe the cue out. */
+
+.sbs-booking-container .sbs-day-button.sbs-day-full,
+.sbs-booking-container .sbs-day-button.sbs-day-busy {
+    position: relative;
+}
+
+/* Fully booked: hatch overlay. */
+.sbs-booking-container .sbs-day-button.sbs-day-full::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    border-radius: inherit;
+    pointer-events: none;
+    background: repeating-linear-gradient(135deg, transparent 0 4px, rgba(100, 116, 139, .22) 4px 5px);
+    background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, currentColor 22%, transparent) 4px 5px);
+}
+
+/* Fully booked: struck-through, demoted date. */
+.sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-month,
+.sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-name,
+.sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-number,
+.sbs-booking-container .sbs-day-button.sbs-day-full .sbs-month-day-number {
+    color: #6b7280;
+    color: color-mix(in srgb, currentColor 65%, transparent);
+}
+
+.sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-number,
+.sbs-booking-container .sbs-day-button.sbs-day-full .sbs-month-day-number {
+    text-decoration: line-through;
+    text-decoration-thickness: 1.5px;
+}
+
+/* Nearly full: one small warm mark in the corner. Positioned with a logical
+   inset, so this rule needs no mirroring in the RTL twin. */
+.sbs-booking-container .sbs-day-button.sbs-day-busy::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    inset-inline-end: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    pointer-events: none;
+    background: #b45309;
+    background: color-mix(in srgb, #f59e0b 70%, currentColor);
+}
+
+@media (forced-colors: active) {
+    /* Forced-colours mode overrides author backgrounds, so the hatch and the
+       dot would both be repainted into invisibility. System colour keywords
+       are honoured, so the cues are re-expressed with those: a dashed ring for
+       "full" (dashes read as unavailable, and shape survives where colour does
+       not) and a solid mark for "busy". text-decoration is not forced, so the
+       strike-through carries over untouched. */
+    .sbs-booking-container .sbs-day-button.sbs-day-full::before {
+        background: none;
+        border: 2px dashed GrayText;
+    }
+
+    .sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-month,
+    .sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-name,
+    .sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-number,
+    .sbs-booking-container .sbs-day-button.sbs-day-full .sbs-month-day-number {
+        color: GrayText;
+    }
+
+    .sbs-booking-container .sbs-day-button.sbs-day-busy::after {
+        width: 7px;
+        height: 7px;
+        background: CanvasText;
+    }
+}
+
+/* 4.6.2: inline field validation errors.
+   frontend.js now validates name/email/phone on blur and injects a
+   .sbs-field-error node carrying role="alert", wired to its input through
+   aria-invalid + aria-describedby. The markup shipped without any styling, so
+   the message rendered as unstyled body text directly under the field - which
+   reads as a caption, not as a problem, and is the one thing an error message
+   must not do.
+
+   Colour is not the only cue: the message is prefixed with a mark and the
+   offending input gets a border, because roughly one in twelve men cannot rely
+   on a red/grey distinction, and because the message sits below the fold of the
+   field on small screens where the two are not adjacent.
+
+   #b3261e on white is 5.9:1 - above the 4.5:1 floor, unlike the #ef4444 that
+   this codebase reaches for elsewhere (3.76:1, which fails on text this size). */
+
+.sbs-booking-container .sbs-field-error {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #b3261e;
+}
+
+.sbs-booking-container .sbs-field-error::before {
+    content: "!";
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: #b3261e;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+/* The input itself. aria-invalid is what frontend.js actually sets, so style
+   that rather than a second parallel class that could drift out of sync with
+   the accessibility state. */
+.sbs-booking-container :is(input,select,textarea)[aria-invalid="true"] {
+    border-color: #b3261e;
+}
+
+.sbs-booking-container :is(input,select,textarea)[aria-invalid="true"]:focus {
+    outline: 2px solid #b3261e;
+    outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+    /* Author colours are dropped here, so the badge would vanish into its own
+       background. Fall back to shape: a bordered marker plus the system's own
+       text colour. */
+    .sbs-booking-container .sbs-field-error {
+        color: CanvasText;
+    }
+
+    .sbs-booking-container .sbs-field-error::before {
+        background: Canvas;
+        color: CanvasText;
+        border: 1px solid CanvasText;
+    }
+
+    .sbs-booking-container :is(input,select,textarea)[aria-invalid="true"] {
+        border-color: CanvasText;
+        border-width: 2px;
+    }
+}

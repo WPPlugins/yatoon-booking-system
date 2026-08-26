@@ -1,3 +1,11 @@
+/* 4.6.2: RTL vertical-gradient angles. The LTR->RTL mirroring step negates
+   every gradient angle; that is right for diagonals and horizontals but
+   meaningless for a vertical (top-to-bottom) sweep, which has no horizontal
+   component to mirror. Those are restored to 180deg (1 in this file). CSS
+   normalises angles modulo 360deg so the two forms resolve identically -- this
+   corrects the transform, not a rendering bug. Diagonal angles (-135deg /
+   -145deg) are left as they are: those negations are the real RTL mirror. */
+
 /* ==========================================================================
    Yatoon App Shell (v3.5.0)
    Replaces the default WordPress admin chrome with a dedicated left
@@ -416,7 +424,7 @@ body.yatoon-app-shell-on {
 }
 
 body.yatoon-app-shell-on .yatoon-app-sidebar {
-  background: linear-gradient(-180deg, #fff 0, #fbfcfe 100%);
+  background: linear-gradient(180deg, #fff 0, #fbfcfe 100%);
   box-shadow: -10px 0 28px rgba(15, 23, 42, .035);
 }
 

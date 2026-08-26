@@ -43,7 +43,7 @@
 #yatoon-calendar-wrap .yc-card.yc-status-no_show .yc-no-show-tools{display:flex;}
 #yatoon-calendar-wrap .yc-no-show-tools .button{min-height:28px;font-size:12px;line-height:26px;}
 #yatoon-calendar-wrap .yc-no-show-note{width:100%;font-size:12px;color:#991b1b;}
-#yatoon-calendar-wrap .yc-empty{padding:18px 14px;color:#9ca3af;font-size:13px;text-align:center;}
+#yatoon-calendar-wrap .yc-empty{padding:18px 14px;color:#6b7280;font-size:13px;text-align:center;} /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
 #yatoon-calendar-wrap .yc-status-completed{border-left:4px solid #16a34a;}
 #yatoon-calendar-wrap .yc-status-no_show{border-left:4px solid #dc2626;background:#fff7f7;}
 #yatoon-calendar-wrap .yc-status-cancelled{border-left:4px solid #6b7280;opacity:.72;}

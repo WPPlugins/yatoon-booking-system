@@ -114,12 +114,29 @@
         $('#yatoon-cof-save').prop('disabled', true);
         status(__('Checking your card...'), 'working');
 
+        var otpSection = document.getElementById('sbs-otp-section');
+        // 4.6.2: report the channel the customer actually verified through,
+        // rather than re-deriving it from the site setting. The old line read
+        // yatoonData.verifySmsOtp, so on a site with SMS verification enabled
+        // it always claimed 'sms' even when the code had gone out by email,
+        // and the server rejected a perfectly good receipt -- which locked a
+        // returning customer out of updating their own card.
+        //
+        // Whichever element issued the receipt records it alongside; if it did
+        // not, fall back to the old inference. This value is a hint only: the
+        // server reads the real channel off the receipt itself, so a stale or
+        // missing dataset value can no longer break verification.
+        var verifiedChannel = otpSection && (otpSection.dataset.verifiedChannel || otpSection.dataset.channel);
+        var otpChannel = verifiedChannel
+            || ((typeof yatoonData !== 'undefined' && yatoonData.verifySmsOtp === '1') ? 'sms' : 'email');
         $.post(c.ajaxUrl, {
             action: 'yatoon_cof_setup_intent',
             nonce: c.nonce,
             customer_name: who.name,
             customer_email: who.email,
-            customer_phone: who.phone
+            customer_phone: who.phone,
+            otp_channel: otpChannel,
+            otp_receipt: otpSection && otpSection.dataset.verifiedKey ? otpSection.dataset.verifiedKey : ''
         }).done(function (resp) {
             if (!resp || !resp.success || !resp.data || !resp.data.client_secret) {
                 state.saving = false;
@@ -143,6 +160,7 @@
                     action: 'yatoon_cof_save_card',
                     nonce: c.nonce,
                     setup_intent_id: result.setupIntent.id,
+                    setup_authorization: resp.data.setup_authorization || '',
                     consent: 1
                 }).done(function (saveResp) {
                     state.saving = false;

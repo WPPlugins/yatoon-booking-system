@@ -526,11 +526,19 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                         </script>
                     <?php endif; ?>
                     <?php if($yatoon_verify_email || $yatoon_verify_sms): ?>
+                    <?php
+                    // 4.6.2: the OTP block below hard-coded #374151 (prompt text) and #d1d5db
+                    // (code-input border) in inline style attributes. Inline styles outrank
+                    // every stylesheet, so these two were unreachable by any merchant theming
+                    // or by the location accent block - they are now --sbs-ink-2 and
+                    // --sbs-line-strong, declared in assets/css/frontend.css. Same values, so
+                    // no visual change; the point is that they are now overridable at all.
+                    ?>
                     <div id="sbs-otp-section" style="display:none;margin-top:10px;">
-                        <div id="sbs-otp-prompt" style="font-size:13px;color:#374151;margin-bottom:6px;"></div>
+                        <div id="sbs-otp-prompt" style="font-size:13px;color:var(--sbs-ink-2);margin-bottom:6px;"></div>
                         <div style="display:flex;gap:8px;align-items:center;">
                             <input type="text" id="sbs-otp-input" maxlength="6" placeholder="<?php echo esc_attr__( '6-digit code', 'yatoon-booking-system' ); ?>"
-                                   style="width:130px;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;letter-spacing:2px;">
+                                   style="width:130px;padding:8px 10px;border:1px solid var(--sbs-line-strong);border-radius:6px;font-size:14px;letter-spacing:2px;">
                             <button type="button" id="sbs-otp-verify-btn" class="sbs-btn" style="padding:8px 16px;font-size:13px;"><?php esc_html_e( 'Verify', 'yatoon-booking-system' ); ?></button>
                             <button type="button" id="sbs-otp-resend-btn" class="sbs-btn" style="padding:8px 14px;font-size:13px;display:none;"><?php esc_html_e( 'Resend', 'yatoon-booking-system' ); ?></button>
                         </div>

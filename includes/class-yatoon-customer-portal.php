@@ -16,12 +16,26 @@ if (!defined('ABSPATH')) { exit;
 class YATOON_Customer_Portal {
     private static $instance;
 
-    /* Session key prefix */
+    /* Session key prefix. 4.6.2: nothing reads it any more -- the identity
+       moved out of $_SESSION into the signed cookie below -- but it stays a
+       public constant so an existing reference to it cannot fatal. */
     const SESSION_KEY  = 'yatoon_portal_customer';
     /* Durable first-party customer session (PHP sessions are not shared reliably on every host). */
     const AUTH_COOKIE  = 'yatoon_customer_auth';
     const AUTH_PREFIX  = 'yatoon_customer_auth_';
     const AUTH_TTL     = 43200; // 12 hours.
+    /*
+     * 4.6.2: browser handle for state that exists BEFORE the customer is
+     * signed in -- the half-finished OTP login. The signed auth cookie above
+     * cannot carry it, because at that point there is nothing authenticated to
+     * sign. Same HMAC-signed opaque-token shape as AUTH_COOKIE, and like it
+     * the value is meaningless on its own: the data lives in a transient.
+     * Only ever issued from admin-ajax responses, so portal pages themselves
+     * stay cacheable -- which is the entire point of dropping PHP sessions.
+     */
+    const SID_COOKIE     = 'yatoon_portal_sid';
+    const PENDING_PREFIX = 'yatoon_portal_pending_';
+    const PENDING_TTL    = 900; // 15 minutes -- an OTP login is finished or abandoned well inside this.
     /* One-time OAuth handoff, consumed by the final customer page. */
     const HANDOFF_PREFIX = 'yatoon_customer_handoff_';
     const HANDOFF_TTL    = 120; // 2 minutes.
@@ -116,33 +130,120 @@ class YATOON_Customer_Portal {
        SESSION HELPERS
     ═══════════════════════════════════════════════════════════════ */
 
-    private function start_session() {
-        if (!session_id() && !headers_sent()) {
-            if ( function_exists( 'ini_set' ) ) {
-                // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- intentional session-hardening; PHP has no non-ini_set way to set these two directives, and removing them would weaken session security (fixation/cookie-theft protection) rather than just silence a linter warning.
-                ini_set( 'session.use_strict_mode', '1' );
-                // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- see above.
-                ini_set( 'session.use_only_cookies', '1' );
+    /*
+     * 4.6.2: PHP's native session is gone from this file.
+     *
+     * start_session() used to run on every portal render, which stamped a
+     * PHPSESSID cookie on the page and made it uncacheable for every visitor
+     * -- and a native session_start() on the front end is a hard failure in
+     * the WP.org Plugin Check. It was also redundant: the signed opaque
+     * cookie plus transient below was already the cross-request source of
+     * truth (the session only ever mirrored it for the length of one
+     * request), which is why removing it does not sign anyone out. The three
+     * jobs the session was doing are now:
+     *
+     *   - the signed-in identity  -> AUTH_COOKIE + transient (already existed)
+     *   - within-one-request reuse -> $customer_cache below
+     *   - the half-finished login  -> SID_COOKIE + a pending transient
+     */
+
+    /** Request-scoped copy of the signed-in customer; replaces $_SESSION[ SESSION_KEY ]. */
+    private $customer_cache = null;
+
+    /** Resolve the customer before a theme or page builder sends HTML. */
+    public function bootstrap_session() {
+        // Restore the customer from the signed cookie. Kept as a public method
+        // with the same name because class-yatoon-frontend.php calls it.
+        $this->get_customer_session();
+    }
+
+    /**
+     * 4.6.2: the equivalent of the session_regenerate_id( true ) that used to
+     * guard every login point against session fixation.
+     *
+     * persist_customer_auth() reuses whatever token the browser already
+     * presents, so without this a token planted before sign-in would survive
+     * into the authenticated session -- the same fixation hole regenerating
+     * the id was there to close. Revoking first forces a brand-new token, and
+     * the pre-login handle is retired with it.
+     */
+    private function rotate_portal_session() {
+        $this->clear_customer_auth();
+        $this->clear_pending_login();
+        $this->clear_portal_session_id();
+        $this->customer_cache = null;
+    }
+
+    /**
+     * Signed, opaque, pre-login browser handle. Returns '' when the browser
+     * presents none and $create is false, so read paths never set a cookie.
+     */
+    private function portal_session_id( $create = false ) {
+        $raw = isset( $_COOKIE[ self::SID_COOKIE ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ self::SID_COOKIE ] ) ) : '';
+        if ( $raw && 1 === substr_count( $raw, '.' ) ) {
+            list( $sid, $signature ) = explode( '.', $raw, 2 );
+            if ( preg_match( '/^[A-Za-z0-9]{32}$/', $sid )
+                && preg_match( '/^[a-f0-9]{64}$/', $signature )
+                && hash_equals( hash_hmac( 'sha256', $sid, wp_salt( 'auth' ) ), $signature ) ) {
+                return $sid;
             }
-            session_set_cookie_params(array(
-                'lifetime' => 0,
+        }
+        return $create ? $this->issue_portal_session_id() : '';
+    }
+
+    private function issue_portal_session_id() {
+        $sid   = wp_generate_password( 32, false, false );
+        $value = $sid . '.' . hash_hmac( 'sha256', $sid, wp_salt( 'auth' ) );
+        $this->set_portal_cookie( self::SID_COOKIE, $value, time() + self::PENDING_TTL );
+        // Visible to the rest of this same request, exactly as the auth cookie is.
+        $_COOKIE[ self::SID_COOKIE ] = $value;
+        return $sid;
+    }
+
+    private function clear_portal_session_id() {
+        $this->set_portal_cookie( self::SID_COOKIE, '', time() - HOUR_IN_SECONDS );
+        unset( $_COOKIE[ self::SID_COOKIE ] );
+    }
+
+    /** One place for the cookie flags both portal cookies share. */
+    private function set_portal_cookie( $name, $value, $expires ) {
+        if ( headers_sent() ) { return; }
+        setcookie(
+            $name,
+            $value,
+            array(
+                'expires'  => $expires,
                 // Customers move between /account/, booking pages and OAuth callbacks.
                 'path'     => '/',
-                'domain'   => COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
+                'domain'   => defined( 'COOKIE_DOMAIN' ) && COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
                 'secure'   => is_ssl(),
                 'httponly' => true,
                 'samesite' => 'Lax',
-            ));
-            session_start(); // phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.session_session_start -- only called within portal-specific methods, not on every page load
-        }
+            )
+        );
     }
 
-    /** Start the session before a theme or page builder sends HTML. */
-    public function bootstrap_session() {
-        $this->start_session();
-        // Restore the customer on hosts where PHP session storage is disabled,
-        // worker-local, or lost during an OAuth redirect.
-        $this->get_customer_session();
+    /**
+     * 4.6.2: the pending-login bag that used to live in four $_SESSION keys.
+     * Server-side in a transient, keyed by the signed handle above, so the
+     * browser still holds nothing but an unguessable token.
+     */
+    private function pending_login_state() {
+        $sid = $this->portal_session_id();
+        if ( ! $sid ) { return array(); }
+        $state = get_transient( self::PENDING_PREFIX . hash( 'sha256', $sid ) );
+        return is_array( $state ) ? $state : array();
+    }
+
+    /** Merge changes into the pending bag; a null value removes that key. */
+    private function update_pending_login( array $changes ) {
+        $state = $this->pending_login_state();
+        foreach ( $changes as $key => $value ) {
+            if ( null === $value ) { unset( $state[ $key ] ); continue; }
+            $state[ $key ] = $value;
+        }
+        $sid = $this->portal_session_id( true );
+        set_transient( self::PENDING_PREFIX . hash( 'sha256', $sid ), $state, self::PENDING_TTL );
     }
 
     /** Create a short-lived, opaque and single-use customer login handoff. */
@@ -181,10 +282,9 @@ class YATOON_Customer_Portal {
         if ( ! defined( 'DONOTCACHEPAGE' ) ) {
             define( 'DONOTCACHEPAGE', true );
         }
-        $this->start_session();
-        if ( session_id() ) {
-            session_regenerate_id( true );
-        }
+        // 4.6.2: was start_session() + session_regenerate_id(); the handoff is
+        // a login, so it still retires any pre-existing token first.
+        $this->rotate_portal_session();
         $this->set_customer_session( $payload['customer'] );
 
         $clean_url = remove_query_arg( 'yatoon_customer_handoff' );
@@ -193,16 +293,19 @@ class YATOON_Customer_Portal {
     }
 
     private function set_customer_session( array $customer ) {
-        $this->start_session();
-        $_SESSION[ self::SESSION_KEY ] = $customer;
+        // 4.6.2: the session copy became a plain property. The signed cookie
+        // plus transient written by persist_customer_auth() was already what
+        // carried the login between requests, so nobody is signed out by this.
+        $this->customer_cache = $customer;
         $this->persist_customer_auth( $customer );
     }
 
     private function get_customer_session() {
-        $this->start_session();
-        $customer = $_SESSION[ self::SESSION_KEY ] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- data set by this plugin, not user input
-        if ( is_array( $customer ) && ! empty( $customer ) ) {
-            return $customer;
+        // 4.6.2: request-scoped cache in place of $_SESSION[ SESSION_KEY ].
+        // Same purpose it always served -- this method is called a dozen times
+        // per request and must not re-read the transient every time.
+        if ( is_array( $this->customer_cache ) && ! empty( $this->customer_cache ) ) {
+            return $this->customer_cache;
         }
 
         $token = $this->validated_customer_auth_token();
@@ -215,9 +318,9 @@ class YATOON_Customer_Portal {
             return null;
         }
 
-        // Rehydrate PHP's session for the rest of this request while keeping
-        // the signed, opaque cookie as the cross-request source of truth.
-        $_SESSION[ self::SESSION_KEY ] = $customer;
+        // 4.6.2: hold it for the rest of this request while keeping the
+        // signed, opaque cookie as the cross-request source of truth.
+        $this->customer_cache = $customer;
         return $customer;
     }
 
@@ -350,8 +453,10 @@ class YATOON_Customer_Portal {
             'needs_square_link' => ! $this->is_local_only_mode() && empty( $square_ids ),
             'needs_account_link' => empty( $local_client_id ) && empty( $square_ids ),
         );
-        $this->start_session();
-        session_regenerate_id( true );
+        // 4.6.2: was start_session() + session_regenerate_id( true ) -- see
+        // rotate_portal_session() for how fixation protection survives the
+        // removal of PHP sessions.
+        $this->rotate_portal_session();
         $this->set_customer_session( $customer );
         return $customer;
     }
@@ -403,8 +508,10 @@ class YATOON_Customer_Portal {
             'needs_account_link' => empty( $local_client_id ) && empty( $square_ids ),
             'private_email' => ! empty( $claims['is_private_email'] ),
         );
-        $this->start_session();
-        session_regenerate_id( true );
+        // 4.6.2: was start_session() + session_regenerate_id( true ) -- see
+        // rotate_portal_session() for how fixation protection survives the
+        // removal of PHP sessions.
+        $this->rotate_portal_session();
         $this->set_customer_session( $customer );
         return $customer;
     }
@@ -439,32 +546,26 @@ class YATOON_Customer_Portal {
             'local_mode' => $this->is_local_only_mode(), 'needs_square_link' => ! $this->is_local_only_mode() && empty( $square_ids ),
             'needs_account_link' => empty( $local_client_id ) && empty( $square_ids ),
         );
-        $this->start_session(); session_regenerate_id( true ); $this->set_customer_session( $customer ); return $customer;
+        // 4.6.2: was start_session() + session_regenerate_id( true ).
+        $this->rotate_portal_session(); $this->set_customer_session( $customer ); return $customer;
     }
 
+    /**
+     * Sign the customer out.
+     *
+     * 4.6.2: the old body emptied $_SESSION, expired the PHPSESSID cookie on
+     * every plausible path and called session_destroy(). None of that is
+     * needed once the identity no longer lives in a PHP session: revoking the
+     * auth token deletes the server-side transient the cookie points at, so
+     * even a replayed cookie resolves to nothing. A PHPSESSID left in a
+     * browser from before the upgrade is inert -- this plugin no longer reads
+     * it, and PHP's own garbage collection retires it.
+     */
     private function clear_session() {
         $this->clear_customer_auth();
-        $this->start_session();
-        $_SESSION = array();
-        if ( ini_get( 'session.use_cookies' ) ) {
-            $params = session_get_cookie_params();
-            $cookie_paths = array_unique( array_filter( array( '/', $params['path'], defined( 'COOKIEPATH' ) ? COOKIEPATH : '' ) ) );
-            foreach ( $cookie_paths as $cookie_path ) {
-                setcookie(
-                    session_name(),
-                    '',
-                    array(
-                        'expires'  => time() - HOUR_IN_SECONDS,
-                        'path'     => $cookie_path,
-                        'domain'   => $params['domain'],
-                        'secure'   => $params['secure'],
-                        'httponly' => $params['httponly'],
-                        'samesite' => 'Lax',
-                    )
-                );
-            }
-        }
-        session_destroy();
+        $this->clear_pending_login();
+        $this->clear_portal_session_id();
+        $this->customer_cache = null;
     }
 
     private function get_request_ip() {
@@ -472,16 +573,23 @@ class YATOON_Customer_Portal {
     }
 
     private function get_otp_verify_key( $phone ) {
-        return self::OTP_PREFIX . 'verify_' . md5( $phone . '|' . $this->get_request_ip() . '|' . session_id() );
+        // 4.6.2: session_id() -> the signed pre-login handle, which is what
+        // that call was really standing in for: a per-browser value that
+        // exists before sign-in. Created on demand so a browser mid-login
+        // counts its own failed attempts rather than sharing a bucket.
+        return self::OTP_PREFIX . 'verify_' . md5( $phone . '|' . $this->get_request_ip() . '|' . $this->portal_session_id( true ) );
     }
 
+    /**
+     * 4.6.2: dropping the four $_SESSION keys became dropping the one
+     * transient that replaced them; the handle cookie itself is left in place
+     * so an immediate retry does not need a new one.
+     */
     private function clear_pending_login() {
-        unset(
-            $_SESSION['yatoon_portal_pending_phone'],
-            $_SESSION['yatoon_portal_pending_email'],
-            $_SESSION['yatoon_portal_pending_local_customer'],
-            $_SESSION['yatoon_portal_pending_auth']
-        );
+        $sid = $this->portal_session_id();
+        if ( $sid ) {
+            delete_transient( self::PENDING_PREFIX . hash( 'sha256', $sid ) );
+        }
     }
 
     private function is_local_only_mode() {
@@ -902,14 +1010,19 @@ class YATOON_Customer_Portal {
             wp_send_json_error( array( 'message' => __( 'That appointment account does not have the selected contact method.', 'yatoon-booking-system' ) ) );
         }
 
-        $this->start_session();
         $code = sprintf( '%06d', random_int( 100000, 999999 ) );
         $challenge = wp_generate_password( 32, false, false );
         set_transient( self::OTP_PREFIX . 'challenge_' . $challenge, wp_hash_password( $code ), self::OTP_TTL );
-        $_SESSION['yatoon_portal_pending_auth'] = array(
-            'challenge' => $challenge, 'channel' => $channel, 'purpose' => $purpose,
-            'identifier' => $identifier, 'customer' => $customer, 'attempts' => 0,
-        );
+        // 4.6.2: $_SESSION['yatoon_portal_pending_auth'] -> the pending bag.
+        // Same server-side storage, same lifetime as an unfinished login; the
+        // browser gets the signed handle cookie on this AJAX response and
+        // presents it again on the verify call below.
+        $this->update_pending_login( array(
+            'pending_auth' => array(
+                'challenge' => $challenge, 'channel' => $channel, 'purpose' => $purpose,
+                'identifier' => $identifier, 'customer' => $customer, 'attempts' => 0,
+            ),
+        ) );
 
         $sent = false;
         if ( 'sms' === $channel ) {
@@ -972,20 +1085,19 @@ class YATOON_Customer_Portal {
         }
 
         // Generate & store OTP keyed to phone.
-        $this->start_session();
         $otp     = sprintf('%06d', random_int(100000, 999999));
         $otp_key = self::OTP_PREFIX . md5($phone);
         set_transient($otp_key, wp_hash_password($otp), self::OTP_TTL);
         delete_transient( $this->get_otp_verify_key( $phone ) );
 
-        // Store phone + masked email in session
-        $_SESSION['yatoon_portal_pending_phone'] = $phone;
-        $_SESSION['yatoon_portal_pending_email'] = $email; // used in verify step
-        if ($local_customer) {
-            $_SESSION['yatoon_portal_pending_local_customer'] = $local_customer;
-        } else {
-            unset($_SESSION['yatoon_portal_pending_local_customer']);
-        }
+        // 4.6.2: store phone + masked email in the pending bag instead of
+        // $_SESSION. Passing null for the local customer drops that key, which
+        // is what the unset() in the replaced code did.
+        $this->update_pending_login( array(
+            'pending_phone'          => $phone,
+            'pending_email'          => $email, // used in verify step
+            'pending_local_customer' => $local_customer ? $local_customer : null,
+        ) );
 
         // -- Send verification email via wp_mail --------------------------
         $biz_name  = get_option('blogname', '');
@@ -1055,8 +1167,11 @@ class YATOON_Customer_Portal {
     public function handle_verify_otp() {
         check_ajax_referer('yatoon_portal_nonce', 'nonce');
 
-        $this->start_session();
-        $pending = $_SESSION['yatoon_portal_pending_auth'] ?? null;
+        // 4.6.2: read the pending login from the transient the signed handle
+        // cookie points at, not from $_SESSION. An expired or missing handle
+        // yields no pending state, which lands on the same "Session expired"
+        // message the customer used to get from a dropped PHP session.
+        $pending = $this->pending_login_state()['pending_auth'] ?? null;
         $code = preg_replace( '/\D/', '', (string) ( $_POST['code'] ?? '' ) );
         if ( ! is_array( $pending ) || empty( $pending['challenge'] ) || strlen( $code ) !== 6 ) {
             wp_send_json_error( array( 'message' => __( 'Session expired. Please request a new code.', 'yatoon-booking-system' ) ) );
@@ -1066,7 +1181,9 @@ class YATOON_Customer_Portal {
         $stored = get_transient( $otp_key );
         if ( ! $stored || ! wp_check_password( $code, $stored ) ) {
             $pending['attempts'] = (int) ( $pending['attempts'] ?? 0 ) + 1;
-            $_SESSION['yatoon_portal_pending_auth'] = $pending;
+            // 4.6.2: the attempt counter has to survive the request, so it is
+            // written back to the transient rather than to $_SESSION.
+            $this->update_pending_login( array( 'pending_auth' => $pending ) );
             if ( $pending['attempts'] >= 6 ) {
                 delete_transient( $otp_key );
                 $this->clear_pending_login();
@@ -1103,14 +1220,18 @@ class YATOON_Customer_Portal {
             $customer = $verified;
         }
 
-        session_regenerate_id( true );
+        // 4.6.2: was session_regenerate_id( true ) -- a fresh auth token is
+        // minted here instead, so the signed-in cookie is never one the
+        // browser was carrying before it signed in.
+        $this->rotate_portal_session();
         $this->set_customer_session( $customer );
         $this->clear_pending_login();
         wp_send_json_success( array( 'customer' => $customer, 'linked' => 'link' === ( $pending['purpose'] ?? 'login' ) ) );
         return;
 
-        $this->start_session();
-        $phone = $_SESSION['yatoon_portal_pending_phone'] ?? '';
+        // 4.6.2: pending bag instead of $_SESSION, as above.
+        $pending_state = $this->pending_login_state();
+        $phone = $pending_state['pending_phone'] ?? '';
         $code  = isset($_POST['code']) ? preg_replace('/\D/', '', $_POST['code']) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
 
         if (!$phone || !$code) {
@@ -1144,7 +1265,7 @@ class YATOON_Customer_Portal {
         delete_transient($verify_key);
 
         if ($this->is_local_only_mode()) {
-            $customer = $_SESSION['yatoon_portal_pending_local_customer'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+            $customer = $pending_state['pending_local_customer'] ?? null; // 4.6.2: pending bag, was $_SESSION
             if (!$customer) {
                 wp_send_json_error(array('message' => __('Session expired. Please request a new code.', 'yatoon-booking-system')));
             }
@@ -1162,7 +1283,8 @@ class YATOON_Customer_Portal {
 
             $customer = array(
                 'phone'          => $phone,
-                'email'          => isset($sq_customer['email_address']) ? $sq_customer['email_address'] : ( isset($_SESSION['yatoon_portal_pending_email']) ? $_SESSION['yatoon_portal_pending_email'] : '' ),
+                // 4.6.2: pending bag, was $_SESSION['yatoon_portal_pending_email'].
+                'email'          => isset($sq_customer['email_address']) ? $sq_customer['email_address'] : ( $pending_state['pending_email'] ?? '' ),
                 'square_id'      => isset($sq_customer['id']) ? $sq_customer['id'] : null,
                 'all_square_ids' => $all_square_ids,
                 'name'           => trim(( isset($sq_customer['given_name']) ? $sq_customer['given_name'] : '' ) . ' ' . ( isset($sq_customer['family_name']) ? $sq_customer['family_name'] : '' )),
@@ -1172,7 +1294,8 @@ class YATOON_Customer_Portal {
             }
         }
 
-        session_regenerate_id( true );
+        // 4.6.2: was session_regenerate_id( true ); see rotate_portal_session().
+        $this->rotate_portal_session();
         $this->set_customer_session($customer);
         $this->clear_pending_login();
 
@@ -1424,7 +1547,12 @@ class YATOON_Customer_Portal {
         if ( ! $reward ) { wp_send_json_error( array( 'message' => __( 'Reward not found.', 'yatoon-booking-system' ) ) );
         }
 
-        $rate_key = 'yatoon_portal_reward_' . md5( session_id() . '|' . $reward_id );
+        // 4.6.2: session_id() -> the client id this redemption debits. The
+        // session id was only ever a stand-in for "this customer", and it was
+        // a poor one: it changed whenever the session cookie was dropped,
+        // which let a determined double-submit slip through. The client id is
+        // stable and already resolved above.
+        $rate_key = 'yatoon_portal_reward_' . md5( (int) $client->id . '|' . $reward_id );
         if ( get_transient( $rate_key ) ) { wp_send_json_error( array( 'message' => __( 'Please wait a moment before trying again.', 'yatoon-booking-system' ) ) );
         }
         set_transient( $rate_key, 1, 5 );

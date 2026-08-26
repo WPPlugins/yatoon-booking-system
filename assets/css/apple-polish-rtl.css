@@ -1,3 +1,11 @@
+/* 4.6.2: RTL vertical-gradient angles. The LTR->RTL mirroring step negates
+   every gradient angle; that is right for diagonals and horizontals but
+   meaningless for a vertical (top-to-bottom) sweep, which has no horizontal
+   component to mirror. Those are restored to 180deg (2 in this file). CSS
+   normalises angles modulo 360deg so the two forms resolve identically -- this
+   corrects the transform, not a rendering bug. Diagonal angles (-135deg /
+   -145deg) are left as they are: those negations are the real RTL mirror. */
+
 /* Yatoon Apple-inspired UI polish */
 
 :root {
@@ -261,7 +269,7 @@ textarea:focus,
 }
 
 .sbs-portal-stat {
-  background: linear-gradient(-180deg, var(--yatoon-skin-card-bg), color-mix(in srgb, var(--yatoon-skin-card-bg) 80%, var(--yatoon-apple-bg))) !important;
+  background: linear-gradient(180deg, var(--yatoon-skin-card-bg), color-mix(in srgb, var(--yatoon-skin-card-bg) 80%, var(--yatoon-apple-bg))) !important;
 }
 
 .sbs-portal-stat .value {
@@ -280,7 +288,7 @@ textarea:focus,
 }
 
 .yatoon-manage-header {
-  background: linear-gradient(-180deg, var(--yatoon-skin-card-bg), var(--yatoon-apple-bg)) !important;
+  background: linear-gradient(180deg, var(--yatoon-skin-card-bg), var(--yatoon-apple-bg)) !important;
   color: var(--yatoon-apple-text) !important;
   border-bottom: 1px solid var(--yatoon-apple-border) !important;
 }

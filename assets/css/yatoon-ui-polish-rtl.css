@@ -1,3 +1,11 @@
+/* 4.6.2: RTL vertical-gradient angles. The LTR->RTL mirroring step negates
+   every gradient angle; that is right for diagonals and horizontals but
+   meaningless for a vertical (top-to-bottom) sweep, which has no horizontal
+   component to mirror. Those are restored to 180deg (11 in this file). CSS
+   normalises angles modulo 360deg so the two forms resolve identically -- this
+   corrects the transform, not a rendering bug. Diagonal angles (-135deg /
+   -145deg) are left as they are: those negations are the real RTL mirror. */
+
 /* Yatoon UI refinement layer: shared frontend/admin polish. */
 :root {
   --yatoon-ui-bg: #f6f7f9;
@@ -26,7 +34,7 @@
 .sbs-booking-container {
   max-width: min(1700px, calc(100vw - 28px)) !important;
   background:
-    linear-gradient(-180deg, rgba(255,255,255,.76), rgba(255,255,255,.4)),
+    linear-gradient(180deg, rgba(255,255,255,.76), rgba(255,255,255,.4)),
     var(--yatoon-ui-bg) !important;
   border: 1px solid rgba(228, 231, 236, .86);
   border-radius: 22px !important;
@@ -179,7 +187,7 @@
   padding: clamp(18px, 2.6vw, 30px) !important;
   border-radius: 22px !important;
   background:
-    linear-gradient(-180deg, rgba(255,255,255,.96), rgba(255,255,255,.9)),
+    linear-gradient(180deg, rgba(255,255,255,.96), rgba(255,255,255,.9)),
     var(--yatoon-ui-card) !important;
 }
 
@@ -351,7 +359,7 @@
   text-align: right;
   border: 1px solid rgba(236, 72, 153, .28);
   border-radius: 14px;
-  background: linear-gradient(-180deg, rgba(255, 247, 251, .96), rgba(255, 255, 255, .96));
+  background: linear-gradient(180deg, rgba(255, 247, 251, .96), rgba(255, 255, 255, .96));
   padding: 13px 14px;
   box-shadow: 0 12px 26px rgba(15, 23, 42, .06);
   cursor: pointer;
@@ -496,7 +504,7 @@
   margin: 0 0 14px !important;
   border-radius: 18px !important;
   background:
-    linear-gradient(-180deg, color-mix(in srgb, var(--yatoon-ui-primary) 7%, #fff), #fff) !important;
+    linear-gradient(180deg, color-mix(in srgb, var(--yatoon-ui-primary) 7%, #fff), #fff) !important;
 }
 
 .yatoon-ai-helper.is-collapsed {
@@ -1866,7 +1874,7 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
 }
 
 .sbs-service-item {
-  background: linear-gradient(-180deg, #fff 0%, #fffafd 100%) !important;
+  background: linear-gradient(180deg, #fff 0%, #fffafd 100%) !important;
   border-color: var(--yatoon-331-pink-line) !important;
   transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease !important;
 }
@@ -2081,7 +2089,7 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
 
 #yatoon-dashboard-wrap .yd-panel-head,
 #yatoon-dashboard-wrap .yd-readiness-head {
-  background: linear-gradient(-180deg, #fff, #fbfcfe) !important;
+  background: linear-gradient(180deg, #fff, #fbfcfe) !important;
 }
 
 #yatoon-dashboard-wrap table,
@@ -2406,7 +2414,7 @@ body.sbs-booking-immersive #sbs-progress-bar .sbs-prog-line {
 .sbs-calendar-container {
   border-color: var(--yatoon-331-pink-line) !important;
   border-radius: 24px !important;
-  background: linear-gradient(-180deg, #fff 0%, #fbfcfe 100%) !important;
+  background: linear-gradient(180deg, #fff 0%, #fbfcfe 100%) !important;
   box-shadow: 0 16px 44px rgba(16,19,26,.07) !important;
 }
 
@@ -2654,7 +2662,7 @@ body.sbs-booking-immersive #sbs-progress-bar .sbs-prog-line {
   margin-left: auto !important;
   border: 1px solid color-mix(in srgb, var(--yatoon-ui-primary) 18%, #e5e7eb) !important;
   border-radius: 26px !important;
-  background: linear-gradient(-180deg, #fff 0%, var(--yatoon-331-soft-pink) 100%) !important;
+  background: linear-gradient(180deg, #fff 0%, var(--yatoon-331-soft-pink) 100%) !important;
   box-shadow: 0 18px 50px rgba(15,23,42,.08) !important;
 }
 
@@ -3805,7 +3813,7 @@ body.yatoon-app-shell-on {
 
 body.yatoon-app-shell-on #wpbody-content {
   background:
-    linear-gradient(-180deg, #f8fafc 0, #f4f6f9 280px, #f6f7f9 100%) !important;
+    linear-gradient(180deg, #f8fafc 0, #f4f6f9 280px, #f6f7f9 100%) !important;
 }
 
 body.yatoon-app-shell-on .wrap > h1,
@@ -3948,7 +3956,7 @@ body.yatoon-app-shell-on [class*="pro-gate"],
 body.yatoon-app-shell-on .yw-launch-callout {
   border-radius: 14px !important;
   border-color: rgba(226, 232, 240, .95) !important;
-  background: linear-gradient(-180deg, #fff, #fbfcfe) !important;
+  background: linear-gradient(180deg, #fff, #fbfcfe) !important;
 }
 
 body.yatoon-app-shell-on .sbs-status-success,
@@ -4151,7 +4159,7 @@ body.yatoon-app-shell-on .yatoon-addon-hero {
   border-color: #dbe6ef !important;
   background:
     radial-gradient(circle at 0 0, rgba(236, 72, 153, .08), transparent 34%),
-    linear-gradient(-180deg, #fff, #fbfcfe) !important;
+    linear-gradient(180deg, #fff, #fbfcfe) !important;
 }
 
 body.yatoon-app-shell-on .yatoon-addon-pill,

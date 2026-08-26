@@ -51,12 +51,27 @@ class YATOON_Calendar_Links {
         $services_table = $wpdb->prefix . 'yatoon_services';
         $staff_table    = $wpdb->prefix . 'yatoon_staff';
 
+        // 4.6.2: this query matched on id + manage_token alone, with no expiry
+        // check anywhere in the request -- unlike the cancel/reschedule paths in
+        // class-yatoon-manage-booking.php, which have always honoured
+        // manage_token_expires. A calendar link forwarded on, sitting in a proxy
+        // log, or recovered from browser history therefore kept returning the
+        // full booking row (customer name, phone, service, staff, time) forever.
+        // Same rule as the manage endpoints: a NULL/empty expiry means "never
+        // issued with a deadline" and stays valid, anything in the past does not.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $booking = $wpdb->get_row(
             $wpdb->prepare(
-                "SELECT * FROM {$bookings_table} WHERE id = %d AND manage_token = %s LIMIT 1",
+                "SELECT * FROM {$bookings_table}
+                  WHERE id = %d
+                    AND manage_token = %s
+                    AND ( manage_token_expires IS NULL
+                          OR manage_token_expires = ''
+                          OR manage_token_expires >= %s )
+                  LIMIT 1",
                 $booking_id,
-                $token
+                $token,
+                gmdate( 'Y-m-d H:i:s' )
             )
         );
 

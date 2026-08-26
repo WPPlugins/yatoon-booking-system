@@ -3,7 +3,7 @@
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
  * Description: Mobile-first salon scheduling with Square and Vagaro workflows, payments, reminders, staff tools, and customer self-service.
- * Version:     4.6.1
+ * Version:     4.6.2
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -33,7 +33,7 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.6.1' );
+define( 'YATOON_VERSION', '4.6.2' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
 // Free/Pro 3.3.20 on any Pro site whose stored yatoon_schema_version option
@@ -42,7 +42,7 @@ define( 'YATOON_VERSION', '4.6.1' );
 // policy/payment/design-upload columns on yatoon_bookings and yatoon_services.
 // Restored to match Free so yatoon_run_migrations() actually runs again.
 define( 'YATOON_DB_VERSION', '4.6.0' );
-define( 'YATOON_PACKAGE_TIER', 'pro' );
+define( 'YATOON_PACKAGE_TIER', 'free' );
 define( 'YATOON_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'YATOON_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'YATOON_PLUGIN_FILE', __FILE__ );
@@ -61,6 +61,35 @@ define( 'SBS_VERSION', YATOON_VERSION );
 define( 'SBS_PLUGIN_DIR', YATOON_PLUGIN_DIR );
 define( 'SBS_PLUGIN_URL', YATOON_PLUGIN_URL );
 define( 'SBS_PLUGIN_FILE', YATOON_PLUGIN_FILE );
+/**
+ * Load this plugin's own translation catalogs.
+ *
+ * 4.6.2: the package shipped seven compiled .mo catalogs in /languages and
+ * called load_plugin_textdomain() exactly zero times. WordPress 6.7+ can
+ * register a bundled catalog by itself from the "Domain Path" plugin header,
+ * which is why this went unnoticed in development -- but this plugin declares
+ * "Requires at least: 5.8", and on 5.8 through 6.6 nothing registers
+ * /languages at all, so every one of those catalogs was dead weight and the
+ * admin stayed English no matter what locale the site used.
+ *
+ * The hook is chosen by WordPress version on purpose. From 6.7 a translation
+ * loaded before the `init` action is reported through _doing_it_wrong(), so
+ * on those versions this must run on `init`; on 5.8-6.6 `init` would be too
+ * late for strings emitted during `plugins_loaded`, so it runs there instead.
+ * Priority 0 in both cases, ahead of anything that renders a string.
+ */
+function yatoon_load_textdomain() {
+    load_plugin_textdomain(
+        'yatoon-booking-system',
+        false,
+        dirname( plugin_basename( YATOON_PLUGIN_FILE ) ) . '/languages'
+    );
+}
+if ( version_compare( (string) get_bloginfo( 'version' ), '6.7', '>=' ) ) {
+    add_action( 'init', 'yatoon_load_textdomain', 0 );
+} else {
+    add_action( 'plugins_loaded', 'yatoon_load_textdomain', 0 );
+}
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-core.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-schema-verifier.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-google-identity.php';
@@ -418,8 +447,8 @@ if ( !function_exists( 'ybs_fs' ) ) {
                 'slug'            => 'yatoon-booking-system',
                 'type'            => 'plugin',
                 'public_key'      => 'pk_9ea1930d28662bc2799978e732475',
-                'is_premium'      => true,
-                'has_premium_sdk' => true,
+                'is_premium'      => false,
+                'has_premium_sdk' => false,
                 'premium_suffix'  => 'Pro',
                 'has_addons'      => false,
                 'has_paid_plans'  => true,
@@ -533,6 +562,7 @@ add_action( 'init', function () {
 }, 1 );
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-crypto.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-activator.php';
+add_action( 'admin_init', array( 'YATOON_Activator', 'migrate_large_option_autoload' ), 5 );
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-release-safety.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-health-history.php';
 if ( YATOON_Feature_Modules::enabled( 'data_tools' ) ) {
@@ -547,6 +577,12 @@ if ( YATOON_Feature_Modules::enabled( 'data_tools' ) ) {
 if ( YATOON_Feature_Modules::enabled( 'insights' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-reporting.php'; }
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-deactivator.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-license.php';
+// 4.6.2: no-show tracking / automatic deposit. Required unconditionally and
+// immediately after the licence class it calls, not behind a feature module:
+// the class stays inert until a Pro site switches the feature on (see
+// YATOON_No_Show::is_active()), and its admin_post save handler has to exist
+// even while the feature is off, or the switch that turns it on cannot post.
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-no-show.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-business-hours.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-tax.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-invoice.php';
@@ -844,6 +880,14 @@ function yatoon_load_feature_classes() {
         }
         if ( yatoon_should_load_optional_integration( 'dynamic_pricing' ) && file_exists( YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-dynamic-pricing.php' ) ) {
             require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-dynamic-pricing.php';
+        }
+        // 4.6.1: card on file. Loaded whenever Stripe credentials exist, not
+        // only when the deposit feature is on -- keeping a card and taking a
+        // deposit are independent choices, and the settings screen has to be
+        // reachable before the feature is switched on.
+        if ( file_exists( YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-card-on-file.php' ) ) {
+            require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-card-on-file.php';
+            YATOON_Card_On_File::init();
         }
         if ( yatoon_should_load_optional_integration( 'microsoft_graph' ) && file_exists( YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-microsoft-graph.php' ) ) {
             require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-microsoft-graph.php';
@@ -1150,6 +1194,10 @@ function yatoon_run_migrations() {
 add_action( 'plugins_loaded', 'yatoon_run_migrations', 5 );
 function yatoon_init() {
     YATOON_Feature_Modules::init();
+    // 4.6.2: no-show tracking. Runs here rather than at include time because
+    // is_active() asks the licence, and ybs_is_pro() is only defined further
+    // down this file -- by plugins_loaded it always is.
+    YATOON_No_Show::init();
     YATOON_Privacy::init();
     YATOON_Data_Retention::init();
     // Restored in 4.1.5 to match Free -- see the require_once block above.

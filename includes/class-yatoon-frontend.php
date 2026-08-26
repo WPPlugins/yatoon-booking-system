@@ -522,89 +522,45 @@ class YATOON_Frontend {
             'ubuntu'       => array('Ubuntu',            'Ubuntu:wght@400;500;700'),
         );
 
-        // Body font
+        // Body font. WordPress.org does not permit a plugin to offload static
+        // assets to a remote font CDN. Named families remain useful when the
+        // active theme (or a site-local stylesheet) already provides them;
+        // otherwise the system stack is the deterministic fallback.
         $font_stack  = 'system-ui, -apple-system, sans-serif';
         $font_import = '';
-        $load_google_fonts = get_option('yatoon_load_google_fonts', '1') === '1';
-        if ($load_google_fonts && isset($all_gfonts[ $font ]) && $all_gfonts[ $font ][0]) {
-            $font_stack  = "'" . $all_gfonts[ $font ][0] . "', sans-serif";
-            $font_import = "@import url('https://fonts.googleapis.com/css2?family=" . $all_gfonts[ $font ][1] . "&display=swap');";
+        if (isset($all_gfonts[ $font ]) && $all_gfonts[ $font ][0]) {
+            $font_stack = "'" . $all_gfonts[ $font ][0] . "', system-ui, -apple-system, sans-serif";
         }
 
         // Heading font
-        $hfont_stack  = "'Bebas Neue', sans-serif";
-        $hfont_import = $load_google_fonts ? "@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap');" : '';
+        $hfont_stack  = 'system-ui, -apple-system, sans-serif';
+        $hfont_import = '';
         if (isset($all_gfonts[ $heading_font ])) {
-            if ($load_google_fonts && $all_gfonts[ $heading_font ][0]) {
-                $hfont_stack  = "'" . $all_gfonts[ $heading_font ][0] . "', sans-serif";
-                $hfont_import = "@import url('https://fonts.googleapis.com/css2?family=" . $all_gfonts[ $heading_font ][1] . "&display=swap');";
-            } else {
-                $hfont_stack  = 'system-ui, -apple-system, sans-serif';
-                $hfont_import = '';
+            if ($all_gfonts[ $heading_font ][0]) {
+                $hfont_stack = "'" . $all_gfonts[ $heading_font ][0] . "', system-ui, -apple-system, sans-serif";
             }
         }
 
         // -- Resolve font stack for each button separately -------------------
-        function yatoon_resolve_font( $key, &$all_gfonts, $load_google_fonts = true ) {
-            if ($load_google_fonts && isset($all_gfonts[ $key ]) && $all_gfonts[ $key ][0]) {
+        function yatoon_resolve_font( $key, &$all_gfonts ) {
+            if (isset($all_gfonts[ $key ]) && $all_gfonts[ $key ][0]) {
                 return array(
-                    "'" . $all_gfonts[ $key ][0] . "', sans-serif",
-                    "@import url('https://fonts.googleapis.com/css2?family=" . $all_gfonts[ $key ][1] . "&display=swap');",
+                    "'" . $all_gfonts[ $key ][0] . "', system-ui, -apple-system, sans-serif",
+                    '',
                 );
             }
             return array('inherit', '');
         }
-        list($add_btn_font_stack,  $add_btn_font_import)  = yatoon_resolve_font($add_btn_font_key,  $all_gfonts, $load_google_fonts);
-        list($back_btn_font_stack, $back_btn_font_import) = yatoon_resolve_font($back_btn_font_key, $all_gfonts, $load_google_fonts);
-        list($cont_btn_font_stack, $cont_btn_font_import) = yatoon_resolve_font($cont_btn_font_key, $all_gfonts, $load_google_fonts);
-        list($more_btn_font_stack, $more_btn_font_import) = yatoon_resolve_font($more_btn_font_key, $all_gfonts, $load_google_fonts);
-        list($more2_btn_font_stack, $more2_btn_font_import) = yatoon_resolve_font($more2_btn_font_key, $all_gfonts, $load_google_fonts);
-        list($more3_btn_font_stack, $more3_btn_font_import) = yatoon_resolve_font($more3_btn_font_key, $all_gfonts, $load_google_fonts);
-        list($conf_btn_font_stack, $conf_btn_font_import) = yatoon_resolve_font($conf_btn_font_key, $all_gfonts, $load_google_fonts);
+        list($add_btn_font_stack,  $add_btn_font_import)  = yatoon_resolve_font($add_btn_font_key,  $all_gfonts);
+        list($back_btn_font_stack, $back_btn_font_import) = yatoon_resolve_font($back_btn_font_key, $all_gfonts);
+        list($cont_btn_font_stack, $cont_btn_font_import) = yatoon_resolve_font($cont_btn_font_key, $all_gfonts);
+        list($more_btn_font_stack, $more_btn_font_import) = yatoon_resolve_font($more_btn_font_key, $all_gfonts);
+        list($more2_btn_font_stack, $more2_btn_font_import) = yatoon_resolve_font($more2_btn_font_key, $all_gfonts);
+        list($more3_btn_font_stack, $more3_btn_font_import) = yatoon_resolve_font($more3_btn_font_key, $all_gfonts);
+        list($conf_btn_font_stack, $conf_btn_font_import) = yatoon_resolve_font($conf_btn_font_key, $all_gfonts);
 
-        // Collect the unique Google Fonts families actually needed across body,
-        // heading, and all per-button font pickers, then load them as ONE
-        // combined stylesheet via wp_enqueue_style instead of up to 9 separate
-        // CSS @import statements. @import is sequential and render-blocking -
-        // the browser has to fetch and parse the stylesheet containing it
-        // before it can even start the next font fetch. A single <link> lets
-        // the browser discover and fetch fonts in parallel, much earlier.
-        $font_keys_needed = array_unique(array_filter(array(
-            $font, $heading_font,
-            $add_btn_font_key, $back_btn_font_key, $cont_btn_font_key,
-            $more_btn_font_key, $more2_btn_font_key, $more3_btn_font_key, $conf_btn_font_key,
-        )));
-        $font_families_needed = array();
-        if ( $load_google_fonts ) {
-            foreach ( $font_keys_needed as $fk ) {
-                if ( isset( $all_gfonts[ $fk ] ) && $all_gfonts[ $fk ][1] ) {
-                    $font_families_needed[] = $all_gfonts[ $fk ][1];
-                }
-            }
-            $font_families_needed = array_unique( $font_families_needed );
-        }
-        if ( ! empty( $font_families_needed ) ) {
-            // Google Fonts CSS2 API accepts repeated family= params in one
-            // request, e.g. ?family=Inter:wght@400;700&family=Bebas+Neue
-            $gfonts_url = 'https://fonts.googleapis.com/css2?' . implode( '&', array_map(
-                function ( $fam ) {
- return 'family=' . str_replace( '%2B', '+', rawurlencode( $fam ) ); },
-                $font_families_needed
-            ) ) . '&display=swap';
-            wp_enqueue_style( 'yatoon-google-fonts', $gfonts_url, array(), null );
-            add_filter( 'wp_resource_hints', function ( $urls, $relation_type ) {
-                if ( 'preconnect' === $relation_type ) {
-                    $urls[] = array( 'href' => 'https://fonts.googleapis.com', 'crossorigin' => 'anonymous' );
-                    $urls[] = array( 'href' => 'https://fonts.gstatic.com', 'crossorigin' => 'anonymous' );
-                }
-                return $urls;
-            }, 10, 2 );
-        }
-
-        // These now stay empty - fonts load via the single stylesheet above,
-        // not via @import inside $custom_css. Kept as variables (rather than
-        // removed outright) so the rest of this method below doesn't need to
-        // change at all.
+        // Remote font imports are intentionally unsupported in distributable
+        // builds; keep the existing composition variable empty.
         $all_imports = '';
 
         $custom_css = "
@@ -737,33 +693,82 @@ class YATOON_Frontend {
         // last-loaded stylesheet instead ('yatoon-motion-polish') makes these
         // dedicated settings the true final word, without having to hunt down
         // and edit every competing rule in those other files.
+        // 4.6.2: the per-button settings below were losing to the skin
+        // stylesheets, and NOT because of load order. The booking container
+        // always carries a .yatoon-template-* class (default "beauty"), and the
+        // bundle ships rules like
+        //     .yatoon-template-beauty .sbs-book-btn { background:...!important }
+        // at specificity (0,2,0) -- plus (0,3,0) variants for :hover and
+        // (0,3,0)/(0,4,0) for .sbs-btn-next/.sbs-btn-submit through
+        // :not(:disabled):not(.is-disabled). The old override was a bare
+        // .sbs-book-btn at (0,1,0). Between two !important declarations the
+        // higher specificity wins regardless of which stylesheet was enqueued
+        // last, so moving this block onto the final handle (4.6.1) could never
+        // have fixed it: a merchant could set the ADD colour, see it in the
+        // admin live preview, and still get the template's pink gradient on the
+        // booking page. yatoon_btn_sel() repeats the class so an explicit
+        // merchant setting outranks every skin, template and location rule.
+        $add_btn_shadow        = yatoon_btn_glow( $add_btn_bg );
+        $cont_btn_shadow       = yatoon_btn_glow( $cont_btn_bg );
+        $conf_btn_shadow       = yatoon_btn_glow( $conf_btn_bg );
+        $conf_single_btn_shadow = yatoon_btn_glow( $conf_single_btn_bg );
+
+        $sel_add         = yatoon_btn_sel( '.sbs-book-btn' );
+        $sel_back        = yatoon_btn_sel( '.sbs-btn-back' );
+        $sel_next        = yatoon_btn_sel( '.sbs-btn-next' );
+        $sel_more        = yatoon_btn_sel( '.sbs-btn-add-more' );
+        $sel_more2       = yatoon_btn_sel( '.sbs-btn-add-more-calendar', '.sbs-navigation-buttons' );
+        $sel_more3       = yatoon_btn_sel( '.sbs-btn-add-more-banner', '#sbs-pending-services-banner' );
+        $sel_for_person  = yatoon_btn_sel( '.sbs-add-service-for-person', '#sbs-pending-services-banner' );
+        $sel_add_guest   = yatoon_btn_sel( '#sbs-banner-add-guest' );
+        $sel_submit      = yatoon_btn_sel( '.sbs-btn-submit' );
+        $sel_submit_one  = yatoon_btn_sel( '.sbs-btn-submit.sbs-btn-single' );
+
         $btn_overrides_css = "
         /* ADD / service button */
-        .sbs-book-btn {
+        {$sel_add} {
             background: {$add_btn_bg} !important;
+            border-color: {$add_btn_bg} !important;
+            {$add_btn_shadow}
             color: {$add_btn_color} !important;
             font-size: {$add_btn_size}px !important;
             font-family: {$add_btn_font_stack} !important;
             border-radius: {$add_btn_radius}px !important;
         }
+        {$sel_add}:hover {
+            background: {$add_btn_bg} !important;
+            border-color: {$add_btn_bg} !important;
+            color: {$add_btn_color} !important;
+        }
         /* Back button */
-        .sbs-btn-back {
+        {$sel_back} {
             background: {$back_btn_bg} !important;
             color: {$back_btn_color} !important;
             font-size: {$back_btn_size}px !important;
             font-family: {$back_btn_font_stack} !important;
             border-radius: {$back_btn_radius}px !important;
         }
+        {$sel_back}:hover {
+            background: {$back_btn_bg} !important;
+            color: {$back_btn_color} !important;
+        }
         /* Continue button */
-        .sbs-btn-next {
+        {$sel_next} {
             background: {$cont_btn_bg} !important;
+            border-color: {$cont_btn_bg} !important;
+            {$cont_btn_shadow}
             color: {$cont_btn_color} !important;
             font-size: {$cont_btn_size}px !important;
             font-family: {$cont_btn_font_stack} !important;
             border-radius: {$cont_btn_radius}px !important;
         }
+        {$sel_next}:hover {
+            background: {$cont_btn_bg} !important;
+            border-color: {$cont_btn_bg} !important;
+            color: {$cont_btn_color} !important;
+        }
         /* Add More Services button (Step 5 Review page) */
-        .sbs-btn-add-more {
+        {$sel_more} {
             background: {$more_btn_bg} !important;
             color: {$more_btn_color} !important;
             font-size: {$more_btn_size}px !important;
@@ -771,8 +776,12 @@ class YATOON_Frontend {
             border-radius: {$more_btn_radius}px !important;
             flex: 0 0 auto !important;
         }
+        {$sel_more}:hover {
+            background: {$more_btn_bg} !important;
+            color: {$more_btn_color} !important;
+        }
         /* Add More Services - calendar bottom nav bar (next to Back)*/
-        .sbs-navigation-buttons .sbs-btn-add-more-calendar {
+        {$sel_more2} {
             background: {$more2_btn_bg} !important;
             color: {$more2_btn_color} !important;
             font-size: {$more2_btn_size}px !important;
@@ -780,8 +789,12 @@ class YATOON_Frontend {
             border-radius: {$more2_btn_radius}px !important;
             flex: 1 !important;
         }
+        {$sel_more2}:hover {
+            background: {$more2_btn_bg} !important;
+            color: {$more2_btn_color} !important;
+        }
         /* Add More Services - calendar top green banner right button */
-        #sbs-pending-services-banner .sbs-btn-add-more-banner {
+        {$sel_more3} {
             background: {$more3_btn_bg} !important;
             color: {$more3_btn_color} !important;
             font-size: {$more3_btn_size}px !important;
@@ -790,8 +803,12 @@ class YATOON_Frontend {
             flex: 0 0 auto !important;
             padding: 6px 14px !important;
         }
+        {$sel_more3}:hover {
+            background: {$more3_btn_bg} !important;
+            color: {$more3_btn_color} !important;
+        }
         /* Add Service for Person buttons */
-        #sbs-pending-services-banner .sbs-add-service-for-person {
+        {$sel_for_person} {
             background: {$add_for_person_btn_bg} !important;
             color: {$add_for_person_btn_color} !important;
             font-size: {$add_for_person_btn_size}px !important;
@@ -799,8 +816,12 @@ class YATOON_Frontend {
             flex: 0 0 auto !important;
             padding: 6px 12px !important;
         }
-        /* Add Guest button */
-        #sbs-banner-add-guest {
+        {$sel_for_person}:hover {
+            background: {$add_for_person_btn_bg} !important;
+            color: {$add_for_person_btn_color} !important;
+        }
+        /* Add Guest button -- outline style, border follows the text colour */
+        {$sel_add_guest} {
             background: {$add_guest_btn_bg} !important;
             color: {$add_guest_btn_color} !important;
             font-size: {$add_guest_btn_size}px !important;
@@ -809,23 +830,43 @@ class YATOON_Frontend {
             flex: 0 0 auto !important;
             padding: 6px 12px !important;
         }
+        {$sel_add_guest}:hover {
+            background: {$add_guest_btn_bg} !important;
+            color: {$add_guest_btn_color} !important;
+        }
         /* Confirm / Submit button */
-        .sbs-btn-submit {
+        {$sel_submit} {
             background: {$conf_btn_bg} !important;
+            border-color: {$conf_btn_bg} !important;
+            {$conf_btn_shadow}
             color: {$conf_btn_color} !important;
             font-size: {$conf_btn_size}px !important;
             font-family: {$conf_btn_font_stack} !important;
             border-radius: {$conf_btn_radius}px !important;
         }
-        .sbs-btn-submit.sbs-btn-single {
+        {$sel_submit}:hover {
+            background: {$conf_btn_bg} !important;
+            border-color: {$conf_btn_bg} !important;
+            color: {$conf_btn_color} !important;
+        }
+        {$sel_submit_one} {
             background: {$conf_single_btn_bg} !important;
+            border-color: {$conf_single_btn_bg} !important;
+            {$conf_single_btn_shadow}
             color: {$conf_single_btn_color} !important;
             font-size: {$conf_single_btn_size}px !important;
             border-radius: {$conf_single_btn_radius}px !important;
         }
-        .sbs-btn-back:hover, .sbs-btn-next:hover, .sbs-btn-add-more:hover,
-        .sbs-btn-add-more-calendar:hover, .sbs-btn-add-more-banner:hover,
-        .sbs-btn-submit:hover, .sbs-book-btn:hover { filter: brightness(0.92); }
+        {$sel_submit_one}:hover {
+            background: {$conf_single_btn_bg} !important;
+            border-color: {$conf_single_btn_bg} !important;
+            color: {$conf_single_btn_color} !important;
+        }
+        /* Darkening on hover is done with a filter so it works for any colour
+           the merchant picks, including ones we cannot compute a shade for. */
+        {$sel_back}:hover, {$sel_next}:hover, {$sel_more}:hover,
+        {$sel_more2}:hover, {$sel_more3}:hover, {$sel_for_person}:hover,
+        {$sel_add_guest}:hover, {$sel_submit}:hover, {$sel_add}:hover { filter: brightness(0.92); }
         ";
 
         wp_add_inline_style('sbs-frontend-css', $custom_css);
@@ -857,6 +898,19 @@ class YATOON_Frontend {
                           && !( class_exists( 'Yatoon_Square_Payments' ) && Yatoon_Square_Payments::is_enabled() )
                           && !empty(get_option('yatoon_deposit_stripe_key', ''))
                           && !empty(YATOON_Crypto::get_option('yatoon_deposit_stripe_secret', ''));
+
+        // 4.6.2: Stripe's floor is 50 minor units, which is 0.50 in a decimal
+        // currency but a whole 50 in a zero-decimal one (JPY, KRW, VND...).
+        // Resolve it here, in major units, so the booking form can show the
+        // real deposit without shipping its own currency table. Falls back to
+        // the decimal case if the Pro Stripe class is not loaded.
+        $yatoon_deposit_minimum = 0.5;
+        if ( $deposit_active && class_exists( 'Yatoon_Stripe' ) ) {
+            $yatoon_deposit_currency = Yatoon_Stripe::currency();
+            $yatoon_deposit_minimum  = in_array( $yatoon_deposit_currency, Yatoon_Stripe::zero_decimal_currencies(), true )
+                ? (float) Yatoon_Stripe::minimum_amount()
+                : (float) Yatoon_Stripe::minimum_amount() / 100;
+        }
         $paypal_active = yatoon_is_pro()
                          && class_exists('Yatoon_PayPal')
                          && !( class_exists('Yatoon_Square_Payments') && Yatoon_Square_Payments::is_enabled() )
@@ -939,6 +993,19 @@ class YATOON_Frontend {
             'couponsEnabled'    => yatoon_is_pro() && get_option('yatoon_enable_coupons', '0') === '1',
             'dynamicPricingEnabled' => yatoon_is_pro() && class_exists( 'YATOON_Dynamic_Pricing' ) && get_option( 'yatoon_dynamic_pricing_enabled', '0' ) === '1',
             'depositEnabled'    => $deposit_active,
+            // 4.6.2: the service cards could only say "Secure deposit available"
+            // -- the actual figure did not appear until checkout, and burying a
+            // cost until the last step is a classic reason people abandon a
+            // booking. These three values are everything the client needs to
+            // show the same number the server will charge:
+            //     deposit = min( fixed-or-percent of total, total )
+            //     then floored at Stripe's per-currency minimum
+            // which mirrors Yatoon_Stripe::calculate_deposit_cents(). The
+            // minimum is handed over in MAJOR units so the client never has to
+            // carry its own list of zero-decimal currencies (50 JPY, but 0.50 USD).
+            'depositType'       => $deposit_active ? sanitize_key( (string) get_option( 'yatoon_deposit_type', 'fixed' ) ) : '',
+            'depositAmount'     => $deposit_active ? (float) get_option( 'yatoon_deposit_amount', 20 ) : 0,
+            'depositMinimum'    => $deposit_active ? $yatoon_deposit_minimum : 0,
             'stripePublishableKey' => sanitize_text_field(get_option('yatoon_deposit_stripe_key', '')),
             'stripeSdkUrl'      => $deposit_active ? 'https://js.stripe.com/v3/' : '',
             'paypalPaymentsEnabled' => $paypal_active,
@@ -1136,5 +1203,52 @@ YATOON_FUNNEL_JS
 
         // Use Square-style form
         include SBS_PLUGIN_DIR . 'public/views/booking-form-square.php';
+    }
+}
+
+
+// 4.6.2: Specificity escalation for the "Button Labels, Fonts & Colours"
+// settings. The skin/template stylesheets style the same buttons with
+// !important at (0,2,0) and up; a bare class override at (0,1,0) loses every
+// time no matter which stylesheet is enqueued last. Repeating the class raises
+// the merchant's explicit choice above them without depending on the page
+// markup. The "html body" prefix adds two element steps so we also outrank
+// same-specificity rules that a theme prints later in the document.
+if ( ! function_exists( 'yatoon_btn_sel' ) ) {
+    function yatoon_btn_sel( $target, $ancestor = '' ) {
+        $target   = (string) $target;
+        $ancestor = (string) $ancestor;
+        // Five repeats clears the worst competitor in the bundle today
+        // (.sbs-btn-submit:not(:disabled):not(.is-disabled):hover at (0,4,0))
+        // with room to spare for future skins.
+        $repeated = str_repeat( $target, 5 );
+        $prefix   = 'html body';
+        if ( '' !== $ancestor ) {
+            $prefix .= ' ' . $ancestor;
+        }
+        return $prefix . ' ' . $repeated;
+    }
+}
+
+// 4.6.2: Template skins ship a coloured glow (box-shadow) alongside their
+// button background. Once a merchant picks their own colour that glow is left
+// behind and reads as a mismatched halo, so recolour it from their choice.
+// Returns a ready-to-inline declaration, or an empty string when the value is
+// not a plain hex colour we can convert - in that case the existing shadow is
+// left untouched rather than guessed at.
+if ( ! function_exists( 'yatoon_btn_glow' ) ) {
+    function yatoon_btn_glow( $hex ) {
+        $hex = trim( (string) $hex );
+        if ( ! preg_match( '/^#([0-9a-f]{3}|[0-9a-f]{6})$/i', $hex ) ) {
+            return '';
+        }
+        $hex = ltrim( $hex, '#' );
+        if ( 3 === strlen( $hex ) ) {
+            $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+        }
+        $r = hexdec( substr( $hex, 0, 2 ) );
+        $g = hexdec( substr( $hex, 2, 2 ) );
+        $b = hexdec( substr( $hex, 4, 2 ) );
+        return "box-shadow: 0 4px 14px rgba({$r},{$g},{$b},.25) !important;";
     }
 }

@@ -1071,6 +1071,13 @@ CSS;
                 true
             );
 
+            // 4.6.2: none of the admin screen scripts were ever registered for
+            // script translations, so every wp.i18n __() call in them returned
+            // the English source no matter how complete the .po catalogues were
+            // -- the strings were correctly wrapped and completely inert. One
+            // call here covers every screen that goes through this enqueue.
+            wp_set_script_translations( $handle, 'yatoon-booking-system', SBS_PLUGIN_DIR . 'languages' );
+
             if ( 'services' === $screen ) {
                 global $wpdb;
                 $categories = $wpdb->get_col( "SELECT DISTINCT category FROM {$wpdb->prefix}yatoon_services WHERE category IS NOT NULL AND category <> '' ORDER BY category ASC" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -1586,7 +1593,7 @@ exit;
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
         $yatoon_staff_is_pro    = class_exists( 'YATOON_License' ) && YATOON_License::is_pro();
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-        $yatoon_staff_limit     = 2; // Free plan cap
+        $yatoon_staff_limit     = class_exists( 'YATOON_License' ) ? YATOON_License::free_limit( 'staff' ) : 2;
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
         $yatoon_staff_at_limit  = ! $yatoon_staff_is_pro && count( $staff ) >= $yatoon_staff_limit;
 
@@ -2448,6 +2455,7 @@ exit;
                 <p class="description"><?php esc_html_e('Off by default. Leave this unchecked to preserve appointments, customers, staff, services, settings, and integration data.', 'yatoon-booking-system'); ?></p>
 
                 <h2 style="margin-top:28px;"><?php esc_html_e( 'Invisible bot check (Cloudflare Turnstile)', 'yatoon-booking-system' ); ?></h2>
+                <?php // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- Administrator setup link; no plugin asset is offloaded. ?>
                 <p style="color:#555;max-width:700px;"><?php esc_html_e( 'Adds no extra step for real customers - it runs in the background while they fill out the form. Free, and separate from the Twilio/OTP settings above.', 'yatoon-booking-system' ); ?> <a href="https://dash.cloudflare.com/?to=/:account/turnstile" target="_blank"><?php esc_html_e( 'Get free keys from Cloudflare', 'yatoon-booking-system' ); ?></a>.</p>
                 <table class="form-table" style="max-width:800px;">
                     <tr>

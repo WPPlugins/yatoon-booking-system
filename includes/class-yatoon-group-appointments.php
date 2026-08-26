@@ -204,7 +204,23 @@ $wpdb->query( 'COMMIT' );
         check_ajax_referer( 'yatoon_group_cancel', 'nonce' );
 global $wpdb;
         $token = sanitize_text_field( wp_unslash( $_POST['token'] ?? '' ) );
-        $attendee = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_group_attendees WHERE manage_token=%s", $token ) );
+        // yatoon-release-checks: expiry-bounded-elsewhere
+        // 4.6.2: this looked the attendee up by manage_token alone, with no time
+        // bound at all -- yatoon_group_attendees has no manage_token_expires
+        // column, so a cancel link stayed live forever. Rather than add a column
+        // and a migration for it, bound the token by the thing that actually
+        // gives it meaning: the session it belongs to. Once a class has finished
+        // there is nothing legitimate left to cancel, so the link dies with it.
+        // start_time/end_time are local-time columns, hence current_time() and
+        // not gmdate().
+        $attendee = $wpdb->get_row( $wpdb->prepare(
+            "SELECT a.* FROM {$wpdb->prefix}yatoon_group_attendees a
+             INNER JOIN {$wpdb->prefix}yatoon_group_sessions s ON s.id = a.session_id
+             WHERE a.manage_token = %s AND s.end_time >= %s
+             LIMIT 1",
+            $token,
+            current_time( 'mysql' )
+        ) );
         if ( ! $attendee || ! in_array( $attendee->status, array( 'pending','confirmed' ), true ) ) { wp_send_json_error( array( 'message' => __( 'Reservation was not found or is already cancelled.', 'yatoon-booking-system' ) ) );
         }
         $wpdb->update( $wpdb->prefix . 'yatoon_group_attendees', array( 'status' => 'cancelled', 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $attendee->id ) );

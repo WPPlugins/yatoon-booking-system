@@ -103,6 +103,66 @@ var _x = (function () {
     }
     window.ysSiteOffsetMin = ysSiteOffsetMin;
 
+    /**
+     * Format money with the site's configured ISO currency and the visitor's
+     * locale. Keep a readable fallback for older browsers or an invalid
+     * currency code instead of assuming every salon charges US dollars.
+     */
+    function ysFormatMoney(amount) {
+        const value = Number(amount) || 0;
+        const currency = (typeof yatoonData !== 'undefined' && yatoonData && yatoonData.currency)
+            ? String(yatoonData.currency).toUpperCase()
+            : 'USD';
+        try {
+            // 4.6.2: dropped the hardcoded minimumFractionDigits/maximumFractionDigits: 2.
+            // Forcing two decimals is only correct for the two-decimal currencies.
+            // A JPY salon saw every price rendered as "¥1,234.00" and a KWD salon
+            // lost its third decimal. Intl already knows the right number of minor
+            // units per ISO code, so letting it decide is both shorter and correct.
+            return new Intl.NumberFormat(undefined, {
+                style: 'currency',
+                currency: currency
+            }).format(value);
+        } catch (e) {
+            return currency + ' ' + value.toFixed(2);
+        }
+    }
+    window.ysFormatMoney = ysFormatMoney;
+
+    /**
+     * What the customer will actually be charged up front, for a given total.
+     *
+     * 4.6.2: the booking form could only say "Deposit ready" on the service
+     * cards. The real figure did not appear until the checkout step, and a cost
+     * that only surfaces at the end is one of the most reliable ways to lose a
+     * booking that was otherwise finished.
+     *
+     * Mirrors Yatoon_Stripe::calculate_deposit_cents(), and THE ORDER OF THE
+     * TWO CLAMPS MATTERS: cap at the full price first, then raise to the
+     * gateway minimum. The other way round quotes less than the customer is
+     * charged on a cheap service, which is worse than showing nothing at all -
+     * it reads as a bait and switch at exactly the moment they hand over a card.
+     *
+     * yatoonData.depositMinimum arrives in major units and is already resolved
+     * for zero-decimal currencies, so there is no currency table here.
+     *
+     * @param {number} total Order total in major units.
+     * @returns {number} Amount due now, or 0 when deposits are not in play.
+     */
+    function ysCalcDeposit(total) {
+        if (typeof yatoonData === 'undefined' || !yatoonData || !yatoonData.depositEnabled) return 0;
+        const amount = Number(yatoonData.depositAmount);
+        const gross = Number(total);
+        if (!isFinite(amount) || amount <= 0 || !isFinite(gross) || gross <= 0) return 0;
+
+        let deposit = (yatoonData.depositType === 'percent') ? gross * (amount / 100) : amount;
+        deposit = Math.min(deposit, gross);
+        const floor = Number(yatoonData.depositMinimum);
+        if (isFinite(floor) && floor > 0) deposit = Math.max(floor, deposit);
+        return deposit;
+    }
+    window.ysCalcDeposit = ysCalcDeposit;
+
     // -- Multi-location: inject yatoon_location_id into every AJAX POST -------
     // yatoonData.locationId is set by wp_localize_script when [yatoon_booking location="N"] is used.
     if ( typeof yatoonData !== 'undefined' && yatoonData.locationId ) {
@@ -141,14 +201,149 @@ var _x = (function () {
         return '';
     }
 
-    function showPhoneError(msg) {
-        let $err = $('#sbs-phone-error');
+    /**
+     * 4.6.2: generic inline field error, extracted from showPhoneError().
+     *
+     * Before this, phone was the ONLY step-5 field with an inline error, and its
+     * markup/aria wiring lived inline in showPhoneError(). Name and email had
+     * nothing at all -- a typo'd email only surfaced as a native validation
+     * bubble after the customer pressed Confirm, which is the worst possible
+     * moment to send them back up the form.
+     *
+     * The error node is created next to the input, given role="alert" so a
+     * screen reader announces it the moment it appears, and pointed at from the
+     * input via aria-describedby. aria-invalid mirrors the same state, so an
+     * assistive technology reports the field as invalid rather than relying on
+     * the red border alone.
+     *
+     * @param {string} inputId Field id, without '#'.
+     * @param {string} msg     Error text, or '' to clear.
+     */
+    function showFieldError(inputId, msg) {
+        const $input = $('#' + inputId);
+        if (!$input.length) return;
+        const errId = inputId + '-error';
+        let $err = $('#' + errId);
         if (!$err.length) {
-            $err = $('<p id="sbs-phone-error" style="color:#dc2626;font-size:12px;margin-top:4px;"></p>');
-            $('#sbs-customer-phone').after($err);
+            // Keep the inline style: this node is created by JS and must stay
+            // legible on a theme that stripped or never loaded the plugin CSS.
+            $err = $('<p class="sbs-field-error" role="alert" aria-live="assertive" style="color:#dc2626;font-size:12px;margin-top:4px;"></p>')
+                .attr('id', errId);
+            $input.after($err);
         }
         $err.text(msg).toggle(!!msg);
-        $('#sbs-customer-phone').css('border-color', msg ? '#dc2626' : '');
+        $input
+            .css('border-color', msg ? '#dc2626' : '')
+            .attr('aria-invalid', msg ? 'true' : 'false');
+        if (msg) {
+            $input.attr('aria-describedby', errId);
+        } else {
+            $input.removeAttr('aria-describedby');
+        }
+    }
+
+    function showPhoneError(msg) {
+        // 4.6.2: this built its own node with the id "sbs-phone-error";
+        // showFieldError() derives "sbs-customer-phone-error" from the input id
+        // instead. Nothing else in the plugin referenced the old id, and the
+        // styling hook is now the shared .sbs-field-error class.
+        showFieldError('sbs-customer-phone', msg);
+    }
+
+    /**
+     * 4.6.2: name/email validators for step 5, mirroring validateUSPhone().
+     *
+     * Return '' when valid, or a translated message. Kept deliberately loose:
+     * the goal is catching the typo the customer can see and fix ("gmail.con",
+     * an empty surname), not rejecting exotic-but-legal addresses. Anything
+     * stricter turns a conversion aid into a conversion blocker.
+     */
+    function validateCustomerName(raw) {
+        const val = (raw || '').trim();
+        if (val.length < 2) return __('Please enter your name.');
+        return '';
+    }
+
+    function validateCustomerEmail(raw) {
+        const val = (raw || '').trim();
+        // One @, something either side, and a dotted TLD of 2+ chars. This is
+        // the same shape the browser's type="email" check uses, minus the parts
+        // that only matter to a mail server.
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)) {
+            return __('Please enter a valid email address.');
+        }
+        return '';
+    }
+
+    /**
+     * 4.6.2: minimal focus trap for the plugin's JS-built modal overlays.
+     *
+     * The duplicate-service dialog already carried role="dialog"
+     * aria-modal="true", which PROMISES a keyboard user that focus is contained
+     * -- but nothing implemented it. Tab walked straight out of the dialog into
+     * the page behind it, which is still fully interactive, and there was no
+     * Escape handler, so a keyboard-only customer could end up operating the
+     * service list underneath a dialog they could neither see past nor dismiss.
+     *
+     * Returns a release function; call it when the overlay is removed. Focus is
+     * returned to whatever was focused before the overlay opened, so the
+     * customer lands back on the card they tapped rather than at the top of the
+     * document.
+     *
+     * @param {jQuery}   $overlay The overlay element.
+     * @param {Function} onEscape Called when Escape is pressed (usually close).
+     * @returns {Function}        Release/cleanup function.
+     */
+    function ysFocusTrap($overlay, onEscape) {
+        if (!$overlay || !$overlay.length) return function () {};
+        const opener = document.activeElement;
+        const SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+        function focusable() {
+            return $overlay.find(SELECTOR).filter(':visible');
+        }
+
+        const ns = 'keydown.ysFocusTrap';
+        $(document).on(ns, function (e) {
+            if (!$.contains(document, $overlay[0])) return;
+            if (e.key === 'Escape' || e.key === 'Esc') {
+                e.preventDefault();
+                if (typeof onEscape === 'function') onEscape();
+                return;
+            }
+            if (e.key !== 'Tab') return;
+            const $items = focusable();
+            if (!$items.length) {
+                // Nothing tabbable inside: pin focus on the dialog rather than
+                // letting Tab escape to the page behind it.
+                e.preventDefault();
+                return;
+            }
+            const first = $items.first()[0];
+            const last  = $items.last()[0];
+            const inside = $.contains($overlay[0], document.activeElement);
+            if (e.shiftKey && (document.activeElement === first || !inside)) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && (document.activeElement === last || !inside)) {
+                e.preventDefault();
+                first.focus();
+            }
+        });
+
+        const $initial = focusable().first();
+        if ($initial.length) {
+            $initial.trigger('focus');
+        } else {
+            $overlay.attr('tabindex', '-1').trigger('focus');
+        }
+
+        return function releaseFocusTrap() {
+            $(document).off(ns);
+            if (opener && typeof opener.focus === 'function' && document.contains(opener)) {
+                try { opener.focus(); } catch (e) {}
+            }
+        };
     }
 
     class SquareBookingForm {
@@ -189,7 +384,28 @@ var _x = (function () {
             this._staffSeq = 0;
             this._timesSeq = 0;
             this._dateAvailability = {};
-            
+
+            // 4.6.2: availability-density state (calendar heat map).
+            // Same sequence-number + abort pattern as the three lookups above,
+            // so a slow response for last month cannot overwrite the density of
+            // the month the customer is actually looking at.
+            this._densityRequest = null;
+            this._densitySeq = 0;
+            this._densityKey = '';
+
+            // 4.6.2: debounce timer for loadAvailableTimes(). See the comment on
+            // that method for which call sites debounce and which run at once.
+            this._timesDebounceTimer = null;
+
+            // 4.6.2: auto-advance bookkeeping for steps 2 and 3.
+            // _autoAdvanceTimer is the pending "commit this choice" timer;
+            // _autoAdvanceBlockedUntil is the back-navigation guard.
+            this._autoAdvanceTimer = null;
+            this._autoAdvanceBlockedUntil = 0;
+
+            // 4.6.2: focus-trap release handle for the duplicate-service dialog.
+            this._dupDialogRelease = null;
+
             this.init();
         }
 
@@ -451,7 +667,14 @@ var _x = (function () {
         }
 
         _abortLookupRequests() {
-            ['_optionsRequest', '_staffRequest', '_timesRequest'].forEach((key) => {
+            // 4.6.2: a pending debounce timer is an in-flight lookup that has
+            // not left the browser yet. Cancelling the XHRs but leaving the
+            // timer armed would fire a request for state we just tore down.
+            if (this._timesDebounceTimer) {
+                clearTimeout(this._timesDebounceTimer);
+                this._timesDebounceTimer = null;
+            }
+            ['_optionsRequest', '_staffRequest', '_timesRequest', '_densityRequest'].forEach((key) => {
                 const req = this[key];
                 if (req && req.readyState !== 4 && typeof req.abort === 'function') {
                     try { req.abort(); } catch(e) {}
@@ -483,7 +706,7 @@ var _x = (function () {
                 ? `${mainSelected.length ? mainSelected[0].name : ((this.selectedService || {}).name || __('Service'))}${addonText}`
                 : __('Choose one option to continue');
             const meta = canContinue
-                ? `${duration || 0} min - ${price > 0 ? '$' + price.toFixed(2) : __('Price varies')}`
+                ? `${duration || 0} min - ${price > 0 ? ysFormatMoney(price) : __('Price varies')}`
                 : __('Add-ons are optional after the main choice');
 
             $summary.html(`
@@ -494,6 +717,96 @@ var _x = (function () {
                 .prop('disabled', false)
                 .attr('aria-disabled', canContinue ? 'false' : 'true')
                 .toggleClass('is-disabled', !canContinue);
+        }
+
+        // -- 4.6.2: single-choice auto-advance (steps 2 and 3) --------------------
+        //
+        // Steps 2 (Options) and 3 (Staff) each ended with their own Continue
+        // button, even when the step offered exactly one decision to make. The
+        // customer tapped their choice, saw it highlight, and then had to tap
+        // Continue to confirm a decision they had already communicated - two
+        // taps for one intent, twice, on the narrowest part of the funnel.
+        //
+        // Auto-advance removes the second tap for the single-choice case only.
+        // Multi-select stays on Continue: with add-ons the customer may want
+        // several, so advancing on the first tick would be actively wrong.
+        //
+        // THE RISK THIS GUARDS AGAINST: the classic failure of this pattern is
+        // "user presses Back, lands on step 3 where a staff member is still
+        // selected, and is instantly bounced forward to step 4 again" - Back
+        // becomes impossible to use. Two independent defences:
+        //
+        //   1. Auto-advance is scheduled ONLY from the user's own click/change
+        //      event handlers, never from _selectStaffCard() or the option
+        //      restore loop. Coming back re-selects the previous choice
+        //      programmatically through exactly those functions, which no
+        //      longer schedule anything, so nothing fires.
+        //   2. goToStep() calls _blockAutoAdvance() whenever the new step is
+        //      LOWER than the current one, which cancels any pending timer and
+        //      refuses new ones for a short window. That covers the Back button,
+        //      browser Back, the progress bar, the summary "Edit" links, the
+        //      accordion, and any backwards path added later, because they all
+        //      funnel through goToStep().
+
+        _blockAutoAdvance() {
+            if (this._autoAdvanceTimer) {
+                clearTimeout(this._autoAdvanceTimer);
+                this._autoAdvanceTimer = null;
+            }
+            // Long enough to outlive the re-selection that happens while a step
+            // re-renders after Back, short enough that a customer who lands on
+            // step 3 and immediately taps a different person still gets the
+            // fast path.
+            this._autoAdvanceBlockedUntil = Date.now() + 900;
+        }
+
+        /**
+         * Schedule an auto-advance out of `step`.
+         *
+         * The delay is the point, not an implementation detail: advancing on the
+         * same tick as the tap makes the selected state flash by before the
+         * customer can register that their choice landed, which reads as the
+         * form jumping on its own. ~260ms is long enough to see the selection
+         * confirmed and short enough not to feel like waiting.
+         *
+         * @param {number}   step Step this advance belongs to.
+         * @param {Function} run  What to do when it fires.
+         */
+        _scheduleAutoAdvance(step, run) {
+            const self = this;
+            if (self._autoAdvanceTimer) {
+                clearTimeout(self._autoAdvanceTimer);
+                self._autoAdvanceTimer = null;
+            }
+            if (Date.now() < self._autoAdvanceBlockedUntil) return;
+            if (self.currentStep !== step) return;
+            self._autoAdvanceTimer = setTimeout(function() {
+                self._autoAdvanceTimer = null;
+                // Re-check on fire: during the delay the customer may have hit
+                // Back, tapped a different card, or navigated away entirely.
+                if (Date.now() < self._autoAdvanceBlockedUntil) return;
+                if (self.currentStep !== step) return;
+                run();
+            }, 260);
+        }
+
+        /**
+         * Is step 2 a single-choice step (one required pick, nothing optional)?
+         *
+         * Only then is auto-advance right. Anything else - an add-on group the
+         * customer can multi-select, several groups to work through, or a design
+         * photo they may want to attach - needs Continue, because leaving the
+         * step is not implied by the tap that just happened.
+         */
+        _isSingleChoiceOptionStep() {
+            const $groups = $('.sbs-options-container .sbs-option-group');
+            if ($groups.length !== 1) return false;
+            if (String($groups.first().attr('data-multi')) === '1') return false;
+            // A reference-photo upload lives on this step; advancing past it
+            // would silently drop a feature the customer was about to use.
+            if (this.selectedService && this.selectedService.allowDesignUpload) return false;
+            if ((this.selectedOptions || []).some(function(o) { return !!o.allowDesignUpload; })) return false;
+            return true;
         }
 
         _ensureOptionActionSummary() {
@@ -527,7 +840,7 @@ var _x = (function () {
             if (!this.selectedDateTime || !this.selectedDateTime.date) return '';
             const parts = String(this.selectedDateTime.date).split('-');
             const dt = new Date(parts[0], (parseInt(parts[1], 10) || 1) - 1, parts[2]);
-            const dateLabel = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+            const dateLabel = dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
             return dateLabel + (this.selectedDateTime.display ? ' at ' + this.selectedDateTime.display : '');
         }
 
@@ -1406,8 +1719,15 @@ var _x = (function () {
                 // the pair printed as "3:00 PM - 3:30 AM" whenever the visitor
                 // was in a different timezone from the salon. Both ends must
                 // use the same reference.
-                const endLabel = this._siteFmtTime(endDate);
-                return `${dateStr} &bull; ${startLabel} &ndash; ${endLabel}`;
+                //
+                // 4.6.2: _siteFmtTime now follows the visitor's locale instead of
+                // being pinned to en-US, so pairing the server's ASCII label with
+                // a locally formatted end would read "3:00 PM - 15:30". Format
+                // BOTH ends through _siteFmtTime (same timezone, same locale) and
+                // fall back to the server label only if that yields nothing.
+                const endLabel   = this._siteFmtTime(endDate);
+                const startPretty = this._siteFmtTime(startDate) || startLabel;
+                return `${dateStr} &bull; ${startPretty} &ndash; ${endLabel}`;
             }
             return `${dateStr} &bull; ${startLabel}`;
         }
@@ -1442,7 +1762,7 @@ var _x = (function () {
                     ? new Date(parseInt(dateParts[0], 10), parseInt(dateParts[1], 10) - 1, parseInt(dateParts[2], 10))
                     : startAt;
                 const dateLabel = dateObj && !isNaN(dateObj.getTime())
-                    ? dateObj.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+                    ? dateObj.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
                     : '';
                 const bookingPrice = this.getItemPrice(item);
                 const bookingDuration = this._getItemVisitDuration(item);
@@ -1467,7 +1787,7 @@ var _x = (function () {
                                 <strong>${this._svcDisplayLabelHtml(entry.service, entry.options || [])}</strong>
                                 <span>${this._esc(staffName)}${timeLabel ? ' &bull; ' + this._esc(timeLabel) : ''}</span>
                             </div>
-                            <span class="sbs-success-service-price">$${servicePrice.toFixed(2)}</span>
+                            <span class="sbs-success-service-price">${ysFormatMoney(servicePrice)}</span>
                         </div>`;
                 }).join('');
 
@@ -1486,16 +1806,16 @@ var _x = (function () {
                         ${taxParts.hasTax ? `
                         <div class="sbs-success-booking-tax">
                             <span>${taxParts.label}</span>
-                            <span>$${taxParts.amount.toFixed(2)}</span>
+                            <span>${ysFormatMoney(taxParts.amount)}</span>
                         </div>` : ''}
                         ${bookingTip > 0 ? `
                         <div class="sbs-success-booking-tax">
-                            <span>Tip</span>
-                            <span>$${bookingTip.toFixed(2)}</span>
+                            <span>${__('Tip')}</span>
+                            <span>${ysFormatMoney(bookingTip)}</span>
                         </div>` : ''}
                         <div class="sbs-success-booking-total">
                             <span>${bookingDuration} min</span>
-                            <strong>$${(taxParts.total + bookingTip).toFixed(2)}</strong>
+                            <strong>${ysFormatMoney(taxParts.total + bookingTip)}</strong>
                         </div>
                     </section>`;
             });
@@ -1503,12 +1823,12 @@ var _x = (function () {
             if (bookings.length > 1) {
                 const grandParts = this._taxParts(totalPrice);
                 if (grandParts.hasTax) {
-                    html += `<div class="sbs-success-booking-tax"><span>${grandParts.label}</span><span>$${grandParts.amount.toFixed(2)}</span></div>`;
+                    html += `<div class="sbs-success-booking-tax"><span>${grandParts.label}</span><span>${ysFormatMoney(grandParts.amount)}</span></div>`;
                 }
                 if (checkoutTip > 0) {
-                    html += `<div class="sbs-success-booking-tax"><span>Tip</span><span>$${checkoutTip.toFixed(2)}</span></div>`;
+                    html += `<div class="sbs-success-booking-tax"><span>${__('Tip')}</span><span>${ysFormatMoney(checkoutTip)}</span></div>`;
                 }
-                html += `<div class="sbs-success-grand-total"><span>Total</span><strong>$${(grandParts.total + checkoutTip).toFixed(2)}</strong></div>`;
+                html += `<div class="sbs-success-grand-total"><span>${__('Total')}</span><strong>${ysFormatMoney(grandParts.total + checkoutTip)}</strong></div>`;
             }
             $summary.html(html).show();
         }
@@ -2080,7 +2400,7 @@ var _x = (function () {
                 return `<div class="sbs-banner-service-row" data-idx="${idx}">
                     <div class="sbs-banner-service-main">
                         <div class="sbs-banner-service-name">${guestBadge}${guestSep}${orderLabel}${svcName}${optName}</div>
-                        <div class="sbs-banner-service-meta">${staffSelectHtml}<span>${dur} min</span><span>$${price.toFixed(2)}</span></div>
+                        <div class="sbs-banner-service-meta">${staffSelectHtml}<span>${dur} min</span><span>${ysFormatMoney(price)}</span></div>
                     </div>
                     <div class="sbs-banner-service-actions">
                         ${upBtn}${downBtn}
@@ -2147,6 +2467,10 @@ var _x = (function () {
                     self._saveSession();
                     self.updateSummary();
                     self._showPendingServicesSummary();
+                    // 4.6.2: a different staff member has a different calendar,
+                    // so the whole visible range's density is now wrong. Same
+                    // dates, new answer -> force.
+                    if (self.currentStep === 4) self.loadAvailabilityDensity(true);
                     const selDate = $('.sbs-day-button.selected').data('date');
                     if (selDate && self.currentStep === 4) {
                         self.loadAvailableTimes(selDate);
@@ -2255,6 +2579,34 @@ var _x = (function () {
          * @param {number} netOrGross Sum of configured service prices.
          * @returns {{row: string, total: number, hasTax: boolean}}
          */
+        /**
+         * The "due now" row under the summary total, or '' when there is no
+         * deposit to declare.
+         *
+         * 4.6.2: this is deliberately rendered next to the total rather than on
+         * the individual service cards. In percent mode the deposit is a share
+         * of the whole order, so a per-card figure would be wrong the moment a
+         * second service is added - and a number that changes when you are not
+         * looking at it is worse than no number. The cards say a deposit
+         * applies; the summary, where the total actually exists, says how much.
+         *
+         * @param {number} total Order total in major units.
+         * @returns {string} HTML row, or ''.
+         */
+        _depositRowHtml(total) {
+            const due = (typeof ysCalcDeposit === 'function') ? ysCalcDeposit(total) : 0;
+            if (!due || due <= 0) return '';
+            const label = (yatoonData.depositType === 'percent')
+                /* translators: %s is a percentage, e.g. 20 */
+                ? __('Deposit due now (%s%)').replace('%s', String(Number(yatoonData.depositAmount)))
+                : __('Deposit due now');
+            return `
+                    <div class="sbs-summary-item sbs-summary-deposit" style="margin-top:6px;">
+                        <span style="font-size:13px;color:var(--sbs-muted,#6b7280);">${label}</span>
+                        <span style="font-size:14px;font-weight:700;">${ysFormatMoney(due)}</span>
+                    </div>`;
+        }
+
         _taxParts(netOrGross) {
             const cfg = (typeof yatoonData !== 'undefined' && yatoonData && yatoonData.tax) ? yatoonData.tax : null;
 
@@ -2323,7 +2675,7 @@ var _x = (function () {
             return {
                 row: '<div class="sbs-summary-item" id="sbs-summary-row-tax">' +
                      '<span id="sbs-summary-tax-label" style="font-size:13px;color:#6b7280;">' + text + '</span>' +
-                     '<span id="sbs-summary-tax-amount" style="font-size:13px;color:#6b7280;">$' + tax.toFixed(2) + '</span>' +
+                     '<span id="sbs-summary-tax-amount" style="font-size:13px;color:#6b7280;">' + ysFormatMoney(tax) + '</span>' +
                      '</div>',
                 total: gross,
                 hasTax: true,
@@ -2354,15 +2706,25 @@ var _x = (function () {
             const zone = (typeof yatoonData !== 'undefined' && yatoonData) ? String(yatoonData.siteTimezone || '') : '';
             if (zone && zone.indexOf('/') !== -1 && typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
                 try {
-                    // Slot labels arrive from WordPress as an ASCII 12-hour
-                    // clock (for example, "2:00 PM"). Use the same locale for
-                    // computed end times so a visitor locale cannot produce a
-                    // mixed range such as "2:00 PM – 下午3:00".
-                    return new Intl.DateTimeFormat('en-US', {
+                    // 4.6.2: was pinned to 'en-US' with hour12:true, which forced
+                    // an American 12-hour clock on every visitor -- a German or
+                    // Japanese customer read "2:00 PM" where their whole locale
+                    // uses "14:00". The rest of this file already passes
+                    // `undefined` to follow the browser locale; do the same here.
+                    // The timeZone stays pinned to the salon, which is the part
+                    // that actually had to be forced. hour12 is dropped too so
+                    // the locale picks its own clock convention.
+                    //
+                    // The old comment justified 'en-US' by "the server sends an
+                    // ASCII 12-hour start label, so the end must match it". That
+                    // is now handled at the only place it mattered
+                    // (_formatItemTimeRange), which formats BOTH ends through
+                    // this method instead of pairing a server label with a
+                    // locally formatted one.
+                    return new Intl.DateTimeFormat(undefined, {
                         timeZone: zone,
                         hour: 'numeric',
-                        minute: '2-digit',
-                        hour12: true
+                        minute: '2-digit'
                     }).format(d);
                 } catch (e) {
                     // Raw UTC offsets are not valid Intl timeZone values; use
@@ -2377,7 +2739,9 @@ var _x = (function () {
                     shifted = new Date(d.getTime() + (off + d.getTimezoneOffset()) * 60000);
                 }
             }
-            return shifted.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+            // 4.6.2: same change as the Intl branch above -- the raw-UTC-offset
+            // fallback path was also hardcoded to the US 12-hour clock.
+            return shifted.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
         }
 
         /**
@@ -2391,7 +2755,7 @@ var _x = (function () {
             if (parts.hasTax) {
                 $('#sbs-summary-row-total').before(parts.row);
             }
-            $('#sbs-summary-total').text(netOrGross ? '$' + parts.total.toFixed(2) : '-');
+            $('#sbs-summary-total').text(netOrGross ? ysFormatMoney(parts.total) : '-');
         }
 
         bindEvents() {
@@ -2970,7 +3334,7 @@ var _x = (function () {
                                     const price = parseFloat(rec.price) || 0;
                                     const meta = [
                                         duration ? duration + ' min' : '',
-                                        price ? '$' + price.toFixed(2).replace(/\.00$/, '') : ''
+                                        price ? ysFormatMoney(price).replace(/\.00$/, '') : ''
                                     ].filter(Boolean).join(' - ');
                                     const nextOpening = rec.next_opening ? $('<div>').text(rec.next_opening).html() : '';
                                     recHtml += '<button type="button" class="yatoon-ai-pick-service" data-service-id="' + parseInt(rec.id, 10) + '">';
@@ -3101,21 +3465,33 @@ var _x = (function () {
                             <div id="sbs-dup-overlay" role="dialog" aria-modal="true" aria-labelledby="sbs-dup-title" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;">
                                 <div style="background:#fff;border-radius:16px;padding:28px 24px;max-width:380px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
                                     <div style="font-size:32px;margin-bottom:12px;">!</div>
-                                    <h3 id="sbs-dup-title" style="margin:0 0 8px;font-size:17px;font-weight:700;color:#111;">You already added "${_svcName}" to your booking</h3>
-                                    <p style="margin:0 0 22px;font-size:14px;color:#6b7280;">Would you like to add it again, or was that an accidental tap?</p>
+                                    <h3 id="sbs-dup-title" style="margin:0 0 8px;font-size:17px;font-weight:700;color:#111;">${__('You already added this service to your booking')}<br><em>${_svcName}</em></h3>
+                                    <p style="margin:0 0 22px;font-size:14px;color:#6b7280;">${__('Would you like to add it again, or was that an accidental tap?')}</p>
                                     <div style="display:flex;gap:10px;justify-content:center;">
-                                        <button type="button" id="sbs-dup-cancel" style="flex:1;padding:11px 0;border-radius:8px;border:1.5px solid #e5e7eb;background:#fff;font-size:14px;font-weight:600;cursor:pointer;color:#374151;">Dismiss</button>
-                                        <button type="button" id="sbs-dup-confirm" style="flex:1;padding:11px 0;border-radius:8px;border:none;background:#16a34a;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">Add Anyway</button>
+                                        <button type="button" id="sbs-dup-cancel" style="flex:1;padding:11px 0;border-radius:8px;border:1.5px solid #e5e7eb;background:#fff;font-size:14px;font-weight:600;cursor:pointer;color:#374151;">${__('Dismiss')}</button>
+                                        <button type="button" id="sbs-dup-confirm" style="flex:1;padding:11px 0;border-radius:8px;border:none;background:#16a34a;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">${__('Add Anyway')}</button>
                                     </div>
                                 </div>
                             </div>
                         `);
+                        // 4.6.2: this dialog declared aria-modal="true" but never
+                        // trapped focus and never handled Escape, so Tab walked
+                        // out into the live service list behind the scrim and a
+                        // keyboard user had no way to dismiss it. Trap on open,
+                        // release (and hand focus back to the service card that
+                        // opened it) on every exit path.
+                        self._dupDialogRelease = ysFocusTrap($('#sbs-dup-overlay'), function() {
+                            self._closeDupDialog();
+                        });
                         $('#sbs-dup-cancel').on('click', function() {
-                            $('#sbs-dup-overlay').remove();
+                            self._closeDupDialog();
                             // Just close - stay on service menu so client can continue browsing
                         });
                         $('#sbs-dup-confirm').on('click', function() {
-                            $('#sbs-dup-overlay').remove();
+                            // No focus restore here: this path leaves step 1, so
+                            // putting focus back on the (about to be hidden)
+                            // service card would just drop it on the floor.
+                            self._closeDupDialog(false);
                             // Proceed: set service and go to Step 2 (Options)
                             self.selectedService = {
                                 id:       _$savedItem.data('service-id'),
@@ -3233,6 +3609,29 @@ var _x = (function () {
                 self._updateMobileCartBar();
                 self._syncDesignUploadCard(true, optionItem);
                 self._saveSession();
+
+                // 4.6.2: auto-advance out of a single-choice options step.
+                // Only when the customer just CHECKED something (unchecking is
+                // not a decision to move on) and only when this step offers one
+                // single-select group - see _isSingleChoiceOptionStep().
+                //
+                // Like the staff card above, this lives in the user event
+                // handler. The edit-mode restore loop in
+                // _renderServiceOptionsPayload() sets .prop('checked', true)
+                // without triggering 'change', so re-entering step 2 with
+                // options already chosen never reaches this code.
+                if ($(this).is(':checked') && self._isSingleChoiceOptionStep()) {
+                    self._scheduleAutoAdvance(2, function() {
+                        if (self._blockWhileDesignUploadInProgress()) return;
+                        const needsMain = !!self._optionHasMainGroup;
+                        const hasMain = (self.selectedOptions || []).some(function(o) { return !o.is_addon; });
+                        // Same precondition the Continue button enforces; if it
+                        // is not met, leave the customer on the step rather than
+                        // advancing into a half-configured service.
+                        if (needsMain && !hasMain) return;
+                        self.loadAvailableStaff();
+                    });
+                }
             });
 
             // Make the full option card tappable on mobile, not only the hidden checkbox/label.
@@ -3247,6 +3646,19 @@ var _x = (function () {
             // Step 3: Staff selection
             $(document).on('click', '.sbs-staff-card', function() {
                 self._selectStaffCard($(this));
+                // 4.6.2: staff is always a single choice, so the tap that picks
+                // a person IS the decision - Continue only confirmed what the
+                // customer had already said. Advance after a beat so the
+                // selected state is visible first.
+                //
+                // Scheduled here, in the CLICK handler, and deliberately not
+                // inside _selectStaffCard(): _renderStaffList() calls that
+                // function to restore a previous choice when the customer comes
+                // Back to this step, and restoring a selection must never count
+                // as making one.
+                self._scheduleAutoAdvance(3, function() {
+                    self._commitSelectedStaff();
+                });
             });
 
             $(document).on('keydown', '.sbs-staff-card[role="button"], .sbs-time-slot[role="button"]', function(e) {
@@ -3447,11 +3859,11 @@ var _x = (function () {
                         self.selectedDateTime = null;
                         self._saveSession();
                         const $slots = $('.sbs-time-slots');
-                        $slots.html('<div class="sbs-loading"><span class="spinner"></span> Loading available times...</div>');
+                        $slots.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
                         const $selectedBtn = $('.sbs-day-button.selected:not(.disabled)');
                         if ($selectedBtn.length) {
                             const date = $selectedBtn.data('date');
-                            if (date) self.loadAvailableTimes(date);
+                            if (date) self.loadAvailableTimes(date, true);
                         }
                         self._updateMobileCartBar();
                         return;
@@ -3464,11 +3876,11 @@ var _x = (function () {
                         self._saveSession();
                         self._showPendingServicesSummary();
                         const $slots = $('.sbs-time-slots');
-                        $slots.html('<div class="sbs-loading"><span class="spinner"></span> Loading available times...</div>');
+                        $slots.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
                         const $selectedBtn = $('.sbs-day-button.selected:not(.disabled)');
                         if ($selectedBtn.length) {
                             const date = $selectedBtn.data('date');
-                            if (date) self.loadAvailableTimes(date);
+                            if (date) self.loadAvailableTimes(date, true);
                         }
                         self._updateMobileCartBar();
                         return;
@@ -3800,7 +4212,35 @@ var _x = (function () {
             });
         }
 
+        /**
+         * 4.6.2: single exit point for the duplicate-service dialog.
+         *
+         * Every close path previously just did $('#sbs-dup-overlay').remove(),
+         * which now has to be paired with releasing the focus trap - otherwise
+         * the document-level Tab/Escape handler would survive the dialog and
+         * keep swallowing keystrokes for the rest of the session.
+         *
+         * @param {boolean} restoreFocus Pass false when the caller is about to
+         *                               navigate away from the opener anyway.
+         */
+        _closeDupDialog(restoreFocus) {
+            $('#sbs-dup-overlay').remove();
+            const release = this._dupDialogRelease;
+            this._dupDialogRelease = null;
+            if (typeof release !== 'function') return;
+            if (restoreFocus === false) {
+                // Drop the key handler without moving focus.
+                $(document).off('keydown.ysFocusTrap');
+                return;
+            }
+            release();
+        }
+
         _hardUnlockBookingSurface() {
+            // 4.6.2: release the dup-dialog focus trap too. This method is the
+            // "get me out of any stuck modal state" hatch, and a leaked trap is
+            // exactly the kind of stuck state it exists to clear.
+            this._closeDupDialog(false);
             $('#sbs-add-more-overlay, #sbs-dup-overlay, #sbs-confirm-overlay').remove();
             $('#sbs-drawer-backdrop').removeClass('open').css('display', '');
             $('#sbs-mobile-drawer').removeClass('open').css('display', 'none');
@@ -4055,7 +4495,7 @@ var _x = (function () {
                 <!-- Footer bar -->
                 <div style="background:#fff;border-top:1px solid #f3f4f6;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
                     <div>
-                        <div style="font-size:18px;font-weight:700;color:#1a1a1a;">$${totalPrice.toFixed(0)}</div>
+                        <div style="font-size:18px;font-weight:700;color:#1a1a1a;">${ysFormatMoney(totalPrice)}</div>
                         <div style="font-size:12px;color:#9ca3af;">${totalServices} service${totalServices !== 1 ? 's' : ''} &bull; ${totalDuration} min</div>
                     </div>
                     <button type="button" id="sbs-gr-continue"
@@ -4180,6 +4620,22 @@ var _x = (function () {
         }
 
         goToStep(step, scrollToTop = false) {
+            // 4.6.2: single choke point for the auto-advance back-guard. Every
+            // backwards move in this widget - Back button, browser Back, the
+            // progress bar, the summary Edit links, the mobile accordion - ends
+            // up here, so blocking on "new step is lower than the current one"
+            // covers all of them at once and cannot be forgotten by a future
+            // navigation path. Without this, returning to step 3 with a staff
+            // member still selected could bounce the customer straight back to
+            // step 4 and make Back unusable.
+            const previousStep = this.currentStep;
+            if (step < previousStep) {
+                this._blockAutoAdvance();
+            } else if (this._autoAdvanceTimer) {
+                // Leaving the step an advance was queued for: drop it.
+                clearTimeout(this._autoAdvanceTimer);
+                this._autoAdvanceTimer = null;
+            }
             this.currentStep = step;
             // Account access is a convenience, not a booking requirement.
             // Keep the large banner on the landing/service step only; Step 5
@@ -4278,11 +4734,16 @@ var _x = (function () {
             if (step === 4) {
                 this.updateSummary();
                 const self = this;
+                // 4.6.2: batch-fetch the density for the visible calendar range
+                // as soon as the customer arrives on the date step. force=true
+                // because the staff/service basket may have changed since the
+                // last visit to this step even when the dates on screen did not.
+                this.loadAvailabilityDensity(true);
                 // -- FIX: Always clear stale time slots when entering step 4 --
                 // This prevents clients from booking a time that was loaded for
                 // a different staff/service combination.
                 $('.sbs-time-slots').html(
-                    '<div class="sbs-loading"><span class="spinner"></span> Loading available times...</div>'
+                    '<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>'
                 );
                 setTimeout(function() {
                     // Re-select the currently highlighted date (or default to today/first available)
@@ -4293,7 +4754,7 @@ var _x = (function () {
                         $('.sbs-day-button').removeClass('selected');
                         $selectedBtn.addClass('selected');
                         const date = $selectedBtn.data('date');
-                        if (date) self.loadAvailableTimes(date);
+                        if (date) self.loadAvailableTimes(date, true);
                     }
                 }, 150);
 
@@ -4436,7 +4897,7 @@ var _x = (function () {
                         };
                         const basePrice   = parseFloat((self.selectedService && self.selectedService.price) || payload.base_price || 0);
                         const baseDur     = parseInt((self.selectedService && self.selectedService.duration) || 0);
-                        let priceText = basePrice > 0 ? `$${basePrice.toFixed(2)}` : __('Price varies');
+                        let priceText = basePrice > 0 ? ysFormatMoney(basePrice) : __('Price varies');
                         let durationText = baseDur ? `${baseDur} min+` : '';
                         if (mainOptionsForPrice.length > 0) {
                             const mainPrices = mainOptionsForPrice
@@ -4448,7 +4909,7 @@ var _x = (function () {
                             if (mainPrices.length > 0) {
                                 const minPrice = Math.min.apply(null, mainPrices);
                                 const maxPrice = Math.max.apply(null, mainPrices);
-                                priceText = minPrice === maxPrice ? `$${minPrice.toFixed(2)}` : `from $${minPrice.toFixed(2)}`;
+                                priceText = minPrice === maxPrice ? ysFormatMoney(minPrice) : __('from') + ' ' + ysFormatMoney(minPrice);
                             }
                             if (mainDurations.length > 0) {
                                 const minDuration = Math.min.apply(null, mainDurations);
@@ -4496,7 +4957,7 @@ var _x = (function () {
                                 if (isAddon) addonRank++;
                                 const absolutePrice = parseFloat(option.absolute_price);
                                 const priceVaries = absolutePrice <= 0 || /price varies/i.test(String(option.name || ''));
-                                const priceDisplay  = priceVaries ? __('Price varies') : `$${absolutePrice.toFixed(2)}`;
+                                const priceDisplay  = priceVaries ? __('Price varies') : ysFormatMoney(absolutePrice);
 
                                 let displayName = option.name;
                                 if (option.name.toLowerCase() === 'regular' || option.name === self.selectedService.name) {
@@ -4580,7 +5041,7 @@ var _x = (function () {
                 try { self._optionsRequest.abort(); } catch(e) {}
             }
             self._parkDesignUploadCard();
-            container.html('<div class="sbs-loading"><span class="spinner"></span> Loading options...</div>');
+            container.html('<div class="sbs-loading"><span class="spinner"></span> ' + self._esc(__('Loading options...')) + '</div>');
             self.goToStep(2);
 
             const preloaded = self._getPreloadedServiceOptions(requestServiceId);
@@ -4619,7 +5080,7 @@ var _x = (function () {
                 error: function(xhr, status) {
                     if (requestSeq !== self._optionsSeq || status === 'abort' || (xhr && xhr.status === 0)) return;
                     container.html(
-                        '<div class="sbs-error">Failed to load options. Please tap Back and choose the service again.</div>'
+                        '<div class="sbs-error">' + self._esc(__('Failed to load options. Please tap Back and choose the service again.')) + '</div>'
                     );
                     self._ensureOptionActionSummary();
                 },
@@ -4655,7 +5116,7 @@ var _x = (function () {
             const self = this;
             const container = $('.sbs-staff-grid');
             if (!Array.isArray(staffList) || staffList.length === 0) {
-                container.html('<p>No staff available. Please try again later.</p>');
+                container.html('<p>' + self._esc(__('No staff available. Please try again later.')) + '</p>');
                 return false;
             }
 
@@ -4693,7 +5154,17 @@ var _x = (function () {
                 return false;
             }
 
-            if (visibleStaffList.length === 1) {
+            // 4.6.2: the "only one possible staff member, skip step 3" shortcut
+            // is right on the way FORWARD and wrong on the way back. Pressing
+            // Back from step 4 lands here, and 4.6.1 immediately re-committed
+            // the same lone staff member and threw the customer straight back to
+            // step 4 - Back was unusable at a single-stylist salon. When the
+            // auto-advance guard is armed (i.e. we got here by going backwards)
+            // fall through to the normal render instead: the one card is drawn
+            // and pre-selected below, so the customer sees a real step 3 and can
+            // keep going back. Forward navigation never arms the guard, so the
+            // skip still happens where it helps.
+            if (visibleStaffList.length === 1 && Date.now() >= self._autoAdvanceBlockedUntil) {
                 const staff = visibleStaffList[0];
                 self.selectedStaff = { id: staff.id, name: staff.name, image_url: staff.image_url, price_override: staff.price_override };
                 self._applyStaffPrice();
@@ -4747,7 +5218,7 @@ var _x = (function () {
             if (self._staffRequest && self._staffRequest.readyState !== 4) {
                 try { self._staffRequest.abort(); } catch(e) {}
             }
-            container.html('<div class="sbs-loading"><span class="spinner"></span> Loading staff...</div>');
+            container.html('<div class="sbs-loading"><span class="spinner"></span> ' + self._esc(__('Loading staff...')) + '</div>');
             self.goToStep(3);
 
             const preloaded = self._getPreloadedServiceStaff(requestServiceId);
@@ -4771,12 +5242,12 @@ var _x = (function () {
                     if (response && response.success && response.data && Array.isArray(response.data.staff)) {
                         self._renderStaffList(response.data.staff);
                     } else {
-                        container.html('<p>No staff available. Please try again later.</p>');
+                        container.html('<p>' + self._esc(__('No staff available. Please try again later.')) + '</p>');
                     }
                 },
                 error: function(xhr, status) {
                     if (requestSeq !== self._staffSeq || status === 'abort' || (xhr && xhr.status === 0)) return;
-                    container.html('<div class="sbs-error">Could not load staff. Please tap Back and choose the service again.</div>');
+                    container.html('<div class="sbs-error">' + self._esc(__('Could not load staff. Please tap Back and choose the service again.')) + '</div>');
                 },
                 complete: function() {
                     if (requestSeq === self._staffSeq && self._staffRequest && self._staffRequest.readyState === 4) {
@@ -4786,7 +5257,57 @@ var _x = (function () {
             });
         }
 
-        loadAvailableTimes(date) {
+        /**
+         * 4.6.2: debounced entry point for the time-slot lookup.
+         *
+         * There was no debounce anywhere in this file. De-duplication relied on
+         * the sequence number plus abort() below: a burst of five rapid date
+         * taps still fired five POSTs, and aborting only drops the RESPONSE --
+         * PHP had already begun a full availability scan for each one. On a
+         * salon with several staff that is the most expensive endpoint in the
+         * plugin, being hit as fast as a customer can tap.
+         *
+         * Which call sites pass immediate = true, and why:
+         *
+         *   - Anything the customer directly and deliberately asked for: the
+         *     day-button click, the Today/Tomorrow shortcuts, the "find next
+         *     opening" jump, the Back button landing on step 4, and entering
+         *     step 4. These are one-shot and the customer is watching the slot
+         *     list, so a 250ms stall would read as lag for no benefit. They also
+         *     cannot burst - a second click supersedes the first, which the
+         *     existing sequence/abort pair already handles.
+         *
+         *   - Everything else debounces: staff swapped in the pending-services
+         *     banner, services reordered with the up/down arrows, a service
+         *     removed from the cart, accordion step jumps. These fire from
+         *     repeatable controls where the customer plausibly makes several
+         *     adjustments in a row, and each one invalidates the previous
+         *     query. Collapsing those into one request is exactly the case
+         *     debouncing exists for.
+         *
+         * @param {string}  date      Y-m-d.
+         * @param {boolean} immediate Skip the debounce window.
+         */
+        loadAvailableTimes(date, immediate) {
+            const self = this;
+            if (self._timesDebounceTimer) {
+                clearTimeout(self._timesDebounceTimer);
+                self._timesDebounceTimer = null;
+            }
+            if (immediate === true) {
+                self._loadAvailableTimesNow(date);
+                return;
+            }
+            self._timesDebounceTimer = setTimeout(function() {
+                self._timesDebounceTimer = null;
+                self._loadAvailableTimesNow(date);
+            }, 250);
+        }
+
+        // 4.6.2: the original loadAvailableTimes() body, unchanged, moved behind
+        // the debounce above. Everything that must run without delay calls
+        // loadAvailableTimes(date, true) rather than reaching in here.
+        _loadAvailableTimesNow(date) {
             const self = this;
             const container = $('.sbs-time-slots');
             $('#sbs-next-openings').hide().empty();
@@ -4845,14 +5366,14 @@ var _x = (function () {
             }
 
             if (!activeSvc) {
-                container.html('<p style="color:#c00;text-align:center;padding:20px;">Please select a service first.</p>');
+                container.html('<p style="color:#c00;text-align:center;padding:20px;">' + self._esc(__('Please select a service first.')) + '</p>');
                 return;
             }
             const requestSeq = ++self._timesSeq;
             if (self._timesRequest && self._timesRequest.readyState !== 4) {
                 try { self._timesRequest.abort(); } catch(e) {}
             }
-            container.html('<div class="sbs-loading"><span class="spinner"></span> Loading available times...</div>');
+            container.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
             self._timesRequest = $.ajax({
                 url: yatoonData.ajax_url,
                 type: 'POST',
@@ -5184,11 +5705,11 @@ var _x = (function () {
             let dateLabel = __('Selected date');
             if (dateParts.length === 3) {
                 const dateObj = new Date(dateParts[0], dateParts[1] - 1, dateParts[2]);
-                dateLabel = dateObj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+                dateLabel = dateObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
             }
 
             const chips = openTimes.map(function(time, index) {
-                const label = index === 0 ? __('Earliest') : 'Open';
+                const label = index === 0 ? __('Earliest') : __('Open');
                 return `<button type="button" class="sbs-next-opening-chip" data-start-at="${time.start_at}" data-time="${time.time || ''}">
                     <span>${label}</span><strong>${time.display}</strong>
                 </button>`;
@@ -5196,7 +5717,7 @@ var _x = (function () {
 
             $wrap.html(`
                 <div class="sbs-next-openings-head">
-                    <span>Recommended openings</span>
+                    <span>${__('Recommended openings')}</span>
                     <strong>${dateLabel}</strong>
                 </div>
                 <div class="sbs-next-openings-list">${chips}</div>
@@ -5211,22 +5732,281 @@ var _x = (function () {
             return 'high';
         }
 
+        /**
+         * 4.6.2: fullness classes for a day cell, on top of the density meter.
+         *
+         * The meter bar alone is a fine secondary cue but a poor primary one -
+         * it is small, and at density 0 an empty bar looks identical to "not
+         * loaded yet". These give the stylesheet something unambiguous to hang
+         * a "sold out" / "almost gone" treatment on. Class names only; the
+         * visual design lives in the CSS, which is owned elsewhere.
+         *
+         * @param {number|null|undefined} count
+         * @returns {string[]}
+         */
+        _dayFullnessClasses(count) {
+            if (count === null || typeof count === 'undefined') return [];
+            if (count <= 0) return ['sbs-day-full'];
+            if (count < 4)  return ['sbs-day-busy'];
+            return [];
+        }
+
+        /**
+         * 4.6.2: accessible name for a date button.
+         *
+         * The week view rendered "Sep / Mon / 5" as three separate spans, so a
+         * screen reader announced the button as "Sep Mon 5" with no year, and
+         * the month view announced a bare "5". Neither said anything about
+         * availability, which is the one fact the button exists to convey - a
+         * blind customer had to open every day to find out it was full.
+         *
+         * @param {string}                dateStr Y-m-d.
+         * @param {number|null|undefined} count   Remaining slots, if known.
+         */
+        _dateButtonAriaLabel(dateStr, count) {
+            const parts = String(dateStr || '').split('-').map(Number);
+            let dateLabel = String(dateStr || '');
+            if (parts.length === 3 && !parts.some(isNaN)) {
+                const d = new Date(parts[0], parts[1] - 1, parts[2]);
+                dateLabel = d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+            }
+            if (count === null || typeof count === 'undefined') {
+                return dateLabel;
+            }
+            const availability = count > 0
+                // Translators: %d is the number of bookable time slots left.
+                ? __('%d time slots available').replace('%d', count)
+                : __('Fully booked');
+            return `${dateLabel}, ${availability}`;
+        }
+
         _updateDateAvailabilityMeter(date, count) {
             if (!date) return;
             this._dateAvailability[date] = count;
             const level = this._availabilityLevel(count);
-            const label = count === null || typeof count === 'undefined'
-                ? __('Checking availability')
-                : (count > 0 ? `${count} times available` : __('No available times'));
+            const known = !(count === null || typeof count === 'undefined');
+            const fullnessClasses = this._dayFullnessClasses(count);
             const $buttons = $(`.sbs-day-button[data-date="${date}"]`);
             $buttons
                 .removeClass('sbs-availability-checking sbs-availability-none sbs-availability-low sbs-availability-medium sbs-availability-high')
+                // 4.6.2: clear BOTH fullness classes before re-applying, so a day
+                // that refills (staff swapped, cart item removed) drops its stale
+                // "sold out" styling instead of keeping it for the session.
+                .removeClass('sbs-day-full sbs-day-busy')
                 .addClass(`sbs-availability-${level}`)
-                .attr('data-availability-count', count === null || typeof count === 'undefined' ? '' : count)
-                .attr('aria-label', function(_, oldLabel) {
-                    const base = (oldLabel || $(this).text() || 'Date').replace(/,\s*(Checking availability|No available times|\d+ times available)$/i, '').trim();
-                    return `${base}, ${label}`;
-                });
+                .attr('data-availability-count', known ? count : '')
+                // 4.6.2: this used to APPEND the availability phrase to whatever
+                // aria-label was already there and strip the previous phrase with
+                // a regex of hardcoded English. Under any translation the regex
+                // missed, so the label grew a new clause on every refresh
+                // ("Mon 5, 3 times available, 0 times available, ..."). Build the
+                // whole label from the date and the count instead.
+                .attr('aria-label', this._dateButtonAriaLabel(date, known ? count : null));
+            if (fullnessClasses.length) $buttons.addClass(fullnessClasses.join(' '));
+        }
+
+        // -- 4.6.2: calendar availability density --------------------------------
+        //
+        // _dateAvailability was only ever written for the ONE day whose slots had
+        // just been fetched (see the _updateDateAvailabilityMeter calls inside
+        // _loadAvailableTimesNow), so the .sbs-date-availability-meter bars that
+        // the week and month views already render were blank on every other cell.
+        // The customer had to open days one at a time to discover which had
+        // openings, and two or three misses in a row is a classic abandonment
+        // point.
+        //
+        // The server exposes yatoon_get_availability_density, which answers a
+        // whole visible range in one call. These methods batch-fetch the range,
+        // fill _dateAvailability, and paint the cells that are already on screen.
+        //
+        // This is an ENHANCEMENT, not a requirement: every failure path is silent
+        // and simply leaves the calendar looking exactly as it did in 4.6.1.
+        // Never toast an error from this code - the customer did not ask for the
+        // heat map and cannot act on its failure.
+
+        /**
+         * Service ids the density query should account for.
+         * The endpoint caps at 5, so cap here too rather than shipping ids the
+         * server will silently drop.
+         */
+        _densityServiceIds() {
+            const ids = [];
+            const push = (id) => {
+                const n = parseInt(id, 10);
+                if (n > 0 && ids.indexOf(n) === -1) ids.push(n);
+            };
+            (this.pendingServices || []).forEach((ps) => { if (ps && ps.service) push(ps.service.id); });
+            if (this.selectedService) push(this.selectedService.id);
+            return ids.slice(0, 5);
+        }
+
+        /**
+         * Staff id to scope the density query to.
+         *
+         * Only meaningful when the whole visit is with one named person. With
+         * several different staff, or with "Any staff" (id 0), send 0 and let the
+         * server answer for the salon - a per-staff number would be wrong for at
+         * least one of the services in the basket.
+         */
+        _densityStaffId() {
+            const pending = this.pendingServices || [];
+            if (pending.length > 0) {
+                const ids = pending
+                    .map((ps) => (ps && ps.staff ? parseInt(ps.staff.id, 10) || 0 : 0))
+                    .filter((id) => id > 0);
+                return (ids.length === pending.length && new Set(ids).size === 1) ? ids[0] : 0;
+            }
+            return this.selectedStaff ? (parseInt(this.selectedStaff.id, 10) || 0) : 0;
+        }
+
+        /**
+         * The Y-m-d range currently on screen, or null when none is visible.
+         *
+         * Month view is capped at 31 days by construction. The server truncates
+         * anything longer, and a truncated answer would silently leave the tail
+         * of the grid blank, so never send more than that.
+         */
+        _visibleDateRange() {
+            const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            let start = null;
+            let end   = null;
+
+            if ($('.sbs-month-view').hasClass('active') && this._monthDate) {
+                const y = this._monthDate.getFullYear();
+                const m = this._monthDate.getMonth();
+                start = new Date(y, m, 1);
+                end   = new Date(y, m + 1, 0);
+            } else if (this._weekStart) {
+                start = new Date(this._weekStart);
+                end   = new Date(this._weekStart);
+                end.setDate(end.getDate() + 6);
+            } else {
+                return null;
+            }
+            start.setHours(0, 0, 0, 0);
+            end.setHours(0, 0, 0, 0);
+
+            // Past days are disabled in both views, so asking about them only
+            // buys the server work nobody will look at.
+            const today = ysSiteNow();
+            today.setHours(0, 0, 0, 0);
+            if (end < today) return null;
+            if (start < today) start = today;
+
+            const maxEnd = new Date(start);
+            maxEnd.setDate(maxEnd.getDate() + 30); // 31 days inclusive
+            if (end > maxEnd) end = maxEnd;
+
+            return { start: fmt(start), end: fmt(end) };
+        }
+
+        /**
+         * Fetch the density for the visible range and paint it.
+         *
+         * @param {boolean} force Re-fetch even when the request key is unchanged
+         *                        (staff swap, cart edit - same dates, new answer).
+         */
+        loadAvailabilityDensity(force) {
+            const self = this;
+            if (typeof yatoonData === 'undefined' || !yatoonData || !yatoonData.ajax_url) return;
+
+            const serviceIds = self._densityServiceIds();
+            if (!serviceIds.length) return;      // nothing chosen yet - nothing to ask about
+            const range = self._visibleDateRange();
+            if (!range) return;
+
+            const staffId    = self._densityStaffId();
+            const locationId = parseInt(yatoonData.locationId, 10) || 0;
+            const key = [range.start, range.end, staffId, locationId, serviceIds.join(',')].join('|');
+            // Week/month prev-next and the view toggle can all re-ask for a range
+            // that is already painted. Skip the round trip unless the caller knows
+            // the answer changed.
+            if (!force && key === self._densityKey) return;
+            self._densityKey = key;
+
+            // Same supersede pattern as the options/staff/times lookups: bump a
+            // sequence number, abort whatever is still in flight, and drop any
+            // response that is no longer the newest. Without it, paging quickly
+            // through months repaints the grid with a stale month's numbers.
+            const requestSeq = ++self._densitySeq;
+            if (self._densityRequest && self._densityRequest.readyState !== 4) {
+                try { self._densityRequest.abort(); } catch (e) {}
+            }
+
+            self._densityRequest = $.ajax({
+                url: yatoonData.ajax_url,
+                type: 'POST',
+                timeout: 20000,
+                data: {
+                    action:      'yatoon_get_availability_density',
+                    nonce:       yatoonData.nonce,
+                    start_date:  range.start,
+                    end_date:    range.end,
+                    staff_id:    staffId,
+                    location_id: locationId,
+                    service_ids: serviceIds.join(',')
+                },
+                success: function(response) {
+                    if (requestSeq !== self._densitySeq) return;
+                    if (!response || !response.success || !response.data || !response.data.density) {
+                        // A refusal still arrives as HTTP 200 (wp_send_json_error),
+                        // e.g. the endpoint's public rate limit. Forget the cached
+                        // key so the next navigation retries instead of treating
+                        // this range as permanently answered.
+                        self._densityKey = '';
+                        return;
+                    }
+                    const density = response.data.density;
+                    Object.keys(density).forEach(function(dateStr) {
+                        const count = parseInt(density[dateStr], 10);
+                        if (isNaN(count)) return;
+                        self._dateAvailability[dateStr] = count;
+                    });
+                    self._applyDensityToCalendar();
+                },
+                error: function() {
+                    // Silent by design. A missing heat map is a cosmetic loss; an
+                    // error toast mid-booking is a reason to leave. Clear the
+                    // cached key so the next navigation retries rather than
+                    // trusting a fetch that never landed.
+                    if (requestSeq === self._densitySeq) self._densityKey = '';
+                },
+                complete: function() {
+                    if (requestSeq === self._densitySeq && self._densityRequest && self._densityRequest.readyState === 4) {
+                        self._densityRequest = null;
+                    }
+                }
+            });
+        }
+
+        /**
+         * 4.6.2: paint _dateAvailability onto the day buttons already in the DOM.
+         *
+         * Deliberately NOT a re-render of the week/month view: those functions
+         * rebuild their HTML from scratch and would drop the .selected class off
+         * the customer's chosen day (and with it the highlight next to the slot
+         * list they are reading). Updating attributes in place keeps selection,
+         * focus and scroll position intact. Freshly rendered views pick the same
+         * data up on their own, because both read _dateAvailability while
+         * building each cell.
+         */
+        _applyDensityToCalendar() {
+            const self = this;
+            $('.sbs-day-button[data-date]').each(function() {
+                const $btn = $(this);
+                const date = String($btn.attr('data-date') || '');
+                if (!date || !Object.prototype.hasOwnProperty.call(self._dateAvailability, date)) return;
+                const count = self._dateAvailability[date];
+                if (count === null || typeof count === 'undefined') return;
+                const fullness = self._dayFullnessClasses(count);
+                $btn
+                    .removeClass('sbs-availability-checking sbs-availability-none sbs-availability-low sbs-availability-medium sbs-availability-high')
+                    .removeClass('sbs-day-full sbs-day-busy')
+                    .addClass('sbs-availability-' + self._availabilityLevel(count))
+                    .attr('data-availability-count', count)
+                    .attr('aria-label', self._dateButtonAriaLabel(date, count));
+                if (fullness.length) $btn.addClass(fullness.join(' '));
+            });
         }
 
         _availabilitySelectionKey() {
@@ -5265,7 +6045,7 @@ var _x = (function () {
             if (parts.length !== 3 || parts.some(isNaN)) return 'this date';
             const d = new Date(parts[0], parts[1] - 1, parts[2]);
             if (this._isTodayDate(dateStr)) return 'today';
-            return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+            return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
         }
 
         // -- Find next available date and jump straight to it ------------------
@@ -5361,10 +6141,10 @@ var _x = (function () {
                             if ($dayBtn.length) {
                                 $('.sbs-day-button').removeClass('selected');
                                 $dayBtn.addClass('selected');
-                                self.loadAvailableTimes(nextDate);
+                                self.loadAvailableTimes(nextDate, true);
                             } else {
                                 // Fallback: load times directly
-                                self.loadAvailableTimes(nextDate);
+                                self.loadAvailableTimes(nextDate, true);
                             }
                         } else {
                             // Fallback: click-based navigation
@@ -5374,13 +6154,13 @@ var _x = (function () {
                                 if ($dayBtn.length) {
                                     $('.sbs-day-button').removeClass('selected');
                                     $dayBtn.addClass('selected');
-                                    self.loadAvailableTimes(nextDate);
+                                    self.loadAvailableTimes(nextDate, true);
                                 } else if (safetyLimit-- > 0) {
                                     const $last = $('.sbs-day-button').last();
                                     ($last.data('date') < nextDate ? $('.sbs-week-next') : $('.sbs-week-prev')).trigger('click');
                                     setTimeout(_navigate, 300);
                                 } else {
-                                    self.loadAvailableTimes(nextDate);
+                                    self.loadAvailableTimes(nextDate, true);
                                 }
                             };
                             setTimeout(_navigate, 100);
@@ -5494,7 +6274,7 @@ var _x = (function () {
                     }).join('');
                     const parts = item.dateTime.date.split('-');
                     const dObj  = new Date(parts[0], parts[1]-1, parts[2]);
-                    const dStr  = dObj.toLocaleDateString('en-US', { month:'short', day:'numeric' });
+                    const dStr  = dObj.toLocaleDateString(undefined, { month:'short', day:'numeric' });
                     cartRows += '<div class="sbs-checkout-appt-card" style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;margin-bottom:8px;background:#fff;">'
                         + '<div class="sbs-checkout-appt-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
                         + '<span class="sbs-checkout-appt-title" style="font-size:12px;font-weight:700;color:#111;">' + title + '</span>'
@@ -5560,7 +6340,7 @@ var _x = (function () {
                             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
                                 <div style="flex:1;min-width:0;">
                                     <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3;">${personBadge}${personSep}${svcLabel}</div>
-                                    <div style="font-size:12px;color:#6b7280;margin-top:3px;">${staffSelectHtml} &nbsp;&middot;&nbsp; ${svcDur}min &nbsp;&middot;&nbsp; $${svcPrice.toFixed(2)}</div>
+                                    <div style="font-size:12px;color:#6b7280;margin-top:3px;">${staffSelectHtml} &nbsp;&middot;&nbsp; ${svcDur}min &nbsp;&middot;&nbsp; ${ysFormatMoney(svcPrice)}</div>
                                 </div>
                                 <div style="display:flex;gap:4px;flex-shrink:0;margin-top:2px;">
                                     <button type="button" class="sbs-pending-edit-btn" data-idx="${idx}"
@@ -5579,7 +6359,7 @@ var _x = (function () {
                 if (this.selectedDateTime) {
                     const dtParts = this.selectedDateTime.date.split('-');
                     const dtObj   = new Date(dtParts[0], dtParts[1]-1, dtParts[2]);
-                    const dtStr   = dtObj.toLocaleDateString('en-US', { weekday:'long', month:'long', day:'numeric' });
+                    const dtStr   = dtObj.toLocaleDateString(undefined, { weekday:'long', month:'long', day:'numeric' });
                     dtRow = `
                         <div class="sbs-summary-item" style="margin-top:4px;">
                             <div style="flex:1;">
@@ -5612,13 +6392,14 @@ var _x = (function () {
                     ${rowsHtml}
                     ${dtRow}
                     ${taxA.row}
-                    <div class="sbs-summary-item sbs-summary-total" style="border-top:2px solid #f3f4f6;margin-top:10px;padding-top:12px;">
+                    <div class="sbs-summary-item sbs-summary-total" style="border-top:2px solid var(--sbs-line,#f3f4f6);margin-top:10px;padding-top:12px;">
                         <div>
-                            <div style="font-weight:600;font-size:15px;">Total</div>
-                            <div style="font-size:12px;color:#9ca3af;">Appointment Length: ${totalDur} min</div>
+                            <div style="font-weight:600;font-size:15px;">${__('Total')}</div>
+                            <div style="font-size:12px;color:var(--sbs-muted,#6b7280);">${__('Appointment Length: %s min').replace('%s', totalDur)}</div>
                         </div>
-                        <span id="sbs-summary-total" style="font-size:18px;font-weight:700;color:#ec4899;">$${taxA.total.toFixed(2)}</span>
-                    </div>`;
+                        <span id="sbs-summary-total" style="font-size:18px;font-weight:700;color:var(--primary-color,#ec4899);">${ysFormatMoney(taxA.total)}</span>
+                    </div>
+                    ${this._depositRowHtml(taxA.total)}`;
 
                 $summaryBox.html(cartSectionHtml + summaryHtml);
                 // Bind inline staff dropdown change
@@ -5639,6 +6420,9 @@ var _x = (function () {
                         self._saveSession();
                         self.updateSummary();
                         self._showPendingServicesSummary();
+                        // 4.6.2: as above - refresh the calendar heat map for the
+                        // newly chosen staff member, not just the open day.
+                        if (self.currentStep === 4) self.loadAvailabilityDensity(true);
                         // Reload available times for the new staff selection
                         const selDate = $('.sbs-day-button.selected').data('date');
                         if (selDate && self.currentStep === 4) {
@@ -5691,7 +6475,7 @@ var _x = (function () {
                 if (this.selectedDateTime) {
                     const dtParts2 = this.selectedDateTime.date.split('-');
                     const dtObj2   = new Date(dtParts2[0], dtParts2[1]-1, dtParts2[2]);
-                    dtText    = dtObj2.toLocaleDateString('en-US', { weekday:'long', month:'long', day:'numeric' }) + ' at ' + this.selectedDateTime.display;
+                    dtText    = dtObj2.toLocaleDateString(undefined, { weekday:'long', month:'long', day:'numeric' }) + ' at ' + this.selectedDateTime.display;
                     dtEditBtn = `
                         <div style="display:flex;gap:4px;align-items:center;">
                             <button type="button" class="sbs-summary-edit-btn" data-goto="4"
@@ -5739,10 +6523,11 @@ var _x = (function () {
                         </div>
                     </div>
                     ${hasExact ? this._taxParts(price).row : ''}
-                    <div class="sbs-summary-item sbs-summary-total" style="border-top:2px solid #f3f4f6;margin-top:4px;padding-top:14px;">
-                        <strong style="font-size:15px;">Total</strong>
-                        <span id="sbs-summary-total" style="font-size:18px;font-weight:700;color:#ec4899;">${hasExact ? '$' + this._taxParts(price).total.toFixed(2) : '-'}</span>
-                    </div>`);
+                    <div class="sbs-summary-item sbs-summary-total" style="border-top:2px solid var(--sbs-line,#f3f4f6);margin-top:4px;padding-top:14px;">
+                        <strong style="font-size:15px;">${__('Total')}</strong>
+                        <span id="sbs-summary-total" style="font-size:18px;font-weight:700;color:var(--primary-color,#ec4899);">${hasExact ? ysFormatMoney(this._taxParts(price).total) : '-'}</span>
+                    </div>
+                    ${hasExact ? this._depositRowHtml(this._taxParts(price).total) : ''}`);
             }
 
             this._renderDrawer();
@@ -5831,6 +6616,11 @@ var _x = (function () {
                     self._showPendingServicesSummary();
                     // If already on the date/time step, refresh available times immediately
                     if (self.currentStep === 4) {
+                        // 4.6.2: the basket shrank, so days that were full may now
+                        // fit. Refresh the whole visible range, not just the open
+                        // day, or the calendar keeps showing sold-out cells that
+                        // are no longer sold out.
+                        self.loadAvailabilityDensity(true);
                         const selectedDate = $('.sbs-day-button.selected').data('date') || $('#sbs-date-picker').val();
                         if (selectedDate) {
                             self.selectedDateTime = null; // clear old selection since services changed
@@ -5890,11 +6680,11 @@ var _x = (function () {
             const checkoutTip = Math.max(0, parseFloat($('#sbs-tip-amount').val()) || 0);
             const taxRows = taxC.hasTax
                 ? '<div class="sbs-checkout-total-adjustment">' + taxC.row.replace(/^<div[^>]*>/, '').replace(/<\/div>$/, '') + '</div>'
-                    + (checkoutTip > 0 ? '<div class="sbs-checkout-total-adjustment sbs-step5-tip-row"><span>Tip</span><span>$' + checkoutTip.toFixed(2) + '</span></div>' : '')
+                    + (checkoutTip > 0 ? '<div class="sbs-checkout-total-adjustment sbs-step5-tip-row"><span>' + __('Tip') + '</span><span>' + ysFormatMoney(checkoutTip) + '</span></div>' : '')
                 : '';
             $step5Total.html(
                 taxRows
-                + '<div class="sbs-checkout-total-primary"><strong>Total</strong><span class="sbs-checkout-total-amount">$' + (taxC.total + checkoutTip).toFixed(2) + '</span></div>'
+                + '<div class="sbs-checkout-total-primary"><strong>' + __('Total') + '</strong><span class="sbs-checkout-total-amount">' + ysFormatMoney(taxC.total + checkoutTip) + '</span></div>'
                 + '<div class="sbs-checkout-total-duration"><span>Appointment Length</span><strong>' + totalDuration + ' min</strong></div>'
                 + '<div class="sbs-checkout-total-note" hidden></div>'
             ).show();
@@ -5958,7 +6748,7 @@ var _x = (function () {
             if (!$totalRow || !$totalRow.length) return;
             const parts = this._taxParts(subtotal);
             const total = parts.total + checkoutTip;
-            $totalRow.find('.sbs-checkout-total-amount').first().text('$' + total.toFixed(2));
+            $totalRow.find('.sbs-checkout-total-amount').first().text(ysFormatMoney(total));
             $totalRow.find('.sbs-checkout-total-note').first().text(__('Includes current pricing rules')).prop('hidden', false);
         }
 
@@ -5988,11 +6778,11 @@ var _x = (function () {
                     self.selectedDateTime = null;
                     self._saveSession();
                     const $slots = $('.sbs-time-slots');
-                    $slots.html('<div class="sbs-loading"><span class="spinner"></span> Loading available times...</div>');
+                    $slots.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
                     const $selectedBtn = $('.sbs-day-button.selected:not(.disabled)');
                     if ($selectedBtn.length) {
                         const date = $selectedBtn.data('date');
-                        if (date) self.loadAvailableTimes(date);
+                        if (date) self.loadAvailableTimes(date, true);
                     }
                     self._updateMobileCartBar();
                     return;
@@ -6003,11 +6793,11 @@ var _x = (function () {
                     self._saveSession();
                     self._showPendingServicesSummary();
                     const $slots = $('.sbs-time-slots');
-                    $slots.html('<div class="sbs-loading"><span class="spinner"></span> Loading available times...</div>');
+                    $slots.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
                     const $selectedBtn = $('.sbs-day-button.selected:not(.disabled)');
                     if ($selectedBtn.length) {
                         const date = $selectedBtn.data('date');
-                        if (date) self.loadAvailableTimes(date);
+                        if (date) self.loadAvailableTimes(date, true);
                     }
                     self._updateMobileCartBar();
                     return;
@@ -6156,7 +6946,7 @@ var _x = (function () {
                     totalDuration += duration;
                     const dateParts = item.dateTime.date.split('-');
                     const dateObj   = new Date(dateParts[0], dateParts[1] - 1, dateParts[2]);
-                    const dateStr   = dateObj.toLocaleDateString('en-US', { month:'short', day:'numeric' });
+                    const dateStr   = dateObj.toLocaleDateString(undefined, { month:'short', day:'numeric' });
 
                     // Multi-service: list all services per cart item
                     const services = item.services || [{ service: item.service, options: item.options, staff: item.staff }];
@@ -6179,7 +6969,7 @@ var _x = (function () {
                                 <div style="font-size:12px;color:#6b7280;margin-top:4px;line-height:1.45;">${this._formatItemTimeRange(item, dateStr)}<br><span>Appointment Length: ${duration} min</span></div>
                             </div>
                             <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;">
-                                <span style="font-weight:700;font-size:15px;color:#ec4899;">$${price.toFixed(2)}</span>
+                                <span style="font-weight:700;font-size:15px;color:#ec4899;">${ysFormatMoney(price)}</span>
                                 <div style="display:flex;gap:6px;">
                                     <button type="button" class="sbs-mobile-cart-edit" data-index="${index}"
                                             style="background:#f0f9ff;color:#0369a1;border:1px solid #bae6fd;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">Edit</button>
@@ -6194,7 +6984,7 @@ var _x = (function () {
                 html += `</div>
                     <div style="padding:16px;border-top:1px solid #e5e7eb;">
                       <div class="sbs-checkout-totals sbs-checkout-totals-compact">
-                        <div class="sbs-checkout-total-primary"><strong>Total</strong><span class="sbs-checkout-total-amount">$${this._taxParts(totalPrice).total.toFixed(2)}</span></div>
+                        <div class="sbs-checkout-total-primary"><strong>${__('Total')}</strong><span class="sbs-checkout-total-amount">${ysFormatMoney(this._taxParts(totalPrice).total)}</span></div>
                         <div class="sbs-checkout-total-duration"><span>Appointment Length</span><strong>${totalDuration} min</strong></div>
                       </div>
                       <button type="button" id="sbs-drawer-checkout-btn"
@@ -6234,7 +7024,7 @@ var _x = (function () {
                                     <div style="font-size:12px;color:#6b7280;">${staffLabel} - ${dur}min</div>
                                 </div>
                                 <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">
-                                    <span style="font-size:13px;font-weight:700;color:#ec4899;">$${pric.toFixed(2)}</span>
+                                    <span style="font-size:13px;font-weight:700;color:#ec4899;">${ysFormatMoney(pric)}</span>
                                     <div style="display:flex;gap:5px;">
                                         <button type="button" class="sbs-drawer-pending-edit" data-idx="${idx}"
                                                 style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;">Edit</button>
@@ -6251,7 +7041,7 @@ var _x = (function () {
                 if (this.selectedDateTime) {
                     const dp = this.selectedDateTime.date.split('-');
                     const d  = new Date(dp[0], dp[1]-1, dp[2]);
-                    const ds = d.toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' });
+                    const ds = d.toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric' });
                     dtHtml = `
                         <div style="padding:12px 16px;border-bottom:1px solid #f3f4f6;display:flex;justify-content:space-between;align-items:center;">
                             <div>
@@ -6283,7 +7073,7 @@ var _x = (function () {
                     ${dtHtml}
                     <div style="padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid #f3f4f6;">
                         <span style="font-size:14px;color:#6b7280;">Appointment Length: ${totalDur} min</span>
-                        <span style="font-size:17px;font-weight:700;color:#ec4899;">$${this._taxParts(totalPric).total.toFixed(2)}</span>
+                        <span style="font-size:17px;font-weight:700;color:#ec4899;">${ysFormatMoney(this._taxParts(totalPric).total)}</span>
                     </div>
                     ${hasTime ? `<div style="padding:0 16px 16px;">${reviewBtn}</div>` : ''}
                 `);
@@ -6369,7 +7159,7 @@ var _x = (function () {
                 rows.push(`
                     <div style="padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid #f3f4f6;margin-top:4px;">
                       <span style="font-size:13px;color:#6b7280;">${durVal > 0 ? durVal + ' min' : ''}</span>
-                      <span style="font-size:17px;font-weight:700;color:#ec4899;">$${this._taxParts(priceVal).total.toFixed(2)}</span>
+                      <span style="font-size:17px;font-weight:700;color:#ec4899;">${ysFormatMoney(this._taxParts(priceVal).total)}</span>
                     </div>`);
             }
 
@@ -7750,7 +8540,7 @@ var _x = (function () {
                 totalDuration += duration;
                 const dateParts = item.dateTime.date.split('-');
                 const dateObj   = new Date(dateParts[0], dateParts[1] - 1, dateParts[2]);
-                const dateStr   = dateObj.toLocaleDateString('en-US', { month:'short', day:'numeric' });
+                const dateStr   = dateObj.toLocaleDateString(undefined, { month:'short', day:'numeric' });
                 const title = this.bookingCart.length === 1 ? __('Appointment details') : `Appointment ${index + 1}`;
 
                 // Build services rows with guest labels + read-only staff confirmation.
@@ -7784,12 +8574,12 @@ var _x = (function () {
                         </div>
                         ${servicesHtml}
                         <p style="margin:8px 0 0;font-size:13px;color:#6b7280;line-height:1.45;">${this._formatItemTimeRange(item, dateStr)}<br><span>Appointment Length: ${duration} min</span></p>
-                        <div style="font-size:18px;font-weight:700;color:#ec4899;margin-top:8px;">$${price.toFixed(2)}</div>
+                        <div style="font-size:18px;font-weight:700;color:#ec4899;margin-top:8px;">${ysFormatMoney(price)}</div>
                     </div>`;
             });
             
             html += `<div class="sbs-checkout-totals sbs-cart-summary-totals">
-                <div class="sbs-checkout-total-primary"><strong>Total</strong><span class="sbs-checkout-total-amount">$${this._taxParts(totalPrice).total.toFixed(2)}</span></div>
+                <div class="sbs-checkout-total-primary"><strong>${__('Total')}</strong><span class="sbs-checkout-total-amount">${ysFormatMoney(this._taxParts(totalPrice).total)}</span></div>
                 <div class="sbs-checkout-total-duration"><span>Appointment Length</span><strong>${totalDuration} min</strong></div>
             </div>`;
             
@@ -7839,7 +8629,7 @@ var _x = (function () {
                 const pendingCount = this.pendingServices.length;
                 nameText = __('Selected services');
                 const pendingParts = [];
-                if (totalPrice > 0)    pendingParts.push('$' + this._taxParts(totalPrice).total.toFixed(2));
+                if (totalPrice > 0)    pendingParts.push(ysFormatMoney(this._taxParts(totalPrice).total));
                 if (totalDuration > 0) pendingParts.push('Appointment Length: ' + totalDuration + ' min');
                 pendingParts.push(stepLabel);
                 metaText = __('Tap to view cart');
@@ -7850,7 +8640,7 @@ var _x = (function () {
                 const svc = this.selectedService;
                 nameText = __('Selected service');
                 const parts = [];
-                if (price > 0)    parts.push('$' + price.toFixed(2));
+                if (price > 0)    parts.push(ysFormatMoney(price));
                 if (duration > 0) parts.push(duration + ' min');
                 parts.push(stepLabel);
                 metaText = __('Tap to view cart');
@@ -8030,6 +8820,9 @@ var _x = (function () {
             // If the user is on step 4 (date/time picker), reload the time slots
             // so busy-staff indicators reflect the updated cart immediately.
             if (this.currentStep === 4) {
+                // 4.6.2: removing a cart item frees its staff, so the visible
+                // range's density changed too.
+                this.loadAvailabilityDensity(true);
                 const selDate = $('.sbs-day-button.selected').data('date')
                     || $('.sbs-day-button.active').data('date');
                 if (selDate) {
@@ -8136,12 +8929,23 @@ var _x = (function () {
                     const availabilityClass = typeof availability !== 'undefined'
                         ? 'sbs-availability-' + self._availabilityLevel(availability)
                         : '';
+                    // 4.6.2: fullness classes and a real accessible name, both
+                    // driven by the batch-fetched density. Rendering them here as
+                    // well as in _applyDensityToCalendar means a view rebuilt
+                    // after the fetch (month paging, week paging) comes up already
+                    // correct instead of flashing blank until the next repaint.
+                    const fullnessClass = self._dayFullnessClasses(availability).join(' ');
+                    const ariaLabel = self._dateButtonAriaLabel(
+                        dateStr,
+                        typeof availability === 'undefined' ? null : availability
+                    );
                     const classes = ['sbs-month-cell sbs-day-button',
                         disabled ? 'disabled' : '',
                         availabilityClass,
+                        fullnessClass,
                         isToday  ? 'today' : ''].filter(Boolean).join(' ');
-                    html += `<button type="button" class="${classes}" data-date="${dateStr}" ${disabled ? 'disabled' : ''}>
-                        <span class="sbs-month-day-number">${d}</span>
+                    html += `<button type="button" class="${classes}" data-date="${dateStr}" aria-label="${self._esc(ariaLabel)}" ${typeof availability === 'undefined' ? '' : `data-availability-count="${availability}"`} ${disabled ? 'disabled' : ''}>
+                        <span class="sbs-month-day-number" aria-hidden="true">${d}</span>
                         <span class="sbs-date-availability-meter" aria-hidden="true"><span></span></span>
                     </button>`;
                 }
@@ -8150,13 +8954,19 @@ var _x = (function () {
                 $('.sbs-month-view').html(html);
             }
 
+            // 4.6.2: every control that changes which dates are on screen now
+            // asks for that range's density. loadAvailabilityDensity() keys on
+            // the range + staff + services, so paging back to a month already
+            // fetched costs nothing.
             $(document).on('click', '.sbs-month-prev', function() {
                 self._monthDate.setMonth(self._monthDate.getMonth() - 1);
                 renderMonthView();
+                self.loadAvailabilityDensity();
             });
             $(document).on('click', '.sbs-month-next', function() {
                 self._monthDate.setMonth(self._monthDate.getMonth() + 1);
                 renderMonthView();
+                self.loadAvailabilityDensity();
             });
             // ----------------------------------------------------------------
 
@@ -8167,8 +8977,8 @@ var _x = (function () {
                 weekEnd.setDate(weekEnd.getDate() + 6);
                 const rangeOpts = { month:'short', day:'numeric' };
                 $('.sbs-week-range').text(
-                    weekStart.toLocaleDateString('en-US', rangeOpts) + ' - ' +
-                    weekEnd.toLocaleDateString('en-US', rangeOpts)
+                    weekStart.toLocaleDateString(undefined, rangeOpts) + ' - ' +
+                    weekEnd.toLocaleDateString(undefined, rangeOpts)
                 );
                 const today    = ysSiteNow(); today.setHours(0,0,0,0);
                 const dayNames = [_x('Sun','weekday abbreviation'),_x('Mon','weekday abbreviation'),_x('Tue','weekday abbreviation'),_x('Wed','weekday abbreviation'),_x('Thu','weekday abbreviation'),_x('Fri','weekday abbreviation'),_x('Sat','weekday abbreviation')];
@@ -8186,11 +8996,20 @@ var _x = (function () {
                     const availabilityClass = typeof availability !== 'undefined'
                         ? 'sbs-availability-' + self._availabilityLevel(availability)
                         : '';
-                    const classes = ['sbs-day-button', isPast ? 'disabled' : '', availabilityClass, isToday ? 'today' : ''].filter(Boolean).join(' ');
-                    html += `<button type="button" class="${classes}" data-date="${dateStr}" ${isPast ? 'disabled' : ''}>
-                        <span class="sbs-day-month">${date.toLocaleDateString('en-US', { month: 'short' })}</span>
-                        <span class="sbs-day-name">${dayNames[date.getDay()]}</span>
-                        <span class="sbs-day-number">${date.getDate()}</span>
+                    // 4.6.2: see the month view above - same fullness classes and
+                    // same accessible name. The three visible spans are marked
+                    // aria-hidden so the button reads as one label ("September 5,
+                    // 2026, 3 time slots available") instead of "Sep Mon 5".
+                    const fullnessClass = self._dayFullnessClasses(availability).join(' ');
+                    const ariaLabel = self._dateButtonAriaLabel(
+                        dateStr,
+                        typeof availability === 'undefined' ? null : availability
+                    );
+                    const classes = ['sbs-day-button', isPast ? 'disabled' : '', availabilityClass, fullnessClass, isToday ? 'today' : ''].filter(Boolean).join(' ');
+                    html += `<button type="button" class="${classes}" data-date="${dateStr}" aria-label="${self._esc(ariaLabel)}" ${typeof availability === 'undefined' ? '' : `data-availability-count="${availability}"`} ${isPast ? 'disabled' : ''}>
+                        <span class="sbs-day-month" aria-hidden="true">${date.toLocaleDateString(undefined, { month: 'short' })}</span>
+                        <span class="sbs-day-name" aria-hidden="true">${dayNames[date.getDay()]}</span>
+                        <span class="sbs-day-number" aria-hidden="true">${date.getDate()}</span>
                         <span class="sbs-date-availability-meter" aria-hidden="true"><span></span></span>
                     </button>`;
                 }
@@ -8210,21 +9029,31 @@ var _x = (function () {
                     $('.sbs-month-view').addClass('active');
                     renderMonthView();
                 }
+                // 4.6.2: week and month cover different ranges, so switching view
+                // is a range change like any other.
+                self.loadAvailabilityDensity();
             });
             $(document).on('click', '.sbs-week-prev', function() {
                 self._weekStart.setDate(self._weekStart.getDate() - 7);
                 renderWeekView();
+                self.loadAvailabilityDensity();
             });
             $(document).on('click', '.sbs-week-next', function() {
                 self._weekStart.setDate(self._weekStart.getDate() + 7);
                 renderWeekView();
+                self.loadAvailabilityDensity();
             });
             $(document).on('click', '.sbs-day-button', function() {
                 if ($(this).hasClass('disabled')) return;
                 $('.sbs-day-button').removeClass('selected');
                 $(this).addClass('selected');
                 const selectedDate = $(this).data('date');
-                self.loadAvailableTimes(selectedDate);
+                // 4.6.2: immediate, not debounced. Tapping a day is the single
+                // most deliberate action on this step and the customer is looking
+                // straight at the slot list; a 250ms hold would read as lag.
+                // Rapid taps are already de-duplicated by the sequence number and
+                // abort() inside _loadAvailableTimesNow().
+                self.loadAvailableTimes(selectedDate, true);
             });
             // Expose render functions so external code can refresh views
             self._renderWeekView  = renderWeekView;
@@ -8263,7 +9092,7 @@ var _x = (function () {
         getNextDayName() {
             const tomorrow = ysSiteNow();
             tomorrow.setDate(tomorrow.getDate() + 1);
-            return tomorrow.toLocaleDateString('en-US', { weekday:'long', month:'long', day:'numeric' });
+            return tomorrow.toLocaleDateString(undefined, { weekday:'long', month:'long', day:'numeric' });
         }
     }
 
@@ -8355,9 +9184,9 @@ var _x = (function () {
                 const $day = $('.sbs-day-button[data-date="' + dateStr + '"]').first();
                 if ($day.length && !$day.hasClass('disabled')) {
                     $day.addClass('selected');
-                    inst.loadAvailableTimes(dateStr);
+                    inst.loadAvailableTimes(dateStr, true);
                 } else {
-                    inst.loadAvailableTimes(dateStr);
+                    inst.loadAvailableTimes(dateStr, true);
                 }
                 $('.sbs-date-shortcut').removeClass('active');
                 $(this).addClass('active');
@@ -8380,6 +9209,37 @@ var _x = (function () {
         $(document).on('input', '#sbs-customer-phone', function() {
             showPhoneError('');
             $(this).css('border-color', '');
+        });
+
+        // -- 4.6.2: live per-field validation for step 5 name + email ---------
+        //
+        // Until now the only checkout validation was form.checkValidity() /
+        // reportValidity() at submit time, so a mistyped email was discovered
+        // after the customer pressed Confirm -- a native bubble, on a form they
+        // had already mentally finished. Validating on blur surfaces it while
+        // they are still in that field.
+        //
+        // Deliberately mirrors the existing phone behaviour: an EMPTY field is
+        // never flagged on blur. Flagging empties would fire "Please enter your
+        // name" the instant the customer tabs past name toward email, which
+        // reads as the form scolding them for something they were about to do.
+        // Required-but-empty is still caught by the native check at submit.
+        $(document).on('blur', '#sbs-customer-name', function() {
+            const val = $(this).val().trim();
+            if (!val) { showFieldError('sbs-customer-name', ''); return; }
+            showFieldError('sbs-customer-name', validateCustomerName(val));
+        });
+        $(document).on('input', '#sbs-customer-name', function() {
+            showFieldError('sbs-customer-name', '');
+        });
+
+        $(document).on('blur', '#sbs-customer-email', function() {
+            const val = $(this).val().trim();
+            if (!val) { showFieldError('sbs-customer-email', ''); return; }
+            showFieldError('sbs-customer-email', validateCustomerEmail(val));
+        });
+        $(document).on('input', '#sbs-customer-email', function() {
+            showFieldError('sbs-customer-email', '');
         });
 
         // -- Gift card apply button -------------------------------------------
@@ -8478,7 +9338,7 @@ var _x = (function () {
                 }
                 const tip = Math.round(subtotal * parseInt(pct) / 100 * 100) / 100;
                 $('#sbs-tip-amount').val(tip);
-                $('#sbs-tip-display').text(__('Tip: $') + tip.toFixed(2)).show();
+                $('#sbs-tip-display').text(__('Tip:') + ' ' + ysFormatMoney(tip)).show();
             }
             const inst = window._sbsFormInstance;
             if (inst && inst.currentStep === 5) inst.updateSummaryForCheckout();
@@ -8488,7 +9348,7 @@ var _x = (function () {
             const val = parseFloat($(this).val()) || 0;
             $('#sbs-tip-amount').val(val);
             if (val > 0) {
-                $('#sbs-tip-display').text(__('Tip: $') + val.toFixed(2)).show();
+                $('#sbs-tip-display').text(__('Tip:') + ' ' + ysFormatMoney(val)).show();
             } else {
                 $('#sbs-tip-display').hide();
             }

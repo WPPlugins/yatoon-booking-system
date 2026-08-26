@@ -1182,7 +1182,7 @@ body.yatoon-staff-portal-page {
 }
 
 .ysp-last-sync {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 10px;
 }
 
@@ -1947,7 +1947,8 @@ body.ysp-overlay-lock {
 }
 
 .ysp-square-customer b {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af. At 44px/300 this is WCAG "large text" (3:1 floor),
+       and 2.54:1 missed even that. */
     font-size: 44px;
     font-weight: 300;
 }
@@ -2987,7 +2988,7 @@ body.yatoon-staff-portal-page,
 
 .ysp-sheet-muted {
     grid-column: 1 / -1;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 12px;
     line-height: 1.4;
     margin: 8px 0 0;
@@ -3075,7 +3076,7 @@ body.yatoon-staff-portal-page,
 }
 
 .ysp-checkout-group-title {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 11px;
     font-weight: 900;
     letter-spacing: .08em;

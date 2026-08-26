@@ -23,7 +23,8 @@
     --yt-ink-2:       #172033;
     --yt-muted:       var(--adm-muted, #6b7280);
     --yt-muted-2:     #64748b;
-    --yt-faint:       #9ca3af;
+    --yt-faint:       #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white). Currently unreferenced, so this is
+           a no-op today; fixing the token stops the next use from shipping an AA failure. */
 
     /* Surfaces - aliased to --adm-* */
     --yt-bg:          var(--adm-surface2, #f9fafb);
@@ -1017,7 +1018,7 @@
 .sbs-drag-handle,
 .sbs-option-drag-handle {
     cursor: grab !important;
-    color: #9ca3af !important;
+    color: #6b7280 !important; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 18px !important;
     padding: 4px 8px !important;
     border-radius: 6px;
@@ -1138,7 +1139,7 @@
     #sbs-staff-table tbody td:nth-child(9)::before {
         display: block;
         font-size: 10px;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: .06em;
@@ -1215,7 +1216,7 @@
     #sbs-services-table tbody tr.sbs-main-service-row td:nth-child(10)::before {
         display: block;
         font-size: 10px;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: .06em;
@@ -1368,7 +1369,7 @@
     #sbs-bookings-table tbody tr td:nth-child(10)::before {
         display: block;
         font-size: 10px;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: .06em;

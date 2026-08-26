@@ -280,7 +280,10 @@
   font-weight: 800;
   line-height: 1.1;
 }
-.past .sbs-portal-date-badge   { background: #9ca3af; }
+.past .sbs-portal-date-badge   { background: #6b7280; } /* 4.6.2: contrast - this badge paints white text (see .sbs-portal-date-badge above),
+   and white on #9ca3af is 2.54:1. #6b7280 keeps the "past = muted" reading at 4.83:1.
+   NOTE: the .cancelled sibling below (#d1d5db, 1.53:1 with white) is worse still, but
+   picking its replacement is a design call, so it is left for the design owner. */
 .cancelled .sbs-portal-date-badge { background: #d1d5db; }
 
 .sbs-portal-booking-info { flex: 1; }
@@ -382,7 +385,7 @@
   border: none;
   font-size: 22px;
   cursor: pointer;
-  color: #9ca3af;
+  color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
   margin-top: -4px;
 }
 .sbs-portal-slot-grid {
@@ -805,7 +808,8 @@
   box-shadow: 0 4px 12px rgba(17,24,39,.18);
 }
 
-.past .sbs-portal-date-badge { background: #9ca3af; }
+.past .sbs-portal-date-badge { background: #6b7280; } /* 4.6.2: contrast - second, later-winning copy of the same rule; kept in sync with
+   the earlier one so the effective colour is the AA-safe #6b7280. */
 .cancelled .sbs-portal-date-badge { background: #d1d5db; }
 
 /* Mini pill */

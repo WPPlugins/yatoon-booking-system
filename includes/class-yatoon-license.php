@@ -8,6 +8,10 @@ if ( ! defined( 'ABSPATH' ) ) { exit;
 
 class YATOON_License {
 
+    const FREE_LIMITS = array(
+        'staff' => 2,
+    );
+
     public static function is_pro() {
         if ( function_exists( 'ybs_is_pro' ) ) {
             return (bool) ybs_is_pro();
@@ -34,8 +38,15 @@ class YATOON_License {
     public static function domain() {
  return isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : ''; }
 
+    public static function free_limit( $type ) {
+        $type = sanitize_key( $type );
+        return isset( self::FREE_LIMITS[ $type ] ) ? (int) self::FREE_LIMITS[ $type ] : 0;
+    }
+
     public static function check_limit( $type, $count ) {
- return self::is_pro(); }
+        $limit = self::free_limit( $type );
+        return self::is_pro() || ( $limit > 0 && absint( $count ) <= $limit );
+    }
     public static function has_feature( $feature ) {
  return self::is_pro(); }
 

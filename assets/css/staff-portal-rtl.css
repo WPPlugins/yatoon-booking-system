@@ -1,3 +1,11 @@
+/* 4.6.2: RTL vertical-gradient angles. The LTR->RTL mirroring step negates
+   every gradient angle; that is right for diagonals and horizontals but
+   meaningless for a vertical (top-to-bottom) sweep, which has no horizontal
+   component to mirror. Those are restored to 180deg (7 in this file). CSS
+   normalises angles modulo 360deg so the two forms resolve identically -- this
+   corrects the transform, not a rendering bug. Diagonal angles (-135deg /
+   -145deg) are left as they are: those negations are the real RTL mirror. */
+
 /*
  * Yatoon Staff Portal - Mobile-first PWA stylesheet
  * Designed for installation on phone home screen
@@ -1098,7 +1106,7 @@ body.yatoon-staff-portal-page {
 body.yatoon-staff-portal-page {
     background:
         radial-gradient(circle at 50% -120px, rgba(244,114,182,.28), transparent 360px),
-        linear-gradient(-180deg, #fff7fb 0%, #f8fafc 44%, #eef2f7 100%);
+        linear-gradient(180deg, #fff7fb 0%, #f8fafc 44%, #eef2f7 100%);
     overscroll-behavior-y: none;
 }
 
@@ -1111,7 +1119,7 @@ body.yatoon-staff-portal-page {
 #ysp-login-screen {
     background:
         radial-gradient(circle at 50% 12%, rgba(244,114,182,.18), transparent 240px),
-        linear-gradient(-180deg, #fff 0%, #fff7fb 100%);
+        linear-gradient(180deg, #fff 0%, #fff7fb 100%);
 }
 
 .ysp-login-logo {
@@ -1182,7 +1190,7 @@ body.yatoon-staff-portal-page {
 }
 
 .ysp-last-sync {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 10px;
 }
 
@@ -1290,7 +1298,7 @@ body.yatoon-staff-portal-page {
 
 .ysp-calendar-shell {
     margin: 0 -6px;
-    background: linear-gradient(-180deg, #fff7fb 0%, #ffffff 100%);
+    background: linear-gradient(180deg, #fff7fb 0%, #ffffff 100%);
     border-radius: 24px;
     border: 1px solid rgba(236,72,153,.22);
     box-shadow: 0 18px 45px rgba(236,72,153,.10);
@@ -1947,7 +1955,8 @@ body.ysp-overlay-lock {
 }
 
 .ysp-square-customer b {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af. At 44px/300 this is WCAG "large text" (3:1 floor),
+       and 2.54:1 missed even that. */
     font-size: 44px;
     font-weight: 300;
 }
@@ -2767,7 +2776,7 @@ body.yatoon-staff-portal-page,
 
 .ysp-staff-col {
     border-left-color: rgba(148,163,184,.14);
-    background: linear-gradient(-180deg, #fff 0%, #fffafd 100%);
+    background: linear-gradient(180deg, #fff 0%, #fffafd 100%);
 }
 
 .ysp-time-slot {
@@ -2987,7 +2996,7 @@ body.yatoon-staff-portal-page,
 
 .ysp-sheet-muted {
     grid-column: 1 / -1;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 12px;
     line-height: 1.4;
     margin: 8px 0 0;
@@ -3028,7 +3037,7 @@ body.yatoon-staff-portal-page,
     padding: 16px;
     border: 1px solid rgba(244,114,182,.24);
     border-radius: 22px;
-    background: linear-gradient(-180deg, #fff7fb 0%, #ffffff 100%);
+    background: linear-gradient(180deg, #fff7fb 0%, #ffffff 100%);
     box-shadow: 0 14px 34px rgba(236,72,153,.08);
 }
 
@@ -3075,7 +3084,7 @@ body.yatoon-staff-portal-page,
 }
 
 .ysp-checkout-group-title {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 11px;
     font-weight: 900;
     letter-spacing: .08em;
@@ -3173,7 +3182,7 @@ body.yatoon-staff-portal-page {
 }
 
 #ysp-app {
-    background: linear-gradient(-180deg, #fff 0%, #fbfcfe 100%);
+    background: linear-gradient(180deg, #fff 0%, #fbfcfe 100%);
 }
 
 .ysp-topbar {
@@ -3269,7 +3278,7 @@ body.yatoon-staff-portal-page {
 
 .ysp-sheet {
     background:
-        linear-gradient(-180deg, #fff 0%, #fffafd 100%);
+        linear-gradient(180deg, #fff 0%, #fffafd 100%);
 }
 
 .ysp-sheet-time {

@@ -6,7 +6,31 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 if ( ! isset( $yatoon_location ) ) { $yatoon_location = null;
 }
 if ( $yatoon_location && ! empty( $yatoon_location->color_accent ) ) {
-    echo '<style>.sbs-btn-submit,.sbs-btn-add,.sbs-book-btn{background:' . esc_attr( $yatoon_location->color_accent ) . '!important;border-color:' . esc_attr( $yatoon_location->color_accent ) . '!important;}</style>';
+    // 4.6.2: was esc_attr( $yatoon_location->color_accent ), then interpolated
+    // six times into a <style> block.
+    //
+    // esc_attr() escapes for an HTML *attribute*: it handles & < > " ' and leaves
+    // ; { } ( ) : / untouched, because none of those end an attribute value. All
+    // of them are meaningful inside a CSS declaration block, so esc_attr() is
+    // simply the wrong escaper for this context - a value of
+    //   red;}  .sbs-booking-container *{background:url(//evil/x)
+    // survives it intact and closes the rule early.
+    //
+    // Not currently exploitable: class-yatoon-locations.php:114 runs
+    // sanitize_hex_color() on the way into the database, so nothing but #rgb /
+    // #rrggbb can be stored. That is one guard, on one write path, and it is not
+    // this file's guard - a future import, migration, REST write or direct
+    // $wpdb->update() would bypass it silently and this output would not notice.
+    // Escape at the point of output, in the escaper that matches the context.
+    //
+    // sanitize_hex_color() returns null for anything that is not a valid hex
+    // colour, and an unusable accent is a reason to emit nothing at all rather
+    // than a broken rule: the stylesheet defaults then apply, which is the same
+    // thing that happens when a location has no accent set.
+    $yatoon_location_accent = sanitize_hex_color( $yatoon_location->color_accent );
+    if ( $yatoon_location_accent ) {
+        echo '<style>.sbs-booking-container{--primary-color:' . esc_html( $yatoon_location_accent ) . ';--primary-hover:' . esc_html( $yatoon_location_accent ) . ';--sbs-primary:' . esc_html( $yatoon_location_accent ) . ';--sbs-secondary:' . esc_html( $yatoon_location_accent ) . ';--y4-primary:' . esc_html( $yatoon_location_accent ) . ';--y4-primary-strong:' . esc_html( $yatoon_location_accent ) . ';}</style>';
+    }
 }
 // Button labels from admin settings.
 //
@@ -618,6 +642,43 @@ $label = trim($label);
                         <?php
                         // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         $current_category = '';
+
+                        // 4.6.2: LCP. Every service-card image shipped loading="lazy",
+                        // including the two or three that are inside the first viewport on
+                        // step 1. A lazy image above the fold is strictly worse than an
+                        // eager one: the browser must finish layout before it will even
+                        // start the request, which pushes the largest contentful paint out
+                        // by a full round trip. The first cards are marked eager +
+                        // fetchpriority="high" below; everything past the fold stays lazy.
+                        $yatoon_eager_cards = 3;
+                        $yatoon_card_index  = 0;
+
+                        // 4.6.2: srcset. The markup declared width="640" and no srcset, so
+                        // every device downloaded the full-size file for a thumbnail that
+                        // never renders wider than ~112 CSS px. Whether we can fix that
+                        // depends on where the URL came from, and services.image_url holds
+                        // both kinds:
+                        //   - Square catalogue sync (class-yatoon-cron.php ~line 610) stores
+                        //     the raw Square CDN URL. That file is not in this site's media
+                        //     library, WordPress has no resized variants of it, and no
+                        //     srcset can be generated for it. Those cards get the
+                        //     eager/fetchpriority treatment only.
+                        //   - The admin media picker (class-yatoon-admin.php ~line 4597)
+                        //     stores a local uploads URL. Those DO have generated sizes, so
+                        //     a real srcset is available.
+                        // The uploads base URL is read once here rather than per card, and
+                        // the prefix test below keeps attachment_url_to_postid() - which is
+                        // an uncached DB query - off every Square URL. Local URLs still cost
+                        // one query each on a cold object cache; that is paid once per
+                        // distinct image and buys back a full-size download per card on
+                        // mobile, which is the far larger number.
+                        $yatoon_uploads_base = '';
+                        if ( function_exists( 'wp_get_upload_dir' ) ) {
+                            $yatoon_upload_dir   = wp_get_upload_dir();
+                            $yatoon_uploads_base = $yatoon_upload_dir['baseurl'] ?? '';
+                        }
+                        $yatoon_srcset_cache = array();
+
                         foreach ($services as $service) :
                             $service_summary = yatoon_service_option_summary($service);
                             $svc_rating_sq = $ybs_ratings_map_sq[ $service->name ] ?? null;
@@ -701,10 +762,36 @@ $label = trim($label);
                                         <div class="sbs-service-right-col">
                                             <div class="sbs-service-img-wrap">
                                                 <?php if (!empty($service->image_url)) : ?>
+                                                    <?php
+                                                    $yatoon_card_index++;
+                                                    $yatoon_img_eager = ( $yatoon_card_index <= $yatoon_eager_cards );
+
+                                                    // Only local uploads can have a srcset - see the note above the loop.
+                                                    $yatoon_img_srcset = '';
+                                                    if ( $yatoon_uploads_base && 0 === strpos( $service->image_url, $yatoon_uploads_base ) ) {
+                                                        if ( array_key_exists( $service->image_url, $yatoon_srcset_cache ) ) {
+                                                            $yatoon_img_srcset = $yatoon_srcset_cache[ $service->image_url ];
+                                                        } else {
+                                                            $yatoon_att_id = attachment_url_to_postid( $service->image_url );
+                                                            $yatoon_img_srcset = $yatoon_att_id
+                                                                ? (string) wp_get_attachment_image_srcset( $yatoon_att_id, 'full' )
+                                                                : '';
+                                                            $yatoon_srcset_cache[ $service->image_url ] = $yatoon_img_srcset;
+                                                        }
+                                                    }
+                                                    // sizes is written by hand rather than taken from
+                                                    // wp_get_attachment_image_sizes(), which would emit
+                                                    // "(max-width: 640px) 100vw, 640px" - a claim that the
+                                                    // thumbnail fills the viewport, which would undo the
+                                                    // saving. The real slot is .sbs-service-img-wrap:
+                                                    // clamp(78px, 24vw, 112px), 92px on desktop, smaller on
+                                                    // narrow phones. 112px is the widest it ever gets.
+                                                    ?>
                                                     <img src="<?php echo esc_url($service->image_url); ?>"
                                                          alt="<?php echo esc_attr($service->name); ?>"
                                                          width="640" height="480" decoding="async"
-                                                         loading="lazy">
+                                                         <?php if ( $yatoon_img_srcset ) : ?>srcset="<?php echo esc_attr( $yatoon_img_srcset ); ?>" sizes="(max-width: 600px) 96px, 112px"
+                                                         <?php endif; ?>loading="<?php echo $yatoon_img_eager ? 'eager' : 'lazy'; ?>"<?php echo $yatoon_img_eager ? ' fetchpriority="high"' : ''; ?>>
                                                 <?php else : ?>
                                                     <div class="sbs-service-image-fallback" aria-hidden="true">
                                                         <span><?php echo esc_html( mb_substr( trim( (string) $service->name ), 0, 1 ) ); ?></span>
@@ -947,11 +1034,11 @@ $label = trim($label);
                         <div id="sbs-tip-custom-wrap" style="display:none;margin-top:8px;">
                             <div style="display:flex;align-items:center;gap:6px;">
                                 <span style="font-size:15px;font-weight:600;">$</span>
-                                <input type="number" id="sbs-tip-custom-amount" min="0" step="0.50" aria-label="<?php esc_attr_e( 'Custom tip amount', 'yatoon-booking-system' ); ?>" placeholder="0.00" style="width:100px;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;">
+                                <input type="number" id="sbs-tip-custom-amount" min="0" step="0.50" aria-label="<?php esc_attr_e( 'Custom tip amount', 'yatoon-booking-system' ); ?>" placeholder="0.00" style="width:100px;padding:7px 10px;border:1px solid var(--sbs-line-strong);border-radius:6px;font-size:14px;">
                             </div>
                         </div>
                         <input type="hidden" id="sbs-tip-amount" name="tip_amount" value="0">
-                        <div id="sbs-tip-display" style="display:none;margin-top:6px;font-size:13px;color:#6b7280;"></div>
+                        <div id="sbs-tip-display" style="display:none;margin-top:6px;font-size:13px;color:var(--sbs-muted);"></div>
                     </div>
                     <?php endif; ?>
 
@@ -980,25 +1067,38 @@ $label = trim($label);
                         <input type="hidden" id="sbs-coupon-discount" name="coupon_discount" value="0">
                     </div>
                     <?php endif; ?>
+                    <?php
+                    // 4.6.2: the policy and consent boxes below used to carry their palette
+                    // inline: #fde68a / #fffbeb / #92400e / #78350f on the policy box and
+                    // #e5e7eb / #f9fafb / #374151 on the consent box. Inline styles sit above
+                    // every stylesheet in the cascade, so nothing a merchant configured could
+                    // reach them - set the brand accent to blue and the cancellation notice
+                    // was still yellow. They now read --sbs-warn-* / --sbs-* tokens declared
+                    // in assets/css/frontend.css.
+                    // The warning palette deliberately has its OWN tokens rather than being
+                    // derived from --primary-color: a warning that repaints itself in the
+                    // merchant's brand colour stops reading as a warning. Values are unchanged,
+                    // so this moves ownership without moving a pixel.
+                    ?>
                     <?php if ($_sbs_render_policy) : ?>
-                    <div class="sbs-form-group sbs-policy-box" data-global-policy="<?php echo esc_html( $_sbs_policy_enabled ? '1' : '0' ); ?>" data-global-policy-ack="<?php echo esc_html( $_sbs_policy_require_ack ? '1' : '0' ); ?>" style="border:1px solid #fde68a;border-radius:8px;padding:14px;background:#fffbeb;display:none;">
-                        <h3 style="font-size:16px;margin:0 0 8px;color:#92400e;"><?php echo esc_html($_sbs_policy_title); ?></h3>
-                        <div style="font-size:13px;line-height:1.6;color:#78350f;background:#fff;border:1px solid #fde68a;border-radius:6px;padding:12px;">
+                    <div class="sbs-form-group sbs-policy-box" data-global-policy="<?php echo esc_html( $_sbs_policy_enabled ? '1' : '0' ); ?>" data-global-policy-ack="<?php echo esc_html( $_sbs_policy_require_ack ? '1' : '0' ); ?>" style="border:1px solid var(--sbs-warn-line);border-radius:8px;padding:14px;background:var(--sbs-warn-bg);display:none;">
+                        <h3 style="font-size:16px;margin:0 0 8px;color:var(--sbs-warn-ink);"><?php echo esc_html($_sbs_policy_title); ?></h3>
+                        <div style="font-size:13px;line-height:1.6;color:var(--sbs-warn-ink-2);background:var(--sbs-surface);border:1px solid var(--sbs-warn-line);border-radius:6px;padding:12px;">
                             <?php echo wp_kses_post( nl2br( esc_html( $_sbs_policy_text ) ) ); ?>
                         </div>
-                        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px;color:#111;">
+                        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px;color:var(--sbs-ink);">
                             <input type="checkbox" id="sbs-policy-acknowledged" name="policy_acknowledged" value="1" style="margin-top:3px;">
                             <span><?php echo esc_html($_sbs_policy_ack_label); ?></span>
                         </label>
                     </div>
                     <?php endif; ?>
                     <?php if ($_sbs_render_consent) : ?>
-                    <div class="sbs-form-group sbs-consent-box" data-global-consent="<?php echo esc_html( $_sbs_consent_enabled ? '1' : '0' ); ?>" style="border:1px solid #e5e7eb;border-radius:8px;padding:14px;background:#f9fafb;display:none;">
+                    <div class="sbs-form-group sbs-consent-box" data-global-consent="<?php echo esc_html( $_sbs_consent_enabled ? '1' : '0' ); ?>" style="border:1px solid var(--sbs-line);border-radius:8px;padding:14px;background:var(--sbs-surface-alt);display:none;">
                         <h3 style="font-size:16px;margin:0 0 8px;"><?php echo esc_html($_sbs_consent_title); ?></h3>
-                        <div style="font-size:13px;line-height:1.6;color:#374151;background:#fff;border:1px solid #e5e7eb;border-radius:6px;padding:12px;max-height:180px;overflow:auto;">
+                        <div style="font-size:13px;line-height:1.6;color:var(--sbs-ink-2);background:var(--sbs-surface);border:1px solid var(--sbs-line);border-radius:6px;padding:12px;max-height:180px;overflow:auto;">
                             <?php echo wp_kses_post( nl2br( esc_html( $_sbs_consent_text ) ) ); ?>
                         </div>
-                        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px;color:#111;">
+                        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px;color:var(--sbs-ink);">
                             <input type="checkbox" id="sbs-consent-accepted" name="consent_accepted" value="1" style="margin-top:3px;">
                             <span><?php esc_html_e( 'I have read and agree to the consent terms above.', 'yatoon-booking-system' ); ?></span>
                         </label>
@@ -1065,7 +1165,7 @@ $label = trim($label);
                         <span><?php echo esc_html($_sbs_success_followup_text); ?></span>
                     </div>
                     <?php endif; ?>
-                    <p style="margin-top: 16px; color: #666; font-size: 14px;">
+                    <p style="margin-top: 16px; color: var(--sbs-muted); font-size: 14px;">
                         <?php
                         // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         $biz_name    = get_option('yatoon_business_name', '');
@@ -1083,7 +1183,13 @@ $label = trim($label);
                             <?php echo esc_html($biz_phone); ?><br>
                         <?php endif;
                         if ($biz_website): ?>
-                            <a href="<?php echo esc_url($biz_website); ?>" target="_blank" style="color: #ec4899;"><?php echo esc_html(preg_replace('#^https?://#', '', $biz_website)); ?></a>
+                            <?php
+                            // 4.6.2: was style="color:#ec4899" - the plugin's default pink, hard-coded
+                            // into the success screen, so this link stayed pink no matter what accent
+                            // the merchant picked. --primary-color is the same variable the location
+                            // accent block at the top of this file writes into.
+                            ?>
+                            <a href="<?php echo esc_url($biz_website); ?>" target="_blank" style="color: var(--primary-color);"><?php echo esc_html(preg_replace('#^https?://#', '', $biz_website)); ?></a>
                         <?php endif; ?>
                     </p>
                     <?php if ($biz_address) : ?>
@@ -1232,6 +1338,19 @@ $label = trim($label);
 </div>
 
 <?php if (get_option('yatoon_text_us_enabled', '1') === '1') : ?>
+<?php
+// 4.6.2: the Text-Us and waitlist modals below were the densest cluster of inline
+// hex in this template (greys, the #ef4444 required-field asterisks, the #10B981
+// confirmation disc). All swapped for --sbs-* tokens. These modals render OUTSIDE
+// .sbs-booking-container, which is why the tokens are declared on :root in
+// frontend.css rather than scoped to the container.
+// Two literals are kept on purpose:
+//   - `color:#fff` on the green confirmation disc: white here is the contrast
+//     partner of the disc's own background, not a brand colour. Tokenising it
+//     invites someone to "theme" it and break the pairing.
+//   - `accent-color:var(--primary-color,#ec4899)` on the checkboxes/radios: those
+//     already resolve through the brand variable; the hex is only a fallback.
+?>
 <!-- Text Us floating button (desktop + mobile) -->
 <button type="button" id="sbs-text-us-btn" aria-label="<?php echo esc_attr__( 'Text us', 'yatoon-booking-system' ); ?>">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1244,7 +1363,7 @@ $label = trim($label);
 <div id="sbs-text-us-modal" class="sbs-text-modal">
     <div class="sbs-text-modal-content">
         <div class="sbs-text-modal-header">
-            <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#f3f4f6;">
+            <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--sbs-surface-mute);">
                 <?php
                 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $logo_url = get_option('yatoon_business_logo');
@@ -1253,14 +1372,14 @@ $label = trim($label);
                 if ($logo_url) :                 ?>
                     <img src="<?php echo esc_url($logo_url); ?>" alt="<?php echo esc_attr($business_name); ?>" width="96" height="96" decoding="async" loading="lazy" style="width:100%; height:100%; object-fit:cover;">
                 <?php else : ?>
-                    <span style="font-size:20px; font-weight:bold; color:#9ca3af;">
+                    <span style="font-size:20px; font-weight:bold; color:var(--sbs-faint);">
                         <?php echo esc_html(substr($business_name, 0, 1)); ?>
                     </span>
                 <?php endif; ?>
             </div>
             <div style="flex:1; margin-left:12px;">
                 <h3 style="margin:0; font-size:16px; font-weight:700;"><?php echo esc_html($business_name); ?></h3>
-                <p style="margin:2px 0 0; font-size:12px; color:#666;"><?php esc_html_e( 'We\'ll respond as soon as we can', 'yatoon-booking-system' ); ?></p>
+                <p style="margin:2px 0 0; font-size:12px; color:var(--sbs-muted);"><?php esc_html_e( 'We\'ll respond as soon as we can', 'yatoon-booking-system' ); ?></p>
             </div>
             <button type="button" class="sbs-text-modal-close" aria-label="<?php echo esc_attr__( 'Close', 'yatoon-booking-system' ); ?>"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
         </div>
@@ -1272,9 +1391,9 @@ $label = trim($label);
         </form>
         <div id="sbs-text-success" class="sbs-text-success" style="display:none;">
             <div style="text-align:center; padding:40px 20px;">
-                <div style="width:60px; height:60px; background:#10B981; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 16px; color:#fff; font-size:28px;">&#10003;</div>
+                <div style="width:60px; height:60px; background:var(--sbs-success-solid); border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 16px; color:#fff; font-size:28px;">&#10003;</div>
                 <h3 style="margin:0 0 8px; font-size:18px;"><?php esc_html_e( 'Message sent!', 'yatoon-booking-system' ); ?></h3>
-                <p style="margin:0; color:#666; font-size:14px;"><?php esc_html_e( 'We\'ll get back to you soon.', 'yatoon-booking-system' ); ?></p>
+                <p style="margin:0; color:var(--sbs-muted); font-size:14px;"><?php esc_html_e( 'We\'ll get back to you soon.', 'yatoon-booking-system' ); ?></p>
             </div>
         </div>
     </div>
@@ -1285,7 +1404,7 @@ $label = trim($label);
 <div id="sbs-waitlist-modal" class="sbs-text-modal" style="display:none;">
     <div class="sbs-text-modal-content" style="max-width:520px; max-height:90vh; overflow-y:auto;">
         <div class="sbs-text-modal-header">
-            <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#f3f4f6; flex-shrink:0;">
+            <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--sbs-surface-mute); flex-shrink:0;">
                 <?php
                 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $logo_url = get_option('yatoon_business_logo');
@@ -1294,12 +1413,12 @@ $label = trim($label);
                 if ($logo_url) : ?>
                     <img src="<?php echo esc_url($logo_url); ?>" alt="<?php echo esc_attr($business_name); ?>" width="96" height="96" decoding="async" loading="lazy" style="width:100%; height:100%; object-fit:cover;">
                 <?php else : ?>
-                    <span style="font-size:20px; font-weight:bold; color:#9ca3af;"><?php echo esc_html(substr($business_name, 0, 1)); ?></span>
+                    <span style="font-size:20px; font-weight:bold; color:var(--sbs-faint);"><?php echo esc_html(substr($business_name, 0, 1)); ?></span>
                 <?php endif; ?>
             </div>
             <div style="flex:1; margin-left:12px;">
                 <h3 style="margin:0; font-size:16px; font-weight:700;"><?php esc_html_e( 'Join the Waitlist', 'yatoon-booking-system' ); ?></h3>
-                <p style="margin:2px 0 0; font-size:12px; color:#666;"><?php esc_html_e( 'We\'ll notify you when a spot opens up', 'yatoon-booking-system' ); ?></p>
+                <p style="margin:2px 0 0; font-size:12px; color:var(--sbs-muted);"><?php esc_html_e( 'We\'ll notify you when a spot opens up', 'yatoon-booking-system' ); ?></p>
             </div>
             <button type="button" class="sbs-text-modal-close" aria-label="<?php echo esc_attr__( 'Close', 'yatoon-booking-system' ); ?>"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
         </div>
@@ -1309,7 +1428,7 @@ $label = trim($label);
 
             <!-- Contact Info -->
             <div style="margin-bottom:16px;">
-                <p style="font-size:12px; font-weight:600; color:#6b7280; text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Your Information', 'yatoon-booking-system' ); ?></p>
+                <p style="font-size:12px; font-weight:600; color:var(--sbs-muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Your Information', 'yatoon-booking-system' ); ?></p>
                 <input type="text"  name="name"  aria-label="<?php esc_attr_e( 'Full name', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Full name *', 'yatoon-booking-system' ); ?>"    required style="margin-bottom:8px;">
                 <input type="email" name="email" aria-label="<?php esc_attr_e( 'Email address', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Email address *', 'yatoon-booking-system' ); ?>" required style="margin-bottom:8px;">
                 <input type="tel"   name="phone" aria-label="<?php esc_attr_e( 'Phone number', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Phone number *', 'yatoon-booking-system' ); ?>"  required>
@@ -1317,8 +1436,8 @@ $label = trim($label);
 
             <!-- Service Multi-Select -->
             <div style="margin-bottom:16px;">
-                <p style="font-size:12px; font-weight:600; color:#6b7280; text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Services you\'re interested in', 'yatoon-booking-system' ); ?> <span style="color:#ef4444;">*</span></p>
-                <p style="font-size:12px; color:#9ca3af; margin:0 0 10px;"><?php esc_html_e( 'Select one or more services', 'yatoon-booking-system' ); ?></p>
+                <p style="font-size:12px; font-weight:600; color:var(--sbs-muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Services you\'re interested in', 'yatoon-booking-system' ); ?> <span style="color:var(--sbs-danger);">*</span></p>
+                <p style="font-size:12px; color:var(--sbs-faint); margin:0 0 10px;"><?php esc_html_e( 'Select one or more services', 'yatoon-booking-system' ); ?></p>
                 <div id="waitlist-service-checkboxes" style="display:grid; gap:6px; max-height:200px; overflow-y:auto; padding:2px;">
                     <?php
                     global $wpdb;
@@ -1329,13 +1448,13 @@ $label = trim($label);
                         if ($wl_svc->category && $wl_svc->category !== $wl_current_cat) :
                             $wl_current_cat = $wl_svc->category;
                     ?>
-                        <p style="font-size:11px; font-weight:700; color:#9ca3af; text-transform:uppercase; margin:6px 0 2px; letter-spacing:.05em;"><?php echo esc_html($wl_svc->category); ?></p>
+                        <p style="font-size:11px; font-weight:700; color:var(--sbs-faint); text-transform:uppercase; margin:6px 0 2px; letter-spacing:.05em;"><?php echo esc_html($wl_svc->category); ?></p>
                     <?php endif; ?>
-                        <label class="waitlist-service-label" style="display:flex; align-items:center; gap:10px; padding:10px 12px; border:1.5px solid #e5e7eb; border-radius:8px; cursor:pointer; transition:all .15s; font-size:14px;">
+                        <label class="waitlist-service-label" style="display:flex; align-items:center; gap:10px; padding:10px 12px; border:1.5px solid var(--sbs-line); border-radius:8px; cursor:pointer; transition:all .15s; font-size:14px;">
                             <input type="checkbox" name="service_ids[]" value="<?php echo esc_html( $wl_svc->id ); ?>" class="waitlist-svc-chk" style="width:16px;height:16px;accent-color:var(--primary-color,#ec4899);">
                             <span style="flex:1;"><?php echo esc_html($wl_svc->name); ?></span>
                             <?php if ($wl_svc->price > 0) : ?>
-                                <span style="font-size:12px; color:#6b7280;">from $<?php echo number_format($wl_svc->price, 0); ?></span>
+                                <span style="font-size:12px; color:var(--sbs-muted);">from $<?php echo number_format($wl_svc->price, 0); ?></span>
                             <?php endif; ?>
                         </label>
                     <?php endforeach; ?>
@@ -1344,12 +1463,12 @@ $label = trim($label);
 
             <!-- Date Preference -->
             <div style="margin-bottom:16px;">
-                <p style="font-size:12px; font-weight:600; color:#6b7280; text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Preferred Date', 'yatoon-booking-system' ); ?> <span style="color:#ef4444;">*</span></p>
+                <p style="font-size:12px; font-weight:600; color:var(--sbs-muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Preferred Date', 'yatoon-booking-system' ); ?> <span style="color:var(--sbs-danger);">*</span></p>
                 <input type="date" name="preferred_date" id="waitlist-date"
                        min="<?php echo esc_attr( gmdate('Y-m-d', strtotime('+1 day')) ); ?>"
                        required
-                       style="width:100%; padding:10px 12px; border:1.5px solid #e5e7eb; border-radius:8px; font-size:14px; box-sizing:border-box;">
-                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; margin-top:8px; color:#555;">
+                       style="width:100%; padding:10px 12px; border:1.5px solid var(--sbs-line); border-radius:8px; font-size:14px; box-sizing:border-box;">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; margin-top:8px; color:var(--sbs-ink-2);">
                     <input type="checkbox" name="flexible_dates" value="1" checked style="width:16px;height:16px;accent-color:var(--primary-color,#ec4899);">
                     <?php esc_html_e( 'I\'m flexible with dates (7 days)', 'yatoon-booking-system' ); ?>
                 </label>
@@ -1357,7 +1476,7 @@ $label = trim($label);
 
             <!-- Time Preference -->
             <div style="margin-bottom:16px;">
-                <p style="font-size:12px; font-weight:600; color:#6b7280; text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Preferred Time of Day', 'yatoon-booking-system' ); ?></p>
+                <p style="font-size:12px; font-weight:600; color:var(--sbs-muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Preferred Time of Day', 'yatoon-booking-system' ); ?></p>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                     <?php
                     $time_slots = array(
@@ -1367,16 +1486,16 @@ $label = trim($label);
                         'any'       => array('Any Time',  'No preference'),
                     );
                     foreach ($time_slots as $val => list($label, $range)) : ?>
-                    <label class="waitlist-time-label" style="display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:10px 12px; border:1.5px solid #e5e7eb; border-radius:8px; cursor:pointer; transition:all .15s;">
+                    <label class="waitlist-time-label" style="display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:10px 12px; border:1.5px solid var(--sbs-line); border-radius:8px; cursor:pointer; transition:all .15s;">
                         <div style="display:flex; align-items:center; gap:8px; width:100%;">
                             <input type="radio" name="preferred_time" value="<?php echo esc_attr( $val ); ?>" <?php echo esc_html( $val === 'any' ? 'checked' : '' ); ?> style="width:15px;height:15px;accent-color:var(--primary-color,#ec4899);">
                             <span style="font-size:13px; font-weight:600;"><?php echo esc_html( $label ); ?></span>
                         </div>
-                        <span style="font-size:11px; color:#9ca3af; padding-left:23px;"><?php echo esc_html( $range ); ?></span>
+                        <span style="font-size:11px; color:var(--sbs-faint); padding-left:23px;"><?php echo esc_html( $range ); ?></span>
                     </label>
                     <?php endforeach; ?>
                 </div>
-                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; margin-top:8px; color:#555;">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; margin-top:8px; color:var(--sbs-ink-2);">
                     <input type="checkbox" name="flexible_times" value="1" checked style="width:16px;height:16px;accent-color:var(--primary-color,#ec4899);">
                     <?php esc_html_e( 'I\'m flexible with times', 'yatoon-booking-system' ); ?>
                 </label>
@@ -1384,8 +1503,8 @@ $label = trim($label);
 
             <!-- Notes -->
             <div style="margin-bottom:16px;">
-                <p style="font-size:12px; font-weight:600; color:#6b7280; text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Additional notes', 'yatoon-booking-system' ); ?></p>
-                <textarea name="notes" aria-label="<?php esc_attr_e( 'Notes for the salon', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Any specific requests or additional info...', 'yatoon-booking-system' ); ?>" rows="3" style="width:100%; padding:10px 12px; border:1.5px solid #e5e7eb; border-radius:8px; font-size:14px; resize:vertical; box-sizing:border-box;"></textarea>
+                <p style="font-size:12px; font-weight:600; color:var(--sbs-muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Additional notes', 'yatoon-booking-system' ); ?></p>
+                <textarea name="notes" aria-label="<?php esc_attr_e( 'Notes for the salon', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Any specific requests or additional info...', 'yatoon-booking-system' ); ?>" rows="3" style="width:100%; padding:10px 12px; border:1.5px solid var(--sbs-line); border-radius:8px; font-size:14px; resize:vertical; box-sizing:border-box;"></textarea>
             </div>
 
             <button type="submit" class="sbs-text-submit-btn" style="width:100%;"><?php esc_html_e( 'Join Waitlist &rarr;', 'yatoon-booking-system' ); ?></button>
@@ -1393,9 +1512,9 @@ $label = trim($label);
 
         <div id="sbs-waitlist-success" style="display:none;">
             <div style="text-align:center; padding:40px 20px;">
-                <div style="width:60px; height:60px; background:#10B981; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 16px; color:#fff; font-size:28px;">&#10003;</div>
+                <div style="width:60px; height:60px; background:var(--sbs-success-solid); border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 16px; color:#fff; font-size:28px;">&#10003;</div>
                 <h3 style="margin:0 0 8px; font-size:18px;"><?php esc_html_e( 'You\'re on the list!', 'yatoon-booking-system' ); ?></h3>
-                <p style="margin:0; color:#666; font-size:14px;"><?php esc_html_e( 'We\'ll contact you as soon as a spot becomes available.', 'yatoon-booking-system' ); ?></p>
+                <p style="margin:0; color:var(--sbs-muted); font-size:14px;"><?php esc_html_e( 'We\'ll contact you as soon as a spot becomes available.', 'yatoon-booking-system' ); ?></p>
             </div>
         </div>
     </div>

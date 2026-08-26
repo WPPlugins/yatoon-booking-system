@@ -8,8 +8,18 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 global $wpdb;
 
-$active_tab = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'general'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+$active_tab = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'general'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab routing; no state is changed by rendering a tab.
 $is_pro = function_exists('ybs_is_pro') ? ybs_is_pro() : false;
+
+// 4.6.2: resolve the tab from the admin page slug when none was requested.
+// YATOON_Admin::display_noshow_pro_page() includes this template without
+// setting a tab, so a Pro site that clicked the "No-show Tracking" menu item
+// landed on the General tab -- the entire feature the paywall advertised
+// ("flag clients with 3+ no-shows and require a deposit") had no screen at all.
+$yatoon_settings_page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen routing.
+if ( ! isset($_GET['tab']) && 'yatoon-noshow-pro' === $yatoon_settings_page ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen routing.
+    $active_tab = 'noshow';
+}
 
 $tabs = array(
     'general'    => __( 'General', 'yatoon-booking-system' ),
@@ -21,6 +31,12 @@ $tabs = array(
     'colors'     => __( 'Brand & Colors', 'yatoon-booking-system' ),
     'staff_crud' => __( 'Staff', 'yatoon-booking-system' ),
 );
+// 4.6.2: No-show tracking is Pro-only and has its own menu entry, so it is
+// listed as a tab only where it can actually be used. Free sites still reach
+// the upgrade gate through the locked "No-show Tracking" menu item.
+if ($is_pro && class_exists('YATOON_No_Show')) {
+    $tabs['noshow'] = __( 'No-show Tracking', 'yatoon-booking-system' );
+}
 if (!$is_pro) {
     $tabs['sms'] = __( 'SMS & WhatsApp', 'yatoon-booking-system' );
     $tabs['calendar'] = __( 'Google Calendar', 'yatoon-booking-system' );
@@ -38,9 +54,15 @@ $yatoon_find_shortcode_page = static function ( $shortcode ) use ( $wpdb ) {
     ) ) );
 };
 
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-$yatoon_setup_service_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1" );
-$yatoon_setup_staff_count   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 AND is_bookable = 1" );
+// 4.6.2: this was a file-level `phpcs:disable` with no matching
+// `phpcs:enable`, so it silenced WordPress.DB.* for the remaining 2800 lines
+// of the template, including code added long after the two counts it was
+// written for. Replaced with one ignore per statement, each carrying its
+// reason. Both queries read plugin-owned tables that have no WordPress API,
+// and both are admin-screen setup counters where a cached value would show a
+// stale checklist immediately after adding a service or a staff member.
+$yatoon_setup_service_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- plugin-owned table, no core API; setup checklist must not show a stale count.
+$yatoon_setup_staff_count   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 AND is_bookable = 1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- plugin-owned table, no core API; setup checklist must not show a stale count.
 $yatoon_setup_booking_page_id = $yatoon_find_shortcode_page( 'yatoon_booking' );
 $yatoon_setup_manage_page_id  = absint( get_option( 'yatoon_manage_booking_page_id', 0 ) );
 $yatoon_setup_portal_page_id  = $yatoon_find_shortcode_page( 'yatoon_customer_portal' );
@@ -138,7 +160,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         </div>
     <?php endif; ?>
 
-<?php if (!$is_pro && in_array($active_tab, array('sms', 'calendar', 'integrations', 'colors', 'staff_crud'), true)) : ?>
+<?php if (!$is_pro && in_array($active_tab, array('sms', 'calendar', 'integrations', 'colors', 'staff_crud', 'noshow'), true)) : ?>
     <?php YATOON_Admin::render_pro_gate( __( 'Premium Settings', 'yatoon-booking-system' ), __( 'This settings area requires an active Pro license.', 'yatoon-booking-system' ) ); ?>
     </div>
     <?php return; ?>
@@ -2483,7 +2505,8 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
                 <tr>
                     <th><label><?php esc_html_e( 'Client ID', 'yatoon-booking-system' ); ?></label></th>
                     <td>
-                        <input type="text" name="yatoon_google_cal_client_id" value="<?php echo esc_attr(get_option('yatoon_google_cal_client_id')); ?>" class="large-text" placeholder="<?php echo esc_attr__( 'xxxxx.apps.googleusercontent.com', 'yatoon-booking-system' ); ?>">
+                        <input type="text" name="yatoon_google_cal_client_id" value="<?php echo esc_attr(get_option('yatoon_google_cal_client_id')); ?>" class="large-text" placeholder="<?php echo esc_attr__( 'Google OAuth client ID', 'yatoon-booking-system' ); ?>">
+                        <?php // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- Administrator credential-console link; no plugin asset is offloaded. ?>
                         <p class="description"><?php esc_html_e( 'From', 'yatoon-booking-system' ); ?> <a href="https://console.cloud.google.com/apis/credentials" target="_blank"><?php esc_html_e( 'Google Cloud Console Credentials', 'yatoon-booking-system' ); ?></a>. <?php esc_html_e( 'Set redirect URI:', 'yatoon-booking-system' ); ?> <code><?php echo esc_html( admin_url('admin-ajax.php?action=yatoon_google_cal_callback') ); ?></code></p>
                     </td>
                 </tr>
@@ -2600,7 +2623,7 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
 
 <?php elseif ($active_tab === 'integrations') : ?>
     <?php
-    $yatoon_virtual_services = $wpdb->get_results("SELECT id, name FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY sort_order ASC, name ASC");
+    $yatoon_virtual_services = $wpdb->get_results("SELECT id, name FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY sort_order ASC, name ASC"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 4.6.2: was covered by the removed file-level disable. Plugin-owned table, no core API; admin picker must list a service added moments ago.
     $yatoon_zoom_services = array_map('absint', (array) get_option('yatoon_zoom_service_ids', array()));
     $yatoon_meet_services = array_map('absint', (array) get_option('yatoon_google_meet_service_ids', array()));
     $yatoon_webhook_events = (array) get_option('yatoon_webhook_events', array('booking.created','booking.cancelled','booking.rescheduled','booking.no_show'));
@@ -2747,15 +2770,8 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
                             foreach ($fonts as $v=>$l) { echo '<option value="' . $v . '"' . selected($cur,$v,false) . '>' . $l . '</option>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
                             }                            ?>
                         </select>
-                        <p class="description"><?php esc_html_e( 'Google Fonts loaded automatically (except System UI)', 'yatoon-booking-system' ); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th><?php esc_html_e('Google Fonts', 'yatoon-booking-system'); ?></th>
-                    <td>
-                        <label><input type="checkbox" name="yatoon_load_google_fonts" value="1" <?php checked(get_option('yatoon_load_google_fonts','1'),'1'); ?>>
-                            <?php esc_html_e('Load selected Google Fonts on booking pages', 'yatoon-booking-system'); ?></label>
-                        <p class="description"><?php esc_html_e('Turn this off for stricter privacy/CSP sites. The booking form will use system fonts instead.', 'yatoon-booking-system'); ?></p>
+                        <p class="description"><?php esc_html_e( 'Yatoon does not download remote fonts and does not bundle any font files. Choosing a family here only adds its name to the CSS font stack: it changes the booking page only if your theme, a child theme, or another plugin already serves that font on the site. If nothing serves it, the system font is used and this setting has no visible effect.', 'yatoon-booking-system' ); ?></p>
+                        <p class="description"><strong><?php esc_html_e( 'Changed in 4.6.2:', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'earlier releases fetched these families from Google Fonts. That request was removed for privacy and GDPR reasons and was not replaced with locally hosted copies, so a site that relied on it will fall back to the system font until the font is served locally.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
             </table>
@@ -2773,6 +2789,165 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
         <?php submit_button('Save Brand Settings'); ?>
     </form>
 
+<?php elseif ($active_tab === 'noshow' && class_exists('YATOON_No_Show')) : ?>
+
+    <?php
+    // 4.6.2: the No-show Tracking screen. Everything the paywall promised is
+    // implemented in YATOON_No_Show; this template is only its control panel.
+    $yatoon_ns_notice = isset($_GET['yatoon_no_show_saved']) ? absint(wp_unslash($_GET['yatoon_no_show_saved'])) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only success flag written by our own admin-post redirect.
+    $yatoon_ns_enabled   = YATOON_No_Show::is_active();
+    $yatoon_ns_threshold = YATOON_No_Show::threshold();
+    $yatoon_ns_window    = YATOON_No_Show::window_months();
+    $yatoon_ns_action    = YATOON_No_Show::action();
+    $yatoon_ns_offenders = YATOON_No_Show::offenders( 50 );
+
+    // Mirror of the gateway-readiness test in class-yatoon-ajax.php's
+    // create_booking(). The yatoon_require_deposit filter only decides
+    // *whether* a deposit is required; create_booking() still refuses to ask
+    // for one unless a gateway is configured. Saying so here stops a merchant
+    // switching this on and believing money is being collected when it is not.
+    $yatoon_ns_square_pay = '1' === get_option( 'yatoon_square_payments_enabled', '0' );
+    $yatoon_ns_gateway    = get_option( 'yatoon_deposit_gateway', 'stripe' );
+    $yatoon_ns_stripe_ok  = ! $yatoon_ns_square_pay
+        && 'stripe' === $yatoon_ns_gateway
+        && class_exists( 'YATOON_Crypto' )
+        && '' !== (string) YATOON_Crypto::get_option( 'yatoon_deposit_stripe_secret', '' );
+    $yatoon_ns_paypal_ok  = ! $yatoon_ns_square_pay
+        && 'paypal' === $yatoon_ns_gateway
+        && class_exists( 'Yatoon_PayPal' )
+        && Yatoon_PayPal::is_enabled();
+    $yatoon_ns_gateway_ok = $yatoon_ns_stripe_ok || $yatoon_ns_paypal_ok;
+    ?>
+
+    <?php if ( 1 === $yatoon_ns_notice ) : ?>
+        <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'No-show tracking settings saved.', 'yatoon-booking-system' ); ?></p></div>
+    <?php elseif ( 2 === $yatoon_ns_notice ) : ?>
+        <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Client exempted. This rule will no longer apply to them.', 'yatoon-booking-system' ); ?></p></div>
+    <?php elseif ( 3 === $yatoon_ns_notice ) : ?>
+        <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Exemption removed. This rule applies to the client again.', 'yatoon-booking-system' ); ?></p></div>
+    <?php endif; ?>
+
+    <div class="sbs-card">
+        <h2><?php esc_html_e( 'No-show Tracking & Auto-deposit', 'yatoon-booking-system' ); ?></h2>
+        <p style="color:#64748b;max-width:60em;">
+            <?php esc_html_e( 'Counts appointments marked "No Show" per customer and, once a customer reaches your threshold, requires a deposit on their next booking. Counting matches customers by the email address or phone number on the appointment, which is how the rest of the plugin links appointments to client records; someone who books under two different email addresses is counted as two people.', 'yatoon-booking-system' ); ?>
+        </p>
+
+        <?php if ( $yatoon_ns_enabled && 'deposit' === $yatoon_ns_action && ! $yatoon_ns_gateway_ok ) : ?>
+            <div class="notice notice-warning inline" style="margin:0 0 16px;">
+                <p>
+                    <strong><?php esc_html_e( 'No deposit will actually be requested.', 'yatoon-booking-system' ); ?></strong>
+                    <?php esc_html_e( 'This rule can mark a booking as requiring a deposit, but the booking form only asks for one when a deposit gateway is configured. Set up Stripe or PayPal under Payments first, or switch this rule to "Flag only" so it does not promise something the checkout cannot deliver.', 'yatoon-booking-system' ); ?>
+                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=deposit' ) ); ?>"><?php esc_html_e( 'Open Payments settings', 'yatoon-booking-system' ); ?></a>
+                </p>
+            </div>
+        <?php endif; ?>
+
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+            <?php wp_nonce_field( 'yatoon_save_no_show' ); ?>
+            <input type="hidden" name="action" value="yatoon_save_no_show">
+            <table class="form-table">
+                <tr>
+                    <th><?php esc_html_e( 'Enable no-show tracking', 'yatoon-booking-system' ); ?></th>
+                    <td>
+                        <label>
+                            <input type="checkbox" name="yatoon_no_show_tracking_enabled" value="1" <?php checked( $yatoon_ns_enabled ); ?>>
+                            <?php esc_html_e( 'Track repeat no-shows and act on them automatically', 'yatoon-booking-system' ); ?>
+                        </label>
+                        <p class="description"><?php esc_html_e( 'While this is off the booking form runs exactly as before and no extra database work is done.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <tr>
+                    <th><label for="yatoon_no_show_threshold"><?php esc_html_e( 'Threshold', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <input type="number" min="1" max="50" step="1" class="small-text" id="yatoon_no_show_threshold" name="yatoon_no_show_threshold" value="<?php echo esc_attr( $yatoon_ns_threshold ); ?>">
+                        <?php esc_html_e( 'no-shows before the rule applies', 'yatoon-booking-system' ); ?>
+                    </td>
+                </tr>
+                <tr>
+                    <th><label for="yatoon_no_show_window_months"><?php esc_html_e( 'Counting window', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <input type="number" min="1" max="120" step="1" class="small-text" id="yatoon_no_show_window_months" name="yatoon_no_show_window_months" value="<?php echo esc_attr( $yatoon_ns_window ); ?>">
+                        <?php esc_html_e( 'months', 'yatoon-booking-system' ); ?>
+                        <p class="description"><?php esc_html_e( 'Only appointments starting inside this window are counted, so an old run of missed visits eventually stops counting against a customer.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <tr>
+                    <th><?php esc_html_e( 'When a customer reaches the threshold', 'yatoon-booking-system' ); ?></th>
+                    <td>
+                        <label style="display:block;margin-bottom:6px;">
+                            <input type="radio" name="yatoon_no_show_action" value="deposit" <?php checked( $yatoon_ns_action, 'deposit' ); ?>>
+                            <?php esc_html_e( 'Require a deposit on their next booking, using the deposit amount already configured under Payments', 'yatoon-booking-system' ); ?>
+                        </label>
+                        <label style="display:block;">
+                            <input type="radio" name="yatoon_no_show_action" value="flag" <?php checked( $yatoon_ns_action, 'flag' ); ?>>
+                            <?php esc_html_e( 'Flag only - list them below and warn an administrator, but change nothing at checkout', 'yatoon-booking-system' ); ?>
+                        </label>
+                    </td>
+                </tr>
+            </table>
+            <?php submit_button( __( 'Save no-show settings', 'yatoon-booking-system' ) ); ?>
+        </form>
+    </div>
+
+    <div class="sbs-card">
+        <h2><?php esc_html_e( 'Flagged customers', 'yatoon-booking-system' ); ?></h2>
+        <p style="color:#64748b;">
+            <?php
+            printf(
+                /* translators: %1$d: no-show threshold. %2$d: counting window in months. */
+                esc_html__( 'Customers with %1$d or more no-shows in the last %2$d months. Exempt anyone who was marked no-show by mistake - an exemption is permanent until you remove it, and no automatic rule can override it.', 'yatoon-booking-system' ),
+                (int) $yatoon_ns_threshold,
+                (int) $yatoon_ns_window
+            );
+            ?>
+        </p>
+        <table class="wp-list-table widefat striped">
+            <thead>
+                <tr>
+                    <th><?php esc_html_e( 'Customer', 'yatoon-booking-system' ); ?></th>
+                    <th><?php esc_html_e( 'Contact', 'yatoon-booking-system' ); ?></th>
+                    <th style="width:90px;"><?php esc_html_e( 'No-shows', 'yatoon-booking-system' ); ?></th>
+                    <th style="width:150px;"><?php esc_html_e( 'Most recent', 'yatoon-booking-system' ); ?></th>
+                    <th style="width:170px;"><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php if ( empty( $yatoon_ns_offenders ) ) : ?>
+                <tr><td colspan="5"><?php esc_html_e( 'No customer has reached the threshold inside the counting window.', 'yatoon-booking-system' ); ?></td></tr>
+            <?php else : foreach ( $yatoon_ns_offenders as $yatoon_ns_row ) : ?>
+                <tr>
+                    <td><strong><?php echo esc_html( $yatoon_ns_row['name'] !== '' ? $yatoon_ns_row['name'] : __( '(no name recorded)', 'yatoon-booking-system' ) ); ?></strong></td>
+                    <td>
+                        <?php if ( '' !== $yatoon_ns_row['email'] ) : ?><div><?php echo esc_html( $yatoon_ns_row['email'] ); ?></div><?php endif; ?>
+                        <?php if ( '' !== $yatoon_ns_row['phone'] ) : ?><div><?php echo esc_html( $yatoon_ns_row['phone'] ); ?></div><?php endif; ?>
+                    </td>
+                    <td><?php echo esc_html( number_format_i18n( $yatoon_ns_row['count'] ) ); ?></td>
+                    <td><?php echo esc_html( '' !== $yatoon_ns_row['last'] ? date_i18n( get_option( 'date_format' ), strtotime( $yatoon_ns_row['last'] ) ) : '-' ); ?></td>
+                    <td>
+                        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+                            <?php wp_nonce_field( 'yatoon_no_show_exempt' ); ?>
+                            <input type="hidden" name="action" value="yatoon_no_show_exempt">
+                            <input type="hidden" name="contact_email" value="<?php echo esc_attr( $yatoon_ns_row['email'] ); ?>">
+                            <input type="hidden" name="contact_phone" value="<?php echo esc_attr( $yatoon_ns_row['phone'] ); ?>">
+                            <input type="hidden" name="exempt" value="<?php echo $yatoon_ns_row['exempt'] ? '0' : '1'; ?>">
+                            <?php if ( $yatoon_ns_row['exempt'] ) : ?>
+                                <span style="color:#166534;font-weight:600;"><?php esc_html_e( 'Exempt', 'yatoon-booking-system' ); ?></span>
+                                <button type="submit" class="button button-small"><?php esc_html_e( 'Remove exemption', 'yatoon-booking-system' ); ?></button>
+                            <?php else : ?>
+                                <button type="submit" class="button button-small"><?php esc_html_e( 'Exempt this customer', 'yatoon-booking-system' ); ?></button>
+                            <?php endif; ?>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; endif; ?>
+            </tbody>
+        </table>
+        <p class="description" style="margin-top:12px;">
+            <?php esc_html_e( 'This list is the whole customer-facing surface of the feature in 4.6.2. Per-client no-show counts are not yet shown on the Clients screen or the client profile; those templates have no extension point for another module to add a column, so adding one there would mean editing files this release does not touch.', 'yatoon-booking-system' ); ?>
+        </p>
+    </div>
+
 <?php elseif ($active_tab === 'staff_crud') : ?>
     <section class="yatoon-settings-staff">
     <div class="yatoon-settings-staff-header">
@@ -2784,8 +2959,8 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
     </div>
     <?php
     global $wpdb;
-    // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-    $staff_list = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}yatoon_staff ORDER BY name");
+    // 4.6.2: was a second file-level `phpcs:disable` covering a single query.
+    $staff_list = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}yatoon_staff ORDER BY name"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- plugin-owned table, no core API; the staff editor must reflect an edit made moments ago.
     ?>
     <div class="yatoon-settings-staff-table-wrap">
     <table class="wp-list-table widefat striped" id="sbs-settings-staff-table">

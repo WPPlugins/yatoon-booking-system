@@ -7,6 +7,38 @@
  */
 /* global jQuery, ajaxurl, yatoonClientsData */
 jQuery(function($){
+    /**
+     * 4.6.2: i18n bridge, matching the one at the top of frontend.js.
+     *
+     * This file had no __() of any kind, so every string it renders - the whole
+     * booking-history table header, the empty states, the confirm dialogs, the
+     * button labels - was hardcoded English printed into a screen that is
+     * otherwise fully translated by PHP. A salon running the admin in another
+     * locale saw the page switch to English the moment this script rendered.
+     *
+     * Defensive on purpose: wp.i18n is not a guaranteed dependency of this
+     * handle, and an admin screen that throws ReferenceError renders nothing at
+     * all. Falling back to the original English is the correct failure mode.
+     *
+     * NOTE for the PHP side: the strings only actually translate once the
+     * enqueue for this handle calls
+     * wp_set_script_translations( 'yatoon-admin-clients', 'yatoon-booking-system' ).
+     * Until then this is a no-op wrapper - correct, but inert.
+     */
+    const __ = (function () {
+        const d = 'yatoon-booking-system';
+        if (window.wp && window.wp.i18n && typeof window.wp.i18n.__ === 'function') {
+            return function (str) { return window.wp.i18n.__(str, d); };
+        }
+        return function (str) { return str; };
+    })();
+
+    // 4.6.2: tiny %d/%s filler so counted strings stay one translatable msgid
+    // instead of being concatenated out of fragments no translator can reorder.
+    function fmt(str, value) {
+        return String(str).replace(/%[ds]/, value);
+    }
+
     const nonce = yatoonClientsData.nonce;
     const initialClientId = new URLSearchParams(window.location.search).get('client_id') || '';
 
@@ -19,11 +51,11 @@ jQuery(function($){
         const allergyText = (allergies || '').trim();
         if (allergyText) {
             const shortened = allergyText.length > 40 ? allergyText.slice(0, 40) + '...' : allergyText;
-            html += '<span class="yc-tag allergy">Warning: ' + escapeHtml(shortened) + '</span><br>';
+            html += '<span class="yc-tag allergy">' + escapeHtml(__('Warning:')) + ' ' + escapeHtml(shortened) + '</span><br>';
         }
 
         if ((preferences || '').trim()) {
-            html += '<span class="yc-tag">Prefs saved</span>';
+            html += '<span class="yc-tag">' + escapeHtml(__('Prefs saved')) + '</span>';
         }
 
         (tags || '').split(',').map(tag => tag.trim()).filter(Boolean).forEach(tag => {
@@ -58,11 +90,11 @@ jQuery(function($){
         $('#yc-current-client-id').val(id);
         $('#yc-modal-loading').show();
         $('#yc-modal-content').hide();
-        $('#yc-modal-title').text('Client Profile');
+        $('#yc-modal-title').text(__('Client Profile'));
         $('#yc-modal-overlay').addClass('open');
 
         $.post(ajaxurl, { action: 'yatoon_get_client', nonce, id }, function(res){
-            if (!res.success) { $('#yc-modal-loading').text('Error loading client.'); return; }
+            if (!res.success) { $('#yc-modal-loading').text(__('Error loading client.')); return; }
             const c  = res.data.client;
             const bk = res.data.bookings;
             const st = res.data.staff_list;
@@ -87,7 +119,7 @@ jQuery(function($){
             resetLookForm();
 
             // Populate staff dropdown
-            let staffOpts = '<option value="">No preference</option>';
+            let staffOpts = '<option value="">' + escapeHtml(__('No preference')) + '</option>';
             st.forEach(s => {
                 const sel = c.preferred_staff == s.id ? ' selected' : '';
                 staffOpts += `<option value="${s.id}"${sel}>${s.name}</option>`;
@@ -96,11 +128,17 @@ jQuery(function($){
 
             // Booking history
             if (!bk || !bk.length) {
-                $('#yc-history-wrap').html('<p style="color:#888;font-size:13px;">No booking history yet.</p>');
+                $('#yc-history-wrap').html('<p style="color:#888;font-size:13px;">' + escapeHtml(__('No booking history yet.')) + '</p>');
             } else {
                 let rows = bk.map(b => {
-                    const dt   = b.start_time ? new Date(b.start_time).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : '-';
-                    const time = b.start_time ? new Date(b.start_time).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}) : '';
+                    // 4.6.2: dropped the hardcoded 'en-US' locale (4 places in this
+                    // file). It forced US date order and a US 12-hour clock on a
+                    // screen whose every other string is translated, so a salon
+                    // running the admin in de_DE read "Sep 5, 2026 2:00 PM" in an
+                    // otherwise German table. undefined = the browser's locale,
+                    // which is what the rest of the plugin does.
+                    const dt   = b.start_time ? new Date(b.start_time).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : '-';
+                    const time = b.start_time ? new Date(b.start_time).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}) : '';
                     const st_cls = 'status-' + (b.status||'');
                     return `<tr>
                         <td>${dt} ${time}</td>
@@ -114,7 +152,7 @@ jQuery(function($){
                 }).join('');
                 $('#yc-history-wrap').html(`
                     <table class="yc-history-table">
-                        <thead><tr><th>Date</th><th>Service</th><th>Staff</th><th>Status</th><th>Payment</th><th>Price</th><th>Notes</th></tr></thead>
+                        <thead><tr><th>${escapeHtml(__('Date'))}</th><th>${escapeHtml(__('Service'))}</th><th>${escapeHtml(__('Staff'))}</th><th>${escapeHtml(__('Status'))}</th><th>${escapeHtml(__('Payment'))}</th><th>${escapeHtml(__('Price'))}</th><th>${escapeHtml(__('Notes'))}</th></tr></thead>
                         <tbody>${rows}</tbody>
                     </table>`);
             }
@@ -135,7 +173,7 @@ jQuery(function($){
     function renderLooks(looks) {
         currentLooks = looks || [];
         if (!currentLooks.length) {
-            $('#yc-looks-grid').html('<p class="yc-look-empty">No visits logged yet. Click "Log this visit" to start this client\'s history.</p>');
+            $('#yc-looks-grid').html('<p class="yc-look-empty">' + escapeHtml(__('No visits logged yet. Click "Log this visit" to start this client\'s history.')) + '</p>');
             return;
         }
         const cards = currentLooks.map(look => {
@@ -144,13 +182,13 @@ jQuery(function($){
                 ? `<img class="yc-look-thumb" src="${escapeAttr(photo)}" alt="" data-full="${escapeAttr(photo)}">`
                 : '<div class="yc-look-thumb-empty">💅</div>';
             const dateSrc = look.visit_date || look.created_at;
-            const date = dateSrc ? new Date(dateSrc.replace(' ', 'T')).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) : '';
+            const date = dateSrc ? new Date(dateSrc.replace(' ', 'T')).toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'}) : '';
             const service = look.service_name ? `<div class="yc-look-service">${escapeAttr(look.service_name)}</div>` : '';
-            const notes = look.notes ? `<div class="yc-look-notes">${escapeAttr(look.notes)}</div>` : (look.reference_image_url && !look.result_image_url ? '<div class="yc-look-notes" style="color:#9d174d;">Client\'s reference photo — no result logged yet</div>' : '');
+            const notes = look.notes ? `<div class="yc-look-notes">${escapeAttr(look.notes)}</div>` : (look.reference_image_url && !look.result_image_url ? `<div class="yc-look-notes" style="color:#9d174d;">${escapeAttr(__('Client\'s reference photo — no result logged yet'))}</div>` : '');
             return `<div class="yc-look-card" data-look-id="${look.id}">
                 <div class="yc-look-card-actions">
-                    <button type="button" class="yc-look-edit" title="Edit">✎</button>
-                    <button type="button" class="yc-look-delete" title="Delete">✕</button>
+                    <button type="button" class="yc-look-edit" title="${escapeAttr(__('Edit'))}">✎</button>
+                    <button type="button" class="yc-look-delete" title="${escapeAttr(__('Delete'))}">✕</button>
                 </div>
                 ${thumb}
                 <div class="yc-look-body">
@@ -164,11 +202,11 @@ jQuery(function($){
     }
 
     function populateLookBookingSelect(bookings) {
-        let opts = '<option value="">Not tied to a specific booking</option>';
+        let opts = '<option value="">' + escapeHtml(__('Not tied to a specific booking')) + '</option>';
         (bookings || []).forEach(b => {
             if (!b.id) { return; }
-            const dt = b.start_time ? new Date(b.start_time.replace(' ', 'T')).toLocaleDateString('en-US', {month:'short', day:'numeric'}) : '';
-            opts += `<option value="${b.id}">${dt} — ${escapeAttr(b.service_name || 'Service')}</option>`;
+            const dt = b.start_time ? new Date(b.start_time.replace(' ', 'T')).toLocaleDateString(undefined, {month:'short', day:'numeric'}) : '';
+            opts += `<option value="${b.id}">${dt} — ${escapeAttr(b.service_name || __('Service'))}</option>`;
         });
         $('#yc-look-booking').html(opts);
     }
@@ -215,13 +253,13 @@ jQuery(function($){
 
     $(document).on('click', '.yc-look-delete', function () {
         const id = $(this).closest('.yc-look-card').data('look-id');
-        if (!window.confirm('Delete this look history entry? This cannot be undone.')) { return; }
+        if (!window.confirm(__('Delete this look history entry? This cannot be undone.'))) { return; }
         const clientId = $('#yc-current-client-id').val();
         $.post(ajaxurl, { action: 'yatoon_delete_client_look', nonce, client_id: clientId, look_id: id }, function (res) {
             if (res && res.success) {
                 renderLooks(currentLooks.filter(l => String(l.id) !== String(id)));
             } else {
-                window.alert('Could not delete this entry.');
+                window.alert(__('Could not delete this entry.'));
             }
         });
     });
@@ -261,11 +299,11 @@ jQuery(function($){
         const notes = $('#yc-look-notes').val().trim();
         const photo = $('#yc-look-photo-url').val();
         if (!notes && !photo) {
-            $('#yc-look-status').css('color', '#c62828').text('Add a photo or a note first.');
+            $('#yc-look-status').css('color', '#c62828').text(__('Add a photo or a note first.'));
             return;
         }
         const $btn = $(this).prop('disabled', true);
-        $('#yc-look-status').css('color', '#888').text('Saving...');
+        $('#yc-look-status').css('color', '#888').text(__('Saving...'));
         $.post(ajaxurl, {
             action:            'yatoon_save_client_look',
             nonce,
@@ -283,11 +321,11 @@ jQuery(function($){
                 renderLooks([res.data.look, ...without]);
                 resetLookForm();
             } else {
-                $('#yc-look-status').css('color', '#c62828').text((res && res.data && res.data.message) || 'Could not save.');
+                $('#yc-look-status').css('color', '#c62828').text((res && res.data && res.data.message) || __('Could not save.'));
             }
         }).fail(function () {
             $btn.prop('disabled', false);
-            $('#yc-look-status').css('color', '#c62828').text('Network error.');
+            $('#yc-look-status').css('color', '#c62828').text(__('Network error.'));
         });
     });
 
@@ -301,7 +339,7 @@ jQuery(function($){
     // Save
     $('#yc-save-btn').on('click', function(){
         const id = $('#yc-current-client-id').val();
-        const btn = $(this).prop('disabled', true).text('Saving...');
+        const btn = $(this).prop('disabled', true).text(__('Saving...'));
         $.post(ajaxurl, {
             action:          'yatoon_save_client_notes',
             nonce,
@@ -313,13 +351,13 @@ jQuery(function($){
             preferred_staff: $('#yc-client-staff').val(),
             tags:            $('#yc-client-tags').val(),
         }, function(res){
-            btn.prop('disabled', false).text('💾 Save Profile');
+            btn.prop('disabled', false).text('💾 ' + __('Save Profile'));
             if (res.success) {
                 updateClientRowPreview(id);
-                $('#yc-save-msg').text('OK Saved!').css('color','#2e7d32');
+                $('#yc-save-msg').text(__('Saved!')).css('color','#2e7d32');
                 setTimeout(() => { $('#yc-save-msg').text(''); }, 3000);
             } else {
-                $('#yc-save-msg').text('❌ Error saving.').css('color','#c62828');
+                $('#yc-save-msg').text('❌ ' + __('Error saving.')).css('color','#c62828');
             }
         });
     });
@@ -336,7 +374,9 @@ jQuery(function($){
         const total = $('.yc-client-checkbox').length;
         const checked = $('.yc-client-checkbox:checked').length;
         $('#yc-delete-selected').prop('disabled', checked === 0);
-        $('#yc-selected-summary').text(checked > 0 ? checked + ' selected' : '');
+        // 4.6.2: was `checked + ' selected'`, which a translator cannot reorder.
+        // Translators: %d is the number of selected clients.
+        $('#yc-selected-summary').text(checked > 0 ? fmt(__('%d selected'), checked) : '');
         $('#yc-select-all')
             .prop('checked', total > 0 && checked === total)
             .prop('indeterminate', checked > 0 && checked < total);
@@ -365,14 +405,17 @@ jQuery(function($){
     $('#yc-delete-selected').on('click', function() {
         const ids = $('.yc-client-checkbox:checked').map(function() { return $(this).val(); }).get();
         if (!ids.length) return;
+        // 4.6.2: both branches translated; the plural one keeps its count as a
+        // %d placeholder rather than being glued together from three fragments.
         const confirmMsg = ids.length === 1
-            ? 'Delete this client? Their booking history will be kept, but they will no longer appear as a client profile.'
-            : 'Delete these ' + ids.length + ' clients? Their booking history will be kept, but they will no longer appear as client profiles.';
+            ? __('Delete this client? Their booking history will be kept, but they will no longer appear as a client profile.')
+            // Translators: %d is the number of clients being deleted.
+            : fmt(__('Delete these %d clients? Their booking history will be kept, but they will no longer appear as client profiles.'), ids.length);
         if (!confirm(confirmMsg)) return;
 
         const $btn = $(this);
         const originalText = $btn.text();
-        $btn.prop('disabled', true).text('Deleting...');
+        $btn.prop('disabled', true).text(__('Deleting...'));
 
         $.post(ajaxurl, {
             action: 'yatoon_delete_clients',
@@ -389,11 +432,11 @@ jQuery(function($){
                 }, 220);
             } else {
                 $btn.prop('disabled', false).text(originalText);
-                alert(resp.data && resp.data.message ? resp.data.message : 'Failed to delete selected clients.');
+                alert(resp.data && resp.data.message ? resp.data.message : __('Failed to delete selected clients.'));
             }
         }).fail(function() {
             $btn.prop('disabled', false).text(originalText);
-            alert('Network error. Please try again.');
+            alert(__('Network error. Please try again.'));
         });
     });
 });

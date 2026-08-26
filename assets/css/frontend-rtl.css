@@ -1,3 +1,22 @@
+/* 4.6.2: RTL vertical-gradient angles.
+   This sheet is produced by mechanically mirroring the LTR sheet, and that
+   transform negates every gradient angle it sees. For a diagonal that is
+   correct (135deg -> -135deg mirrors the sweep across the vertical axis) and
+   for a horizontal one it is correct too (90deg -> -90deg genuinely swaps
+   left-to-right for right-to-left). For a VERTICAL gradient it is meaningless:
+   a top-to-bottom sweep has no horizontal component to mirror, so every
+   180deg gradient in the LTR sheet arrived here with a negated angle. All of
+   those are restored to 180deg (14 in this file).
+   Being precise about the impact: CSS normalises gradient angles modulo
+   360deg, so the negated form and 180deg resolve to the same direction and
+   nothing was rendering wrong. This corrects a bogus transform, not a visual
+   bug -- the value is that the next reader no longer has to work out whether
+   the angle or the colour stops are the thing that is off.
+   Angles deliberately left negative: -90deg (progress-bar fills, a real
+   horizontal mirror) and -135deg (diagonals, real diagonal mirrors). The
+   `transform: rotate(-180deg)` on the cart chevron is also left alone: it is
+   not a gradient, and spinning the other way in RTL is defensible. */
+
 /* Square Booking Sync - Square-Style Frontend */
 
 /* FIX: prevents the mobile rubber-band/overscroll bounce (seen mainly in
@@ -46,6 +65,41 @@ html, body { overscroll-behavior-y: contain; }
     --sbs-line: #e5e7eb;
     --sbs-success: #16a34a;
     --sbs-focus: rgba(17, 24, 39, .22);
+
+    /* 4.6.2: tokens for what the PHP templates used to hard-code inline.
+       booking-form-square.php carried ~50 raw hex values inside style="..."
+       attributes and booking-form.php a couple more. Anything inline is
+       unreachable by the brand system: a merchant who set their accent to blue
+       still got a yellow cancellation-policy box, because #fde68a/#fffbeb/
+       #92400e were baked into the markup. The templates now reference these
+       instead.
+       Two rules held to here:
+       - Semantic colours (warning / success / danger) get their OWN names.
+         Folding "warning yellow" into the primary token would repaint every
+         policy notice in the merchant's brand colour, which is exactly the
+         wrong outcome for a warning.
+       - Every value below is byte-identical to the inline hex it replaces, so
+         this pass moves colour ownership without changing a single pixel. The
+         one exception is called out at --sbs-faint. */
+
+    /* Neutrals - fill the gaps between the --sbs-* values already above. */
+    --sbs-ink-2:          #374151;  /* secondary body copy */
+    --sbs-faint:          #6b7280;  /* replaces inline #9ca3af (2.54:1 on white,
+                                       an AA failure); same value as --sbs-muted
+                                       today, kept as its own name so the two
+                                       roles can diverge later */
+    --sbs-line-strong:    #d1d5db;  /* input borders - one step darker than --sbs-line */
+    --sbs-surface-alt:    #f9fafb;  /* inset panels */
+    --sbs-surface-mute:   #f3f4f6;  /* avatar wells, chips */
+
+    /* Semantic - intentionally NOT derived from --primary-color. */
+    --sbs-warn-line:      #fde68a;
+    --sbs-warn-bg:        #fffbeb;
+    --sbs-warn-ink:       #92400e;
+    --sbs-warn-ink-2:     #78350f;
+    --sbs-success-solid:  #10b981;  /* success tick disc; --sbs-success above is
+                                       the darker text-safe green, keep both */
+    --sbs-danger:         #ef4444;  /* required-field asterisks */
 
     /* Apple-polish pass */
     --apple-pink:        #ec4899;
@@ -134,7 +188,7 @@ html, body { overscroll-behavior-y: contain; }
     margin: 0 auto;
     padding: 28px 18px;
     font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
-    background: linear-gradient(-180deg, #f4f6fb 0%, #ffffff 60%, #f4f6fb 100%);
+    background: linear-gradient(180deg, #f4f6fb 0%, #ffffff 60%, #f4f6fb 100%);
     border-radius: 0;
     color: var(--apple-ink);
     -webkit-font-smoothing: antialiased;
@@ -237,7 +291,7 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-step-number {
     font-weight: 600;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 15px;
     transition: all 0.3s ease;
 }
@@ -267,7 +321,7 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-step-title {
     font-size: 12px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     text-align: center;
     font-weight: 500;
     white-space: nowrap;
@@ -755,7 +809,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-staff-initial {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 26px;
 }
 
@@ -789,7 +843,7 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-staff-review-count {
     font-size: 11px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
 }
 
 .sbs-staff-bio {
@@ -1043,7 +1097,7 @@ html, body { overscroll-behavior-y: contain; }
     text-align: center;
     font-size: 11px;
     font-weight: 600;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     padding: 4px 0 6px;
 }
 .sbs-month-cell {
@@ -1126,7 +1180,9 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-slot-tag.unavail {
     background: #f3f4f6;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af on the #f3f4f6 chip = 2.31:1. The line-through
+       already carries the "unavailable" state, so this only makes the label
+       legible (4.39:1); it is not the sole cue. */
     text-decoration: line-through;
 }
 
@@ -1172,7 +1228,10 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-time-slot.sbs-time-slot-unavail .sbs-slot-time {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #f9fafb = 2.43:1, and the parent rule dims
+       the whole slot to opacity:.5 on top of that. Inactive controls are exempt
+       from WCAG 1.4.3, but "unreadable" was never the intent. Line-through below
+       remains the non-colour cue. */
     text-decoration: line-through;
 }
 
@@ -1192,7 +1251,7 @@ html, body { overscroll-behavior-y: contain; }
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: .06em;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     padding: 4px 0 2px;
     border-bottom: 1px solid #e5e7eb;
     margin-bottom: 2px;
@@ -1229,7 +1288,7 @@ html, body { overscroll-behavior-y: contain; }
     padding: 4px 7px;
     cursor: pointer;
     font-size: 12px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     flex-shrink: 0;
     transition: all .15s;
     line-height: 1;
@@ -1313,7 +1372,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-guest-contact-title span {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
@@ -1482,7 +1541,7 @@ html, body { overscroll-behavior-y: contain; }
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: .06em;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     margin-bottom: 10px;
 }
 
@@ -2827,7 +2886,7 @@ details summary {
     right: 13px !important;
     top: 50% !important;
     transform: translateY(-50%) !important;
-    color: #9ca3af !important;
+    color: #6b7280 !important; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     pointer-events: none !important;
     z-index: 2 !important;
 }
@@ -2849,7 +2908,7 @@ details summary {
     box-shadow: 0 1px 4px rgba(17, 24, 39, .06) !important;
     transition: border-color .15s, box-shadow .15s;
 }
-.sbs-service-search-input::placeholder { color: #9ca3af; }
+.sbs-service-search-input::placeholder { color: #6b7280; } /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
 .sbs-service-search-input:focus {
     outline: none;
     border-color: var(--yatoon-primary, #ec4899);
@@ -2875,7 +2934,7 @@ details summary {
 .sbs-service-search-clear:hover { background: #e5e7eb; color: #111; }
 .sbs-service-search-empty {
     text-align: center;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 13px;
     padding: 24px 0;
     margin: 0;
@@ -3309,7 +3368,10 @@ details summary {
     }
     #sbs-cart-next-btn:disabled {
         background: #e5e7eb;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
+           Disabled controls are WCAG-exempt, so this is legibility not compliance:
+           #6b7280 reads at 3.9:1 and still looks plainly inactive next to the
+           white-on-green enabled state. */
         cursor: default;
         box-shadow: none;
     }
@@ -3367,7 +3429,10 @@ details summary {
 
     #sbs-mobile-cart-bar.sbs-unified-step-2.sbs-needs-choice #sbs-cart-next-btn {
         background: #e5e7eb;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
+           Disabled controls are WCAG-exempt, so this is legibility not compliance:
+           #6b7280 reads at 3.9:1 and still looks plainly inactive next to the
+           white-on-green enabled state. */
         box-shadow: none;
     }
 
@@ -3996,7 +4061,7 @@ details summary {
     margin-bottom: 18px;
     border: 1px solid #e5e7eb;
     border-radius: 16px;
-    background: linear-gradient(-180deg, #fff, #f8fafc);
+    background: linear-gradient(180deg, #fff, #f8fafc);
     box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
 }
 
@@ -4262,7 +4327,7 @@ details summary {
 
 .sbs-staff-card-any {
     border-color: #16a34a;
-    background: linear-gradient(-180deg, #fff, #f0fdf4);
+    background: linear-gradient(180deg, #fff, #f0fdf4);
 }
 
 .sbs-staff-card-any.selected {
@@ -4622,7 +4687,7 @@ details summary {
     .sbs-day-month {
         display: block;
         margin-bottom: 3px;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
         font-size: 10px;
         font-weight: 900;
         text-transform: uppercase;
@@ -4705,7 +4770,7 @@ details summary {
 
     .sbs-checkout-card {
         border-color: #dbeafe;
-        background: linear-gradient(-180deg, #fff, #f8fafc);
+        background: linear-gradient(180deg, #fff, #f8fafc);
     }
 
     .sbs-checkout-card .sbs-cart-line,
@@ -4891,7 +4956,7 @@ details summary {
     min-height: 138px;
     border: 1px dashed #e5e7eb;
     border-radius: 16px;
-    background: linear-gradient(-180deg, #fff, #f8fafc);
+    background: linear-gradient(180deg, #fff, #f8fafc);
     color: #6b7280;
     font-size: 14px;
     font-weight: 700;
@@ -4913,7 +4978,7 @@ details summary {
     padding: 34px 18px;
     border: 1px solid #e5e7eb;
     border-radius: 18px;
-    background: linear-gradient(-180deg, #fff, #f8fafc);
+    background: linear-gradient(180deg, #fff, #f8fafc);
     text-align: center;
 }
 
@@ -5069,7 +5134,7 @@ details summary {
         z-index: 4;
         margin: 20px -4px 0;
         padding: 10px 0 0;
-        background: linear-gradient(-180deg, rgba(255,255,255,0), #fff 28%);
+        background: linear-gradient(180deg, rgba(255,255,255,0), #fff 28%);
     }
 
     .sbs-customer-form .sbs-btn {
@@ -5423,7 +5488,10 @@ details summary {
 
     body.sbs-booking-immersive #sbs-cart-next-btn:disabled {
         background: #e5e7eb;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
+           Disabled controls are WCAG-exempt, so this is legibility not compliance:
+           #6b7280 reads at 3.9:1 and still looks plainly inactive next to the
+           white-on-green enabled state. */
     }
 
     body.sbs-booking-immersive .sbs-success-actions {
@@ -5793,7 +5861,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     grid-column: 1 / -1;
     text-align: center;
     padding: 20px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 13px;
 }
 
@@ -5978,7 +6046,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
 .sbs-sidebar-empty-sub {
     font-size: 12px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     line-height: 1.5;
     margin: 0;
 }
@@ -6817,7 +6885,10 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
   #sbs-cart-next-btn:disabled {
     background: #e5e7eb;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
+       Disabled controls are WCAG-exempt, so this is legibility not compliance:
+       #6b7280 reads at 3.9:1 and still looks plainly inactive next to the
+       white-on-green enabled state. */
     box-shadow: none;
   }
 
@@ -6895,7 +6966,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .sbs-appt-type-label {
     font-size: 11px;
     font-weight: 700;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     text-transform: uppercase;
     letter-spacing: .6px;
     margin-bottom: 8px;
@@ -7030,7 +7101,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .sbs-service-note {
     display: inline-block;
     margin-right: 4px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: .9em;
     font-weight: 600;
 }
@@ -7240,7 +7311,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     --primary-hover:  #be185d;
     --primary-light:  #fce7f3;
     --border-color:   #f9a8d4;
-    background: linear-gradient(-180deg, #fff7fb 0%, #ffffff 40%);
+    background: linear-gradient(180deg, #fff7fb 0%, #ffffff 40%);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
@@ -8620,7 +8691,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
 .sbs-booking-container .sbs-progress-container,
 .sbs-booking-container .sbs-mobile-flow-header {
-    background: linear-gradient(-180deg, #fff, #fafbfc) !important;
+    background: linear-gradient(180deg, #fff, #fafbfc) !important;
     border-bottom: 1px solid var(--ybs-line) !important;
 }
 
@@ -8815,7 +8886,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     min-height: 92px;
     border: 1px dashed #d8dee8;
     border-radius: 16px;
-    background: linear-gradient(-180deg, #fff, #fafbfc);
+    background: linear-gradient(180deg, #fff, #fafbfc);
     color: #647084 !important;
     font-weight: 700;
 }
@@ -8833,7 +8904,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .sbs-booking-container #sbs-recurring-result {
     border: 1px solid #e5e9f0 !important;
     border-radius: 16px !important;
-    background: linear-gradient(-180deg, #fff, #fafbfc) !important;
+    background: linear-gradient(180deg, #fff, #fafbfc) !important;
     box-shadow: 0 8px 24px rgba(15, 23, 42, .045) !important;
 }
 
@@ -8841,13 +8912,13 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .sbs-booking-container #sbs-text-success,
 .sbs-booking-container #sbs-recurring-result:not(.error) {
     border-color: #bbf7d0 !important;
-    background: linear-gradient(-180deg, #f0fdf4, #fff) !important;
+    background: linear-gradient(180deg, #f0fdf4, #fff) !important;
     color: #166534 !important;
 }
 
 .sbs-booking-container #sbs-recurring-result.error {
     border-color: #fecaca !important;
-    background: linear-gradient(-180deg, #fff5f5, #fff) !important;
+    background: linear-gradient(180deg, #fff5f5, #fff) !important;
     color: #991b1b !important;
 }
 
@@ -8858,7 +8929,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     border-radius: 24px !important;
     background:
         radial-gradient(circle at 50% 0, rgba(16, 185, 129, .12), transparent 42%),
-        linear-gradient(-180deg, #fff, #fbfcfe) !important;
+        linear-gradient(180deg, #fff, #fbfcfe) !important;
     box-shadow: 0 24px 72px rgba(15, 23, 42, .10) !important;
 }
 

@@ -352,6 +352,104 @@ class YATOON_Cron {
     }
 
     /**
+     * 4.6.2: batch "does this Square object already exist locally?" lookups.
+     *
+     * What was wrong: every sync_* method below asked the database once per
+     * Square object whether a local row existed, then issued the update or
+     * insert. A catalog of 200 services with variations meant 600+ round trips
+     * per full sync, which is what made the sync cron time out on shared hosts.
+     *
+     * This changes only *where the answer comes from*, never the sync
+     * semantics: the caller still branches on "row found" vs "not found" and
+     * still runs the same $wpdb->update() / $wpdb->insert(). No
+     * INSERT ... ON DUPLICATE KEY UPDATE, because square_id is not declared
+     * UNIQUE on these tables and a silent behaviour change there would be far
+     * more dangerous than the queries it saves.
+     *
+     * @param string   $table      Fully-qualified table name (built from $wpdb->prefix).
+     * @param string[] $square_ids Square object ids to look up.
+     * @param string   $columns    Extra columns to select alongside square_id.
+     * @return array square_id => row object, first row wins on duplicates.
+     */
+    private function prefetch_by_square_id( $table, $square_ids, $columns = 'id' ) {
+        global $wpdb;
+
+        $ids = array();
+        foreach ( (array) $square_ids as $id ) {
+            $id = (string) $id;
+            if ( '' !== $id ) {
+                $ids[ $id ] = true;
+            }
+        }
+        $ids = array_keys( $ids );
+        $map = array();
+        if ( empty( $ids ) ) {
+            return $map;
+        }
+
+        // Chunked so a very large catalog never builds one giant statement.
+        foreach ( array_chunk( $ids, 200 ) as $chunk ) {
+            $placeholders = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
+            $rows         = $wpdb->get_results( $wpdb->prepare(
+                "SELECT square_id, {$columns} FROM {$table} WHERE square_id IN ({$placeholders})",
+                $chunk
+            ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            foreach ( (array) $rows as $row ) {
+                $key = (string) $row->square_id;
+                if ( ! isset( $map[ $key ] ) ) {
+                    $map[ $key ] = $row;
+                }
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * 4.6.2: batch the service-option existence lookup.
+     *
+     * The per-row query this replaces was
+     *   SELECT id, group_name FROM options WHERE square_id = %s AND service_id = %d
+     * so the map is keyed on "square_id|service_id" to reproduce it exactly.
+     *
+     * @param string   $table          Fully-qualified options table name.
+     * @param string[] $variation_sqids Square variation ids.
+     * @return array "square_id|service_id" => row object.
+     */
+    private function prefetch_options_by_square_and_service( $table, $variation_sqids ) {
+        global $wpdb;
+
+        $ids = array();
+        foreach ( (array) $variation_sqids as $id ) {
+            $id = (string) $id;
+            if ( '' !== $id ) {
+                $ids[ $id ] = true;
+            }
+        }
+        $ids = array_keys( $ids );
+        $map = array();
+        if ( empty( $ids ) ) {
+            return $map;
+        }
+
+        foreach ( array_chunk( $ids, 200 ) as $chunk ) {
+            $placeholders = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
+            $rows         = $wpdb->get_results( $wpdb->prepare(
+                "SELECT id, square_id, service_id, group_name FROM {$table} WHERE square_id IN ({$placeholders})",
+                $chunk
+            ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            foreach ( (array) $rows as $row ) {
+                $key = (string) $row->square_id . '|' . (int) $row->service_id;
+                if ( ! isset( $map[ $key ] ) ) {
+                    $map[ $key ] = $row;
+                }
+            }
+        }
+
+        return $map;
+    }
+
+    /**
      * Sync locations
      */
     private function sync_locations() {
@@ -367,6 +465,12 @@ class YATOON_Cron {
         $count = 0;
 
         if (isset($response['locations']) && is_array($response['locations'])) {
+            // 4.6.2: one IN() lookup instead of a SELECT per location.
+            $existing_map = $this->prefetch_by_square_id(
+                $table_name,
+                wp_list_pluck($response['locations'], 'id')
+            );
+
             foreach ($response['locations'] as $location) {
                 $data = array(
                     'square_id' => $location['id'],
@@ -377,15 +481,20 @@ class YATOON_Cron {
                     'is_active' => isset($location['status']) && $location['status'] === 'ACTIVE' ? 1 : 0,
                 );
 
-                $existing = $wpdb->get_var($wpdb->prepare(
-                    "SELECT id FROM $table_name WHERE square_id = %s",
-                    $location['id']
-                ));
+                $square_id = (string) $location['id'];
+                $existing  = isset($existing_map[ $square_id ]) ? (int) $existing_map[ $square_id ]->id : 0;
 
                 if ($existing) {
                     $wpdb->update($table_name, $data, array('id' => $existing));
                 } else {
                     $wpdb->insert($table_name, $data);
+                    // Keep the map authoritative: if Square ever returns the
+                    // same id twice in one payload the second pass must update
+                    // the row we just inserted, exactly as the per-row SELECT
+                    // used to do, instead of inserting a duplicate.
+                    if ($wpdb->insert_id) {
+                        $existing_map[ $square_id ] = (object) array('id' => (int) $wpdb->insert_id, 'square_id' => $square_id);
+                    }
                 }
 
                 ++$count;
@@ -437,6 +546,35 @@ class YATOON_Cron {
         $options_count  = 0;
 
         if (isset($response['objects']) && is_array($response['objects'])) {
+            // 4.6.2: pre-pass over the payload to collect every id the loop
+            // below will look up, so existence checks become two IN() queries
+            // instead of two queries per service plus one per variation.
+            $wanted_service_sqids   = array();
+            $wanted_variation_sqids = array();
+            foreach ($response['objects'] as $scan_object) {
+                if (!isset($scan_object['type']) || $scan_object['type'] !== 'ITEM') { continue;
+                }
+                $scan_item = isset($scan_object['item_data']) ? $scan_object['item_data'] : array();
+                if (!isset($scan_item['product_type']) || $scan_item['product_type'] !== 'APPOINTMENTS_SERVICE') { continue;
+                }
+                $wanted_service_sqids[] = $scan_object['id'];
+                if (isset($scan_item['variations']) && is_array($scan_item['variations'])) {
+                    foreach ($scan_item['variations'] as $scan_variation) {
+                        if (isset($scan_variation['id'])) {
+                            $wanted_variation_sqids[] = $scan_variation['id'];
+                        }
+                    }
+                }
+            }
+
+            $service_map = $this->prefetch_by_square_id($table_services, $wanted_service_sqids);
+
+            // Options are matched on (square_id AND service_id), so this map is
+            // keyed on both - the same variation id can legitimately exist
+            // under more than one local service. group_name is carried along
+            // because the Main-vs-Add-on price-modifier rule below needs it.
+            $option_map = $this->prefetch_options_by_square_and_service($table_options, $wanted_variation_sqids);
+
             foreach ($response['objects'] as $object) {
                 if ($object['type'] !== 'ITEM') { continue;
                 }
@@ -500,15 +638,19 @@ class YATOON_Cron {
                     'is_active'        => !isset($object['is_deleted']) || !$object['is_deleted'],
                 );
 
-                $existing = $wpdb->get_var($wpdb->prepare(
-                    "SELECT id FROM $table_services WHERE square_id = %s", $object['id']
-                ));
+                // 4.6.2: existence answered from the prefetched map.
+                $service_sqid = (string) $object['id'];
+                $existing     = isset($service_map[ $service_sqid ]) ? (int) $service_map[ $service_sqid ]->id : 0;
                 if ($existing) {
                     $wpdb->update($table_services, $service_data, array('id' => $existing));
                     $service_id = $existing;
                 } else {
                     $wpdb->insert($table_services, $service_data);
                     $service_id = $wpdb->insert_id;
+                    // Keep the map authoritative for duplicate ids in one payload.
+                    if ($service_id) {
+                        $service_map[ $service_sqid ] = (object) array('id' => (int) $service_id, 'square_id' => $service_sqid);
+                    }
                 }
                 ++$services_count;
 
@@ -546,9 +688,10 @@ class YATOON_Cron {
                         // otherwise combining a discounted Main option (e.g. a Fill-in priced
                         // below the base service) with an Add-on double-subtracts the base
                         // price and can produce a negative total_price at booking time.
-                        $existing_opt_row = $wpdb->get_row($wpdb->prepare(
-                            "SELECT id, group_name FROM $table_options WHERE square_id = %s AND service_id = %d", $variation['id'], $service_id
-                        ));
+                        // 4.6.2: same (square_id, service_id) lookup, served
+                        // from the prefetched composite map.
+                        $option_key       = (string) $variation['id'] . '|' . (int) $service_id;
+                        $existing_opt_row = isset($option_map[ $option_key ]) ? $option_map[ $option_key ] : null;
                         $is_addon_opt = $existing_opt_row && isset($existing_opt_row->group_name) && $existing_opt_row->group_name === 'Add-on';
                         $sq_variation_price = isset($vd['price_money']['amount']) ? ( $vd['price_money']['amount'] / 100 ) : 0;
 
@@ -565,6 +708,17 @@ class YATOON_Cron {
                             $wpdb->update($table_options, $option_data, array('id' => $existing_opt_row->id));
                         } else {
                             $wpdb->insert($table_options, $option_data);
+                            // Keep the map authoritative for duplicate variation
+                            // ids inside one payload (was implicit when the
+                            // existence check hit the database every time).
+                            if ($wpdb->insert_id) {
+                                $option_map[ $option_key ] = (object) array(
+                                    'id'         => (int) $wpdb->insert_id,
+                                    'square_id'  => (string) $variation['id'],
+                                    'service_id' => (int) $service_id,
+                                    'group_name' => isset($option_data['group_name']) ? $option_data['group_name'] : '',
+                                );
+                            }
                         }
                         ++$options_count;
                     }
@@ -619,15 +773,36 @@ class YATOON_Cron {
         $count = 0;
 
         if (isset($response['team_members']) && is_array($response['team_members'])) {
+            // 4.6.2: one IN() lookup for the whole team instead of one SELECT
+            // per member, plus one lookup for every variation id any booking
+            // profile referenced (previously up to two SELECTs per variation
+            // per staff member).
+            $table_options   = $wpdb->prefix . 'yatoon_service_options';
+            $table_svc       = $wpdb->prefix . 'yatoon_services';
+            $staff_map       = $this->prefetch_by_square_id($table_name, wp_list_pluck($response['team_members'], 'id'), 'id, is_bookable');
+
+            $all_variation_sqids = array();
+            foreach ($staff_service_map as $profile_variation_ids) {
+                foreach ((array) $profile_variation_ids as $profile_variation_id) {
+                    $all_variation_sqids[] = $profile_variation_id;
+                }
+            }
+            // Variation id -> local service_id (via yatoon_service_options),
+            // with the same fallback to yatoon_services.square_id the per-row
+            // code used. Both maps keep the first row per square_id, matching
+            // the old "LIMIT 1" with no ORDER BY.
+            $variation_service_map = $this->prefetch_by_square_id($table_options, $all_variation_sqids, 'service_id');
+            $service_by_sqid_map   = $this->prefetch_by_square_id($table_svc, $all_variation_sqids, 'id');
+
             foreach ($response['team_members'] as $member) {
                 $square_id  = $member['id'];
                 // Determine online booking permission from Square booking profile
                 $is_bookable_from_square = isset($bookable_ids[ $square_id ]) ? 1 : 0;
 
                 // Check if record exists locally (preserve admin-set is_bookable if so)
-                $existing = $wpdb->get_row($wpdb->prepare(
-                    "SELECT id, is_bookable FROM $table_name WHERE square_id = %s", $square_id
-                ));
+                // 4.6.2: answered from the prefetched map; same columns, same
+                // "row or null" contract the code below already handled.
+                $existing = isset($staff_map[ (string) $square_id ]) ? $staff_map[ (string) $square_id ] : null;
 
                 $data = array(
                     'square_id'   => $square_id,
@@ -647,6 +822,14 @@ class YATOON_Cron {
                 } else {
                     $wpdb->insert($table_name, $data);
                     $local_staff_id = $wpdb->insert_id;
+                    // Keep the map authoritative for duplicate ids in one payload.
+                    if ($local_staff_id) {
+                        $staff_map[ (string) $square_id ] = (object) array(
+                            'id'          => (int) $local_staff_id,
+                            'square_id'   => (string) $square_id,
+                            'is_bookable' => (int) $data['is_bookable'],
+                        );
+                    }
                 }
 
                 // ③ Sync staff-service associations from Square booking profile
@@ -661,25 +844,22 @@ class YATOON_Cron {
                 // If Square returns no service_variation_ids for this member, we PRESERVE whatever
                 // the admin has manually configured in the local yatoon_staff_services table.
                 if ($local_staff_id && isset($staff_service_map[ $square_id ]) && !empty($staff_service_map[ $square_id ])) {
-                    $table_options  = $wpdb->prefix . 'yatoon_service_options';
                     $new_service_ids = array();
 
                     foreach ($staff_service_map[ $square_id ] as $square_variation_id) {
-                        // Look up via yatoon_service_options (variation ID -> service_id)
-                        $opt_row = $wpdb->get_row($wpdb->prepare(
-                            "SELECT service_id FROM $table_options WHERE square_id = %s LIMIT 1",
-                            $square_variation_id
-                        ));
+                        // 4.6.2: both lookups now hit the prefetched maps built
+                        // before this loop. Resolution order is unchanged:
+                        // yatoon_service_options first, then the
+                        // yatoon_services.square_id fallback.
+                        $variation_key = (string) $square_variation_id;
+                        $opt_row = isset($variation_service_map[ $variation_key ]) ? $variation_service_map[ $variation_key ] : null;
 
                         if ($opt_row && $opt_row->service_id) {
                             $new_service_ids[] = intval($opt_row->service_id);
                         } else {
                             // Fallback: try matching directly against yatoon_services.square_id
                             // (handles edge case where item ID was stored instead of variation ID)
-                            $svc_row = $wpdb->get_row($wpdb->prepare(
-                                "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE square_id = %s LIMIT 1",
-                                $square_variation_id
-                            ));
+                            $svc_row = isset($service_by_sqid_map[ $variation_key ]) ? $service_by_sqid_map[ $variation_key ] : null;
                             if ($svc_row) {
                                 $new_service_ids[] = intval($svc_row->id);
                             }

@@ -6,7 +6,271 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
+/**
+ * 4.6.2: single source of truth for "does this option belong in WordPress's
+ * alloptions cache?".
+ *
+ * What changed and why: 4.6.1 decided autoload from a hand-written list of ~80
+ * option names (class-yatoon-ajax.php) plus a second, different 18-name list in
+ * the activator migration. Both lists were wrong in opposite directions. The
+ * ajax list swept in dozens of short front-end labels - yatoon_tip_label,
+ * yatoon_venue_kicker, yatoon_portal_btn_label, yatoon_success_next_title - and
+ * pushed them out of alloptions. Those are 20-60 byte strings that a single
+ * booking-page render reads dozens of times, so demoting them replaced ~2 KB of
+ * an already-loaded cache blob with dozens of extra SELECTs per page: slower
+ * than not touching them at all. The activator list, meanwhile, only ever
+ * covered 18 of the keys, so upgraded sites kept the rest autoloaded anyway.
+ *
+ * The rule below is deliberately conservative: it only demotes long-form bodies
+ * that are read by admin screens and notification jobs, never by a page render.
+ * Anything it is not sure about stays autoloaded, because a wrong "keep" costs
+ * a few hundred bytes once per request while a wrong "demote" costs a query per
+ * read on the hottest page in the plugin.
+ *
+ * @param string   $key          Option name.
+ * @param int|null $value_length Byte length of the stored value when known.
+ *                               Null means "unknown", which is treated as
+ *                               "too small to bother demoting".
+ * @return bool True to keep autoload = yes, false to demote to autoload = no.
+ */
+function yatoon_option_wants_autoload( $key, $value_length = null ) {
+    $key = (string) $key;
+
+    // 1. Hot keys the suffix families below would otherwise catch. These are
+    //    read while rendering the booking form / portal, so they must stay in
+    //    alloptions no matter what their name ends with.
+    static $always_autoload = array(
+        // A template *slug* ("classic", "venue"), not a template body. 4.6.1's
+        // "_template" instinct would have demoted the single hottest key here.
+        'yatoon_booking_template'       => true,
+        'yatoon_portal_banner_text'     => true,
+        'yatoon_portal_signin_text'     => true,
+        'yatoon_rebooking_nudge_text'   => true,
+        'yatoon_availability_help_text' => true,
+        'yatoon_success_pay_later_text' => true,
+        'yatoon_success_deposit_text'   => true,
+        'yatoon_success_followup_text'  => true,
+        'sbs_success_pay_later_text'    => true,
+        'sbs_success_deposit_text'      => true,
+        'sbs_success_followup_text'     => true,
+        // Read by get_available_times() on every slot lookup.
+        'yatoon_closed_dates'           => true,
+        'yatoon_closed_label'           => true,
+    );
+    if ( isset( $always_autoload[ $key ] ) ) {
+        return true;
+    }
+
+    // 2. Known long-form bodies whose names do not match the suffix families
+    //    (they end in _text, which is size-gated below, but these are always
+    //    kilobytes of policy / consent copy).
+    static $always_demote = array(
+        'yatoon_policy_text'     => true,
+        'yatoon_consent_text'    => true,
+        'yatoon_cof_policy_text' => true,
+        'sbs_policy_text'        => true,
+        'sbs_consent_text'       => true,
+    );
+    if ( isset( $always_demote[ $key ] ) ) {
+        return false;
+    }
+
+    // 3. Suffix families that are long-form by construction. Message bodies,
+    //    rendered HTML and rolling log arrays are never read during a front-end
+    //    render, so size does not need checking.
+    static $cold_suffixes = array( '_template', '_logs', '_html', '_policy', '_consent' );
+    foreach ( $cold_suffixes as $suffix ) {
+        if ( substr( $key, -strlen( $suffix ) ) === $suffix ) {
+            return false;
+        }
+    }
+
+    // 4. "_text" is the ambiguous family: it holds both multi-kilobyte policy
+    //    copy and 30-byte button subtitles. Only demote when the stored value
+    //    really is large. Unknown length stays autoloaded.
+    if ( '_text' === substr( $key, -5 ) ) {
+        return ! ( null !== $value_length && (int) $value_length >= 512 );
+    }
+
+    // 5. Everything else - _label, _title, _btn, _kicker, _subtext, flags,
+    //    ids, credentials - keeps autoload.
+    return true;
+}
+
+/**
+ * 4.6.2: option names that 4.6.1 demoted by name and that must be promoted back
+ * into alloptions.
+ *
+ * Only short front-end copy families are eligible, so the repair pass can never
+ * accidentally promote a lock, a URL cache, a page id or a log blob that some
+ * other code path deliberately stored with autoload = no.
+ *
+ * @param string $key Option name.
+ * @return bool True when the key is eligible for re-promotion.
+ */
+function yatoon_option_is_repromotable( $key ) {
+    $key = (string) $key;
+    if ( 0 !== strpos( $key, 'yatoon_' ) && 0 !== strpos( $key, 'sbs_' ) ) {
+        return false;
+    }
+    static $copy_suffixes = array(
+        '_label', '_title', '_subtitle', '_btn', '_kicker', '_subtext',
+        '_note', '_prefill', '_text',
+    );
+    foreach ( $copy_suffixes as $suffix ) {
+        if ( substr( $key, -strlen( $suffix ) ) === $suffix ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 class YATOON_Activator {
+
+    /**
+     * Marker for the 4.6.2 autoload pass.
+     *
+     * 4.6.2: the old marker was named ...migrated_461 but is written by this
+     * 4.6.2 migration, and the logic behind it has changed completely. A fresh
+     * marker name is what makes sites that already ran the 4.6.1 pass run the
+     * new one exactly once - the presence of the old marker says nothing about
+     * whether the new rules were ever applied.
+     */
+    const AUTOLOAD_MIGRATION_MARKER = 'yatoon_option_autoload_migrated_462';
+
+    /**
+     * Align option autoload flags with yatoon_option_wants_autoload().
+     *
+     * 4.6.2 - three defects fixed here:
+     *  1. The old version carried its own 18-name list while the runtime save
+     *     path used a different ~80-name list, so upgraded sites ended up with
+     *     autoload flags that matched neither. It now scans every yatoon_ /
+     *     sbs_ option and asks the shared predicate.
+     *  2. It flipped autoload with raw SQL and never invalidated the options
+     *     cache, so on Redis/Memcached sites the same request (and every other
+     *     request until the cache expired) kept serving the pre-migration
+     *     alloptions blob.
+     *  3. It only ever demoted. Sites that ran 4.6.1 have short button labels
+     *     stuck at autoload = no; this pass promotes those back.
+     *
+     * Idempotent: a second run finds nothing left to change and writes the same
+     * marker. Safe to interrupt: partial work is simply re-detected next run
+     * because the marker is written last.
+     */
+    public static function migrate_large_option_autoload() {
+        if ( '1' === (string) get_option( self::AUTOLOAD_MIGRATION_MARKER, '0' ) ) {
+            return;
+        }
+        global $wpdb;
+
+        // Name + length only. Even on a site with a few hundred yatoon options
+        // this reads a few KB, versus pulling every template body into PHP.
+        $like_yatoon = $wpdb->esc_like( 'yatoon_' ) . '%';
+        $like_sbs    = $wpdb->esc_like( 'sbs_' ) . '%';
+        $rows        = $wpdb->get_results( $wpdb->prepare(
+            "SELECT option_name, autoload, LENGTH(option_value) AS value_length
+               FROM {$wpdb->options}
+              WHERE option_name LIKE %s OR option_name LIKE %s",
+            $like_yatoon,
+            $like_sbs
+        ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+        if ( ! is_array( $rows ) ) {
+            return; // Query failed - leave the marker unset so this retries.
+        }
+
+        // WordPress 6.6 replaced the 'yes'/'no' autoload values with
+        // 'on'/'off' (plus 'auto-on'/'auto-off'/'auto' for values it manages
+        // itself) and left older rows alone, so a site can hold a mix. Reading
+        // only 'yes' would misclassify every option written by 6.6+.
+        $autoloaded_values = array( 'yes', 'on', 'auto', 'auto-on' );
+
+        $to_demote  = array();
+        $to_promote = array();
+        foreach ( $rows as $row ) {
+            $name        = (string) $row->option_name;
+            $is_autoload = in_array( strtolower( (string) $row->autoload ), $autoloaded_values, true );
+            $wants       = yatoon_option_wants_autoload( $name, (int) $row->value_length );
+
+            if ( $is_autoload && ! $wants ) {
+                $to_demote[] = $name;
+            } elseif ( ! $is_autoload && $wants && yatoon_option_is_repromotable( $name ) ) {
+                $to_promote[] = $name;
+            }
+        }
+
+        $changed = array_merge(
+            self::flip_option_autoload( $to_demote, 'no' ),
+            self::flip_option_autoload( $to_promote, 'yes' )
+        );
+
+        if ( ! empty( $changed ) ) {
+            // 4.6.2: the missing half of the old migration. Without this the
+            // persistent object cache keeps handing out the stale alloptions
+            // blob, so the request that ran the migration - and every later
+            // one until the cache is evicted - still sees the old flags.
+            wp_cache_delete( 'alloptions', 'options' );
+            wp_cache_delete( 'notoptions', 'options' );
+            foreach ( $changed as $name ) {
+                wp_cache_delete( $name, 'options' );
+            }
+        }
+
+        // The 4.6.1 marker is itself an autoloaded orphan once this runs.
+        delete_option( 'yatoon_large_text_autoload_migrated_461' );
+        update_option( self::AUTOLOAD_MIGRATION_MARKER, '1', false );
+    }
+
+    /**
+     * 4.6.2: flip autoload for a list of option names in bounded batches.
+     *
+     * Batched so a site with a large options table never builds a single
+     * statement with hundreds of placeholders. Names come from option_name
+     * values we just read back, and are still passed through prepare().
+     *
+     * @param string[] $names    Option names to change.
+     * @param string   $autoload 'yes' or 'no'.
+     * @return string[] Names actually included in an executed statement.
+     */
+    private static function flip_option_autoload( array $names, $autoload ) {
+        if ( empty( $names ) ) {
+            return array();
+        }
+        global $wpdb;
+
+        $autoload = ( 'yes' === $autoload ) ? 'yes' : 'no';
+        $applied  = array();
+        $names    = array_values( array_unique( $names ) );
+
+        // 4.6.2: WordPress 6.6+ ships a first-class API for exactly this. It
+        // writes whichever autoload token the current schema uses and flushes
+        // the option caches itself, so prefer it and keep the raw UPDATE only
+        // as a fallback for older cores.
+        if ( function_exists( 'wp_set_option_autoload_values' ) ) {
+            foreach ( array_chunk( $names, 100 ) as $chunk ) {
+                $values = array_fill_keys( $chunk, ( 'yes' === $autoload ) );
+                $result = wp_set_option_autoload_values( $values );
+                if ( is_array( $result ) ) {
+                    $applied = array_merge( $applied, $chunk );
+                }
+            }
+            return $applied;
+        }
+
+        foreach ( array_chunk( $names, 100 ) as $chunk ) {
+            $placeholders = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
+            $params       = array_merge( array( $autoload ), $chunk );
+            $result       = $wpdb->query( $wpdb->prepare(
+                "UPDATE {$wpdb->options} SET autoload = %s WHERE option_name IN ({$placeholders})",
+                $params
+            ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            if ( false !== $result ) {
+                $applied = array_merge( $applied, $chunk );
+            }
+        }
+
+        return $applied;
+    }
 
     /** Create the customer account page once and remember its canonical URL. */
     public static function ensure_customer_portal_page() {
@@ -441,6 +705,22 @@ class YATOON_Activator {
         ) $charset_collate;";
 
         // Create bookings table
+        //
+        // 4.6.2: `KEY staff_id (staff_id)`, `KEY location_id (location_id)` and
+        // `KEY reminder_sent (reminder_sent)` were removed from the definition
+        // below. Each one was the exact leftmost prefix of a composite index
+        // that is still declared here - staff_schedule (staff_id, start_time,
+        // status), location_schedule (location_id, start_time, status) and
+        // reminder_due (reminder_sent, start_time, status) - so MySQL could
+        // already answer every query they served from the wider index. They
+        // only added write amplification and disk on the plugin's largest
+        // table. yatoon_bookings_redundant_index_cleanup() drops them from
+        // databases that already have them.
+        //
+        // `KEY start_time (start_time)` is deliberately KEPT. status_start is
+        // (status, start_time), so start_time is NOT its leftmost prefix and a
+        // date-range scan with no status filter would fall back to a table scan
+        // without this index.
         $table_bookings = $wpdb->prefix . 'yatoon_bookings'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
         $sql_bookings = "CREATE TABLE $table_bookings (
             id bigint(20) NOT NULL AUTO_INCREMENT,
@@ -490,8 +770,6 @@ class YATOON_Activator {
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
             KEY service_id (service_id),
-            KEY staff_id (staff_id),
-            KEY location_id (location_id),
             KEY start_time (start_time),
             KEY staff_schedule (staff_id, start_time, status),
             KEY location_schedule (location_id, start_time, status),
@@ -501,7 +779,6 @@ class YATOON_Activator {
             KEY customer_phone (customer_phone),
             KEY square_booking_id (square_booking_id),
             KEY client_reference (client_reference),
-            KEY reminder_sent (reminder_sent),
             KEY review_requested (review_requested),
             KEY wc_hold_due (payment_status, status, created_at_gmt),
             UNIQUE KEY deposit_intent_id (deposit_intent_id),
@@ -1703,7 +1980,12 @@ if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { ret
 function yatoon_bookings_redundant_index_cleanup() {
 
     global $wpdb;
-if ( '4.5.0' === get_option( 'yatoon_bookings_index_hygiene', '' ) ) { return;
+    // 4.6.2: the marker moves from '4.5.0' to '4.6.2' so this runs exactly once
+    // more on sites that were cleaned by 4.5.0. Those sites still carry the
+    // redundant indexes whenever the bookings table was re-created afterwards
+    // (restore, staging clone, table repair), because the CREATE TABLE kept
+    // declaring them until this release.
+if ( '4.6.2' === get_option( 'yatoon_bookings_index_hygiene', '' ) ) { return;
 
 }
     $table = $wpdb->prefix . 'yatoon_bookings';
@@ -1711,31 +1993,76 @@ if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { ret
 
 }
 
+    /**
+     * 4.6.2: read the leftmost column of an index, or '' when absent.
+     *
+     * The old code only asked "does the covering index exist?". That is not
+     * the same question as "does it actually cover this one": an index only
+     * supersedes a single-column index when that column is its FIRST column.
+     * status_start is (status, start_time), so it never covered
+     * KEY start_time (start_time) - dropping start_time on its authority made
+     * unfiltered date-range scans slower, which is the opposite of the point.
+     *
+     * @param string $table    Table name.
+     * @param string $key_name Index name.
+     * @return string Leftmost column name, or '' when the index does not exist.
+     */
+    $leftmost_column = function ( $table, $key_name ) use ( $wpdb ) {
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is built from $wpdb->prefix.
+        $row = $wpdb->get_row( $wpdb->prepare(
+            "SHOW INDEX FROM {$table} WHERE Key_name = %s AND Seq_in_index = 1",
+            $key_name
+        ) );
+        return ( $row && isset( $row->Column_name ) ) ? (string) $row->Column_name : '';
+    };
+
     $redundant = array(
         'staff_id'      => 'staff_schedule',
         'location_id'   => 'location_schedule',
         'reminder_sent' => 'reminder_due',
     );
+    // Kept for backwards compatibility with sites that set this filter, but the
+    // prefix check below now refuses the drop anyway: status_start starts with
+    // `status`, not `start_time`.
 if ( apply_filters( 'yatoon_drop_redundant_start_time_index', true ) ) {
         $redundant['start_time'] = 'status_start';
 }
 
     foreach ( $redundant as $drop => $covered_by ) {
-        // Only drop when the wider index that supersedes it is actually present.
-        if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", $covered_by ) ) ) { continue;
+        // The index to drop must exist and must be the single-column index we
+        // think it is.
+        $drop_leftmost = $leftmost_column( $table, $drop );
+        if ( '' === $drop_leftmost || $drop_leftmost !== $drop ) { continue;
 
 }
-        if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", $drop ) ) ) { continue;
+        // 4.6.2: and the covering index must actually START with that column.
+        if ( $leftmost_column( $table, $covered_by ) !== $drop ) { continue;
 
 }
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- key names from the fixed manifest above.
         if ( false === $wpdb->query( "ALTER TABLE {$table} DROP INDEX `{$drop}`" ) ) {
-            if ( function_exists( 'yatoon_safe_log' ) ) { yatoon_safe_log( 'Yatoon 4.5.0: could not drop redundant index ' . $drop . ': ' . $wpdb->last_error );
+            if ( function_exists( 'yatoon_safe_log' ) ) { yatoon_safe_log( 'Yatoon 4.6.2: could not drop redundant index ' . $drop . ': ' . $wpdb->last_error );
 
 }
         }
     }
-    update_option( 'yatoon_bookings_index_hygiene', '4.5.0', false );
+
+    // 4.6.2: repair the one index 4.5.0 dropped wrongly. Nothing else in the
+    // schema starts with start_time, so without this a plain
+    // "WHERE start_time BETWEEN ..." (calendar and report queries with no
+    // status filter) table-scans. Guarded so it is a no-op on healthy sites
+    // and on sites that deliberately turned the drop off.
+    if ( '' === $leftmost_column( $table, 'start_time' )
+        && $leftmost_column( $table, 'status_start' ) !== 'start_time' ) {
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is built from $wpdb->prefix.
+        if ( false === $wpdb->query( "ALTER TABLE {$table} ADD INDEX start_time (start_time)" ) ) {
+            if ( function_exists( 'yatoon_safe_log' ) ) { yatoon_safe_log( 'Yatoon 4.6.2: could not restore start_time index: ' . $wpdb->last_error );
+
+}
+        }
+    }
+
+    update_option( 'yatoon_bookings_index_hygiene', '4.6.2', false );
 }
 
 /**
@@ -1834,10 +2161,39 @@ function yatoon_run_versioned_schema_migrations( $force = false ) {
 
     global $wpdb;
 $marker_option = 'yatoon_versioned_schema_manifest';
-$manifest_revision = '6';
+// 4.6.2: bumped 6 -> 7 so already-migrated sites re-run the batch once for the
+// new yatoon_cleanup_deprecated_options step and the re-armed index hygiene.
+$manifest_revision = '7';
 if ( ! $force && YATOON_DB_VERSION === (string) get_option( $marker_option, '' ) && $manifest_revision === (string) get_option( 'yatoon_schema_manifest_revision', '' ) ) {
         return true;
 }
+
+    // 4.6.2: stop the endless retry loop on databases that can never finish.
+    //
+    // What was wrong: when $complete came back false the marker was not written
+    // and nothing else was recorded, so the plugins_loaded hook re-ran all 25
+    // migration steps plus ~40 SHOW COLUMNS probes every time the 10-minute
+    // lock expired - forever. On a site whose MySQL user has no ALTER
+    // privilege that is a permanent background load with no way for the owner
+    // to find out, because the only signal was a debug-log line.
+    //
+    // Retryable failures (a lock timeout, a transient deadlock, a step that
+    // succeeds on the next pass) still get several attempts. A hard
+    // environmental failure burns through the budget and then stops, leaving an
+    // admin notice with a manual retry link.
+    $failure_option         = 'yatoon_schema_migration_failures';
+    $failure_version_option = 'yatoon_schema_migration_failed_version';
+    $max_failures           = 5;
+
+    $failures = (int) get_option( $failure_option, 0 );
+    if ( YATOON_DB_VERSION !== (string) get_option( $failure_version_option, '' ) ) {
+        // A new schema target gets a fresh budget - the previous failures were
+        // about a different manifest.
+        $failures = 0;
+    }
+    if ( ! $force && $failures >= $max_failures ) {
+        return false;
+    }
 
     $lock_option = 'yatoon_schema_migration_lock';
 $now         = time();
@@ -1882,6 +2238,8 @@ if ( $lock_time && ( $now - $lock_time ) < 10 * MINUTE_IN_SECONDS ) {
         'yatoon_staff_pin_lookup_migration',
         'yatoon_staff_portal_permissions_migration',
         'yatoon_bookings_redundant_index_cleanup',
+        // 4.6.2: one-time removal of options whose settings UI is gone.
+        'yatoon_cleanup_deprecated_options',
     );
 foreach ( $steps as $step ) {
         call_user_func( $step );
@@ -1947,8 +2305,28 @@ break 2;
     if ( $complete ) {
         update_option( $marker_option, YATOON_DB_VERSION, true );
         update_option( 'yatoon_schema_manifest_revision', $manifest_revision, true );
-} elseif ( function_exists( 'yatoon_safe_log' ) ) {
-        yatoon_safe_log( 'Schema manifest ' . YATOON_DB_VERSION . ' remains incomplete.' );
+        // 4.6.2: a success clears the retry budget and any standing notice, so
+        // a site that recovers (host grants ALTER, disk freed) goes quiet.
+        delete_option( $failure_option );
+        delete_option( $failure_version_option );
+        delete_option( 'yatoon_schema_migration_blocked' );
+} else {
+        // 4.6.2: record the failure so the retry budget can run out.
+        ++$failures;
+        update_option( $failure_option, $failures, false );
+        update_option( $failure_version_option, YATOON_DB_VERSION, false );
+        if ( $failures >= $max_failures ) {
+            update_option( 'yatoon_schema_migration_blocked', YATOON_DB_VERSION, false );
+        }
+        if ( function_exists( 'yatoon_safe_log' ) ) {
+            yatoon_safe_log( sprintf(
+                'Schema manifest %s remains incomplete (attempt %d of %d).%s',
+                YATOON_DB_VERSION,
+                $failures,
+                $max_failures,
+                $failures >= $max_failures ? ' Automatic retries stopped; see the admin notice.' : ''
+            ) );
+        }
 }
 
     delete_option( $lock_option );
@@ -1956,3 +2334,85 @@ return $complete;
 }
 
 add_action( 'plugins_loaded', 'yatoon_run_versioned_schema_migrations', 11 );
+
+/**
+ * 4.6.2: drop options whose settings UI no longer exists.
+ *
+ * yatoon_load_google_fonts lost its control in 4.6.2 but nothing ever deleted
+ * the row, so every site kept an autoloaded orphan that no code reads. Also
+ * clears the 4.6.1 autoload marker, itself an orphan once
+ * migrate_large_option_autoload() has run under its new name.
+ *
+ * Idempotent by construction: delete_option() on a missing option is a no-op.
+ *
+ * @since 4.6.2
+ * @return void
+ */
+function yatoon_cleanup_deprecated_options() {
+    $deprecated = array(
+        'yatoon_load_google_fonts',
+        'sbs_load_google_fonts',
+        'yatoon_large_text_autoload_migrated_461',
+    );
+    foreach ( $deprecated as $option_name ) {
+        delete_option( $option_name );
+    }
+}
+
+/**
+ * 4.6.2: tell the site owner when schema migrations have given up.
+ *
+ * Modelled on the credential-storage notices in class-yatoon-crypto.php: the
+ * failure used to be silent, which is how a site could run for months on an
+ * incomplete schema while re-running the whole migration batch every ten
+ * minutes.
+ */
+add_action( 'admin_notices', function () {
+    if ( ! current_user_can( 'manage_options' ) ) {
+        return;
+    }
+    if ( '' === (string) get_option( 'yatoon_schema_migration_blocked', '' ) ) {
+        return;
+    }
+
+    $retry_url = wp_nonce_url(
+        add_query_arg( 'yatoon_retry_schema', '1', admin_url() ),
+        'yatoon_retry_schema'
+    );
+
+    echo '<div class="notice notice-error"><p><strong>' .
+        esc_html__( 'Yatoon: database updates could not be completed.', 'yatoon-booking-system' ) .
+        '</strong> ' .
+        esc_html__( 'Several attempts to create or alter Yatoon tables failed, so automatic retries have been stopped to keep them from hammering the database every few minutes. This usually means the WordPress database user is missing CREATE or ALTER privileges, or the database is out of disk space. Ask your host to grant those privileges, then retry.', 'yatoon-booking-system' ) .
+        ' <a href="' . esc_url( $retry_url ) . '">' .
+        esc_html__( 'Retry now', 'yatoon-booking-system' ) .
+        '</a></p></div>';
+} );
+
+/**
+ * 4.6.2: manual retry for the notice above.
+ *
+ * Clears the retry budget and runs the batch once, forced past both the
+ * completion marker and the exhausted-budget guard.
+ */
+add_action( 'admin_init', function () {
+    if ( empty( $_GET['yatoon_retry_schema'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        return;
+    }
+    if ( ! current_user_can( 'manage_options' ) ) {
+        return;
+    }
+    if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_GET['_wpnonce'] ) ), 'yatoon_retry_schema' ) ) {
+        return;
+    }
+
+    delete_option( 'yatoon_schema_migration_failures' );
+    delete_option( 'yatoon_schema_migration_failed_version' );
+    delete_option( 'yatoon_schema_migration_blocked' );
+    delete_option( 'yatoon_schema_migration_lock' );
+
+    yatoon_run_versioned_schema_migrations( true );
+
+    wp_safe_redirect( remove_query_arg( array( 'yatoon_retry_schema', '_wpnonce' ) ) );
+    exit;
+}, 9 );

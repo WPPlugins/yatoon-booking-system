@@ -47,6 +47,41 @@ html, body { overscroll-behavior-y: contain; }
     --sbs-success: #16a34a;
     --sbs-focus: rgba(17, 24, 39, .22);
 
+    /* 4.6.2: tokens for what the PHP templates used to hard-code inline.
+       booking-form-square.php carried ~50 raw hex values inside style="..."
+       attributes and booking-form.php a couple more. Anything inline is
+       unreachable by the brand system: a merchant who set their accent to blue
+       still got a yellow cancellation-policy box, because #fde68a/#fffbeb/
+       #92400e were baked into the markup. The templates now reference these
+       instead.
+       Two rules held to here:
+       - Semantic colours (warning / success / danger) get their OWN names.
+         Folding "warning yellow" into the primary token would repaint every
+         policy notice in the merchant's brand colour, which is exactly the
+         wrong outcome for a warning.
+       - Every value below is byte-identical to the inline hex it replaces, so
+         this pass moves colour ownership without changing a single pixel. The
+         one exception is called out at --sbs-faint. */
+
+    /* Neutrals - fill the gaps between the --sbs-* values already above. */
+    --sbs-ink-2:          #374151;  /* secondary body copy */
+    --sbs-faint:          #6b7280;  /* replaces inline #9ca3af (2.54:1 on white,
+                                       an AA failure); same value as --sbs-muted
+                                       today, kept as its own name so the two
+                                       roles can diverge later */
+    --sbs-line-strong:    #d1d5db;  /* input borders - one step darker than --sbs-line */
+    --sbs-surface-alt:    #f9fafb;  /* inset panels */
+    --sbs-surface-mute:   #f3f4f6;  /* avatar wells, chips */
+
+    /* Semantic - intentionally NOT derived from --primary-color. */
+    --sbs-warn-line:      #fde68a;
+    --sbs-warn-bg:        #fffbeb;
+    --sbs-warn-ink:       #92400e;
+    --sbs-warn-ink-2:     #78350f;
+    --sbs-success-solid:  #10b981;  /* success tick disc; --sbs-success above is
+                                       the darker text-safe green, keep both */
+    --sbs-danger:         #ef4444;  /* required-field asterisks */
+
     /* Apple-polish pass */
     --apple-pink:        #ec4899;
     --apple-pink-hover:  #db2777;
@@ -237,7 +272,7 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-step-number {
     font-weight: 600;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 15px;
     transition: all 0.3s ease;
 }
@@ -267,7 +302,7 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-step-title {
     font-size: 12px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     text-align: center;
     font-weight: 500;
     white-space: nowrap;
@@ -755,7 +790,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-staff-initial {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 26px;
 }
 
@@ -789,7 +824,7 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-staff-review-count {
     font-size: 11px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
 }
 
 .sbs-staff-bio {
@@ -1043,7 +1078,7 @@ html, body { overscroll-behavior-y: contain; }
     text-align: center;
     font-size: 11px;
     font-weight: 600;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     padding: 4px 0 6px;
 }
 .sbs-month-cell {
@@ -1126,7 +1161,9 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-slot-tag.unavail {
     background: #f3f4f6;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af on the #f3f4f6 chip = 2.31:1. The line-through
+       already carries the "unavailable" state, so this only makes the label
+       legible (4.39:1); it is not the sole cue. */
     text-decoration: line-through;
 }
 
@@ -1172,7 +1209,10 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-time-slot.sbs-time-slot-unavail .sbs-slot-time {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #f9fafb = 2.43:1, and the parent rule dims
+       the whole slot to opacity:.5 on top of that. Inactive controls are exempt
+       from WCAG 1.4.3, but "unreadable" was never the intent. Line-through below
+       remains the non-colour cue. */
     text-decoration: line-through;
 }
 
@@ -1192,7 +1232,7 @@ html, body { overscroll-behavior-y: contain; }
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: .06em;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     padding: 4px 0 2px;
     border-bottom: 1px solid #e5e7eb;
     margin-bottom: 2px;
@@ -1229,7 +1269,7 @@ html, body { overscroll-behavior-y: contain; }
     padding: 4px 7px;
     cursor: pointer;
     font-size: 12px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     flex-shrink: 0;
     transition: all .15s;
     line-height: 1;
@@ -1313,7 +1353,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-guest-contact-title span {
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
@@ -1482,7 +1522,7 @@ html, body { overscroll-behavior-y: contain; }
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: .06em;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     margin-bottom: 10px;
 }
 
@@ -2827,7 +2867,7 @@ details summary {
     left: 13px !important;
     top: 50% !important;
     transform: translateY(-50%) !important;
-    color: #9ca3af !important;
+    color: #6b7280 !important; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     pointer-events: none !important;
     z-index: 2 !important;
 }
@@ -2849,7 +2889,7 @@ details summary {
     box-shadow: 0 1px 4px rgba(17, 24, 39, .06) !important;
     transition: border-color .15s, box-shadow .15s;
 }
-.sbs-service-search-input::placeholder { color: #9ca3af; }
+.sbs-service-search-input::placeholder { color: #6b7280; } /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
 .sbs-service-search-input:focus {
     outline: none;
     border-color: var(--yatoon-primary, #ec4899);
@@ -2875,7 +2915,7 @@ details summary {
 .sbs-service-search-clear:hover { background: #e5e7eb; color: #111; }
 .sbs-service-search-empty {
     text-align: center;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 13px;
     padding: 24px 0;
     margin: 0;
@@ -3309,7 +3349,10 @@ details summary {
     }
     #sbs-cart-next-btn:disabled {
         background: #e5e7eb;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
+           Disabled controls are WCAG-exempt, so this is legibility not compliance:
+           #6b7280 reads at 3.9:1 and still looks plainly inactive next to the
+           white-on-green enabled state. */
         cursor: default;
         box-shadow: none;
     }
@@ -3367,7 +3410,10 @@ details summary {
 
     #sbs-mobile-cart-bar.sbs-unified-step-2.sbs-needs-choice #sbs-cart-next-btn {
         background: #e5e7eb;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
+           Disabled controls are WCAG-exempt, so this is legibility not compliance:
+           #6b7280 reads at 3.9:1 and still looks plainly inactive next to the
+           white-on-green enabled state. */
         box-shadow: none;
     }
 
@@ -4622,7 +4668,7 @@ details summary {
     .sbs-day-month {
         display: block;
         margin-bottom: 3px;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
         font-size: 10px;
         font-weight: 900;
         text-transform: uppercase;
@@ -5423,7 +5469,10 @@ details summary {
 
     body.sbs-booking-immersive #sbs-cart-next-btn:disabled {
         background: #e5e7eb;
-        color: #9ca3af;
+        color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
+           Disabled controls are WCAG-exempt, so this is legibility not compliance:
+           #6b7280 reads at 3.9:1 and still looks plainly inactive next to the
+           white-on-green enabled state. */
     }
 
     body.sbs-booking-immersive .sbs-success-actions {
@@ -5793,7 +5842,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     grid-column: 1 / -1;
     text-align: center;
     padding: 20px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 13px;
 }
 
@@ -5978,7 +6027,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
 .sbs-sidebar-empty-sub {
     font-size: 12px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     line-height: 1.5;
     margin: 0;
 }
@@ -6817,7 +6866,10 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
   #sbs-cart-next-btn:disabled {
     background: #e5e7eb;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
+       Disabled controls are WCAG-exempt, so this is legibility not compliance:
+       #6b7280 reads at 3.9:1 and still looks plainly inactive next to the
+       white-on-green enabled state. */
     box-shadow: none;
   }
 
@@ -6895,7 +6947,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .sbs-appt-type-label {
     font-size: 11px;
     font-weight: 700;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     text-transform: uppercase;
     letter-spacing: .6px;
     margin-bottom: 8px;
@@ -7030,7 +7082,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .sbs-service-note {
     display: inline-block;
     margin-left: 4px;
-    color: #9ca3af;
+    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: .9em;
     font-weight: 600;
 }

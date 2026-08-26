@@ -64,7 +64,7 @@
 }
 .sbs-portal-toggle input[type="checkbox"] { margin-top: 3px; }
 .sbs-portal-toggle .sbs-portal-hint { display: block; margin: 2px 0 0; font-size: 12px; }
-.sbs-portal-toggle input:disabled + span strong { color: #9ca3af; }
+.sbs-portal-toggle input:disabled + span strong { color: #6b7280; } /* 4.6.2: contrast - was #9ca3af. Disabled labels are WCAG-exempt but were unreadable. */
 #sbs-staff-modal-remove-pin { color: #b32d2e; }
 
 .sbs-toggle {

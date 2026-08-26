@@ -34,7 +34,7 @@
 #yatoon-clients-wrap tr.is-selected:hover td{background:#f0fdf4;}
 #yatoon-clients-wrap .yc-sort-link{display:inline-flex;align-items:center;gap:5px;color:inherit;text-decoration:none;font-weight:700;white-space:nowrap;}
 #yatoon-clients-wrap .yc-sort-link:hover{color:#2271b1;}
-#yatoon-clients-wrap .yc-sort-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:#9ca3af;font-size:12px;line-height:1;}
+#yatoon-clients-wrap .yc-sort-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:#6b7280;font-size:12px;line-height:1;} /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
 #yatoon-clients-wrap .yc-sort-link.is-active .yc-sort-icon{color:#2271b1;}
 #yatoon-clients-wrap .yc-sort-link:focus-visible{outline:2px solid #2271b1;outline-offset:3px;border-radius:2px;}
 

@@ -115,6 +115,12 @@ class YATOON_Ajax {
         add_action('wp_ajax_yatoon_delete_single_booking', array($this, 'delete_single_booking'));
         // Admin: sync bookings from Square (pull status updates)
         add_action('wp_ajax_yatoon_sync_bookings_from_square', array($this, 'sync_bookings_from_square'));
+
+        // 4.6.2: per-day open-slot counts for the week/month calendar density
+        // bars. Public read endpoint - nonce checked and rate limited inside
+        // the handler, same as the other nopriv availability endpoints.
+        add_action('wp_ajax_yatoon_get_availability_density', array($this, 'get_availability_density'));
+        add_action('wp_ajax_nopriv_yatoon_get_availability_density', array($this, 'get_availability_density'));
     }
 
     /**
@@ -262,22 +268,93 @@ class YATOON_Ajax {
             $platform = 'local';
         }
 
+        // 4.6.2: batch-prefetch everything the loop below needs.
+        //
+        // What was wrong: the loop ran one SELECT for the service, one for the
+        // duration-override option, one for the Square variation and one for
+        // the staff row - per booking. A six-service group was 24 queries for
+        // data that is four IN() lookups.
+        //
+        // The lookups themselves are unchanged: each map is keyed exactly the
+        // way the per-row query was filtered, and the "first matching row wins"
+        // semantics of the old LIMIT 1 queries is preserved by keeping only the
+        // first row seen per booking_id in ascending bo.id order.
+        $group_booking_ids = array();
+        $group_service_ids = array();
+        $group_staff_ids   = array();
+        foreach ($group_rows as $bk) {
+            $group_booking_ids[] = absint($bk->id);
+            $group_service_ids[] = absint($bk->service_id);
+            $group_staff_ids[]   = absint($bk->staff_id);
+        }
+        $group_booking_ids = array_values(array_unique(array_filter($group_booking_ids)));
+        $group_service_ids = array_values(array_unique(array_filter($group_service_ids)));
+        $group_staff_ids   = array_values(array_unique(array_filter($group_staff_ids)));
+
+        $service_map = array();
+        if (!empty($group_service_ids)) {
+            $in = implode(',', $group_service_ids); // already absint()ed above
+            foreach ((array) yatoon_db_get_results("SELECT * FROM $table_services WHERE id IN ($in)") as $row) {
+                $service_map[ (int) $row->id ] = $row;
+            }
+        }
+
+        $duration_option_map = array();
+        if (!empty($group_booking_ids)) {
+            $in = implode(',', $group_booking_ids);
+            $rows = (array) yatoon_db_get_results(
+                "SELECT bo.booking_id, o.duration_minutes
+                   FROM {$wpdb->prefix}yatoon_booking_options bo
+                   INNER JOIN $table_options o ON bo.option_id = o.id
+                  WHERE bo.booking_id IN ($in) AND o.duration_minutes > 0
+                  ORDER BY bo.id ASC"
+            );
+            foreach ($rows as $row) {
+                $bid = (int) $row->booking_id;
+                if (!isset($duration_option_map[ $bid ])) {
+                    $duration_option_map[ $bid ] = $row;
+                }
+            }
+        }
+
+        $variation_option_map = array();
+        $staff_map            = array();
+        if ($platform === 'square') {
+            if (!empty($group_booking_ids)) {
+                $in = implode(',', $group_booking_ids);
+                $rows = (array) yatoon_db_get_results(
+                    "SELECT bo.booking_id, o.square_id, o.square_version
+                       FROM {$wpdb->prefix}yatoon_booking_options bo
+                       INNER JOIN $table_options o ON bo.option_id = o.id
+                      WHERE bo.booking_id IN ($in) AND o.square_id != ''
+                      ORDER BY bo.id ASC"
+                );
+                foreach ($rows as $row) {
+                    $bid = (int) $row->booking_id;
+                    if (!isset($variation_option_map[ $bid ])) {
+                        $variation_option_map[ $bid ] = $row;
+                    }
+                }
+            }
+            if (!empty($group_staff_ids)) {
+                $in = implode(',', $group_staff_ids);
+                foreach ((array) yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE id IN ($in)") as $row) {
+                    $staff_map[ (int) $row->id ] = $row;
+                }
+            }
+        }
+
         // Recompute and update times for each booking in the new order
         $cumulative = 0;
         $updated    = array();
         foreach ($group_rows as $bk) {
-            $svc = yatoon_db_get_row($wpdb->prepare("SELECT * FROM $table_services WHERE id=%d", $bk->service_id));
+            $svc = isset($service_map[ (int) $bk->service_id ]) ? $service_map[ (int) $bk->service_id ] : null;
             if (!$svc) { continue;
             }
 
             $dur = intval($svc->duration_minutes);
             // Check if this booking has an option that overrides duration
-            $opt = yatoon_db_get_row($wpdb->prepare(
-                "SELECT o.duration_minutes FROM {$wpdb->prefix}yatoon_booking_options bo
-                 INNER JOIN $table_options o ON bo.option_id = o.id
-                 WHERE bo.booking_id = %d AND o.duration_minutes > 0 LIMIT 1",
-                $bk->id
-            ));
+            $opt = isset($duration_option_map[ (int) $bk->id ]) ? $duration_option_map[ (int) $bk->id ] : null;
             if ($opt) { $dur = intval($opt->duration_minutes);
             }
 
@@ -304,20 +381,17 @@ class YATOON_Ajax {
                 // Get variation ID for this service
                 $var_id  = null;
                 $var_ver = null;
-                $opt_row = yatoon_db_get_row($wpdb->prepare(
-                    "SELECT o.square_id, o.square_version FROM {$wpdb->prefix}yatoon_booking_options bo
-                     INNER JOIN $table_options o ON bo.option_id = o.id
-                     WHERE bo.booking_id = %d AND o.square_id != '' LIMIT 1",
-                    $bk->id
-                ));
+                // 4.6.2: served from the batch prefetch above (was one SELECT
+                // per booking). Same filter, same first-row-wins semantics.
+                $opt_row = isset($variation_option_map[ (int) $bk->id ]) ? $variation_option_map[ (int) $bk->id ] : null;
                 if ($opt_row) { $var_id = $opt_row->square_id;
 $var_ver = $opt_row->square_version; }
                 if (!$var_id && !empty($svc->square_id)) { $var_id = $svc->square_id;
 $var_ver = $svc->square_version ?? null; }
 
                 if ($var_id) {
-                    $table_stf = $wpdb->prefix . 'yatoon_staff';
-                    $stf = yatoon_db_get_row($wpdb->prepare("SELECT * FROM $table_stf WHERE id=%d", $bk->staff_id));
+                    // 4.6.2: staff row also comes from the batch prefetch.
+                    $stf = isset($staff_map[ (int) $bk->staff_id ]) ? $staff_map[ (int) $bk->staff_id ] : null;
                     $seg = array(
                         'duration_minutes'     => $dur,
                         'service_variation_id' => $var_id,
@@ -3316,7 +3390,17 @@ break; } // one staff has no avail
         // Reading the autoloaded marker avoids a SHOW COLUMNS round-trip on every
         // public booking request. If a host blocked the migration, bookings keep
         // working without the new persistence field instead of failing closed.
-        $reference_column_exists  = '4' === (string) get_option( 'yatoon_schema_manifest_revision', '' );
+        // 4.6.2: this was an exact equality against revision '4'. The manifest
+        // revision has since moved to 5, 6 and now 7, so the test has been
+        // silently false on every up-to-date site - which quietly disabled the
+        // duplicate-safe booking retry path (client_reference was never written
+        // and never looked up) on exactly the installs that had the column.
+        // A ">= the revision that introduced the column" test is what was meant
+        // and it survives future bumps. Revision 4 is when
+        // yatoon_booking_attempt_reference_migration joined the manifest, and
+        // the marker is only published once that column AND its index verify,
+        // so any revision at or above 4 guarantees both exist.
+        $reference_column_exists  = 4 <= (int) get_option( 'yatoon_schema_manifest_revision', 0 );
         $client_reference_fields = $reference_column_exists ? array( 'client_reference' => $client_reference ) : array();
         if ( $reference_column_exists ) {
             $existing_attempt = yatoon_db_get_row(
@@ -3378,6 +3462,68 @@ break; } // one staff has no avail
                               && 'paypal' === $deposit_gateway
                               && class_exists( 'Yatoon_PayPal' )
                               && Yatoon_PayPal::is_enabled();
+
+        // 4.6.2: split "is a deposit required for THIS booking" (policy) from
+        // "is a deposit gateway usable at all" (credentials), so per-customer
+        // deposit rules - e.g. auto-requiring a deposit from a client with a
+        // no-show history - have a supported extension point.
+        //
+        // Default behaviour is unchanged. $deposit_required starts as the exact
+        // OR of the two flags computed above, and each branch below is still
+        // additionally gated on its own gateway-readiness test, so with no
+        // filter attached every combination evaluates identically to 4.6.1:
+        //   - deposits off            -> $deposit_required false  -> both off
+        //   - stripe deposits on      -> required true, stripe ready  -> on
+        //   - paypal deposits on      -> required true, paypal ready  -> on
+        //   - stripe on but no secret -> required false             -> off
+        $deposit_stripe_ready = !$square_payments_enabled
+                                && 'stripe' === $deposit_gateway
+                                && !empty(YATOON_Crypto::get_option('yatoon_deposit_stripe_secret', ''));
+        $deposit_paypal_ready = $paypal_enabled_opt;
+        $deposit_required     = ( $deposit_enabled_opt || $paypal_enabled_opt );
+
+        // The context payload is only assembled when something is listening, so
+        // an unfiltered site pays no extra query for the client lookup.
+        if ( has_filter( 'yatoon_require_deposit' ) ) {
+            $deposit_client_id = 0;
+            if ( '' !== $customer_email || '' !== $customer_phone ) {
+                $deposit_client_id = (int) yatoon_db_get_var( $wpdb->prepare(
+                    "SELECT id FROM {$wpdb->prefix}yatoon_clients
+                      WHERE ( %s <> '' AND customer_email = %s )
+                         OR ( %s <> '' AND customer_phone = %s )
+                      ORDER BY id ASC LIMIT 1",
+                    $customer_email,
+                    $customer_email,
+                    $customer_phone,
+                    $customer_phone
+                ) );
+            }
+
+            $total_amount = 0;
+            if ( class_exists( 'Yatoon_Stripe' ) ) {
+                $maybe_total  = Yatoon_Stripe::calculate_total_from_request( $_POST );
+                $total_amount = is_wp_error( $maybe_total ) ? 0 : (float) $maybe_total;
+            }
+
+            /**
+             * Filter whether this booking requires a deposit.
+             *
+             * @since 4.6.2
+             * @param bool  $deposit_required Current decision from site settings.
+             * @param array $context          client_id, email, phone, service_id, amount.
+             */
+            $deposit_required = (bool) apply_filters( 'yatoon_require_deposit', $deposit_required, array(
+                'client_id'  => $deposit_client_id,
+                'email'      => $customer_email,
+                'phone'      => $customer_phone,
+                'service_id' => $service_id,
+                'amount'     => $total_amount,
+            ) );
+        }
+
+        $deposit_enabled_opt = ( $deposit_required && $deposit_stripe_ready );
+        $paypal_enabled_opt  = ( $deposit_required && $deposit_paypal_ready );
+
         if ( $square_payments_enabled ) {
             $booking_total = Yatoon_Square_Payments::calculate_total_from_request( $_POST );
             if ( is_wp_error( $booking_total ) ) {
@@ -6723,6 +6869,7 @@ Best regards,
         if (empty($secret) || empty($token)) {
             return false;
         }
+        // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- Explicitly configured Turnstile verification API, not static asset offloading.
         $response = wp_remote_post('https://challenges.cloudflare.com/turnstile/v0/siteverify', array(
             'body'    => array(
                 'secret'   => $secret,
@@ -7402,7 +7549,12 @@ Best regards,
             wp_send_json_error( array( 'message' => __( 'Admin diagnostics are disabled on this site.', 'yatoon-booking-system' ) ) );
         }
         global $wpdb;
-        $date       = isset($_POST['date'])       ? sanitize_text_field( wp_unslash( $_POST['date'] ) )  : date('Y-m-d');
+        // 4.6.2: date() formats in PHP's default timezone, which WordPress sets
+        // to UTC on virtually every host. On a US West Coast salon anything
+        // after 5pm local made this diagnostic default to *tomorrow*, so the
+        // page reported "no bookings" for a day that had not started yet.
+        // current_time() resolves against the site timezone instead.
+        $date       = isset($_POST['date'])       ? sanitize_text_field( wp_unslash( $_POST['date'] ) )  : current_time('Y-m-d');
         $service_id = isset($_POST['service_id']) ? intval($_POST['service_id'])         : 0;
         if ( ! $this->is_valid_diagnostic_date( $date ) || $service_id < 1 ) {
             wp_send_json_error( array( 'message' => __( 'Please provide a valid date and service.', 'yatoon-booking-system' ) ) );
@@ -7497,7 +7649,11 @@ Best regards,
             wp_send_json_error( array( 'message' => __( 'Admin diagnostics are disabled on this site.', 'yatoon-booking-system' ) ) );
         }
         global $wpdb;
-        $date = isset($_POST['date']) ? sanitize_text_field( wp_unslash( $_POST['date'] ) ) : date('Y-m-d');
+        // 4.6.2: same UTC-vs-site-timezone defect as debug_square_availability().
+        // date('Y-m-d') used PHP's default (UTC) timezone, so late-afternoon
+        // admins in negative UTC offsets were shown tomorrow's bookings by
+        // default. current_time() uses the site timezone.
+        $date = isset($_POST['date']) ? sanitize_text_field( wp_unslash( $_POST['date'] ) ) : current_time('Y-m-d');
         if ( ! $this->is_valid_diagnostic_date( $date ) ) {
             wp_send_json_error( array( 'message' => __( 'Please provide a valid date.', 'yatoon-booking-system' ) ) );
         }
@@ -7718,7 +7874,211 @@ $end_utc->setTimezone($tz_utc);
 
         wp_send_json_success(array('updated' => $updated));
     }
+
+    /**
+     * 4.6.2: how many slots are still open on each day of a range.
+     *
+     * Why this exists: the calendar could only ask for one day at a time, so
+     * the week/month density bars were always empty and a customer had to click
+     * every single day to find out which ones had space.
+     *
+     * Reuses YATOON_Business_Hours::generate_slots() - the same primitive
+     * get_available_times() calls for the local platform - rather than
+     * reimplementing the scheduling rules, so business hours, breaks, staff
+     * eligibility, staff time-off, existing bookings and the lead-time cutoff
+     * all stay in one place. yatoon_get_next_openings_handler() already scans
+     * forward across days the same way.
+     *
+     * Response: { density: { 'YYYY-MM-DD': <int open slots>, ... } }
+     */
+    public function get_availability_density() {
+        check_ajax_referer('yatoon_frontend_nonce', 'nonce');
+
+        // Cheap to request, expensive to answer: a 31-day scan touches business
+        // hours and bookings for every day, so it is rate limited like the
+        // other public read endpoints.
+        $this->enforce_public_rate_limit('availability_density', 30, 10);
+
+        $start_date  = isset($_POST['start_date']) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : '';
+        $end_date    = isset($_POST['end_date'])   ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) )   : '';
+        $staff_id    = isset($_POST['staff_id'])    ? absint($_POST['staff_id'])    : 0;
+        $location_id = isset($_POST['location_id']) ? absint($_POST['location_id']) : 0;
+
+        if ( ! $this->is_ymd_date( $start_date ) || ! $this->is_ymd_date( $end_date ) ) {
+            wp_send_json_error(array('message' => __( 'Please provide a valid date range.', 'yatoon-booking-system' )));
+        }
+
+        // service_ids accepts an array or a comma-separated string.
+        $service_ids_raw = isset($_POST['service_ids']) ? wp_unslash( $_POST['service_ids'] ) : array();
+        if ( ! is_array( $service_ids_raw ) ) {
+            $service_ids_raw = explode( ',', (string) $service_ids_raw );
+        }
+        // Drop anything that is not a scalar before absint() sees it - a nested
+        // array in the request must not reach intval().
+        $service_ids_raw = array_filter( $service_ids_raw, 'is_scalar' );
+        $service_ids = array_values( array_unique( array_filter( array_map( 'absint', $service_ids_raw ) ) ) );
+        // Bounded so one request cannot fan out into an unbounded number of
+        // per-service scans.
+        $service_ids = array_slice( $service_ids, 0, 5 );
+
+        if ( empty( $service_ids ) ) {
+            wp_send_json_error(array('message' => __( 'Please select a service first.', 'yatoon-booking-system' )));
+        }
+
+        $timezone = yatoon_timezone_string( $location_id ?: null );
+        try {
+            $tz = new DateTimeZone( $timezone );
+        } catch ( Exception $e ) {
+            $tz = new DateTimeZone( 'UTC' );
+        }
+
+        try {
+            $start = new DateTime( $start_date . ' 00:00:00', $tz );
+            $end   = new DateTime( $end_date . ' 00:00:00', $tz );
+        } catch ( Exception $e ) {
+            wp_send_json_error(array('message' => __( 'Please provide a valid date range.', 'yatoon-booking-system' )));
+        }
+
+        if ( $end < $start ) {
+            $end = clone $start;
+        }
+
+        // Hard span cap. Truncating rather than erroring keeps a mis-sized
+        // month view working, and stops a crafted request from asking for a
+        // ten-year scan.
+        $max_days  = 31;
+        $span_days = (int) $start->diff( $end )->days + 1;
+        if ( $span_days > $max_days ) {
+            $span_days = $max_days;
+            $end       = clone $start;
+            $end->modify( '+' . ( $max_days - 1 ) . ' days' );
+        }
+
+        $cache_key = 'yatoon_density_' . md5( wp_json_encode( array(
+            $start->format('Y-m-d'),
+            $end->format('Y-m-d'),
+            $staff_id,
+            $location_id,
+            $service_ids,
+            $timezone,
+            YATOON_VERSION,
+            // Bumped on every booking create / cancel / reschedule, so a fresh
+            // booking does not leave a stale density bar behind.
+            yatoon_availability_cache_version(),
+        ) ) );
+
+        $cached = get_transient( $cache_key );
+        if ( is_array( $cached ) ) {
+            wp_send_json_success( array( 'density' => $cached, 'cached' => true ) );
+        }
+
+        $density = array();
+        $cursor  = clone $start;
+        for ( $i = 0; $i < $span_days; $i++ ) {
+            $density[ $cursor->format('Y-m-d') ] = 0;
+            $cursor->modify('+1 day');
+        }
+
+        // Square and Vagaro own their own availability; deriving it from local
+        // business hours would show numbers the booking step then contradicts.
+        // yatoon_get_next_openings_handler() makes the same call.
+        $platform = get_option('yatoon_active_platform', 'local');
+        if ( 'local' !== $platform || ! class_exists('YATOON_Business_Hours') ) {
+            set_transient( $cache_key, $density, 3 * MINUTE_IN_SECONDS );
+            wp_send_json_success( array( 'density' => $density, 'supported' => false ) );
+        }
+
+        // Same global closed-date list get_available_times() honours.
+        $closed_list = array_filter( array_map( 'trim', explode( "\n", (string) get_option('yatoon_closed_dates', '') ) ) );
+
+        foreach ( array_keys( $density ) as $day ) {
+            if ( in_array( $day, $closed_list, true ) ) {
+                continue; // stays 0
+            }
+
+            // For a multi-service cart every requested service has to fit, so
+            // the day's open times are the intersection across services. With
+            // the usual single service this is simply the slot count.
+            $day_times = null;
+            foreach ( $service_ids as $service_id ) {
+                if ( $staff_id > 0 && class_exists( 'YATOON_Staff_Locations' )
+                    && ! YATOON_Staff_Locations::is_assigned( $staff_id, $service_id, $location_id ) ) {
+                    $day_times = array();
+                    break;
+                }
+
+                $slots = YATOON_Business_Hours::generate_slots( $day, $service_id, $staff_id );
+                $times = array();
+                foreach ( (array) $slots as $slot ) {
+                    if ( isset( $slot['time'] ) ) {
+                        $times[] = $slot['time'];
+                    }
+                }
+
+                $day_times = ( null === $day_times ) ? $times : array_intersect( $day_times, $times );
+                if ( empty( $day_times ) ) {
+                    break;
+                }
+            }
+
+            $density[ $day ] = is_array( $day_times ) ? count( $day_times ) : 0;
+        }
+
+        set_transient( $cache_key, $density, 3 * MINUTE_IN_SECONDS );
+        wp_send_json_success( array( 'density' => $density ) );
+    }
+
+    /**
+     * 4.6.2: strict Y-m-d validation for public date input.
+     *
+     * strtotime() accepts things like "now" and "+1 year", which is not what a
+     * calendar should be allowed to send.
+     *
+     * @param string $value Candidate date.
+     * @return bool
+     */
+    private function is_ymd_date( $value ) {
+        $value = (string) $value;
+        if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $value ) ) {
+            return false;
+        }
+        $parts = explode( '-', $value );
+        return checkdate( (int) $parts[1], (int) $parts[2], (int) $parts[0] );
+    }
 }
+
+/**
+ * 4.6.2: version counter used to invalidate cached availability answers.
+ *
+ * The density transients key on this, so a booking write invalidates every
+ * cached range at once instead of waiting out the TTL. The bump is hooked to
+ * the booking lifecycle actions below, which covers the write paths in other
+ * files too; the few-minute TTL stays as a backstop for any write path that
+ * does not fire one of them (a direct SQL edit, an admin status change made
+ * without the action).
+ *
+ * @return int
+ */
+function yatoon_availability_cache_version() {
+    return (int) get_option( 'yatoon_availability_version', 1 );
+}
+
+/**
+ * 4.6.2: invalidate every cached availability answer.
+ *
+ * @return void
+ */
+function yatoon_bump_availability_cache_version() {
+    update_option( 'yatoon_availability_version', yatoon_availability_cache_version() + 1, false );
+}
+
+// 4.6.2: hook the bump onto the existing booking lifecycle actions rather than
+// onto create_booking() alone - those actions already fire from the customer
+// portal, the REST API, recurring bookings and the Square sync cron, so the
+// density cache invalidates no matter which path wrote the booking.
+add_action( 'yatoon_booking_created',     'yatoon_bump_availability_cache_version', 5 );
+add_action( 'yatoon_booking_cancelled',   'yatoon_bump_availability_cache_version', 5 );
+add_action( 'yatoon_booking_rescheduled', 'yatoon_bump_availability_cache_version', 5 );
 
 // -------------------------------------------------------------
 // Additional AJAX handlers (hooked via add_action in admin class)
@@ -8924,6 +9284,23 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
                 delete_option($key);
             } elseif ( YATOON_Crypto::is_sensitive( $key ) ) {
                 YATOON_Crypto::update_option($key, $val);
+            } elseif ( function_exists( 'yatoon_option_wants_autoload' )
+                && ! yatoon_option_wants_autoload( $key, is_array( $val ) ? null : strlen( (string) $val ) ) ) {
+                // 4.6.2: autoload is now decided by yatoon_option_wants_autoload()
+                // (class-yatoon-activator.php), the same predicate the upgrade
+                // migration uses, instead of by membership in $template_keys.
+                //
+                // What was wrong: $template_keys exists to answer "delete this
+                // when it is submitted empty so the built-in default comes
+                // back", and it is full of short front-end copy -
+                // yatoon_tip_label, yatoon_venue_kicker, yatoon_portal_btn_label,
+                // yatoon_success_next_title and ~30 more. Reusing that list to
+                // decide autoload pulled all of them out of alloptions, so a
+                // booking page that reads dozens of these labels paid one extra
+                // SELECT per label. That is slower than never having demoted
+                // anything. $template_keys is left untouched for its original
+                // delete-when-empty job above.
+                update_option( $key, $val, false );
             } else {
                 update_option($key, $val);
             }
