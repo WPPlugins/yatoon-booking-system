@@ -14,6 +14,14 @@ foreach ((array) $services as $sbs_service_for_filter) {
         ++$service_category_counts[ $sbs_category_name ];
     }
 }
+if (class_exists('YATOON_Service_Categories')) {
+    $service_categories = YATOON_Service_Categories::all($service_categories);
+    foreach ($service_categories as $sbs_registered_category) {
+        if (!isset($service_category_counts[ $sbs_registered_category ])) {
+            $service_category_counts[ $sbs_registered_category ] = 0;
+        }
+    }
+}
 sort($service_categories, SORT_NATURAL | SORT_FLAG_CASE);
 $is_pro = class_exists( 'YATOON_License' ) ? YATOON_License::is_pro() : false;
 $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
@@ -52,7 +60,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
     <?php else : ?>
         <div class="sbs-table-toolbar">
             <div class="sbs-table-search">
-                <input type="search" id="sbs-service-search" class="regular-text" autocomplete="off" placeholder="<?php echo esc_attr__( 'Search services, descriptions, or IDs', 'yatoon-booking-system' ); ?>">
+                <input type="search" id="sbs-service-search" class="regular-text" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" placeholder="<?php echo esc_attr__( 'Search services, descriptions, or IDs', 'yatoon-booking-system' ); ?>">
                 <select id="sbs-service-category-filter">
                     <option value=""><?php esc_html_e( 'All categories', 'yatoon-booking-system' ); ?></option>
                     <?php foreach ($service_categories as $filter_category) : ?>
@@ -75,6 +83,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                 <span id="sbs-selected-services-summary" class="sbs-selected-services-summary"><?php esc_html_e( 'Select a service or click a row to edit.', 'yatoon-booking-system' ); ?></span>
                 <button type="button" id="sbs-edit-selected-service" class="button" disabled><?php esc_html_e( 'Edit Selected', 'yatoon-booking-system' ); ?></button>
                 <button type="button" id="sbs-add-addon-selected-service" class="button" disabled><?php esc_html_e( 'Add Add-on', 'yatoon-booking-system' ); ?></button>
+                <button type="button" id="sbs-option-groups-selected-service" class="button" disabled><?php esc_html_e( 'Option groups', 'yatoon-booking-system' ); ?></button>
                 <button type="button" id="sbs-delete-selected-services" class="button" disabled><?php esc_html_e( 'Delete Selected', 'yatoon-booking-system' ); ?></button>
             </div>
         </div>
@@ -142,14 +151,16 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                         <?php if (!empty($service->require_policy)) : ?><span class="sbs-rule-pill"><?php esc_html_e( 'Policy', 'yatoon-booking-system' ); ?></span><?php endif; ?>
                         <?php if (!empty($service->require_consent)) : ?><span class="sbs-rule-pill consent"><?php esc_html_e( 'Consent', 'yatoon-booking-system' ); ?></span><?php endif; ?>
                         <?php if (!empty($service->is_featured)) : ?><span class="sbs-rule-pill featured"><?php esc_html_e( 'Popular', 'yatoon-booking-system' ); ?></span><?php endif; ?>
+                        <?php if (!empty($service->is_addon_only)) : ?><span class="sbs-rule-pill any"><?php esc_html_e( 'Add-on only', 'yatoon-booking-system' ); ?></span><?php endif; ?>
                         <?php if (!empty($service->allow_design_upload)) : ?><span class="sbs-rule-pill design-upload"><?php esc_html_e( 'Photo upload', 'yatoon-booking-system' ); ?></span><?php endif; ?>
                         <?php if (empty($service->allow_staff_select)) : ?><span class="sbs-rule-pill any"><?php esc_html_e( 'Any staff', 'yatoon-booking-system' ); ?></span><?php endif; ?>
-                        <?php if (empty($service->require_policy) && empty($service->require_consent) && empty($service->is_featured) && empty($service->allow_design_upload) && !empty($service->allow_staff_select)) : ?>-<?php endif; ?>
+                        <?php if (empty($service->require_policy) && empty($service->require_consent) && empty($service->is_featured) && empty($service->is_addon_only) && empty($service->allow_design_upload) && !empty($service->allow_staff_select)) : ?>-<?php endif; ?>
                     </td>
                     <td>
-                        <button type="button" class="sbs-status-toggle <?php echo $service->is_active ? 'is-active' : 'is-hidden'; ?>" data-id="<?php echo esc_attr( $service->id ); ?>" data-active="<?php echo esc_attr( $service->is_active ? 1 : 0 ); ?>" aria-pressed="<?php echo esc_attr( $service->is_active ? 'true' : 'false' ); ?>"><?php echo esc_html( $service->is_active ? 'Active' : 'Hidden' ); ?></button>
+                        <button type="button" class="sbs-status-toggle <?php echo $service->is_active ? 'is-active' : 'is-hidden'; ?>" data-id="<?php echo esc_attr( $service->id ); ?>" data-active="<?php echo esc_attr( $service->is_active ? 1 : 0 ); ?>" aria-pressed="<?php echo esc_attr( $service->is_active ? 'true' : 'false' ); ?>"><?php echo esc_html( $service->is_active ? 'Active' : 'Inactive' ); ?></button>
                     </td>
                     <td class="sbs-service-actions">
+                        <button type="button" class="button button-small yatoon-edit-option-groups" data-service-id="<?php echo esc_attr( $service->id ); ?>"><?php esc_html_e( 'Option groups', 'yatoon-booking-system' ); ?></button>
                         <button type="button" class="button button-small sbs-edit-service" data-id="<?php echo esc_html( $service->id ); ?>"><?php esc_html_e( 'Edit', 'yatoon-booking-system' ); ?></button>
                         <button type="button" class="button button-small sbs-copy-addon-btn" data-service-id="<?php echo esc_html( $service->id ); ?>" data-service-name="<?php echo esc_attr($service->name); ?>"><?php esc_html_e( 'Add Add-on', 'yatoon-booking-system' ); ?></button>
                         <button type="button" class="button button-small sbs-delete-service" data-id="<?php echo esc_html( $service->id ); ?>"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></button>
@@ -186,7 +197,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                                                class="sbs-option-duration"
                                                value="<?php echo esc_attr($option->duration_minutes); ?>"
                                                data-option-id="<?php echo esc_html( $option->id ); ?>"
-                                               min="1" step="1"
+                                               min="0" step="1"
                                                style="width:65px; padding:6px; border:1px solid #ddd; border-radius:4px;"> min</td>
                                     <td style="padding:8px;">
                                         <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
@@ -203,7 +214,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                                     <td style="padding:8px;">
                                         <select class="sbs-option-group" data-option-id="<?php echo esc_html( $option->id ); ?>" style="padding:5px 6px; border:1px solid #ddd; border-radius:4px; font-size:13px;">
                                             <option value="" <?php selected($option->group_name ?? '', ''); ?>><?php esc_html_e( 'Main (single select)', 'yatoon-booking-system' ); ?></option>
-                                            <option value="Add-on" <?php selected($option->group_name ?? '', 'Add-on'); ?>><?php esc_html_e( 'Add-on (multi-select)', 'yatoon-booking-system' ); ?></option>
+                                            <option value="Add-on" <?php selected($option->group_name ?? '', 'Add-on'); ?>><?php esc_html_e( 'Add-on (see Option groups)', 'yatoon-booking-system' ); ?></option>
                                         </select>
                                     </td>
                                     <td style="padding:8px;">
@@ -262,15 +273,20 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
 <div id="sbs-category-modal" style="display:none; position:fixed; z-index:100001; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5);">
     <div style="background:white; margin:80px auto; padding:28px; max-width:560px; border-radius:8px; max-height:80vh; overflow-y:auto;">
         <h3 style="margin-top:0;"><?php esc_html_e( 'Manage Categories', 'yatoon-booking-system' ); ?></h3>
-        <p class="description" style="margin-top:0;"><?php esc_html_e( 'Categories are built from services. Rename a category to update every service using it, or delete it to clear that category from those services.', 'yatoon-booking-system' ); ?></p>
+        <p class="description" style="margin-top:0;"><?php esc_html_e( 'Create categories here before assigning services. Renaming updates every service using the category; deleting clears the category from those services without deleting the services.', 'yatoon-booking-system' ); ?></p>
+        <div class="sbs-category-add-row" style="display:flex;gap:8px;margin:16px 0;">
+            <input type="text" id="sbs-new-category-name" class="regular-text" placeholder="<?php echo esc_attr__( 'New category name', 'yatoon-booking-system' ); ?>">
+            <button type="button" id="sbs-add-category" class="button button-primary"><?php esc_html_e( 'Add Category', 'yatoon-booking-system' ); ?></button>
+        </div>
         <div id="sbs-category-list">
             <?php if (empty($service_categories)) : ?>
-                <p style="color:#666;"><?php esc_html_e( 'No categories yet. Add one while creating or editing a service.', 'yatoon-booking-system' ); ?></p>
+                <p style="color:#666;"><?php esc_html_e( 'No categories yet. Add the first category above.', 'yatoon-booking-system' ); ?></p>
             <?php else : ?>
                 <?php foreach ($service_categories as $category_name) : ?>
                     <div class="sbs-category-manager-row" data-category="<?php echo esc_attr($category_name); ?>">
                         <input type="text" class="regular-text sbs-category-name-input" value="<?php echo esc_attr($category_name); ?>">
                         <span class="sbs-category-count"><?php echo esc_html((int) ( $service_category_counts[ $category_name ] ?? 0 )); ?> services</span>
+                        <button type="button" class="button button-small sbs-manage-category-services"><?php esc_html_e( 'Manage Services', 'yatoon-booking-system' ); ?></button>
                         <button type="button" class="button button-small sbs-save-category"><?php esc_html_e( 'Save', 'yatoon-booking-system' ); ?></button>
                         <button type="button" class="button button-small sbs-delete-category"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></button>
                     </div>
@@ -280,6 +296,38 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
         <div id="sbs-category-msg" style="margin:12px 0; font-size:13px;"></div>
         <div style="display:flex; justify-content:flex-end;">
             <button type="button" id="sbs-category-close" class="button"><?php esc_html_e( 'Close', 'yatoon-booking-system' ); ?></button>
+        </div>
+    </div>
+</div>
+
+<!-- Category Service Membership Modal -->
+<div id="sbs-category-services-modal" style="display:none; position:fixed; z-index:100002; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.55);">
+    <div style="background:white; margin:60px auto; padding:28px; max-width:680px; border-radius:8px; max-height:82vh; overflow-y:auto;">
+        <h3 style="margin-top:0;"><?php esc_html_e( 'Manage Services in', 'yatoon-booking-system' ); ?> <span id="sbs-category-services-name"></span></h3>
+        <p class="description" style="margin-top:0;"><?php esc_html_e( 'Checked services will belong to this category. Unchecking a service removes it from this category; checking a service from another category moves it here. No services are deleted.', 'yatoon-booking-system' ); ?></p>
+        <input type="search" id="sbs-category-service-search" class="regular-text" autocomplete="off" placeholder="<?php echo esc_attr__( 'Search services', 'yatoon-booking-system' ); ?>" style="width:100%;margin:12px 0;">
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+            <button type="button" id="sbs-category-services-select-visible" class="button button-small"><?php esc_html_e( 'Select Visible', 'yatoon-booking-system' ); ?></button>
+            <button type="button" id="sbs-category-services-clear" class="button button-small"><?php esc_html_e( 'Clear All', 'yatoon-booking-system' ); ?></button>
+            <span id="sbs-category-services-count" style="align-self:center;color:#646970;"></span>
+        </div>
+        <div id="sbs-category-services-list" style="border:1px solid #dcdcde;border-radius:6px;max-height:400px;overflow:auto;">
+            <?php foreach ((array) $services as $sbs_category_service) : ?>
+                <?php $sbs_assigned_category = trim((string) ( $sbs_category_service->category ?? '' )); ?>
+                <label class="sbs-category-service-item" data-service-name="<?php echo esc_attr(strtolower((string) $sbs_category_service->name)); ?>" style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #f0f0f1;">
+                    <input type="checkbox" class="sbs-category-service-checkbox" value="<?php echo esc_attr((int) $sbs_category_service->id); ?>" data-current-category="<?php echo esc_attr($sbs_assigned_category); ?>">
+                    <span style="flex:1;"><strong><?php echo esc_html($sbs_category_service->name); ?></strong></span>
+                    <span class="description sbs-category-service-current"><?php echo $sbs_assigned_category !== '' ? esc_html($sbs_assigned_category) : esc_html__( 'Uncategorized', 'yatoon-booking-system' ); ?></span>
+                </label>
+            <?php endforeach; ?>
+            <?php if (empty($services)) : ?>
+                <p style="padding:12px;margin:0;"><?php esc_html_e( 'No services are available.', 'yatoon-booking-system' ); ?></p>
+            <?php endif; ?>
+        </div>
+        <div id="sbs-category-services-msg" style="margin:12px 0;font-size:13px;"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+            <button type="button" id="sbs-category-services-cancel" class="button"><?php esc_html_e( 'Cancel', 'yatoon-booking-system' ); ?></button>
+            <button type="button" id="sbs-category-services-save" class="button button-primary"><?php esc_html_e( 'Save Services', 'yatoon-booking-system' ); ?></button>
         </div>
     </div>
 </div>
@@ -395,10 +443,28 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
 
             <div class="sbs-service-image-field">
                 <label><strong><?php esc_html_e( 'Cover Image', 'yatoon-booking-system' ); ?></strong></label>
-                <p class="description" style="margin:3px 0 10px;"><?php esc_html_e( 'Recommended: a bright square or 4:3 service photo, at least 900px wide. This image is used on the mobile booking card, so close-up nail or treatment photos convert best.', 'yatoon-booking-system' ); ?></p>
+                <p class="description" style="margin:3px 0 10px;"><?php esc_html_e( 'Use a clear service photo, ideally at least 900px wide. Yatoon fills the uniform thumbnail frame and lets you adjust the visible area below.', 'yatoon-booking-system' ); ?></p>
                 <input type="hidden" id="service-image-url" value="">
                 <div id="service-image-preview" class="sbs-service-image-preview" style="display:none;">
-                    <img src="" alt="" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid #dcdcde;background:#f6f7f7;">
+                    <div class="sbs-service-image-preview-frame">
+                        <img src="" alt="">
+                    </div>
+                    <div class="sbs-service-image-preview-copy">
+                        <strong><?php esc_html_e( 'Thumbnail preview', 'yatoon-booking-system' ); ?></strong>
+                        <span><?php esc_html_e( 'The frame is filled; edges outside it will be cropped.', 'yatoon-booking-system' ); ?></span>
+                    </div>
+                </div>
+                <div id="service-image-crop-editor" class="sbs-service-image-crop-editor" style="display:none;">
+                    <label for="service-image-crop-x"><?php esc_html_e( 'Horizontal focus', 'yatoon-booking-system' ); ?></label>
+                    <input type="range" id="service-image-crop-x" min="0" max="100" step="1" value="50">
+                    <div class="sbs-service-image-crop-range-labels"><span><?php esc_html_e( 'Left', 'yatoon-booking-system' ); ?></span><span><?php esc_html_e( 'Right', 'yatoon-booking-system' ); ?></span></div>
+                    <label for="service-image-crop-y"><?php esc_html_e( 'Vertical focus', 'yatoon-booking-system' ); ?></label>
+                    <input type="range" id="service-image-crop-y" min="0" max="100" step="1" value="50">
+                    <div class="sbs-service-image-crop-range-labels"><span><?php esc_html_e( 'Top', 'yatoon-booking-system' ); ?></span><span><?php esc_html_e( 'Bottom', 'yatoon-booking-system' ); ?></span></div>
+                    <label for="service-image-crop-zoom"><?php esc_html_e( 'Zoom', 'yatoon-booking-system' ); ?></label>
+                    <input type="range" id="service-image-crop-zoom" min="1" max="2" step="0.01" value="1">
+                    <div class="sbs-service-image-crop-range-labels"><span><?php esc_html_e( 'Fit', 'yatoon-booking-system' ); ?></span><span><?php esc_html_e( 'Closer', 'yatoon-booking-system' ); ?></span></div>
+                    <button type="button" class="button" id="service-image-crop-reset"><?php esc_html_e( 'Reset crop', 'yatoon-booking-system' ); ?></button>
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
                     <button type="button" class="button" id="service-image-upload"><?php esc_html_e( 'Upload / Choose Image', 'yatoon-booking-system' ); ?></button>
@@ -421,8 +487,16 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
             <p>
                 <label>
                     <input type="checkbox" id="service-active" checked>
-                    <strong><?php esc_html_e( 'Active (visible on booking page)', 'yatoon-booking-system' ); ?></strong>
+                    <strong><?php esc_html_e( 'Active (service enabled)', 'yatoon-booking-system' ); ?></strong>
+                    <span class="description" style="display:block;margin:4px 0 0 24px;"><?php esc_html_e( 'Customers can book this service directly or use it as an Add-on when eligible.', 'yatoon-booking-system' ); ?></span>
                 </label>
+            </p>
+            <p>
+                <label>
+                    <input type="checkbox" id="service-addon-only">
+                    <strong><?php esc_html_e( 'Add-on only (hide from standalone booking)', 'yatoon-booking-system' ); ?></strong>
+                </label>
+                <span class="description" style="display:block;margin:4px 0 0 24px;"><?php esc_html_e( 'Hide this service from standalone booking. It can still be added to eligible services as an Add-on.', 'yatoon-booking-system' ); ?></span>
             </p>
 
             <div style="border:1px solid #e5e7eb;border-radius:8px;padding:14px;margin:14px 0;background:#f9fafb;">
@@ -497,7 +571,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                     </label>
                     <label style="flex:1; min-width:70px;">
                         <span style="font-size:12px; color:#555;"><?php esc_html_e( 'Duration (min)', 'yatoon-booking-system' ); ?></span>
-                        <input type="number" id="sbs-new-option-duration" min="5" step="5" value="10" style="width:100%; padding:5px 7px; border:1px solid #ccc; border-radius:4px; font-size:13px;">
+                        <input type="number" id="sbs-new-option-duration" min="0" step="1" value="10" style="width:100%; padding:5px 7px; border:1px solid #ccc; border-radius:4px; font-size:13px;">
                     </label>
                     <label style="flex:1; min-width:70px;">
                         <span style="font-size:12px; color:#555;"><?php esc_html_e( 'Price ($)', 'yatoon-booking-system' ); ?></span>
@@ -506,8 +580,8 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                     <label style="flex:1; min-width:100px;">
                         <span style="font-size:12px; color:#555;"><?php esc_html_e( 'Type', 'yatoon-booking-system' ); ?></span>
                         <select id="sbs-new-option-group" style="width:100%; padding:5px 7px; border:1px solid #ccc; border-radius:4px; font-size:13px;">
-                            <option value=""><?php esc_html_e( 'Main (single)', 'yatoon-booking-system' ); ?></option>
-                            <option value="Add-on"><?php esc_html_e( 'Add-on (multi)', 'yatoon-booking-system' ); ?></option>
+                            <option value=""><?php esc_html_e( 'Main (required, single)', 'yatoon-booking-system' ); ?></option>
+                            <option value="Add-on"><?php esc_html_e( 'Add-on (see Option groups)', 'yatoon-booking-system' ); ?></option>
                         </select>
                     </label>
                     <button type="button" id="sbs-modal-add-option-btn" class="button button-primary" style="height:30px; align-self:flex-end;"><?php esc_html_e( 'Add', 'yatoon-booking-system' ); ?></button>
@@ -517,5 +591,3 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
         </div>
     </div>
 </div>
-
-

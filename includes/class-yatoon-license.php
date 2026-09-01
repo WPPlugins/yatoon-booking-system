@@ -94,7 +94,7 @@ class YATOON_License {
         }
 
         return sprintf(
-            __( 'The %s feature requires an active Pro license. Activate your license key in Freemius to unlock it.', 'yatoon-booking-system' ),
+            /* translators: %s is the premium feature name. */ __( 'The %s feature requires an active Pro license. Activate your license key in Freemius to unlock it.', 'yatoon-booking-system' ),
             $type
         );
     }

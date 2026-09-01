@@ -22,7 +22,7 @@ $yatoon_import_choice = in_array( $yatoon_import_choice, array( 'fresh', 'import
     <div>
         <h1><?php esc_html_e( "Let's get your booking page live", 'yatoon-booking-system' ); ?></h1>
         <p><?php esc_html_e( 'A few quick steps, and clients can start booking with you today.', 'yatoon-booking-system' ); ?></p>
-        <span class="yw-launch-step"><?php echo esc_html( sprintf( __( 'Step %1$d of 4 - about %2$d minutes remaining', 'yatoon-booking-system' ), min( $yatoon_wizard_step, 4 ), max( 1, 5 - min( $yatoon_wizard_step, 4 ) ) ) ); ?></span>
+        <span class="yw-launch-step"><?php echo esc_html( sprintf( /* translators: %1$d is the current setup step and %2$d is the estimated minutes remaining. */ __( 'Step %1$d of 4 - about %2$d minutes remaining', 'yatoon-booking-system' ), min( $yatoon_wizard_step, 4 ), max( 1, 5 - min( $yatoon_wizard_step, 4 ) ) ) ); ?></span>
     </div>
     <span class="yw-launch-tier"><?php echo esc_html( $yatoon_is_pro_package ? __( 'Pro package', 'yatoon-booking-system' ) : __( 'Free local booking', 'yatoon-booking-system' ) ); ?></span>
 </div>

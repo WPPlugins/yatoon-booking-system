@@ -4,11 +4,16 @@ Tags: booking, appointments, salon, spa, square
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.6.2
+Stable tag: 4.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 Mobile-first salon booking with staff scheduling, customer self-service, reminders, flexible payments, and optional Square integration.
+
+Version 4.7.0 includes deterministic frontend chunk builds, corrected first-paint
+layout splitting, complete asset-manifest verification, and translation-safe
+booking state controls. Release packages no longer include the superseded
+monolithic frontend bundles or an uninstall.php file.
 
 == Description ==
 
@@ -30,7 +35,7 @@ Square is not required. Local mode runs inside WordPress and gives service busin
 * Email confirmations and configurable booking notifications
 * Secure customer self-service for viewing, cancelling, rescheduling, rebooking, and adding appointments to a calendar
 * Staff Portal schedule view for day-to-day mobile access
-* Service menu, waitlist, form fields, brand basics, privacy tools, and a guided one-click migration from Bookly or Amelia (Pro also migrates from LatePoint)
+* Service menu, waitlist, form fields, brand basics, privacy tools, and a guided one-click migration from Bookly or Amelia
 * SEO-ready local discovery storefront with portfolio, popular services, multi-location links, private favorites, and quick rebooking
 * Privacy-safe booking-funnel reporting and an installable lightweight customer app for home-screen access
 * Gutenberg blocks, Elementor widgets, shortcodes, responsive layouts, RTL styles, and maintained language catalogs
@@ -41,16 +46,21 @@ Square is not required. Local mode runs inside WordPress and gives service busin
 Upgrade when your business needs Square, payments, automation, more staff, or broader salon operations. Pro includes everything in Free, plus:
 
 * Unlimited staff members
-* Square Appointments synchronization, Square online payments, deposits, refunds, sync monitoring, and recovery tools
-* Optional Vagaro availability and booking creation, plus Google Calendar two-way availability
+* Two-way Square Appointments synchronization (create, update, cancel, plus incoming Square webhooks), Square online payments, deposits, refunds, sync monitoring, and recovery tools
+* Square POS payment status: an appointment can be marked as paid in Square POS or Tap to Pay so it settles in reports and invoices. Yatoon has no cart, retail checkout, cash drawer, or Terminal API of its own and does not replace the Square POS application
+* Vagaro one-way import plus booking creation: services, staff and availability are read from Vagaro and new appointments are pushed to it. Yatoon does not send Vagaro reschedules or cancellations, there is no Vagaro webhook and no scheduled re-pull, so a change made in either system must be repeated in the other
+* Google Calendar and Microsoft Outlook Calendar workflows
 * Stripe and PayPal payment options, deposits, prepayment, invoices, taxes, and refund workflows
-* SMS reminders through Twilio and optional WhatsApp workflows (Pro adds full Meta WhatsApp Cloud API templates)
+* SMS reminders through Twilio, plus full Meta WhatsApp Cloud API templates for reminders, confirmations, and updates — WhatsApp is the default messaging channel for most customers outside the US, so this alone can raise show-up rates in Southeast Asia, Latin America, and the Middle East
 * Packages, memberships, gift cards, coupons, loyalty, recurring appointments, waitlist automation, broadcasts, and review requests
 * Verified-appointment review badges and one-customer-at-a-time timed waitlist claim links
 * Advanced customer self-service, including changing services safely
-* Multi-location rules, shared resources, inventory, commissions, dynamic pricing, group classes, reports, and automations
-* Advanced brand controls, operational diagnostics, authenticated REST integrations, and priority support
-* Native Bricks, Beaver Builder, and Divi booking modules
+* Multi-location rules, shared resources, inventory, commissions, server-authoritative dynamic pricing, group classes, reports, and automations
+* Advanced brand controls, operational diagnostics, and priority support
+* Authenticated REST endpoints under `yatoon/v1` for bookings (list, create, read, update, cancel), order refunds, and directory data (services, staff, locations, customers). Every route is capability-checked. There is no availability endpoint and no published API reference yet; the routes are intended for your own server-side automation, not as a documented public API
+* Automatic no-show tracking: count how many times a customer has been marked No Show inside a window you choose (3 in 12 months by default) and either require a deposit on their next booking or simply flag them for staff. Flagged customers are listed on the No-show Tracking screen and any of them can be permanently exempted with one click. Requiring a deposit uses the deposit amount and gateway already configured under Payments, so a site with no deposit gateway configured can flag customers but cannot charge them; the screen says so
+* Migration center also imports from LatePoint, on top of the Bookly and Amelia migration already in Free — switching from another WordPress booking plugin keeps your services, staff, and client list
+* Bricks, Beaver Builder, Divi and Brizy elements that place any Yatoon surface (booking form, service menu, catalog, gallery, reviews, customer portal, staff portal, manage booking) into those builders. These adapters wrap the matching shortcode rather than reimplementing the UI, and they are included in the free plugin as well as Pro
 
 External providers are optional and require their own accounts, credentials, supported regions, and any applicable provider fees.
 Features connected to external providers also depend on those providers' API availability, compatibility, policies, and continued service; provider outages or API changes can temporarily affect the corresponding integration without affecting Local mode.
@@ -75,10 +85,10 @@ Every major shortcode is also available as a native Gutenberg block and Elemento
 
 == Installation ==
 
-1. Install and activate Yatoon Salon Booking.
+1. Install and activate Yatoon Salon Booking Pro.
 2. Complete **Yatoon Booking > Setup Wizard**.
 3. Configure services, variations, staff qualifications, schedules, business hours, breaks, and closed dates.
-4. Stay in Local mode with Free, or connect the integrations your Pro workflow requires.
+4. Stay in Local mode, or connect only the integrations your workflow requires.
 5. Add the Yatoon Booking block, Elementor widget, or `[yatoon_booking]` shortcode to a public page.
 6. Exclude booking and portal pages from full-page caching and delayed JavaScript optimization.
 7. Complete a test booking and confirmation before launch. If configured, also test payment, refunds, synchronization, customer self-service, and staff workflows.
@@ -100,9 +110,9 @@ Every major shortcode is also available as a native Gutenberg block and Elemento
 
 == Frequently Asked Questions ==
 
-= Does the Free version require Square or another external service? =
+= Does Yatoon require Square or another external service? =
 
-No. Free can run in Local mode inside WordPress. Square, Vagaro, Stripe, PayPal, Twilio, and Google Calendar are optional Pro integrations.
+No. Yatoon can run in Local mode inside WordPress. Square, Vagaro, Stripe, PayPal, Twilio, Google Calendar, and Outlook Calendar are optional integrations.
 
 = What makes Yatoon different from a generic appointment plugin? =
 
@@ -110,11 +120,19 @@ Yatoon focuses on salon workflows: service variations, multi-service visits, ref
 
 = What does Pro add? =
 
-Pro adds unlimited staff, Square Appointments synchronization, Vagaro availability and booking creation, online payments and deposits, SMS and calendar integrations, advanced customer self-service, growth tools, multi-location operations, and priority support. Features that use third-party providers require separately configured provider accounts.
+Pro adds unlimited staff, two-way Square Appointments synchronization, one-way Vagaro import with booking creation, online payments and deposits, no-show tracking with automatic deposits, SMS and calendar integrations, advanced customer self-service, growth tools, multi-location operations, and priority support. Features that use third-party providers require separately configured provider accounts.
 
 = What does the Square integration cover? =
 
-Square is optional and available in Pro. Yatoon Pro supports Square Appointments synchronization plus Square online payment, deposit, and refund options. It does not replace Square's native point-of-sale application. Exact behavior depends on correct Square location, service, variation, team-member, and permission mappings.
+Square is optional. Yatoon Pro supports two-way Square Appointments synchronization - creating, updating and cancelling Square bookings and receiving Square webhooks - plus Square online payment, deposit, and refund options. Point of sale is limited to recording that an appointment was paid in Square POS or Tap to Pay so it settles correctly in Yatoon's own reports and invoices; Yatoon has no cart, retail checkout, cash drawer, or Terminal API and does not replace Square's point-of-sale application. Exact behavior depends on correct Square location, service, variation, team-member, and permission mappings.
+
+= What exactly does the Vagaro integration do? =
+
+It reads services, staff and availability from Vagaro and creates new appointments in Vagaro when a customer books. It is deliberately described as an import plus booking creation rather than as synchronization: Yatoon does not push reschedules or cancellations to Vagaro, does not receive Vagaro webhooks, and does not re-pull on a schedule. If an appointment is changed or cancelled on either side, the two systems will disagree until someone repeats the change in the other one. Square, by contrast, is synchronized in both directions.
+
+= Does the no-show rule charge the customer automatically? =
+
+It requires a deposit; it does not take money on its own. Once a customer reaches your threshold, their next booking is treated as a deposit booking and the checkout asks for the deposit amount you configured under Payments, through the gateway you configured there. If no deposit gateway is set up, the rule can only flag the customer - the No-show Tracking screen warns you when that is the case. Counting matches customers by the email address or phone number recorded on the appointment, so someone who books under two different addresses is counted as two people, and any customer can be permanently exempted by an administrator.
 
 = How does Yatoon protect against schedule conflicts? =
 
@@ -130,7 +148,7 @@ Yes. Customers can install the lightweight booking app from a supported browser 
 
 = Does it support deposits and online payments? =
 
-Online payments and deposits are available in Pro. Configure only the provider and deposit rules required by your business, then test the full payment and refund workflow in the provider's test environment before going live.
+Yes. Configure only the provider and deposit rules required by your business, then test the full payment and refund workflow in the provider's test environment before going live.
 
 = Is Yatoon multilingual? =
 
@@ -142,28 +160,72 @@ Downloads, licensing, updates, and priority support are available through [Yatoo
 
 == External Services and Privacy ==
 
+**Google Maps - `www.google.com/maps`.** The confirmation page displays a lazy-loaded map when a business address is configured. The preview sends the public business address and normal browser connection information to Google; it does not include customer names, email, appointment details or manage tokens. The iframe suppresses the page referrer. Clicking the map opens Google Maps directions to that address. If a consent manager or network blocks the preview, the visible address and directions link remain available. See [Google Privacy](https://policies.google.com/privacy) and [Google Terms](https://policies.google.com/terms).
+
+
 Free Local mode performs booking and availability inside WordPress and does not require Square, Vagaro, Stripe, PayPal, Twilio, Google Calendar, Microsoft Outlook, or Meta WhatsApp.
 
-The plugin bundles Freemius for optional account connection, licensing, updates, and upgrade screens. Freemius is contacted when an administrator chooses to opt in, connect an account, manage a license, or use related services, and may receive the site, administrator, plugin, WordPress, PHP, and license information required to provide them. See [Freemius Privacy Policy](https://freemius.com/privacy/) and [Terms](https://freemius.com/terms/).
+Every external service Yatoon can contact is listed below with what is sent, when it is sent, and the provider's own policies. Nothing in this list is contacted unless the corresponding feature is switched on by an administrator.
 
-Yatoon does not download fonts from a remote CDN. Font choices use a family already supplied locally by the active theme/site, with a system-font fallback.
+**Fonts.** Yatoon does not download fonts from any remote host, and does not bundle font files either. Choosing a font family under Brand & Colors only adds that family name to the CSS font stack; it changes the booking page only if the active theme or another plugin already serves that font locally. Otherwise the system font is used. Releases before 4.6.2 loaded these families from Google Fonts; that request was removed and was not replaced with self-hosted copies, so a site that depended on it now falls back to the system font.
 
-The optional merchant push relay is disabled by default and also requires the site owner to configure a private worker secret. When explicitly enabled, Yatoon sends a signed, pseudonymous subscription endpoint and a generic event type to `yatoon-api.yatoon.workers.dev` so the Cloudflare Worker can deliver the push notification. Customer names, contact details, services, appointment times and notes are not sent. See [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/).
+**Yatoon push relay (Cloudflare Worker) - `https://yatoon-api.yatoon.workers.dev`.** Optional and disabled by default; it additionally requires the site owner to configure a private worker secret before it will send anything. When explicitly enabled, Yatoon sends a signed, pseudonymous browser push subscription endpoint and a generic event type to this Cloudflare Worker, which relays the notification to the merchant's own browser or device. It is contacted only when a merchant-facing push notification is actually sent. Customer names, contact details, services, appointment times, and notes are never sent. The endpoint is operated by Yatoon on Cloudflare Workers. See [Yatoon](https://yatoon.com/) and the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/).
 
-Pro integrations contact only the providers an administrator configures and enables. Depending on the workflow, the minimum required booking, customer, staff, catalog, calendar, message, payment, refund, location, and provider-reference data is sent to that provider. Provider credentials are stored encrypted in WordPress; Yatoon diagnostics must not include them.
+**Freemius - `https://api.freemius.com`.** Used for optional account connection, licensing, plugin updates, and the upgrade/checkout screens. Contacted when an administrator opts in, connects an account, manages a license, or checks for an update, and it may receive the site URL, administrator name and email, plugin, WordPress, PHP, and license information required to provide those services. See [Freemius Privacy Policy](https://freemius.com/privacy/) and [Freemius Terms](https://freemius.com/terms/).
 
-* [Square Privacy](https://squareup.com/us/en/legal/general/privacy)
-* [Vagaro Privacy](https://www.vagaro.com/privacy)
-* [Stripe Privacy](https://stripe.com/privacy)
-* [PayPal Privacy](https://www.paypal.com/us/legalhub/privacy-full)
-* [Twilio Privacy](https://www.twilio.com/en-us/legal/privacy)
-* [Google Privacy](https://policies.google.com/privacy)
-* [Microsoft Privacy](https://privacy.microsoft.com/privacystatement)
-* [Meta Privacy](https://www.facebook.com/privacy/policy/)
+**Provider integrations.** Each of the services below is contacted only when an administrator has configured its credentials and switched the corresponding feature on, and only while performing the action that needs it. Depending on the workflow, the minimum required booking, customer, staff, catalog, calendar, message, payment, refund, location, and provider-reference data is sent to that provider. Provider credentials are stored encrypted in WordPress; Yatoon diagnostics must not include them.
+
+* Square - `connect.squareup.com`, `web.squarecdn.com` (booking synchronization, payments, refunds, webhooks). [Privacy](https://squareup.com/us/en/legal/general/privacy) - [Terms](https://squareup.com/us/en/legal/general/ua)
+* Vagaro - `api.vagaro.com` (service, staff and availability import; booking creation). [Privacy](https://www.vagaro.com/privacy) - [Terms](https://www.vagaro.com/terms)
+* Stripe - `api.stripe.com`, `js.stripe.com` (deposits, prepayment, refunds, cards on file). [Privacy](https://stripe.com/privacy) - [Terms](https://stripe.com/legal/ssa)
+* PayPal - `api-m.paypal.com`, `www.paypal.com` (deposits and prepayment). [Privacy](https://www.paypal.com/us/legalhub/privacy-full) - [Terms](https://www.paypal.com/us/legalhub/useragreement-full)
+* Twilio - `api.twilio.com`, `lookups.twilio.com` (SMS reminders and phone lookup). [Privacy](https://www.twilio.com/en-us/legal/privacy) - [Terms](https://www.twilio.com/en-us/legal/tos)
+* Google - `oauth2.googleapis.com`, `www.googleapis.com`, `accounts.google.com` (Calendar sync and customer/staff sign-in). [Privacy](https://policies.google.com/privacy) - [Terms](https://policies.google.com/terms)
+* Google Gemini - `generativelanguage.googleapis.com` (optional AI assistant). [Privacy](https://policies.google.com/privacy) - [Terms](https://ai.google.dev/gemini-api/terms)
+* OpenAI - `api.openai.com` (optional AI assistant). [Privacy](https://openai.com/policies/privacy-policy/) - [Terms](https://openai.com/policies/business-terms/)
+* Anthropic - `api.anthropic.com` (optional AI assistant). [Privacy](https://www.anthropic.com/legal/privacy) - [Terms](https://www.anthropic.com/legal/commercial-terms)
+* Microsoft - `graph.microsoft.com`, `login.microsoftonline.com` (Outlook Calendar). [Privacy](https://privacy.microsoft.com/privacystatement) - [Terms](https://www.microsoft.com/servicesagreement)
+* Meta - `graph.facebook.com`, `www.facebook.com` (WhatsApp Cloud API messaging and Facebook sign-in). [Privacy](https://www.facebook.com/privacy/policy/) - [Terms](https://www.whatsapp.com/legal/business-terms)
+* Apple - `appleid.apple.com` (Sign in with Apple). [Privacy](https://www.apple.com/legal/privacy/) - [Terms](https://developer.apple.com/terms/)
+* Cloudflare Turnstile - `challenges.cloudflare.com` (optional booking-form bot check). [Privacy](https://www.cloudflare.com/privacypolicy/) - [Terms](https://www.cloudflare.com/website-terms/)
+* Zoom - `api.zoom.us`, `zoom.us` (optional virtual appointments). [Privacy](https://www.zoom.com/en/trust/privacy/) - [Terms](https://www.zoom.com/en/trust/terms/)
+
+Before any customer text can reach an AI provider, Yatoon requires an explicit one-time consent from that customer and screens the message for sensitive data. The AI assistant is off unless an administrator supplies a provider API key.
 
 Site owners are responsible for obtaining required consent, publishing an accurate privacy notice, configuring retention, and complying with the rules of their region and chosen providers.
 
 == Changelog ==
+
+= 4.7.0 =
+* Added a configurable 90-day maximum booking horizon with server enforcement, stored client time zones, and dual-time confirmation for online appointments.
+* Added accessible step focus and modal focus containment, Escape handling, live announcements, and focus return throughout the booking flow.
+* Expanded Webhooks to multiple independently signed endpoints with event subscriptions, and added payment, refund, customer, gift-card and automation events.
+* Expanded Pro Automations with payment/refund triggers plus webhook and internal-note actions.
+* Moved uninstall cleanup into Freemius's `after_uninstall` callback; release packages no longer ship an `uninstall.php` entry point. Also added reproducible builds, regression tests, PHP lint checks, an asset manifest, and GitHub Actions CI.
+* Fixed a CSS-splitting regression that could squeeze service cards into a narrow column on constrained WordPress themes and page builders.
+* Fixed per-service Buffer before, Buffer after and Minimum lead time having no effect. Editable since 4.2, but no availability or booking-validation code ever read them, so a salon that set cleanup time was still offered back-to-back slots while the setting reported as saved. Both slot generators and all three server-side validators now honour them. Availability on sites that had configured buffers will legitimately tighten.
+* Fixed the Setup Wizard's "Minimum advance notice (hours)" doing nothing. It wrote one option; the slot generator read a different one that actually means "how late may a customer change or cancel". They are now separate settings, with the old value inherited so existing sites are unchanged, and a one-time notice where a wizard value is about to take effect for the first time.
+* Fixed the advance-notice window being enforced only in the picker: a direct POST or REST call could book a time minutes away, or in the past.
+* Fixed the booking day lock existing in two copies that had drifted -- the front-end booking path was using the one 4.7.0's fix did not reach.
+* Fixed Vagaro mode taking no calendar lock. Vagaro is a one-way push with no remote arbiter, so it now locks and blocks overlaps like Local mode.
+* Added a Site Health check for advisory locks, so a database that cannot serialize booking writes says so instead of failing silently.
+* Performance: the slot generator no longer queries per candidate time. One date under "Any staff" could previously issue close to a thousand queries; it is now a handful.
+* Performance: feature-module switches and per-service option groups are each primed in one read instead of one per item.
+* Staff portal sessions moved from transients to their own table, so an object cache evicting entries can no longer sign a stylist out mid-shift.
+
+* Fixed Square catalog imports so paginated services retain their categories and related artwork, with a non-destructive fallback when Square returns incomplete catalog data.
+* Added direct category management from Services: create, rename, delete, and batch add or remove services from a category without deleting services.
+* Fixed service artwork quality by using full-size media URLs and high-DPI image sources; service thumbnails now use consistent frames with a soft ratio-matched backdrop while the complete foreground artwork remains visible without cropping.
+* Fixed the Square sync buttons on Settings, Services, and Staff, including stale production JavaScript caching, delegated event handling, visible error feedback, and correct button restoration after a sync.
+* Prevented browser autofill from inserting the administrator username into Yatoon search fields.
+* Improved booking reliability with atomic saves, safe rollback, duplicate submission protection, and clear recovery when a payment or external sync is uncertain.
+* Improved availability and rescheduling checks for multi-service bookings, add-ons, staff assignments, calendar locks, and the full booked duration.
+* Improved price and payment consistency across booking, checkout, taxes, tips, deposits, orders, and invoices while keeping service totals separate from amounts paid.
+* Improved Pro Gift Card validation, expiry handling, multi-appointment allocation, redemption rollback, and retry-safe payment recovery.
+* Improved Pro Automations reliability with stronger schema checks, safe upgrades, retry handling, and protection against incomplete or concurrent migrations.
+* Improved schedule upgrades, staff time-off handling, customer changes, cancellation recovery, service image saving, and compatibility for existing sites.
+* Improved the booking experience with clearer option summaries, accessible dialogs, responsive controls, location previews, reliable confirmation updates, and more accurate price-varies displays.
+* Improved REST/AJAX validation, permissions, rate limiting, Square/Vagaro and online payment error handling, and rebuilt the production assets for 4.7.0.
 
 = 4.6.2 =
 * BREAKING CHANGE - fonts: remote Google Fonts loading was removed for privacy and GDPR reasons and was NOT replaced with self-hosted font files. The Brand & Colors font setting now only adds the chosen family name to the CSS font stack, so it has a visible effect only where the active theme, a child theme, or another plugin already serves that font locally; otherwise the booking page falls back to the system font. A site that was relying on Yatoon to fetch Inter, Poppins, Roboto, Montserrat, Lato, or Playfair Display will look different after updating. This is a deliberate behaviour change, not a fix, and the only way to restore the old appearance is to host the font yourself. The setting screen now says all of this in place of the previous wording.
@@ -187,9 +249,8 @@ Site owners are responsible for obtaining required consent, publishing an accura
 
 = 4.6.1 =
 * Fixed the booking form jumping up and down when moving from services or options to the next step by coalescing competing scroll targets into one stable position.
-* Fixed the Free-plan staff limit so up to two staff members can be created and enforced that limit on the server.
 * Localized booking prices and dates, improved phone-error accessibility, removed remote font loading, and prevented iOS form zoom.
-* Hardened recurring manage-link expiry, large-option autoloading, and release asset validation.
+* Hardened recurring manage-link expiry, card-on-file authorization, large-option autoloading, and release asset validation.
 * Extended one-time AI consent, sensitive-data screening, and the site-wide provider budget to the customer-portal reschedule/cancel assistant; completed a systematic gettext pass across settings, portals, operational tools, provider errors, and notification defaults.
 * Hardened client-IP rate limits with an opt-in trusted-proxy allowlist; forwarded headers remain ignored by default.
 * Added an explicit uninstall data policy: appointments, customers, services, staff, settings, and integration data are preserved unless permanent deletion was deliberately enabled.
@@ -198,8 +259,8 @@ Site owners are responsible for obtaining required consent, publishing an accura
 * Added idempotent booking contact indexes and reduced the durable job queue's fallback poll from every minute to every five minutes while retaining prompt single-run jobs.
 * Hashed OTP codes, limited failed attempts, stripped uploaded-image metadata by re-encoding, and translated direct JSON/error responses.
 * New: client Look History. The client profile now has a place to log what color, style, or product a visit used, with an optional photo, tied to that client and (when logged from a booking) that appointment automatically.
-* Pro: keep a card on file after explicit cancellation-policy consent; Stripe stores the card details, not WordPress.
-* Pro: charge for missed appointments and late cancellations, as a fixed amount or a percentage of the booking. Manual by default, with an optional automatic mode.
+* New: keep a card on file. Customers can save a card when they book, after agreeing to your cancellation policy — the exact wording they agreed to is stored with the card, with the date. Cards are held by Stripe; nothing in your database can be used to reconstruct a card number.
+* New: charge for missed appointments and late cancellations, as a fixed amount or a percentage of the booking. Manual by default, with an option to charge automatically.
 * New: move in from Fresha, Booksy, Vagaro or any system that exports a CSV. Customers, appointment history, remaining package visits and gift card balances all come across, with a preview before anything is written and every import reversible.
 * Staff Portal sign-in — PIN, Google, and email/text-message codes — is now set up directly from the employee editor instead of a separate Identity screen, and setting a PIN no longer reloads the page.
 * Fixed a site activated through WP-CLI or another headless/staging tool never getting past the licensing library's one-time connect-or-skip prompt: 10 admin pages returned a bare "Sorry, you are not allowed to access this page" until that prompt was seen in a browser.
@@ -228,7 +289,7 @@ Site owners are responsible for obtaining required consent, publishing an accura
 * Fixed multi-service owner and customer emails so every selected variation and add-on is listed with its segment duration.
 * Added salon address, phone, website, manage/reschedule/cancel, and calendar links to customer confirmations, including sites with older saved email templates.
 * Clarified optional guest checkout and removed repeated sign-in prompts from intermediate booking steps.
-* Corrected confirmation and admin email duration for combined services and add-ons.
+* Corrected email and SMS duration for combined services and add-ons.
 * Fixed multi-service Square time checks so selected add-ons and total duration match final confirmation.
 * Added better Step 5 spacing and sticky-header-safe mobile progress scrolling.
 * Restored desktop hover opening for the booking sign-in menu and stopped failed AI provider calls from consuming the customer's longer usage allowance.
@@ -244,15 +305,16 @@ Site owners are responsible for obtaining required consent, publishing an accura
 * Added secure booking-homepage customer sign-out, responsive Growth Modules forms, and clearer AI settings discovery.
 * Refined the customer sign-in banner with a branded Google button, clear appointment-management copy, and a login-aware My Appointments action.
 * Fixed Rank Math breadcrumb JSON-LD items that omitted the Google-required name field.
-* Added Google and email-code customer sign-in, with SMS-code capability available when the Pro Twilio integration is configured.
+* Added Google, email-code, and SMS-code customer sign-in with verified Square Customer ID linking for phone-only profiles.
 * Added customer self-service service changes with fresh staff/time availability checks for eligible unpaid single-service appointments.
-* Hardened local reschedule availability across breaks, resources, time off, and external calendars.
+* Hardened Square appointment ownership checks and local reschedule availability across breaks, resources, time off, and external calendars.
 * Added native Brizy elements for booking, customer and staff portals, service menus, catalogs, galleries, reviews, and booking management.
 * Fixed the enabled Already booked banner being suppressed by legacy option types or temporarily unavailable destination URLs.
 * Prevented partial General settings actions from silently clearing unrelated checkboxes.
 * Fixed delayed checkbox checkmarks across all Settings controls in Chromium and Edge.
-* Fixed false no-availability results when a primary variation was also submitted as an add-on after staff selection.
+* Fixed false no-availability results when a primary Square variation was also submitted as an add-on after staff selection.
 * Added Google sign-in and My Appointments to the optional booking-form portal banner, automatic customer-portal page setup, and clearer OAuth readiness guidance.
+* Replaced misleading empty availability for local-only staff in Square mode with an actionable sync/platform message.
 * Added shared Google OpenID Connect identity for customers and explicitly authorized employees.
 * Added customer Google sign-in and verified profile prefill in both Local and Square booking modes.
 * Added employee Google, email-code, SMS-code, and six-digit PIN sign-in with one hardened session model.
@@ -261,7 +323,6 @@ Site owners are responsible for obtaining required consent, publishing an accura
 * Simplified the booking-page sign-in dropdown wording ("Continue with email" / "Continue with text message") and made both labels editable under Settings.
 * Fixed the "Already booked with us?" banner heading not upgrading to the shorter default when the saved text used different capitalization.
 * Moved the direct-access guard in class-yatoon-core.php to the top of the file (it previously sat after an unguarded top-level function).
-* Fixed appointment reminders being marked as sent even when delivery failed, whenever the (Pro-only) SMS reminder toggle was left checked.
 * Added revenue trend, revenue-by-service, and revenue-by-staff charts to the Reports page.
 * Added an AI reschedule assistant: customers can describe a new time in their own words in "My Appointments"; AI only reads real open slots and never invents availability, and the customer still confirms before anything changes.
 * Gave WhatsApp reminders and the Bookly/Amelia/LatePoint migration center their own readme callouts instead of leaving them buried in a shared bullet point.

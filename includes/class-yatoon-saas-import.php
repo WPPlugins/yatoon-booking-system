@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 /**
  * Migrate a salon in from Fresha, Booksy, Vagaro or a plain spreadsheet.
  *

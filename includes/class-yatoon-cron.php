@@ -523,20 +523,32 @@ class YATOON_Cron {
             }
         }
 
+        // Square may place CATEGORY and IMAGE records in related_objects even
+        // when ITEM records are in objects. Treat both collections as one
+        // catalog for relationship resolution.
+        $catalog_objects = array_merge(
+            isset( $response['objects'] ) && is_array( $response['objects'] ) ? $response['objects'] : array(),
+            isset( $response['related_objects'] ) && is_array( $response['related_objects'] ) ? $response['related_objects'] : array()
+        );
+
         // ① Build category_id => name map
         $category_map = array();
         // ② Build image_id => url map
         $image_map    = array();
 
-        if (isset($response['objects'])) {
-            foreach ($response['objects'] as $obj) {
-                if ($obj['type'] === 'CATEGORY' && isset($obj['category_data']['name'])) {
-                    $category_map[ $obj['id'] ] = $obj['category_data']['name'];
-                }
-                if ($obj['type'] === 'IMAGE' && isset($obj['image_data']['url'])) {
-                    $image_map[ $obj['id'] ] = $obj['image_data']['url'];
-                }
+        foreach ( $catalog_objects as $obj ) {
+            if ( ! is_array( $obj ) || empty( $obj['id'] ) || empty( $obj['type'] ) ) {
+                continue;
             }
+            if ( 'CATEGORY' === $obj['type'] && ! empty( $obj['category_data']['name'] ) ) {
+                $category_map[ $obj['id'] ] = sanitize_text_field( $obj['category_data']['name'] );
+            }
+            if ( 'IMAGE' === $obj['type'] && ! empty( $obj['image_data']['url'] ) ) {
+                $image_map[ $obj['id'] ] = esc_url_raw( $obj['image_data']['url'] );
+            }
+        }
+        if ( class_exists( 'YATOON_Service_Categories' ) && ! empty( $category_map ) ) {
+            YATOON_Service_Categories::register_many( array_values( $category_map ) );
         }
 
         yatoon_safe_log('Category map: ' . json_encode($category_map));
@@ -567,7 +579,7 @@ class YATOON_Cron {
                 }
             }
 
-            $service_map = $this->prefetch_by_square_id($table_services, $wanted_service_sqids);
+            $service_map = $this->prefetch_by_square_id($table_services, $wanted_service_sqids, 'id, category, image_url');
 
             // Options are matched on (square_id AND service_id), so this map is
             // keyed on both - the same variation id can legitimately exist
@@ -600,7 +612,7 @@ class YATOON_Cron {
                 // Older Square API: category_id is a string
                 if (empty($category_name) && isset($item_data['category_id'])) {
                     $cid = $item_data['category_id'];
-                    $category_name = isset($category_map[ $cid ]) ? $category_map[ $cid ] : $cid;
+                    $category_name = isset($category_map[ $cid ]) ? $category_map[ $cid ] : '';
                 }
 
                 // Parse image URL
@@ -630,22 +642,42 @@ class YATOON_Cron {
                 $service_data = array(
                     'square_id'        => $object['id'],
                     'name'             => $item_data['name'],
-                    'description'      => isset($item_data['description']) ? $item_data['description'] : '',
-                    'category'         => $category_name,
-                    'image_url'        => $image_url,
                     'duration_minutes' => $duration,
                     'price'            => $price,
                     'is_active'        => !isset($object['is_deleted']) || !$object['is_deleted'],
                 );
+                if ( array_key_exists( 'description', $item_data ) ) {
+                    $service_data['description'] = (string) $item_data['description'];
+                }
+                // Never erase local relationships merely because a partial
+                // Square payload omitted the related CATEGORY/IMAGE object.
+                // A later complete sync can still replace them with Square's
+                // authoritative non-empty values.
+                if ( '' !== $category_name ) {
+                    $service_data['category'] = $category_name;
+                }
+                if ( '' !== $image_url ) {
+                    $service_data['image_url'] = $image_url;
+                }
 
                 // 4.6.2: existence answered from the prefetched map.
                 $service_sqid = (string) $object['id'];
-                $existing     = isset($service_map[ $service_sqid ]) ? (int) $service_map[ $service_sqid ]->id : 0;
+                $existing     = isset($service_map[ $service_sqid ]) ? $service_map[ $service_sqid ] : null;
                 if ($existing) {
-                    $wpdb->update($table_services, $service_data, array('id' => $existing));
-                    $service_id = $existing;
+                    $wpdb->update($table_services, $service_data, array('id' => (int) $existing->id));
+                    $service_id = (int) $existing->id;
                 } else {
-                    $wpdb->insert($table_services, $service_data);
+                    $wpdb->insert(
+                        $table_services,
+                        array_merge(
+                            array(
+                                'description' => '',
+                                'category'    => '',
+                                'image_url'   => '',
+                            ),
+                            $service_data
+                        )
+                    );
                     $service_id = $wpdb->insert_id;
                     // Keep the map authoritative for duplicate ids in one payload.
                     if ($service_id) {

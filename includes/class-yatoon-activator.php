@@ -595,6 +595,19 @@ class YATOON_Activator {
         add_filter('cron_schedules', array(__CLASS__, 'cron_schedules'));
         self::ensure_default_capabilities();
 
+        // Activation runs before the normal plugins_loaded callbacks. Load
+        // the Pro-only schema provider explicitly so a fresh Pro install, or
+        // a Free -> Pro package upgrade, creates its tables in this request.
+        if ( function_exists( 'ybs_is_pro' ) && ybs_is_pro() && defined( 'YATOON_PLUGIN_DIR' ) ) {
+            $automations_file = YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-automations.php';
+            if ( file_exists( $automations_file ) ) {
+                require_once $automations_file;
+            }
+            if ( class_exists( 'YATOON_Automations' ) ) {
+                YATOON_Automations::maybe_create_tables( true );
+            }
+        }
+
         $charset_collate = $wpdb->get_charset_collate(); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 
         // Create services table
@@ -610,6 +623,7 @@ class YATOON_Activator {
             category varchar(100),
             image_url varchar(500),
             is_active tinyint(1) DEFAULT 1,
+            is_addon_only tinyint(1) NOT NULL DEFAULT 0,
             require_policy tinyint(1) DEFAULT 0,
             require_consent tinyint(1) DEFAULT 0,
             allow_staff_select tinyint(1) DEFAULT 1,
@@ -915,6 +929,7 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
 
         // Migration: service-level booking requirements and scheduling hints.
         $service_columns = array(
+            'is_addon_only'        => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN is_addon_only tinyint(1) NOT NULL DEFAULT 0 AFTER is_active",
             'require_policy'       => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN require_policy tinyint(1) DEFAULT 0 AFTER is_active",
             'require_consent'      => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN require_consent tinyint(1) DEFAULT 0 AFTER require_policy",
             'allow_staff_select'   => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN allow_staff_select tinyint(1) DEFAULT 1 AFTER require_consent",
@@ -990,10 +1005,9 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         add_option('yatoon_portal_change_service_enabled', '1');
         add_option('yatoon_manage_allow_reschedule', '1');
         // Default business hours (Mon-Sat 9am-6pm, Sun closed)
-        if (!get_option('yatoon_business_hours')) {
-            $default_hours = YATOON_Business_Hours::get_default_hours();
-            add_option('yatoon_business_hours', json_encode($default_hours));
-        }
+        // Weekly availability is seeded by YATOON_Schedule_Repository during
+        // the versioned schema pass below; schedule data no longer belongs in
+        // wp_options.
         add_option('yatoon_version', SBS_VERSION);
 
         self::ensure_customer_portal_page();
@@ -1105,7 +1119,7 @@ if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
     foreach ( $columns as $column => $sql ) {
         if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", $column ) ) ) {
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- fixed ALTER statements; table name derives from $wpdb->prefix.
-            $wpdb->query( $sql );
+            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
 }
     }
 
@@ -1443,7 +1457,7 @@ function yatoon_tax_invoice_migration() {
             if ( $exists ) {
                 continue;
             }
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- SQL is from the fixed map above.
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- SQL is from the fixed map above.
             if ( false === $wpdb->query( $sql ) ) {
                 $complete = false;
             }
@@ -1884,6 +1898,42 @@ if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { ret
 }
 
 /**
+ * Add the per-service flag that hides Add-on source services from standalone booking.
+ *
+ * @since 4.7.0
+ * @return bool
+ */
+function yatoon_services_addon_only_migration() {
+    global $wpdb;
+
+    if ( '4.7.0' === get_option( 'yatoon_services_addon_only_schema', '' ) ) {
+        return true;
+    }
+
+    $table = $wpdb->prefix . 'yatoon_services';
+    if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+        return false;
+    }
+
+    if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'is_addon_only' ) ) ) {
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table derives from wpdb prefix.
+        if ( false === $wpdb->query( "ALTER TABLE {$table} ADD COLUMN is_addon_only tinyint(1) NOT NULL DEFAULT 0 AFTER is_active" ) ) {
+            if ( function_exists( 'yatoon_safe_log' ) ) {
+                yatoon_safe_log( 'Yatoon 4.7.0: services.is_addon_only migration failed: ' . $wpdb->last_error );
+            }
+            return false;
+        }
+    }
+
+    if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'is_addon_only' ) ) ) {
+        return false;
+    }
+
+    update_option( 'yatoon_services_addon_only_schema', '4.7.0', false );
+    return true;
+}
+
+/**
  * Add clients.loyalty_points outside of the Loyalty bootstrap.
  *
  * @since 4.5.0
@@ -1909,6 +1959,54 @@ if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { ret
 }
     }
     update_option( 'yatoon_clients_loyalty_schema', '4.5.0', false );
+}
+
+/**
+ * Durable storage for staff portal sessions.
+ *
+ * 4.7.0: sessions lived in transients. On any site running a persistent object
+ * cache with an LRU eviction policy -- the default on a great many managed
+ * hosts -- a transient can be evicted at any moment to make room. The symptom
+ * is a stylist being signed out mid-shift, at random, with nothing in any log
+ * to explain it, and no way to reproduce it on demand. A session is exactly
+ * the kind of state that must not be evictable, so it gets a real table.
+ *
+ * Transients remain the fallback when this table cannot be created, and
+ * validate_staff_session() still reads them, so tokens minted before the
+ * upgrade keep working until they expire on their own.
+ *
+ * @since 4.7.0
+ * @return bool False when the table could not be created, so the caller can
+ *              leave the schema version alone and retry on the next request.
+ */
+function yatoon_staff_sessions_table_migration() {
+    global $wpdb;
+
+    $table = $wpdb->prefix . 'yatoon_staff_sessions';
+    if ( $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+        return true;
+    }
+
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+    $charset = $wpdb->get_charset_collate();
+    dbDelta(
+        "CREATE TABLE {$table} (
+            token_hash char(64) NOT NULL,
+            staff_id bigint(20) NOT NULL,
+            fingerprint varchar(64) NOT NULL DEFAULT '',
+            issued_at bigint(20) NOT NULL DEFAULT 0,
+            expires_at bigint(20) NOT NULL DEFAULT 0,
+            PRIMARY KEY (token_hash),
+            KEY staff_id (staff_id),
+            KEY expires_at (expires_at)
+        ) {$charset};"
+    );
+
+    $created = ( $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) );
+    if ( ! $created && function_exists( 'yatoon_safe_log' ) ) {
+        yatoon_safe_log( 'Yatoon 4.7.0: staff session table could not be created; falling back to transients. ' . $wpdb->last_error );
+    }
+    return $created;
 }
 
 /**
@@ -2163,7 +2261,11 @@ function yatoon_run_versioned_schema_migrations( $force = false ) {
 $marker_option = 'yatoon_versioned_schema_manifest';
 // 4.6.2: bumped 6 -> 7 so already-migrated sites re-run the batch once for the
 // new yatoon_cleanup_deprecated_options step and the re-armed index hygiene.
-$manifest_revision = '7';
+// 4.7.0: bumped 8 -> 9 for services.is_addon_only, then 9 -> 10 for
+// durable staff sessions. The manifest revision is deliberately independent
+// of the public plugin version so an unpublished 4.7.0 test build upgrades
+// correctly without incrementing the unpublished public release.
+$manifest_revision = '10';
 if ( ! $force && YATOON_DB_VERSION === (string) get_option( $marker_option, '' ) && $manifest_revision === (string) get_option( 'yatoon_schema_manifest_revision', '' ) ) {
         return true;
 }
@@ -2232,17 +2334,24 @@ if ( $lock_time && ( $now - $lock_time ) < 10 * MINUTE_IN_SECONDS ) {
         'yatoon_create_gift_cards_tables',
         'yatoon_create_change_requests_table',
         'yatoon_create_calendar_event_map_table',
+        array( 'YATOON_Schedule_Repository', 'install_and_migrate' ),
         'yatoon_booking_attempt_reference_migration',
         'yatoon_services_featured_migration',
+        'yatoon_services_addon_only_migration',
         'yatoon_clients_loyalty_points_migration',
         'yatoon_staff_pin_lookup_migration',
+        // 4.7.0: durable staff portal sessions (see the function's docblock).
+        'yatoon_staff_sessions_table_migration',
         'yatoon_staff_portal_permissions_migration',
         'yatoon_bookings_redundant_index_cleanup',
         // 4.6.2: one-time removal of options whose settings UI is gone.
         'yatoon_cleanup_deprecated_options',
     );
+$steps_complete = true;
 foreach ( $steps as $step ) {
-        call_user_func( $step );
+        if ( false === call_user_func( $step ) ) {
+            $steps_complete = false;
+        }
 }
     if ( class_exists( 'YATOON_Locations' ) ) {
         YATOON_Locations::maybe_upgrade_table();
@@ -2261,8 +2370,10 @@ foreach ( $steps as $step ) {
         'yatoon_gift_card_transactions',
         'yatoon_change_requests',
         'yatoon_calendar_event_map',
+        'yatoon_schedules',
+        'yatoon_staff_sessions',
     );
-$complete = true;
+$complete = $steps_complete;
 foreach ( $required_tables as $table ) {
         $full_table = $wpdb->prefix . $table;
 if ( $full_table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full_table ) ) ) {
@@ -2277,7 +2388,7 @@ break;
             array( 'reminder_sent', 'review_requested', 'deposit_intent_id', 'tax_rate', 'tax_amount', 'net_amount', 'tax_inclusive', 'invoice_number', 'invoice_issued_at', 'booking_timezone', 'created_at_gmt', 'tip_amount', 'custom_field_values', 'package_redemption_id' )
         ),
         'yatoon_waitlist' => array( 'notified_at', 'matched_date', 'matched_time', 'matched_start_at', 'claim_token', 'claim_expires_at', 'claim_status' ),
-        'yatoon_services' => array( 'is_featured', 'tax_rate' ),
+        'yatoon_services' => array( 'is_featured', 'is_addon_only', 'tax_rate' ),
         'yatoon_clients'  => array( 'loyalty_points' ),
         'yatoon_staff'    => array( 'portal_pin', 'portal_pin_lookup', 'portal_permissions', 'portal_role' ),
         'yatoon_locations'=> array( 'slug', 'email', 'description', 'color_accent', 'is_default' ),

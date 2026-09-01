@@ -63,7 +63,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
     <?php if ( $yatoon_portal_banner_visible ) : ?>
     <div class="sbs-portal-banner">
         <div class="sbs-portal-banner-copy">
-            <strong class="sbs-portal-banner-text"><?php echo esc_html( $yatoon_portal_customer ? sprintf( __( 'Welcome back, %s', 'yatoon-booking-system' ), ! empty( $yatoon_portal_customer['name'] ) ? $yatoon_portal_customer['name'] : __( 'there', 'yatoon-booking-system' ) ) : YATOON_Apple_Identity::customer_banner_prompt() ); ?></strong>
+            <strong class="sbs-portal-banner-text"><?php echo esc_html( $yatoon_portal_customer ? sprintf( /* translators: %s is the customer's display name. */ __( 'Welcome back, %s', 'yatoon-booking-system' ), ! empty( $yatoon_portal_customer['name'] ) ? $yatoon_portal_customer['name'] : __( 'there', 'yatoon-booking-system' ) ) : YATOON_Apple_Identity::customer_banner_prompt() ); ?></strong>
             <span class="sbs-portal-banner-subtext"><?php echo esc_html( $yatoon_portal_customer ? __( 'View and manage your appointments.', 'yatoon-booking-system' ) : YATOON_Apple_Identity::customer_banner_subtext( $yatoon_portal_url ) ); ?></span>
         </div>
         <?php if ( $yatoon_portal_signin ) : ?>
@@ -103,7 +103,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 <span class="sbs-step-number">3</span>
                 <svg class="sbs-step-check" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.5 7L5.5 10L11.5 4" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </div>
-            <span class="sbs-step-title"><?php esc_html_e('Staff', 'yatoon-booking-system'); ?></span>
+            <span class="sbs-step-title"><?php esc_html_e('Professional', 'yatoon-booking-system'); ?></span>
         </div>
         <div class="sbs-step" data-step="4" role="listitem">
             <div class="sbs-step-bubble">
@@ -117,7 +117,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 <span class="sbs-step-number">5</span>
                 <svg class="sbs-step-check" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.5 7L5.5 10L11.5 4" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </div>
-            <span class="sbs-step-title"><?php esc_html_e('Details', 'yatoon-booking-system'); ?></span>
+            <span class="sbs-step-title"><?php esc_html_e('Confirm', 'yatoon-booking-system'); ?></span>
         </div>
     </div>
 
@@ -232,19 +232,21 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                     <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
                     <?php foreach ($services as $service) :
                         $yatoon_service_rating = $yatoon_ratings_map[ $service->name ] ?? null;
+                        $yatoon_service_image_url = yatoon_full_size_image_url( $service->image_url ?? '' );
+                        $yatoon_service_image_style = yatoon_service_image_style( $service->id );
                     ?>
-                        <div class="sbs-service-item ybs-svc-card has-hero-image<?php echo empty($service->image_url) ? ' ybs-svc-card-placeholder' : ''; ?>"
+                        <div class="sbs-service-item ybs-svc-card has-hero-image<?php echo empty($yatoon_service_image_url) ? ' ybs-svc-card-placeholder' : ''; ?>"
                              data-service-id="<?php echo esc_attr($service->id); ?>" 
                              data-service-name="<?php echo esc_attr($service->name); ?>"
                              data-service-price="<?php echo esc_attr($service->price); ?>"
                              data-service-duration="<?php echo esc_attr($service->duration_minutes); ?>"
                              data-service-desc="<?php echo esc_attr( wp_strip_all_tags( $service->description ?? '' ) ); ?>"
-                             data-service-image="<?php echo esc_url( $service->image_url ?? '' ); ?>"
+                             data-service-image="<?php echo esc_url( $yatoon_service_image_url ); ?>"
                              data-allow-design-upload="<?php echo esc_attr( !empty($service->allow_design_upload) ? '1' : '0' ); ?>"
                              data-category="<?php echo esc_attr($service->category ?: 'uncategorized'); ?>">
-                            <div class="ybs-svc-hero">
-                                <?php if (!empty($service->image_url)) : ?>
-                                    <img src="<?php echo esc_url($service->image_url); ?>" alt="<?php echo esc_attr($service->name); ?>" width="640" height="480" decoding="async" loading="lazy">
+                            <div class="ybs-svc-hero"<?php if ( ! empty( $yatoon_service_image_url ) ) : ?> style="<?php echo esc_attr( $yatoon_service_image_style ); ?>"<?php endif; ?>>
+                                <?php if (!empty($yatoon_service_image_url)) : ?>
+                                    <img src="<?php echo esc_url($yatoon_service_image_url); ?>" alt="<?php echo esc_attr($service->name); ?>" width="640" height="480" decoding="async" loading="lazy">
                                 <?php else : ?>
                                     <div class="ybs-svc-hero-fallback" aria-hidden="true">
                                         <span><?php echo esc_html( mb_substr( trim( (string) $service->name ), 0, 1 ) ); ?></span>
@@ -364,7 +366,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
 
         <!-- Step 3: Select Staff -->
         <div class="sbs-form-step sbs-step-3">
-            <h3><?php esc_html_e('Select Staff Member', 'yatoon-booking-system'); ?></h3>
+            <h3><?php esc_html_e('Select a professional', 'yatoon-booking-system'); ?></h3>
             <div class="sbs-staff-grid">
                 <div class="sbs-loading">
                     <span class="spinner"></span>
@@ -411,7 +413,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
 
         <!-- Step 5: Customer Details -->
         <div class="sbs-form-step sbs-step-5">
-            <h3><?php esc_html_e('Your Information', 'yatoon-booking-system'); ?></h3>
+            <h3><?php esc_html_e('Review and confirm', 'yatoon-booking-system'); ?></h3>
             
             <div class="sbs-booking-summary">
                 <h4><?php esc_html_e('Booking Summary', 'yatoon-booking-system'); ?></h4>
@@ -424,7 +426,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                     <span id="sbs-summary-options">-</span>
                 </div>
                 <div class="sbs-summary-item">
-                    <strong><?php esc_html_e('Staff:', 'yatoon-booking-system'); ?></strong>
+                    <strong><?php esc_html_e('Professional:', 'yatoon-booking-system'); ?></strong>
                     <span id="sbs-summary-staff">-</span>
                 </div>
                 <div class="sbs-summary-item">
@@ -582,6 +584,8 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 <p class="sbs-success-sub"><?php esc_html_e('Your appointment is booked. Use the manage link below if you need to change services, reschedule, or cancel.', 'yatoon-booking-system'); ?></p>
 
                 <div id="sbs-success-booking-summary" class="sbs-success-booking-summary" style="display:none;"></div>
+
+                <?php include __DIR__ . '/booking-location.php'; ?>
 
                 <div id="sbs-success-actions" class="sbs-success-actions" style="display:none;"></div>
 

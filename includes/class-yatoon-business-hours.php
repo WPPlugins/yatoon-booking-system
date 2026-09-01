@@ -11,6 +11,19 @@ if ( ! defined( 'ABSPATH' ) ) {
 class YATOON_Business_Hours {
 
     /**
+     * Per-request memos. Neither a staff member's time off nor a connected
+     * calendar's busy list can change while a single request is running, and
+     * both are consulted once per candidate slot by several checkers.
+     *
+     * @since 4.7.0
+     * @var array<int,string>
+     */
+    private static $time_off_rules_memo = array();
+
+    /** @since 4.7.0 @var array<string,array<int,object>> */
+    private static $external_busy_memo = array();
+
+    /**
      * Get the option key used for manual staff time-off blocks.
      */
     public static function get_staff_time_off_option_key( $staff_id ) {
@@ -86,8 +99,23 @@ class YATOON_Business_Hours {
             $tz = yatoon_timezone();
         }
 
-        $saved = (string) get_option( self::get_staff_time_off_option_key( $staff_id ), '' );
-        $saved = self::normalize_staff_time_off_rules( $saved );
+        // 4.7.0: memoized for the request. A staff member's time off cannot
+        // change while one request is running, but this is called once per
+        // candidate slot from several availability checkers, so the repository
+        // read behind it was being repeated dozens of times per page view.
+        // save_staff_time_off_rules() clears the memo.
+        if ( isset( self::$time_off_rules_memo[ $staff_id ] ) ) {
+            $saved = self::$time_off_rules_memo[ $staff_id ];
+        } else {
+            $saved = YATOON_Schedule_Repository::get_staff_time_off_rules( $staff_id );
+            if ( null === $saved ) {
+                // Read-only compatibility path when the new table could not be
+                // created. The migration keeps the option intact in that case.
+                $saved = (string) get_option( self::get_staff_time_off_option_key( $staff_id ), '' );
+            }
+            $saved = self::normalize_staff_time_off_rules( $saved );
+            self::$time_off_rules_memo[ $staff_id ] = $saved;
+        }
         if ( $saved === '' ) {
             return array();
         }
@@ -139,7 +167,20 @@ class YATOON_Business_Hours {
      * Return the raw textarea value for admin editing.
      */
     public static function get_staff_time_off_rules( $staff_id ) {
-        return (string) get_option( self::get_staff_time_off_option_key( $staff_id ), '' );
+        $saved = YATOON_Schedule_Repository::get_staff_time_off_rules( $staff_id );
+        return null === $saved ? (string) get_option( self::get_staff_time_off_option_key( $staff_id ), '' ) : $saved;
+    }
+
+    /** Persist staff time off in the structured schedule table. */
+    public static function save_staff_time_off_rules( $staff_id, $rules ) {
+        $rules = self::normalize_staff_time_off_rules( $rules );
+        unset( self::$time_off_rules_memo[ absint( $staff_id ) ] );
+        if ( YATOON_Schedule_Repository::save_staff_time_off_rules( $staff_id, $rules ) ) {
+            delete_option( self::get_staff_time_off_option_key( $staff_id ) );
+            return true;
+        }
+        // Do not lose an admin's update if a host has temporarily denied DDL.
+        return update_option( self::get_staff_time_off_option_key( $staff_id ), $rules, false );
     }
 
     /**
@@ -187,8 +228,12 @@ class YATOON_Business_Hours {
      * Get current business hours settings
      */
     public static function get_hours() {
-        $saved = get_option('yatoon_business_hours', '');
-        if ($saved && is_array($hours = json_decode($saved, true))) {
+        $hours = YATOON_Schedule_Repository::get_business_hours();
+        if ( null === $hours ) {
+            $saved = get_option('yatoon_business_hours', '');
+            $hours = $saved ? json_decode($saved, true) : null;
+        }
+        if ( is_array( $hours ) ) {
             // Merge with defaults to handle newly added fields
             $defaults = self::get_default_hours();
             foreach ($defaults as $day => $vals) {
@@ -216,7 +261,21 @@ class YATOON_Business_Hours {
                 'break_end'   => sanitize_text_field($data[ $day ]['break_end']   ?? ''),
             );
         }
-        update_option('yatoon_business_hours', json_encode($cleaned));
+        if ( YATOON_Schedule_Repository::save_business_hours( $cleaned ) ) {
+            delete_option( 'yatoon_business_hours' );
+            delete_option( YATOON_Schedule_Repository::BUSINESS_FALLBACK_OPTION );
+            return true;
+        }
+        // A failed table write makes the compatibility option authoritative.
+        // The explicit marker prevents stale table rows from hiding the
+        // administrator's newly saved value on the next read.
+        $encoded = wp_json_encode( $cleaned );
+        update_option( 'yatoon_business_hours', $encoded, false );
+        if ( (string) get_option( 'yatoon_business_hours', '' ) !== $encoded ) {
+            return false;
+        }
+        update_option( YATOON_Schedule_Repository::BUSINESS_FALLBACK_OPTION, '1', false );
+        return true;
     }
 
     /**
@@ -236,6 +295,28 @@ class YATOON_Business_Hours {
     }
 
     /**
+     * True only when the complete requested window fits inside one open
+     * segment. This is shared by every server-side booking entry point so a
+     * request cannot be forged into the second or later closed gap.
+     */
+    public static function window_fits_day_hours( $day, $start, $end ) {
+        if ( ! is_array( $day ) || empty( $day['open'] )
+            || ! ( $start instanceof DateTimeInterface )
+            || ! ( $end instanceof DateTimeInterface )
+            || $end <= $start
+            || $start->format( 'Y-m-d' ) !== $end->format( 'Y-m-d' ) ) {
+            return false;
+        }
+        $segments = self::build_segments( $day, $start->format( 'Y-m-d' ), $start->getTimezone() );
+        foreach ( $segments as $segment ) {
+            if ( $start >= $segment['start'] && $end <= $segment['end'] ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Generate all available time slots for a day (excluding conflicts and breaks)
      *
      * KEY FIX: Now respects service-staff assignments.
@@ -251,26 +332,38 @@ class YATOON_Business_Hours {
      * @return array  [['time'=>'09:00','display'=>'9:00 AM','start_at'=>'ISO8601'],...]
      */
 	    public static function generate_slots( $date, $service_id, $staff_id = 0, $duration_override = null ) {
+        try {
+            $requested_day = new DateTime( $date . ' 12:00:00', yatoon_timezone() );
+        } catch ( Exception $e ) {
+            return array();
+        }
+        if ( self::violates_booking_horizon( $requested_day, $requested_day->getTimezone() ) ) {
+            return array();
+        }
         $day = self::get_day_hours($date);
         if (!$day) { return array(); // closed
         }
 
         global $wpdb;
 
-        // Get service duration
-        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-        $service  = $wpdb->get_row($wpdb->prepare(
-            "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d", $service_id
-        ));
-	        $duration = $duration_override ? intval($duration_override) : ( $service ? intval($service->duration_minutes) : 60 );
+        // Service duration plus the buffers and lead time configured for it.
+        // 4.7.0: this generator read only duration_minutes, which is why the
+        // three scheduling columns had no observable effect anywhere.
+        $rules      = self::get_service_scheduling_rules( $service_id );
+	        $duration = $duration_override ? intval($duration_override) : ( $rules['duration'] ?: 60 );
 	        if ($duration < 15) { $duration = 30;
             }
+        $pad_before = (int) $rules['buffer_before'];
+        $pad_after  = (int) $rules['buffer_after'];
 
         $interval = intval(get_option('yatoon_slot_interval', 30));
 
         $timezone = yatoon_timezone_string();
         $tz       = new DateTimeZone($timezone);
-        $now      = new DateTime('now', $tz);
+        // Earliest a new booking may start. Previously any future day passed
+        // unconditionally, so a 24-hour notice policy still offered tomorrow
+        // morning.
+        $now      = self::get_booking_cutoff( $tz, $rules['lead_minutes'] );
 
         $segments = self::build_segments($day, $date, $tz);
 
@@ -324,15 +417,13 @@ class YATOON_Business_Hours {
                 if ($slot_end > $seg['end']) { break;
                 }
 
-                $is_today  = ( $cursor->format('Y-m-d') === $now->format('Y-m-d') );
-                $in_future = ( $cursor > $now );
-
-                if ( !$is_today || $in_future ) {
+                // 4.7.0: the cutoff applies on every day, not only today.
+                if ( $cursor > $now ) {
                     // Slot is available if AT LEAST ONE eligible staff member is free
                     $someone_free = false;
                     foreach ($eligible_staff_ids as $sid) {
                         if (
-                            !self::has_conflict($cursor, $slot_end, $bookings_by_staff[ $sid ]) &&
+                            !self::has_conflict($cursor, $slot_end, $bookings_by_staff[ $sid ], $pad_before, $pad_after) &&
                             !self::has_staff_time_off_conflict( $sid, $cursor, $slot_end, $tz )
                         ) {
                             $someone_free = true;
@@ -360,6 +451,22 @@ class YATOON_Business_Hours {
      * Split business hours + breaks into continuous open segments
      */
     private static function build_segments( $day, $date, $tz ) {
+        if ( ! empty( $day['segments'] ) && is_array( $day['segments'] ) ) {
+            $segments = array();
+            foreach ( $day['segments'] as $segment ) {
+                if ( empty( $segment['start'] ) || empty( $segment['end'] ) ) {
+                    continue;
+                }
+                $segment_start = new DateTime( $date . ' ' . $segment['start'], $tz );
+                $segment_end   = new DateTime( $date . ' ' . $segment['end'], $tz );
+                if ( $segment_end > $segment_start ) {
+                    $segments[] = array( 'start' => $segment_start, 'end' => $segment_end );
+                }
+            }
+            if ( $segments ) {
+                return $segments;
+            }
+        }
         $open  = new DateTime($date . ' ' . $day['start'], $tz);
         $close = new DateTime($date . ' ' . $day['end'],   $tz);
 
@@ -381,15 +488,34 @@ class YATOON_Business_Hours {
      */
     private static function get_booked_slots( $date, $staff_id = null ) {
         global $wpdb;
-        $table = $wpdb->prefix . 'yatoon_bookings'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 
-        $sql  = "SELECT start_time, end_time FROM $table
-                 WHERE DATE(start_time) = %s
-                   AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show')"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table uses $wpdb->prefix directly
-        $args = array($date);
+        // 4.7.0: two changes here.
+        //
+        // 1. Each row now carries its own service's buffers, so has_conflict()
+        //    can treat an appointment as occupying its time PLUS the prep or
+        //    cleanup minutes the salon configured for it.
+        // 2. The filter moved from DATE(start_time) = %s to an overlap window.
+        //    The old form could not use the (staff_id, start_time, status)
+        //    index, and it missed both an appointment that began the previous
+        //    evening and a buffer reaching across midnight. Every caller does
+        //    exact interval maths, so the wider set changes no answer.
+        $tz   = yatoon_timezone();
+        $from = ( new DateTime( $date . ' 00:00:00', $tz ) )->modify( '-1 day' )->format( 'Y-m-d H:i:s' );
+        $to   = ( new DateTime( $date . ' 23:59:59', $tz ) )->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
+
+        $pad_select = self::schema_has_service_scheduling_columns()
+            ? 's.buffer_before_min AS pad_before, s.buffer_after_min AS pad_after'
+            : '0 AS pad_before, 0 AS pad_after';
+
+        $sql  = "SELECT b.start_time, b.end_time, {$pad_select}
+                 FROM {$wpdb->prefix}yatoon_bookings b
+                 LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
+                 WHERE b.start_time < %s AND b.end_time > %s
+                   AND b.status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show')"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table uses $wpdb->prefix directly; column list is one of two literals.
+        $args = array( $to, $from );
 
         if ($staff_id) {
-            $sql   .= ' AND staff_id = %d';
+            $sql   .= ' AND b.staff_id = %d';
             $args[] = $staff_id;
         }
 
@@ -470,6 +596,11 @@ class YATOON_Business_Hours {
      * @return array<int, object> Rows shaped like booking rows.
      */
     private static function get_external_busy_slots( $date, $staff_id ) {
+        // 4.7.0: memoized for the request, for the same reason as time off.
+        $memo_key = $date . '|' . (int) $staff_id;
+        if ( isset( self::$external_busy_memo[ $memo_key ] ) ) {
+            return self::$external_busy_memo[ $memo_key ];
+        }
         $slots = array();
 
         if ( class_exists( 'YATOON_Google_Calendar' ) && YATOON_Google_Calendar::is_two_way_enabled() ) {
@@ -490,7 +621,8 @@ class YATOON_Business_Hours {
          * @param string $date     Y-m-d.
          * @param int    $staff_id
          */
-        return (array) apply_filters( 'yatoon_external_busy_slots', $slots, $date, $staff_id );
+        self::$external_busy_memo[ $memo_key ] = (array) apply_filters( 'yatoon_external_busy_slots', $slots, $date, $staff_id );
+        return self::$external_busy_memo[ $memo_key ];
     }
 
     /**
@@ -502,15 +634,33 @@ class YATOON_Business_Hours {
     }
 
     /**
-     * Check whether [slot_start, slot_end) conflicts with existing bookings
+     * Check whether [slot_start, slot_end) conflicts with existing bookings.
+     *
+     * 4.7.0: both sides are widened by their configured buffers before the
+     * overlap test. The candidate reserves its own prep and cleanup minutes,
+     * and each existing appointment reserves the ones its own service asked
+     * for, so a service needing 15 minutes of cleanup can no longer be
+     * followed immediately by the next customer.
+     *
+     * @param DateTime               $slot_start
+     * @param DateTime               $slot_end
+     * @param array<int,object>      $booked      Rows from get_booked_slots().
+     * @param int                    $pad_before  Candidate's own buffer, minutes.
+     * @param int                    $pad_after   Candidate's own buffer, minutes.
+     * @return bool
      */
-    private static function has_conflict( $slot_start, $slot_end, $booked ) {
+    private static function has_conflict( $slot_start, $slot_end, $booked, $pad_before = 0, $pad_after = 0 ) {
         $local_tz = yatoon_timezone();
+        $ts_start = $slot_start->getTimestamp() - ( max( 0, (int) $pad_before ) * 60 );
+        $ts_end   = $slot_end->getTimestamp() + ( max( 0, (int) $pad_after ) * 60 );
+
         foreach ($booked as $b) {
-            $bs = new DateTime($b->start_time, $local_tz);
-            $be = new DateTime($b->end_time, $local_tz);
+            $bs = ( new DateTime( $b->start_time, $local_tz ) )->getTimestamp()
+                - ( isset( $b->pad_before ) ? max( 0, (int) $b->pad_before ) * 60 : 0 );
+            $be = ( new DateTime( $b->end_time, $local_tz ) )->getTimestamp()
+                + ( isset( $b->pad_after ) ? max( 0, (int) $b->pad_after ) * 60 : 0 );
             // Overlap: slot_start < booking_end && slot_end > booking_start
-            if ($slot_start < $be && $slot_end > $bs) { return true;
+            if ($ts_start < $be && $ts_end > $bs) { return true;
             }
         }
         return false;
@@ -563,6 +713,266 @@ class YATOON_Business_Hours {
     }
 
     /**
+     * True when yatoon_services carries the per-service scheduling columns.
+     *
+     * The columns arrive through migration, so a site caught mid-upgrade must
+     * not fatal with "Unknown column". Probed once per request.
+     *
+     * @since 4.7.0
+     * @return bool
+     */
+    private static function schema_has_service_scheduling_columns() {
+        static $has = null;
+        if ( null !== $has ) {
+            return $has;
+        }
+        global $wpdb;
+        $found = $wpdb->get_col( $wpdb->prepare(
+            "SHOW COLUMNS FROM {$wpdb->prefix}yatoon_services LIKE %s",
+            'buffer_before_min'
+        ) );
+        $has = ! empty( $found );
+        return $has;
+    }
+
+    /**
+     * Per-service scheduling rules: duration plus the buffers and lead time.
+     *
+     * 4.7.0: buffer_before_min, buffer_after_min and min_lead_time_min were
+     * editable in Services, saved, exported and exposed over REST since 4.2,
+     * but nothing in the availability engine or the booking validator ever
+     * read them. A salon that set "15 minutes after" for cleanup still got
+     * back-to-back slots offered, with the setting screen reporting success.
+     * This is the single place those three columns are now read from.
+     *
+     * @since 4.7.0
+     * @param int $service_id
+     * @return array{duration:int,buffer_before:int,buffer_after:int,lead_minutes:int}
+     */
+    public static function get_service_scheduling_rules( $service_id ) {
+        global $wpdb;
+        static $cache = array();
+
+        $service_id = absint( $service_id );
+        if ( isset( $cache[ $service_id ] ) ) {
+            return $cache[ $service_id ];
+        }
+
+        $rules = array( 'duration' => 0, 'buffer_before' => 0, 'buffer_after' => 0, 'lead_minutes' => 0 );
+        if ( $service_id ) {
+            $columns = self::schema_has_service_scheduling_columns()
+                ? 'duration_minutes, buffer_before_min, buffer_after_min, min_lead_time_min'
+                : 'duration_minutes';
+            $row = $wpdb->get_row( $wpdb->prepare(
+                "SELECT {$columns} FROM {$wpdb->prefix}yatoon_services WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- column list is one of two literals chosen above.
+                $service_id
+            ) );
+            if ( $row ) {
+                $rules['duration']      = max( 0, (int) $row->duration_minutes );
+                $rules['buffer_before'] = isset( $row->buffer_before_min ) ? max( 0, (int) $row->buffer_before_min ) : 0;
+                $rules['buffer_after']  = isset( $row->buffer_after_min ) ? max( 0, (int) $row->buffer_after_min ) : 0;
+                $rules['lead_minutes']  = isset( $row->min_lead_time_min ) ? max( 0, (int) $row->min_lead_time_min ) : 0;
+            }
+        }
+
+        /**
+         * Adjust the scheduling rules read for one service.
+         *
+         * @since 4.7.0
+         * @param array $rules      duration / buffer_before / buffer_after / lead_minutes, all minutes.
+         * @param int   $service_id
+         */
+        $rules = (array) apply_filters( 'yatoon_service_scheduling_rules', $rules, $service_id );
+        $cache[ $service_id ] = $rules;
+        return $rules;
+    }
+
+    /**
+     * The earliest moment a NEW booking may start.
+     *
+     * 4.7.0: this used to read yatoon_manage_min_hours_before, which is the
+     * "how late may a customer still change or cancel" cutoff -- a different
+     * policy that happens to be measured in the same unit. The Setup Wizard's
+     * own "Minimum advance notice (hours)" field wrote yatoon_min_advance_hours
+     * and nothing ever read it, so that control did nothing at all. The two are
+     * now separate: this one governs booking, manage_min_hours_before keeps
+     * governing changes to an existing booking. yatoon_seed_min_advance_hours()
+     * copies the old value forward so existing sites behave as before.
+     *
+     * @since 4.7.0
+     * @param DateTimeZone $local_tz
+     * @param int          $service_lead_minutes Per-service minimum, in minutes.
+     * @return DateTime
+     */
+    public static function get_booking_cutoff( DateTimeZone $local_tz, $service_lead_minutes = 0 ) {
+        $global_minutes  = max( 0, (int) get_option( 'yatoon_min_advance_hours', get_option( 'yatoon_manage_min_hours_before', 2 ) ) ) * 60;
+        $service_minutes = max( 0, (int) $service_lead_minutes );
+        $lead            = max( $global_minutes, $service_minutes );
+
+        /**
+         * Adjust the minimum advance notice, in minutes, for a new booking.
+         *
+         * @since 4.7.0
+         * @param int $lead                 Effective lead time in minutes.
+         * @param int $service_lead_minutes Per-service value that fed into it.
+         */
+        $lead = max( 0, (int) apply_filters( 'yatoon_booking_lead_minutes', $lead, $service_minutes ) );
+
+        $cutoff = new DateTime( 'now', $local_tz );
+        if ( $lead > 0 ) {
+            $cutoff->modify( '+' . $lead . ' minutes' );
+        }
+        return $cutoff;
+    }
+
+    /**
+     * Server-side gate: is this start time too soon (or already past)?
+     *
+     * 4.7.0: the slot list hid times inside the notice window, but nothing on
+     * the write path checked it, so a direct POST or REST call could book a
+     * time five minutes out -- or in the past. "Filtered but not enforced" is
+     * the exact shape of gap that let double bookings through before 4.4.3.
+     *
+     * @since 4.7.0
+     * @param DateTimeInterface $start
+     * @param int               $service_id
+     * @param DateTimeZone|null $local_tz
+     * @return bool True when the booking must be refused.
+     */
+    public static function violates_booking_cutoff( DateTimeInterface $start, $service_id = 0, $local_tz = null ) {
+        // A notice period is a rule for customers, not for the salon. Someone
+        // who can manage bookings is entering a walk-in or taking a phone
+        // call, and must be able to put it in the diary for ten minutes' time.
+        if ( function_exists( 'current_user_can' )
+            && ( current_user_can( 'yatoon_manage_bookings' ) || current_user_can( 'manage_options' ) ) ) {
+            return false;
+        }
+
+        $tz     = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
+        $rules  = self::get_service_scheduling_rules( $service_id );
+        $cutoff = self::get_booking_cutoff( $tz, $rules['lead_minutes'] );
+
+        /**
+         * Allow or refuse a start time that falls inside the notice window.
+         *
+         * @since 4.7.0
+         * @param bool              $violates
+         * @param DateTimeInterface $start
+         * @param int               $service_id
+         */
+        return (bool) apply_filters(
+            'yatoon_violates_booking_cutoff',
+            $start->getTimestamp() < $cutoff->getTimestamp(),
+            $start,
+            $service_id
+        );
+    }
+
+    /**
+     * Server-side gate for the furthest date customers may book.
+     *
+     * The calendar UI is only a convenience; REST/AJAX callers must be held to
+     * the same horizon or a crafted request can create appointments years out.
+     * Staff entering bookings from wp-admin remain exempt, matching the minimum
+     * notice rule above.
+     *
+     * @since 4.7.0
+     * @param DateTimeInterface $start
+     * @param DateTimeZone|null $local_tz
+     * @return bool
+     */
+    public static function violates_booking_horizon( DateTimeInterface $start, $local_tz = null ) {
+        if ( function_exists( 'current_user_can' )
+            && ( current_user_can( 'yatoon_manage_bookings' ) || current_user_can( 'manage_options' ) ) ) {
+            return false;
+        }
+
+        $tz       = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
+        $max_days = max( 1, min( 730, (int) get_option( 'yatoon_max_advance_days', 90 ) ) );
+        $last_day = new DateTime( 'today', $tz );
+        $last_day->modify( '+' . $max_days . ' days' )->setTime( 23, 59, 59 );
+
+        return (bool) apply_filters(
+            'yatoon_violates_booking_horizon',
+            $start->getTimestamp() > $last_day->getTimestamp(),
+            $start,
+            $max_days
+        );
+    }
+
+    /**
+     * Buffer-aware overlap check for one staff member.
+     *
+     * The candidate reserves its own service's buffers and every existing
+     * appointment reserves its own, so the test is:
+     *
+     *   (cand_start - cand_before) < (row_end + row_after)
+     *   AND (cand_end + cand_after) > (row_start - row_before)
+     *
+     * 4.7.0: the write paths in the booking creator ran a plain overlap query
+     * that ignored buffers entirely, which meant the slot picker could hide a
+     * time while the final gate before INSERT still accepted it.
+     *
+     * @since 4.7.0
+     * @param int               $staff_id
+     * @param int               $service_id         Service being booked.
+     * @param DateTimeInterface $start
+     * @param DateTimeInterface $end
+     * @param int|int[]         $exclude_booking_id Booking(s) to ignore (reschedule).
+     * @return int Conflicting booking id, or 0 when the window is free. Safe
+     *             to use as a boolean; callers that log benefit from the id.
+     */
+    public static function staff_has_buffered_conflict( $staff_id, $service_id, DateTimeInterface $start, DateTimeInterface $end, $exclude_booking_id = 0 ) {
+        global $wpdb;
+
+        $staff_id = absint( $staff_id );
+        if ( ! $staff_id ) {
+            return false;
+        }
+
+        $rules      = self::get_service_scheduling_rules( $service_id );
+        $pad_before = (int) $rules['buffer_before'] * 60;
+        $pad_after  = (int) $rules['buffer_after'] * 60;
+
+        $tz             = $start->getTimezone() ?: yatoon_timezone();
+        $padded_start   = ( new DateTime( '@' . ( $start->getTimestamp() - $pad_before ) ) )->setTimezone( $tz );
+        $padded_end     = ( new DateTime( '@' . ( $end->getTimestamp() + $pad_after ) ) )->setTimezone( $tz );
+        // Sargable pre-filter. Any real buffer is far under a day, so this can
+        // never exclude a row the exact conditions below would have matched.
+        $coarse_from    = ( clone $padded_start )->modify( '-1 day' )->format( 'Y-m-d H:i:s' );
+        $coarse_to      = ( clone $padded_end )->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
+
+        $exclude_ids = array_values( array_filter( array_map( 'absint', (array) $exclude_booking_id ) ) );
+        $exclude_sql = $exclude_ids ? ' AND b.id NOT IN (' . implode( ',', $exclude_ids ) . ')' : '';
+
+        if ( self::schema_has_service_scheduling_columns() ) {
+            $exact_sql = "AND DATE_SUB( b.start_time, INTERVAL COALESCE( s.buffer_before_min, 0 ) MINUTE ) < %s
+                          AND DATE_ADD( b.end_time,   INTERVAL COALESCE( s.buffer_after_min,  0 ) MINUTE ) > %s";
+        } else {
+            $exact_sql = 'AND b.start_time < %s AND b.end_time > %s';
+        }
+
+        $found = $wpdb->get_var( $wpdb->prepare(
+            "SELECT b.id FROM {$wpdb->prefix}yatoon_bookings b
+             LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
+             WHERE b.staff_id = %d
+               AND b.status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show')
+               AND b.start_time < %s
+               AND b.end_time   > %s
+               {$exact_sql}
+               {$exclude_sql}
+             LIMIT 1",
+            $staff_id,
+            $coarse_to,
+            $coarse_from,
+            $padded_end->format( 'Y-m-d H:i:s' ),
+            $padded_start->format( 'Y-m-d H:i:s' )
+        ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- exclusion list is absint()ed; the exact clause is one of two literals.
+
+        return $found ? (int) $found : 0;
+    }
+
+    /**
      * Get all available time slots for a given date, service, and staff.
      * Used by the customer reschedule panel.
      *
@@ -577,90 +987,160 @@ class YATOON_Business_Hours {
         global $wpdb;
 
         $local_tz = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
+        try {
+            $requested_day = new DateTime( $date . ' 00:00:00', $local_tz );
+        } catch ( Exception $exception ) {
+            return array();
+        }
+        if ( self::violates_booking_horizon( $requested_day, $local_tz ) ) {
+            return array();
+        }
         $day_hours = self::get_day_hours( $date );
         if ( ! $day_hours ) {
             return array();
         }
 
-        $open_raw  = $day_hours['start'] ?? '09:00';
-        $close_raw = $day_hours['end']   ?? '17:00';
-
-        $open_dt  = new DateTime( $date . ' ' . $open_raw,  $local_tz );
-        $close_dt = new DateTime( $date . ' ' . $close_raw, $local_tz );
-        $break_start = ! empty( $day_hours['break_start'] ) ? new DateTime( $date . ' ' . $day_hours['break_start'], $local_tz ) : null;
-        $break_end = ! empty( $day_hours['break_end'] ) ? new DateTime( $date . ' ' . $day_hours['break_end'], $local_tz ) : null;
-        $now      = new DateTime( 'now', $local_tz );
-        $now->modify( '+' . intval( get_option( 'yatoon_manage_min_hours_before', 2 ) ) . ' hours' );
+        $availability_segments = self::build_segments( $day_hours, $date, $local_tz );
 
         $interval_min = intval( get_option( 'yatoon_slot_interval', 30 ) );
         if ( $interval_min < 5 ) { $interval_min = 30;
         }
 
-        // Get service duration
-        $duration_min = $duration_override ? absint( $duration_override ) : intval( $wpdb->get_var( $wpdb->prepare(
-            "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d",
-            $service_id
-        ) ) );
+        // Service duration plus its own buffers and lead time.
+        $rules        = self::get_service_scheduling_rules( $service_id );
+        $duration_min = $duration_override ? absint( $duration_override ) : $rules['duration'];
         $duration_min = $duration_min ?: 60;
+        $pad_before   = (int) $rules['buffer_before'];
+        $pad_after    = (int) $rules['buffer_after'];
+
+        $now = self::get_booking_cutoff( $local_tz, $rules['lead_minutes'] );
 
         // Local-mode bookings are stored as local datetime strings.
         $day_start_local = new DateTime( $date . ' 00:00:00', $local_tz );
         $day_end_local   = new DateTime( $date . ' 23:59:59', $local_tz );
 
+        // Prefetch a day either side. Buffers push an occupied window past
+        // midnight, and a long service can run into the next day, so a window
+        // clipped to this calendar day would miss real conflicts. Over-fetching
+        // is harmless: every comparison below is an exact interval test.
+        $window_start = ( clone $day_start_local )->modify( '-1 day' );
+        $window_end   = ( clone $day_end_local )->modify( '+1 day' );
+
         $exclude_ids = array_values( array_filter( array_map( 'absint', (array) $exclude_booking_id ) ) );
         $exclude_sql = $exclude_ids
-            ? ' AND id NOT IN (' . implode( ',', $exclude_ids ) . ')'
+            ? ' AND b.id NOT IN (' . implode( ',', $exclude_ids ) . ')'
             : '';
+        $buffer_select = self::schema_has_service_scheduling_columns()
+            ? 's.buffer_before_min AS pad_before, s.buffer_after_min AS pad_after'
+            : '0 AS pad_before, 0 AS pad_after';
         $existing = $wpdb->get_results( $wpdb->prepare(
-            "SELECT start_time, end_time FROM {$wpdb->prefix}yatoon_bookings
-             WHERE staff_id = %d
-               AND start_time < %s
-               AND end_time   > %s
-               AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED')
+            "SELECT b.start_time, b.end_time, {$buffer_select}
+             FROM {$wpdb->prefix}yatoon_bookings b
+             LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
+             WHERE b.staff_id = %d
+               AND b.start_time < %s
+               AND b.end_time   > %s
+               AND b.status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED')
                {$exclude_sql}",
             $staff_id,
-            $day_end_local->format( 'Y-m-d H:i:s' ),
-            $day_start_local->format( 'Y-m-d H:i:s' )
-        ) );
+            $window_end->format( 'Y-m-d H:i:s' ),
+            $window_start->format( 'Y-m-d H:i:s' )
+        ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- exclusion list is absint()ed above; column list is one of two literals.
 
+        // An existing appointment occupies its own time PLUS its own buffers.
         $busy = array();
         foreach ( $existing as $row ) {
             $busy_start = new DateTime( $row->start_time, $local_tz );
             $busy_end   = new DateTime( $row->end_time, $local_tz );
             $busy[] = array(
-                'start' => $busy_start->getTimestamp(),
-                'end'   => $busy_end->getTimestamp(),
+                'start' => $busy_start->getTimestamp() - ( max( 0, (int) $row->pad_before ) * 60 ),
+                'end'   => $busy_end->getTimestamp() + ( max( 0, (int) $row->pad_after ) * 60 ),
             );
         }
 
-        $slots   = array();
-        $current = clone $open_dt;
+        // ---- Day-scoped prefetch -------------------------------------------
+        //
+        // 4.7.0: what follows used to run inside the slot loop. Time off,
+        // group sessions, external calendars and shared resources were each
+        // re-queried for every candidate time, so one date click cost 110+
+        // queries per stylist and close to a thousand under "Any staff". The
+        // facts do not change between candidates, so they are gathered once
+        // and every candidate is answered from memory.
+        $time_off = array();
+        foreach ( self::get_staff_time_off_blocks( $staff_id, $local_tz ) as $block ) {
+            $time_off[] = array(
+                'start' => $block['start']->getTimestamp(),
+                'end'   => $block['end']->getTimestamp(),
+            );
+        }
 
-        while ( true ) {
+        $group_busy = array();
+        if ( absint( $staff_id ) && class_exists( 'YATOON_Feature_Modules' ) && YATOON_Feature_Modules::enabled( 'group_appointments' ) ) {
+            $group_rows = $wpdb->get_results( $wpdb->prepare(
+                "SELECT start_time, end_time FROM {$wpdb->prefix}yatoon_group_sessions
+                 WHERE staff_id = %d AND status = 'active'
+                   AND start_time < %s AND end_time > %s",
+                absint( $staff_id ),
+                $window_end->format( 'Y-m-d H:i:s' ),
+                $window_start->format( 'Y-m-d H:i:s' )
+            ) );
+            foreach ( (array) $group_rows as $row ) {
+                $group_busy[] = array(
+                    'start' => strtotime( $row->start_time ),
+                    'end'   => strtotime( $row->end_time ),
+                );
+            }
+        }
+
+        $external_busy = array();
+        if ( absint( $staff_id ) ) {
+            $external_dates = array( $date, ( clone $day_start_local )->modify( '+1 day' )->format( 'Y-m-d' ) );
+            foreach ( array_unique( $external_dates ) as $external_date ) {
+                foreach ( self::get_external_busy_slots( $external_date, absint( $staff_id ) ) as $window ) {
+                    $start_ts = strtotime( $window->start_time );
+                    $end_ts   = strtotime( $window->end_time );
+                    if ( $start_ts && $end_ts ) {
+                        $external_busy[] = array( 'start' => $start_ts, 'end' => $end_ts );
+                    }
+                }
+            }
+        }
+
+        $resource_plan = class_exists( 'YATOON_Resources' )
+            ? YATOON_Resources::day_planner( $service_id, $window_start, $window_end, $exclude_ids )
+            : null;
+
+        $blocking = array_merge( $busy, $time_off, $group_busy, $external_busy );
+
+        $slots = array();
+        foreach ( $availability_segments as $availability_segment ) {
+            $current  = clone $availability_segment['start'];
+            $close_dt = $availability_segment['end'];
+
+            while ( true ) {
             $slot_end = ( clone $current )->modify( "+{$duration_min} minutes" );
             if ( $slot_end > $close_dt ) { break;
             }
 
             // Must be in the future (after cutoff)
             if ( $current > $now ) {
-                $ts_start = $current->getTimestamp();
-                $ts_end   = $slot_end->getTimestamp();
+                // The candidate reserves its own buffers too, so a service
+                // that needs 15 minutes of prep cannot start 15 minutes after
+                // the previous appointment ends.
+                $ts_start = $current->getTimestamp() - ( $pad_before * 60 );
+                $ts_end   = $slot_end->getTimestamp() + ( $pad_after * 60 );
 
                 $conflict = false;
-                foreach ( $busy as $b ) {
+                foreach ( $blocking as $b ) {
                     if ( $ts_start < $b['end'] && $ts_end > $b['start'] ) {
                         $conflict = true;
                         break;
                     }
                 }
 
-                if ( ! $conflict && $break_start && $break_end && $current < $break_end && $slot_end > $break_start ) { $conflict = true; }
-
-                if ( ! $conflict && self::has_staff_time_off_conflict( $staff_id, $current, $slot_end, $local_tz ) ) {
+                if ( ! $conflict && null !== $resource_plan && ! YATOON_Resources::plan_allows( $resource_plan, $current, $slot_end ) ) {
                     $conflict = true;
                 }
-                if ( ! $conflict && self::has_external_busy_conflict( $staff_id, $current, $slot_end ) ) { $conflict = true; }
-                if ( ! $conflict && class_exists( 'YATOON_Resources' ) && ! YATOON_Resources::is_available( $service_id, $current, $slot_end, $exclude_booking_id ) ) { $conflict = true; }
 
                 if ( ! $conflict ) {
                     $slots[] = array(
@@ -671,6 +1151,7 @@ class YATOON_Business_Hours {
             }
 
             $current->modify( "+{$interval_min} minutes" );
+            }
         }
 
         return $slots;

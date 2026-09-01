@@ -48,8 +48,9 @@ class YATOON_Performance {
         $booking_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE status<>'cancelled'" );
 
         $asset_paths = array(
-            YATOON_PLUGIN_DIR . 'assets/css/yatoon-booking-bundle.min.css',
-            YATOON_PLUGIN_DIR . 'assets/js/yatoon-booking-bundle.min.js',
+            YATOON_PLUGIN_DIR . 'assets/css/yatoon-booking-core.min.css',
+            YATOON_PLUGIN_DIR . 'assets/js/frontend.min.js',
+            YATOON_PLUGIN_DIR . 'assets/js/yatoon-category-bar-423-path16.min.js',
         );
         $asset_bytes = 0;
         foreach ( $asset_paths as $asset_path ) {

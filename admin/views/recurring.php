@@ -4,9 +4,9 @@ if (!defined('ABSPATH')) { exit; }
 global $wpdb;
 
 $is_pro = class_exists('YATOON_License') && YATOON_License::is_pro();
-$table_r = $wpdb->prefix . 'yatoon_recurring';
-$table_b = $wpdb->prefix . 'yatoon_bookings';
-$table_s = $wpdb->prefix . 'yatoon_services';
+$table_r = esc_sql( $wpdb->prefix . 'yatoon_recurring' );
+$table_b = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
+$table_s = esc_sql( $wpdb->prefix . 'yatoon_services' );
 
 $series_list = $wpdb->get_results(
     "SELECT r.series_id,

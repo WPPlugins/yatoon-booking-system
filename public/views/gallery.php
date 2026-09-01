@@ -3,8 +3,8 @@
 if (!defined('ABSPATH')) { exit; }
 
 global $wpdb;
-$images_table   = $wpdb->prefix . 'yatoon_service_images';
-$services_table = $wpdb->prefix . 'yatoon_services';
+$images_table   = esc_sql( $wpdb->prefix . 'yatoon_service_images' );
+$services_table = esc_sql( $wpdb->prefix . 'yatoon_services' );
 
 $service_id    = intval($atts['service_id'] ?? 0);
 $category      = sanitize_text_field($atts['category'] ?? '');

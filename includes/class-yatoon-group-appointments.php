@@ -108,15 +108,8 @@ $charset = $wpdb->get_charset_collate();
         $day = YATOON_Business_Hours::get_day_hours( $start->format( 'Y-m-d' ) );
         if ( ! $day ) { return new WP_Error( 'group_hours', __( 'The business is closed on the selected day.', 'yatoon-booking-system' ) );
         }
-        $open = new DateTime( $start->format( 'Y-m-d' ) . ' ' . ( $day['start'] ?? '09:00' ), $start->getTimezone() );
-        $close = new DateTime( $start->format( 'Y-m-d' ) . ' ' . ( $day['end'] ?? '17:00' ), $start->getTimezone() );
-        if ( $start < $open || $end > $close ) { return new WP_Error( 'group_hours', __( 'The session is outside business hours.', 'yatoon-booking-system' ) );
-        }
-        if ( ! empty( $day['break_start'] ) && ! empty( $day['break_end'] ) ) {
-            $break_start = new DateTime( $start->format( 'Y-m-d' ) . ' ' . $day['break_start'], $start->getTimezone() );
-            $break_end = new DateTime( $start->format( 'Y-m-d' ) . ' ' . $day['break_end'], $start->getTimezone() );
-            if ( $start < $break_end && $end > $break_start ) { return new WP_Error( 'group_break', __( 'The session overlaps the configured business break.', 'yatoon-booking-system' ) );
-            }
+        if ( ! YATOON_Business_Hours::window_fits_day_hours( $day, $start, $end ) ) {
+            return new WP_Error( 'group_hours', __( 'The session is outside an available business-hours segment.', 'yatoon-booking-system' ) );
         }
         foreach ( YATOON_Business_Hours::get_staff_time_off_blocks( $staff_id, $start->getTimezone() ) as $block ) {
             if ( $start < $block['end'] && $end > $block['start'] ) { return new WP_Error( 'group_time_off', __( 'The staff member is unavailable during this time.', 'yatoon-booking-system' ) );
@@ -138,11 +131,19 @@ $email = sanitize_email( $customer['email'] ?? '' );
 $phone = sanitize_text_field( $customer['phone'] ?? '' );
         if ( ! $session_id || ! $name || ! is_email( $email ) ) { return new WP_Error( 'invalid_attendee', __( 'Name and a valid email address are required.', 'yatoon-booking-system' ) );
         }
+        foreach ( array( 'yatoon_group_sessions', 'yatoon_group_attendees' ) as $suffix ) {
+            $engine = $wpdb->get_var( $wpdb->prepare( 'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $wpdb->prefix . $suffix ) );
+            if ( 'innodb' !== strtolower( (string) $engine ) ) {
+                return new WP_Error( 'group_storage', __( 'The reservation database cannot save this request safely. Please contact the salon.', 'yatoon-booking-system' ) );
+            }
+        }
         $lock = 'yatoon_group_session_' . $session_id;
         if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock ) ) ) { return new WP_Error( 'group_busy', __( 'Another customer is reserving the last place. Please try again.', 'yatoon-booking-system' ) );
         }
         try {
-            $wpdb->query( 'START TRANSACTION' );
+            if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+                return new WP_Error( 'group_transaction', __( 'Reservation could not be started. Please try again.', 'yatoon-booking-system' ) );
+            }
             $session = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d FOR UPDATE", $session_id ) );
             try { $session_start = $session ? new DateTime( $session->start_time, new DateTimeZone( $session->booking_timezone ?: yatoon_timezone_string( $session->location_id ) ) ) : null;
 } catch ( Exception $e ) { $session_start = null; }
@@ -164,7 +165,10 @@ return new WP_Error( 'group_unavailable', __( 'This session is no longer availab
             if ( false === $inserted ) { $wpdb->query( 'ROLLBACK' );
 return new WP_Error( 'group_insert', __( 'Reservation could not be saved.', 'yatoon-booking-system' ) ); }
             $attendee_id = (int) $wpdb->insert_id;
-$wpdb->query( 'COMMIT' );
+            if ( false === $wpdb->query( 'COMMIT' ) ) {
+                $wpdb->query( 'ROLLBACK' );
+                return new WP_Error( 'group_commit', __( 'The reservation could not be confirmed. Please contact the salon before trying again.', 'yatoon-booking-system' ) );
+            }
         YATOON_Activity_Log::record( 'group_attendee_created', __( 'Group session reservation created.', 'yatoon-booking-system' ), array( 'session_id' => $session_id, 'attendee_id' => $attendee_id, 'seats' => $seats ) );
             do_action( 'yatoon_group_attendee_created', $attendee_id, $session_id );
             $cancel_url = add_query_arg( 'yatoon_group_token', rawurlencode( $token ), home_url( '/' ) );

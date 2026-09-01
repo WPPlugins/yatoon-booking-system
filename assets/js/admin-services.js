@@ -15,6 +15,12 @@ jQuery(function($){
     let serviceImageFrame  = null;
     let galleryImageFrame  = null;
     let galleryImages      = []; // [{url, caption}]
+    const defaultServiceCrop = { x: 50, y: 50, zoom: 1 };
+    let serviceCrop = { ...defaultServiceCrop };
+    function clampCropValue(value, fallback, min, max) {
+        const parsed = parseFloat(value);
+        return Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback;
+    }
     const serviceCategories = yatoonServicesData.categories;
     const categoryNonce = yatoonServicesData.categoryNonce;
 
@@ -57,6 +63,115 @@ jQuery(function($){
         if (e.target === this) {
             $(this).hide();
         }
+    });
+
+    $('#sbs-add-category').on('click', function() {
+        const category = $('#sbs-new-category-name').val().trim();
+        if (!category) {
+            $('#sbs-category-msg').text('Category name cannot be empty.').css('color', '#c00');
+            return;
+        }
+        const $btn = $(this).prop('disabled', true).text('Adding...');
+        $.post(ajaxurl, {
+            action: 'yatoon_add_service_category',
+            nonce: categoryNonce,
+            category: category
+        }, function(resp) {
+            if (resp.success) {
+                location.reload();
+            } else {
+                const message = resp && resp.data && resp.data.message ? resp.data.message : resp.data;
+                $('#sbs-category-msg').text(message || 'Failed to add category.').css('color', '#c00');
+                $btn.prop('disabled', false).text('Add Category');
+            }
+        });
+    });
+
+    $('#sbs-new-category-name').on('keydown', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            $('#sbs-add-category').trigger('click');
+        }
+    });
+
+    let managedServiceCategory = '';
+
+    function updateCategoryServiceCount() {
+        const selected = $('#sbs-category-services-list .sbs-category-service-checkbox:checked').length;
+        $('#sbs-category-services-count').text(selected + ' selected');
+    }
+
+    $(document).on('click', '.sbs-manage-category-services', function() {
+        const $row = $(this).closest('.sbs-category-manager-row');
+        managedServiceCategory = String($row.data('category') || '');
+        $('#sbs-category-services-name').text(managedServiceCategory);
+        $('#sbs-category-service-search').val('');
+        $('#sbs-category-services-msg').text('').css('color', '');
+        $('#sbs-category-services-list .sbs-category-service-item').show();
+        $('#sbs-category-services-list .sbs-category-service-checkbox').each(function() {
+            $(this).prop('checked', String($(this).data('current-category') || '') === managedServiceCategory);
+        });
+        updateCategoryServiceCount();
+        $('#sbs-category-services-modal').show();
+        $('#sbs-category-service-search').trigger('focus');
+    });
+
+    $('#sbs-category-service-search').on('input', function() {
+        const query = $(this).val().trim().toLowerCase();
+        $('#sbs-category-services-list .sbs-category-service-item').each(function() {
+            $(this).toggle(!query || String($(this).data('service-name') || '').indexOf(query) !== -1);
+        });
+    });
+
+    $('#sbs-category-services-select-visible').on('click', function() {
+        $('#sbs-category-services-list .sbs-category-service-item:visible .sbs-category-service-checkbox').prop('checked', true);
+        updateCategoryServiceCount();
+    });
+
+    $('#sbs-category-services-clear').on('click', function() {
+        $('#sbs-category-services-list .sbs-category-service-checkbox').prop('checked', false);
+        updateCategoryServiceCount();
+    });
+
+    $('#sbs-category-services-list').on('change', '.sbs-category-service-checkbox', updateCategoryServiceCount);
+
+    function closeCategoryServicesModal() {
+        $('#sbs-category-services-modal').hide();
+        managedServiceCategory = '';
+    }
+
+    $('#sbs-category-services-cancel').on('click', closeCategoryServicesModal);
+    $('#sbs-category-services-modal').on('click', function(e) {
+        if (e.target === this) {
+            closeCategoryServicesModal();
+        }
+    });
+
+    $('#sbs-category-services-save').on('click', function() {
+        if (!managedServiceCategory) {
+            return;
+        }
+        const serviceIds = $('#sbs-category-services-list .sbs-category-service-checkbox:checked').map(function() {
+            return String($(this).val());
+        }).get();
+        const $btn = $(this).prop('disabled', true).text('Saving...');
+        $.post(ajaxurl, {
+            action: 'yatoon_set_service_category_members',
+            nonce: categoryNonce,
+            category: managedServiceCategory,
+            service_ids: serviceIds
+        }, function(resp) {
+            if (resp.success) {
+                location.reload();
+            } else {
+                const message = resp && resp.data && resp.data.message ? resp.data.message : resp.data;
+                $('#sbs-category-services-msg').text(message || 'Failed to update category services.').css('color', '#c00');
+                $btn.prop('disabled', false).text('Save Services');
+            }
+        }).fail(function() {
+            $('#sbs-category-services-msg').text('Failed to update category services.').css('color', '#c00');
+            $btn.prop('disabled', false).text('Save Services');
+        });
     });
 
     $(document).on('click', '.sbs-save-category', function() {
@@ -201,17 +316,63 @@ jQuery(function($){
             + '.sbs-gallery-remove:hover{background:#dc2626;}')
         .appendTo('head');
 
-    function setServiceImage(url) {
+    function renderServiceImageCrop() {
+        const url = $('#service-image-url').val() || '';
+        const $editor = $('#service-image-crop-editor');
+        const $img = $('#service-image-preview img');
+        if (!url) {
+            $editor.hide();
+            return;
+        }
+        $('#service-image-crop-x').val(serviceCrop.x);
+        $('#service-image-crop-y').val(serviceCrop.y);
+        $('#service-image-crop-zoom').val(serviceCrop.zoom);
+        $img.css({
+            objectPosition: serviceCrop.x + '% ' + serviceCrop.y + '%',
+            transform: 'scale(' + serviceCrop.zoom + ')'
+        });
+        $editor.show();
+    }
+
+    function setServiceImageCrop(crop) {
+        crop = crop || {};
+        serviceCrop = {
+            x: clampCropValue(crop.x, defaultServiceCrop.x, 0, 100),
+            y: clampCropValue(crop.y, defaultServiceCrop.y, 0, 100),
+            zoom: clampCropValue(crop.zoom, defaultServiceCrop.zoom, 1, 2)
+        };
+        renderServiceImageCrop();
+    }
+
+    function setServiceImage(url, resetCrop) {
         url = url || '';
         $('#service-image-url').val(url);
         if (url) {
             $('#service-image-preview').show().find('img').attr('src', url).attr('alt', $('#service-name').val() || 'Service image');
             $('#service-image-remove').show();
+            if (resetCrop) {
+                setServiceImageCrop(defaultServiceCrop);
+            } else {
+                renderServiceImageCrop();
+            }
         } else {
             $('#service-image-preview').hide().find('img').attr('src', '').attr('alt', '');
             $('#service-image-remove').hide();
+            $('#service-image-crop-editor').hide();
         }
     }
+
+    $('#service-image-crop-x, #service-image-crop-y, #service-image-crop-zoom').on('input change', function() {
+        serviceCrop.x = parseFloat($('#service-image-crop-x').val()) || defaultServiceCrop.x;
+        serviceCrop.y = parseFloat($('#service-image-crop-y').val()) || defaultServiceCrop.y;
+        serviceCrop.zoom = parseFloat($('#service-image-crop-zoom').val()) || defaultServiceCrop.zoom;
+        renderServiceImageCrop();
+    });
+
+    $('#service-image-crop-reset').on('click', function(e) {
+        e.preventDefault();
+        setServiceImageCrop(defaultServiceCrop);
+    });
 
     $('#service-image-upload').on('click', function(e) {
         e.preventDefault();
@@ -230,8 +391,7 @@ jQuery(function($){
 
         serviceImageFrame.on('select', function() {
             const attachment = serviceImageFrame.state().get('selection').first().toJSON();
-            const url = (attachment.sizes && attachment.sizes.medium ? attachment.sizes.medium.url : attachment.url);
-            setServiceImage(url);
+            setServiceImage(attachment.url, true);
         });
 
         serviceImageFrame.open();
@@ -239,7 +399,7 @@ jQuery(function($){
 
     $('#service-image-remove').on('click', function(e) {
         e.preventDefault();
-        setServiceImage('');
+        setServiceImage('', true);
     });
 
     // Make table sortable with drag handle
@@ -304,7 +464,7 @@ jQuery(function($){
         const selectedRows = $('.sbs-svc-chk:checked').closest('tr.sbs-main-service-row');
         const oneSelected = checked === 1;
         $('#sbs-delete-selected-services').prop('disabled', checked === 0);
-        $('#sbs-edit-selected-service, #sbs-add-addon-selected-service').prop('disabled', !oneSelected);
+        $('#sbs-edit-selected-service, #sbs-add-addon-selected-service, #sbs-option-groups-selected-service').prop('disabled', !oneSelected);
         if (checked === 0) {
             $('#sbs-selected-services-summary').text('Select a service or click a row to edit.');
         } else if (oneSelected) {
@@ -362,6 +522,14 @@ jQuery(function($){
             return;
         }
         row.find('.sbs-copy-addon-btn').first().trigger('click');
+    });
+
+    $('#sbs-option-groups-selected-service').on('click', function() {
+        const row = $('.sbs-svc-chk:checked').closest('tr.sbs-main-service-row').first();
+        if (!row.length) {
+            return;
+        }
+        row.find('.yatoon-edit-option-groups').first().trigger('click');
     });
     $(document).on('click', '#sbs-services-table tbody tr.sbs-main-service-row', function(e) {
         if ($(e.target).closest('input, button, select, textarea, a, .sbs-drag-handle, .yatoon-col-resizer, .sbs-switch, .sbs-slider, .sbs-status-toggle').length) {
@@ -531,8 +699,8 @@ jQuery(function($){
             return;
         }
 
-        if (newDuration < 1) {
-            alert('Duration must be at least 1 minute');
+        if (newDuration < 0 || (groupName !== 'Add-on' && newDuration < 1)) {
+            alert('Main options need at least 1 minute. Add-ons may add 0 minutes.');
             return;
         }
         
@@ -657,7 +825,7 @@ jQuery(function($){
             return;
         }
         $('#sbs-new-option-name').val(item.name || '');
-        $('#sbs-new-option-duration').val(parseInt(item.duration_minutes, 10) || 10);
+        $('#sbs-new-option-duration').val(Number.isFinite(parseInt(item.duration_minutes, 10)) ? Math.max(0, parseInt(item.duration_minutes, 10)) : 10);
         $('#sbs-new-option-price').val(parseFloat(item.price || 0).toFixed(2));
         $('#sbs-new-option-group').val('Add-on');
         if (item.source_type === 'service') {
@@ -680,6 +848,7 @@ jQuery(function($){
         $('#sbs-modal-options-section').hide();
         $('#service-id').val('');
         $('#service-active').prop('checked', true);
+        $('#service-addon-only').prop('checked', false);
         $('#service-require-policy').prop('checked', false);
         $('#service-require-consent').prop('checked', false);
         $('#service-allow-staff-select').prop('checked', true);
@@ -690,7 +859,8 @@ jQuery(function($){
         $('#service-lead-time').val(0);
         $('#service-estimated-cost').val(0);
         setCategoryField('');
-        setServiceImage('');
+        setServiceImage('', true);
+        setServiceImageCrop(defaultServiceCrop);
         $('#yatoon-ai-desc-status').text("Uses this service's name, category, price, duration, and current description.");
         galleryImages = [];
         renderGalleryGrid();
@@ -756,6 +926,7 @@ jQuery(function($){
 	                $('#service-estimated-cost').val(s.estimated_cost || 0);
                 setCategoryField(s.category || '');
                 $('#service-active').prop('checked', s.is_active == 1);
+                $('#service-addon-only').prop('checked', s.is_addon_only == 1);
                 $('#service-require-policy').prop('checked', s.require_policy == 1);
                 $('#service-require-consent').prop('checked', s.require_consent == 1);
                 $('#service-allow-staff-select').prop('checked', s.allow_staff_select != 0);
@@ -764,7 +935,8 @@ jQuery(function($){
                 $('#service-buffer-before').val(s.buffer_before_min || 0);
                 $('#service-buffer-after').val(s.buffer_after_min || 0);
                 $('#service-lead-time').val(s.min_lead_time_min || 0);
-                setServiceImage(s.image_url || '');
+                setServiceImageCrop(s.image_crop || defaultServiceCrop);
+                setServiceImage(s.image_url || '', false);
                 loadGalleryImages(serviceId);
                 $('#sbs-modal-options-section').show();
                 loadModalOptions(serviceId);
@@ -794,6 +966,7 @@ jQuery(function($){
 	            estimated_cost: $('#service-estimated-cost').val(),
             category: $('#service-category').val(),
             is_active: $('#service-active').is(':checked') ? 1 : 0,
+            is_addon_only: $('#service-addon-only').is(':checked') ? 1 : 0,
             require_policy: $('#service-require-policy').is(':checked') ? 1 : 0,
             require_consent: $('#service-require-consent').is(':checked') ? 1 : 0,
             allow_staff_select: $('#service-allow-staff-select').is(':checked') ? 1 : 0,
@@ -802,7 +975,10 @@ jQuery(function($){
             buffer_before_min: $('#service-buffer-before').val(),
             buffer_after_min: $('#service-buffer-after').val(),
             min_lead_time_min: $('#service-lead-time').val(),
-            image_url: $('#service-image-url').val()
+            image_url: $('#service-image-url').val(),
+            image_crop_x: serviceCrop.x,
+            image_crop_y: serviceCrop.y,
+            image_crop_zoom: serviceCrop.zoom
         }, function(resp) {
             if (resp.success) {
                 // Save gallery images then reload
@@ -828,7 +1004,7 @@ jQuery(function($){
             .attr('aria-pressed', isActive ? 'true' : 'false')
             .toggleClass('is-active', !!isActive)
             .toggleClass('is-hidden', !isActive)
-            .text(isActive ? 'Active' : 'Hidden');
+            .text(isActive ? 'Active' : 'Inactive');
     }
 
     // Toggle Service Active/Inactive
@@ -904,15 +1080,15 @@ jQuery(function($){
                             '<input type="text" class="sbs-modal-option-name" value="' + safeName + '" style="width:100%; min-width:170px; padding:6px 8px; border:1px solid #d1d5db; border-radius:6px;">' +
                         '</td>' +
                         '<td style="padding:6px 8px;">' +
-                            '<input type="number" class="sbs-modal-option-duration" min="1" step="1" value="' + (parseInt(opt.duration_minutes, 10) || 10) + '" style="width:74px; padding:6px 8px; border:1px solid #d1d5db; border-radius:6px;">' +
+                            '<input type="number" class="sbs-modal-option-duration" min="0" step="1" value="' + (parseInt(opt.duration_minutes, 10) || 0) + '" style="width:74px; padding:6px 8px; border:1px solid #d1d5db; border-radius:6px;">' +
                         '</td>' +
                         '<td style="padding:6px 8px;">' +
                             '<input type="number" class="sbs-modal-option-price" min="0" step="0.01" value="' + absPrice + '" style="width:86px; padding:6px 8px; border:1px solid #d1d5db; border-radius:6px;">' +
                         '</td>' +
                         '<td style="padding:6px 8px;">' +
                             '<select class="sbs-modal-option-group" style="width:120px; padding:6px 8px; border:1px solid #d1d5db; border-radius:6px;">' +
-                                '<option value=""' + (groupName === '' ? ' selected' : '') + '>Main (single)</option>' +
-                                '<option value="Add-on"' + (groupName === 'Add-on' ? ' selected' : '') + '>Add-on (multi)</option>' +
+                                '<option value=""' + (groupName === '' ? ' selected' : '') + '>Main (required)</option>' +
+                                '<option value="Add-on"' + (groupName === 'Add-on' ? ' selected' : '') + '>Add-on</option>' +
                             '</select>' +
                         '</td>' +
                         '<td style="padding:6px 8px; text-align:right; white-space:nowrap;">' +
@@ -990,8 +1166,8 @@ jQuery(function($){
             state.css('color', '#c00').text('Name is required');
             return;
         }
-        if (!duration || duration < 1) {
-            state.css('color', '#c00').text('Duration is required');
+        if (duration < 0 || (group !== 'Add-on' && duration < 1)) {
+            state.css('color', '#c00').text('Main options need at least 1 minute; add-ons may add 0.');
             return;
         }
         if (isNaN(price) || price < 0) {
@@ -1026,9 +1202,10 @@ jQuery(function($){
     // Add new option from modal
     $('#sbs-modal-add-option-btn').on('click', function() {
         var name = $('#sbs-new-option-name').val().trim();
-        var duration = parseInt($('#sbs-new-option-duration').val()) || 10;
+        var duration = parseInt($('#sbs-new-option-duration').val(), 10);
         var price = parseFloat($('#sbs-new-option-price').val()) || 0;
         var group = $('#sbs-new-option-group').val();
+        duration = Math.max(group === 'Add-on' ? 0 : 1, Number.isFinite(duration) ? duration : 10);
         var basePrice = parseFloat($('#service-price').val()) || 0;
         var $msg = $('#sbs-modal-option-msg');
 

@@ -58,7 +58,7 @@ class YATOON_Discovery {
 
     private function popular_services() {
         global $wpdb;
-        return (array) $wpdb->get_results( "SELECT s.*, COUNT(b.id) AS booking_count FROM {$wpdb->prefix}yatoon_services s LEFT JOIN {$wpdb->prefix}yatoon_bookings b ON b.service_id=s.id AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') WHERE s.is_active=1 GROUP BY s.id ORDER BY s.is_featured DESC, booking_count DESC, s.sort_order ASC, s.name ASC LIMIT 8" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        return (array) $wpdb->get_results( "SELECT s.*, COUNT(b.id) AS booking_count FROM {$wpdb->prefix}yatoon_services s LEFT JOIN {$wpdb->prefix}yatoon_bookings b ON b.service_id=s.id AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') WHERE s.is_active=1 AND s.is_addon_only=0 GROUP BY s.id ORDER BY s.is_featured DESC, booking_count DESC, s.sort_order ASC, s.name ASC LIMIT 8" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     private function recent_rebook() {
@@ -67,7 +67,7 @@ class YATOON_Discovery {
         $email = sanitize_email( $customer['email'] ?? '' );
         if ( ! $email ) { return null; }
         global $wpdb;
-        return $wpdb->get_row( $wpdb->prepare( "SELECT b.service_id,s.name FROM {$wpdb->prefix}yatoon_bookings b JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.customer_email=%s AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') ORDER BY b.start_time DESC LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        return $wpdb->get_row( $wpdb->prepare( "SELECT b.service_id,s.name FROM {$wpdb->prefix}yatoon_bookings b JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.customer_email=%s AND s.is_active=1 AND s.is_addon_only=0 AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') ORDER BY b.start_time DESC LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     /** Stable, privacy-safe key for a verified portal identity. */
@@ -92,7 +92,7 @@ class YATOON_Discovery {
             $ids = array_slice( array_values( array_unique( array_filter( array_map( 'absint', is_array( $ids ) ? $ids : array() ) ) ) ), 0, 50 );
             $valid = array();
             foreach ( $ids as $service_id ) {
-                if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1", $service_id ) ) ) { $valid[] = $service_id; }
+                if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1 AND is_addon_only=0", $service_id ) ) ) { $valid[] = $service_id; }
             }
             $wpdb->delete( $table, array( 'customer_key' => $customer_key ), array( '%s' ) );
             foreach ( $valid as $service_id ) {
@@ -154,7 +154,7 @@ class YATOON_Discovery {
                 <h1><?php echo esc_html( $name ); ?></h1>
                 <?php if ( $description ) : ?><p><?php echo esc_html( $description ); ?></p><?php endif; ?>
                 <div class="yatoon-discovery-trust">
-                    <?php if ( $review_count ) : ?><span aria-label="<?php echo esc_attr( sprintf( __( '%1$s out of 5 from %2$d verified appointments', 'yatoon-booking-system' ), $rating, $review_count ) ); ?>">★ <?php echo esc_html( $rating ); ?> · <?php echo esc_html( sprintf( _n( '%d verified appointment', '%d verified appointments', $review_count, 'yatoon-booking-system' ), $review_count ) ); ?></span><?php endif; ?>
+                    <?php if ( $review_count ) : ?><span aria-label="<?php echo esc_attr( sprintf( /* translators: %1$s is the rating and %2$d is the number of verified appointments. */ __( '%1$s out of 5 from %2$d verified appointments', 'yatoon-booking-system' ), $rating, $review_count ) ); ?>">★ <?php echo esc_html( $rating ); ?> · <?php echo esc_html( sprintf( /* translators: %d is the number of verified appointments. */ _n( '%d verified appointment', '%d verified appointments', $review_count, 'yatoon-booking-system' ), $review_count ) ); ?></span><?php endif; ?>
                     <?php if ( $address ) : ?><span>⌖ <?php echo esc_html( $address ); ?></span><?php endif; ?>
                     <?php if ( $phone ) : ?><a href="tel:<?php echo esc_attr( preg_replace( '/[^0-9+]/', '', $phone ) ); ?>">☎ <?php echo esc_html( $phone ); ?></a><?php endif; ?>
                 </div>
@@ -171,8 +171,8 @@ class YATOON_Discovery {
             <?php if ( $services ) : ?><section class="yatoon-discovery-section"><div class="yatoon-discovery-heading"><div><span><?php esc_html_e( 'Popular nearby', 'yatoon-booking-system' ); ?></span><h2><?php esc_html_e( 'Client favorites', 'yatoon-booking-system' ); ?></h2></div><p><?php esc_html_e( 'Save services on this device and come back whenever you are ready.', 'yatoon-booking-system' ); ?></p></div><div class="yatoon-discovery-services">
                 <?php foreach ( $services as $service ) : ?><article class="yatoon-discovery-service" data-service-id="<?php echo esc_attr( $service->id ); ?>">
                     <?php if ( $service->image_url ) : ?><img src="<?php echo esc_url( $service->image_url ); ?>" alt="<?php echo esc_attr( $service->name ); ?>" loading="lazy"><?php endif; ?>
-                    <button type="button" class="yatoon-favorite" data-favorite-service="<?php echo esc_attr( $service->id ); ?>" aria-pressed="false" aria-label="<?php echo esc_attr( sprintf( __( 'Save %s to favorites', 'yatoon-booking-system' ), $service->name ) ); ?>">♡</button>
-                    <div><h3><?php echo esc_html( $service->name ); ?></h3><p><?php echo esc_html( wp_trim_words( $service->description, 16 ) ); ?></p><span><?php echo esc_html( $service->duration_minutes ); ?> min · <?php echo esc_html( sprintf( __( 'From %s', 'yatoon-booking-system' ), class_exists( 'YATOON_Tax' ) ? YATOON_Tax::format_money( $service->price ) : strtoupper( get_option( 'yatoon_currency', 'USD' ) ) . ' ' . number_format_i18n( (float) $service->price, 2 ) ) ); ?></span><a href="<?php echo esc_url( $this->booking_url( $service->id ) ); ?>"><?php esc_html_e( 'Book', 'yatoon-booking-system' ); ?> →</a></div>
+                    <button type="button" class="yatoon-favorite" data-favorite-service="<?php echo esc_attr( $service->id ); ?>" aria-pressed="false" aria-label="<?php echo esc_attr( sprintf( /* translators: %s is the service name. */ __( 'Save %s to favorites', 'yatoon-booking-system' ), $service->name ) ); ?>">♡</button>
+                    <div><h3><?php echo esc_html( $service->name ); ?></h3><p><?php echo esc_html( wp_trim_words( $service->description, 16 ) ); ?></p><span><?php echo esc_html( $service->duration_minutes ); ?> min · <?php echo esc_html( sprintf( /* translators: %s is the formatted starting price. */ __( 'From %s', 'yatoon-booking-system' ), class_exists( 'YATOON_Tax' ) ? YATOON_Tax::format_money( $service->price ) : strtoupper( get_option( 'yatoon_currency', 'USD' ) ) . ' ' . number_format_i18n( (float) $service->price, 2 ) ) ); ?></span><a href="<?php echo esc_url( $this->booking_url( $service->id ) ); ?>"><?php esc_html_e( 'Book', 'yatoon-booking-system' ); ?> →</a></div>
                 </article><?php endforeach; ?>
             </div></section><?php endif; ?>
 

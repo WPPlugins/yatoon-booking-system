@@ -10,6 +10,10 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 class YATOON_Service_Menu {
 
+    private function can_manage_services() {
+        return current_user_can( 'yatoon_manage_services' ) || current_user_can( 'manage_options' );
+    }
+
     public function __construct() {
         add_shortcode( 'yatoon_service_menu', array( $this, 'render' ) );
 
@@ -83,14 +87,14 @@ class YATOON_Service_Menu {
     private function get_services() {
         global $wpdb;
         return $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 ORDER BY sort_order ASC, name ASC"
+            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_addon_only = 0 ORDER BY sort_order ASC, name ASC"
         );
     }
 
     private function get_featured() {
         global $wpdb;
         return $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_featured = 1 ORDER BY sort_order ASC LIMIT 12"
+            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_addon_only = 0 AND is_featured = 1 ORDER BY sort_order ASC LIMIT 12"
         );
     }
 
@@ -278,7 +282,7 @@ class YATOON_Service_Menu {
     /* -- AJAX: toggle featured -------------------------------------- */
     public function ajax_toggle_featured() {
         check_ajax_referer( 'yatoon_menu_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error(); }
+        if ( ! $this->can_manage_services() ) { wp_send_json_error(); }
         global $wpdb;
         $id  = absint( $_POST['service_id'] ?? 0 );
         $val = absint( $_POST['featured'] ?? 0 );
@@ -294,7 +298,7 @@ class YATOON_Service_Menu {
     /* -- AJAX: save category order ---------------------------------- */
     public function ajax_save_cat_order() {
         check_ajax_referer( 'yatoon_menu_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error(); }
+        if ( ! $this->can_manage_services() ) { wp_send_json_error(); }
         $json  = isset( $_POST['order_json'] ) ? wp_unslash( $_POST['order_json'] ) : '[]';
         $order = json_decode( $json, true );
         if ( ! is_array( $order ) ) { wp_send_json_error( __( 'Invalid order data', 'yatoon-booking-system' ) ); }
@@ -306,7 +310,7 @@ class YATOON_Service_Menu {
     /* -- AJAX: save menu page URL ----------------------------------- */
     public function ajax_save_menu_settings() {
         check_ajax_referer( 'yatoon_menu_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error(); }
+        if ( ! $this->can_manage_services() ) { wp_send_json_error(); }
         update_option( 'yatoon_menu_page_url', esc_url_raw( $_POST['menu_page_url'] ?? '' ) );
         wp_send_json_success();
     }

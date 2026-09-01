@@ -68,7 +68,7 @@ return $dt;
     <?php else : ?>
         <div class="sbs-table-toolbar">
             <div class="sbs-table-search">
-                <input type="search" id="sbs-booking-search" class="regular-text" value="<?php echo esc_attr(isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : ''); ?>" autocomplete="off" placeholder="<?php echo esc_attr__( 'Search customer, phone, service, staff, or ID', 'yatoon-booking-system' ); ?>">
+                <input type="search" id="sbs-booking-search" class="regular-text" value="<?php echo esc_attr(isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : ''); ?>" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" placeholder="<?php echo esc_attr__( 'Search customer, phone, service, staff, or ID', 'yatoon-booking-system' ); ?>">
                 <select id="sbs-booking-status-filter">
                     <option value=""><?php esc_html_e( 'All statuses', 'yatoon-booking-system' ); ?></option>
                     <option value="pending"><?php esc_html_e( 'Pending', 'yatoon-booking-system' ); ?></option>
@@ -190,6 +190,8 @@ return $dt;
                 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $payment_labels = array(
                     'unpaid'          => 'Unpaid',
+                    'paid'            => 'Paid',
+                    'gift_pending'    => 'Gift card payment pending',
                     'paid_square_pos' => 'Paid in Square POS',
                     'deposit_paid'    => 'Deposit paid',
                     'no_show_fee_charged' => 'No-show fee charged',
@@ -268,7 +270,7 @@ return $dt;
                         <strong><?php echo esc_html( $st->format('M j, Y') ); ?></strong><br>
                         <small><?php echo esc_html( $st->format('g:i A') ); ?> - <?php echo esc_html( $et->format('g:i A') ); ?></small>
                     </td>
-                    <td>$<?php echo number_format($b->total_price, 2); ?></td>
+                    <td>$<?php echo number_format($b->total_price, 2); echo wp_kses_post(YATOON_Gift_Cards::summary_html(array($b))); ?></td>
                     <td>
                         <select class="sbs-booking-status-select" data-id="<?php echo esc_attr($b->id); ?>" style="max-width:120px;">
                             <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
@@ -405,7 +407,7 @@ return $dt;
                         <strong><?php echo esc_html( $gst->format('M j, Y') ); ?></strong><br>
                         <small><?php echo esc_html( $gst->format('g:i A') ); ?> - <?php echo esc_html( $get->format('g:i A') ); ?></small>
                     </td>
-                    <td>$<?php echo number_format($total_price, 2); ?></td>
+                    <td>$<?php echo number_format($total_price, 2); echo wp_kses_post(YATOON_Gift_Cards::summary_html($gbks)); ?></td>
                     <td><?php echo wp_kses_post( $status_badge($all_confirmed ? 'confirmed' : $first->status) ); ?></td>
                     <td><?php echo wp_kses_post( $payment_badge($first->payment_status ?? 'unpaid') ); ?></td>
                     <td>
@@ -461,7 +463,7 @@ return $dt;
                         <small style="color:#0369a1;font-weight:600;"><?php echo esc_html( $yatoon_booking_start_time->format('g:i A') ); ?></small>
                         <small> - <?php echo esc_html( $yatoon_booking_end_time->format('g:i A') ); ?></small>
                     </td>
-                    <td>$<?php echo number_format($yatoon_booking_row->total_price, 2); ?></td>
+                    <td>$<?php echo number_format($yatoon_booking_row->total_price, 2); echo wp_kses_post(YATOON_Gift_Cards::summary_html(array($yatoon_booking_row))); ?></td>
                     <td>
                         <select class="sbs-booking-status-select" data-id="<?php echo esc_attr($yatoon_booking_row->id); ?>" style="max-width:110px;">
                             <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>

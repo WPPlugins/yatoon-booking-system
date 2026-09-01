@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 // phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
 /**
@@ -193,6 +194,10 @@ class YATOON_Job_Queue {
             YATOON_Twilio::send_customer_confirmation( $booking_data, $service, $staff );
             YATOON_Twilio::send_admin_alert( $booking_data, $service, $staff );
         }
+        if ( class_exists( 'YATOON_WhatsApp' ) ) {
+            YATOON_WhatsApp::send_customer_confirmation( $booking_data, $service, $staff );
+            YATOON_WhatsApp::send_admin_alert( $booking_data, $service, $staff );
+        }
         if ( class_exists( 'YATOON_PWA' ) ) {
             YATOON_PWA::send_push_to_admins( array(
                 'title' => 'New Booking',
@@ -241,7 +246,7 @@ class YATOON_Job_Queue {
 
     public static function retry_job() {
         if ( ! current_user_can( 'manage_options' ) ) {
-            wp_die( __( 'Permission denied.', 'yatoon-booking-system' ) );
+            wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_retry_job' );
         global $wpdb;

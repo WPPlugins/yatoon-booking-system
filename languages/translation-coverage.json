@@ -1,58 +1,60 @@
 {
-  "version": "4.6.0",
-  "generated_at": "2026-08-13T00:00:00Z",
+  "version": "4.7.0",
+  "generated_at": "2026-08-31T00:00:00Z",
   "distribution": "focused-maintained-locales",
   "source_language": "en_US",
   "native_review_note": "Technical and contextual review is not native-speaker certification.",
   "locales": {
     "zh_CN": {
-      "total": 2980,
-      "translated": 2980,
-      "technical_percent": 100.0,
+      "total": 3448,
+      "translated": 3353,
+      "technical_percent": 97.2,
       "review_status": "maintainer-reviewed Chinese",
-      "tier": "free"
+      "tier": "pro"
     },
     "zh_SG": {
-      "total": 2980,
-      "translated": 2980,
-      "technical_percent": 100.0,
+      "total": 3448,
+      "translated": 3353,
+      "technical_percent": 97.2,
       "review_status": "maintainer-reviewed Chinese",
-      "tier": "free"
+      "tier": "pro"
     },
     "zh_TW": {
-      "total": 2980,
-      "translated": 2980,
-      "technical_percent": 100.0,
+      "total": 3448,
+      "translated": 3353,
+      "technical_percent": 97.2,
       "review_status": "maintainer-reviewed Chinese",
-      "tier": "free"
+      "tier": "pro"
     },
     "zh_HK": {
-      "total": 2980,
-      "translated": 2980,
-      "technical_percent": 100.0,
+      "total": 3448,
+      "translated": 3353,
+      "technical_percent": 97.2,
       "review_status": "maintainer-reviewed Chinese",
-      "tier": "free"
+      "tier": "pro"
     },
     "es_ES": {
-      "total": 2980,
-      "translated": 2980,
-      "technical_percent": 100.0,
+      "total": 3448,
+      "translated": 3316,
+      "technical_percent": 96.2,
       "review_status": "WordPress Current translations plus contextual product review; native review welcome",
-      "tier": "free"
+      "tier": "pro"
     },
     "es_MX": {
-      "total": 2980,
-      "translated": 2980,
-      "technical_percent": 100.0,
+      "total": 3448,
+      "translated": 3317,
+      "technical_percent": 96.2,
       "review_status": "WordPress Current translations plus contextual product review; native review welcome",
-      "tier": "free"
+      "tier": "pro"
     },
     "vi": {
-      "total": 2980,
-      "translated": 2980,
-      "technical_percent": 100.0,
+      "total": 3448,
+      "translated": 3314,
+      "technical_percent": 96.1,
       "review_status": "WordPress translation memory plus contextual product review; native review required",
-      "tier": "free"
+      "tier": "pro"
     }
-  }
+  },
+  "source_catalog_entries": 3448,
+  "coverage_note": "Counts are based on non-empty translated msgstr values matching the source catalog; untranslated entries intentionally fall back to English."
 }

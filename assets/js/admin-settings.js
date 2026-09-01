@@ -36,12 +36,13 @@ jQuery(function($) {
     }
     updatePreview();
 
-    $('#yatoon-webhook-test').on('click', function() {
+    $(document).on('click', '.yatoon-webhook-test', function() {
         const $button = $(this);
-        const $status = $('#yatoon-webhook-test-status');
+        const $status = $button.siblings('.yatoon-webhook-test-status');
+        const endpointId = parseInt($button.data('endpoint-id'), 10) || 0;
         $button.prop('disabled', true).text('Sending...');
         $status.css('color', '#64748b').text('Validating and delivering...');
-        $.post(ajaxUrl, { action: 'yatoon_webhook_test', nonce: nonce })
+        $.post(ajaxUrl, { action: 'yatoon_webhook_test', nonce: nonce, endpoint_id: endpointId })
             .done(function(response) {
                 const message = response && response.data && response.data.message ? response.data.message : (response.success ? 'Test webhook accepted.' : 'Test webhook failed.');
                 $status.css('color', response.success ? '#15803d' : '#b91c1c').text(message);
@@ -54,6 +55,27 @@ jQuery(function($) {
             .always(function() {
                 $button.prop('disabled', false).text('Send test webhook');
             });
+    });
+
+    $('#yatoon-add-webhook-endpoint').on('click', function() {
+        const $container = $('#yatoon-webhook-endpoints');
+        const $source = $container.find('.yatoon-webhook-endpoint').last();
+        if (!$source.length) return;
+        const index = $container.find('.yatoon-webhook-endpoint').length;
+        const $row = $source.clone(false, false);
+        $row.find('[name]').each(function() {
+            const $field = $(this);
+            $field.attr('name', String($field.attr('name')).replace(/yatoon_webhook_endpoints\[\d+\]/, 'yatoon_webhook_endpoints[' + index + ']'));
+        });
+        $row.find('input[type="hidden"]').val('0');
+        $row.find('input[type="text"], input[type="url"], input[type="password"]').val('');
+        $row.find('input[type="checkbox"]').prop('checked', false);
+        $row.find('input[name$="[is_active]"]').prop('checked', true);
+        $row.find('input[value="booking.created"]').prop('checked', true);
+        $row.find('label').filter(function() { return $(this).text().trim() === 'Delete'; }).remove();
+        $row.find('.yatoon-webhook-test').closest('p').remove();
+        $container.append($row);
+        $row.find('input[type="text"]').first().trigger('focus');
     });
 
     // Logo uploader

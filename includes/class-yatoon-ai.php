@@ -280,7 +280,7 @@ class YATOON_AI {
             return array();
         }
 
-        $rows = yatoon_db_get_results( "SELECT id, name, description, category, price, duration_minutes FROM {$table} WHERE is_active = 1 ORDER BY sort_order ASC, name ASC LIMIT 60" );
+        $rows = yatoon_db_get_results( "SELECT id, name, description, category, price, duration_minutes FROM {$table} WHERE is_active = 1 AND is_addon_only = 0 ORDER BY sort_order ASC, name ASC LIMIT 60" );
         $services = array();
         foreach ( (array) $rows as $row ) {
             $services[] = array(

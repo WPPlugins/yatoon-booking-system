@@ -300,7 +300,7 @@ $format[] = '%d'; }
                 <div><strong><?php echo esc_html( ucwords( str_replace( '_', ' ', $row['event'] ) ) ); ?></strong><div style="height:7px;margin-top:8px;overflow:hidden;border-radius:99px;background:#f1f5f9"><span style="display:block;width:<?php echo esc_attr( min( 100, $row['conversion'] ) ); ?>%;height:100%;background:#ec4899"></span></div></div>
                 <div><small><?php esc_html_e( 'Sessions', 'yatoon-booking-system' ); ?></small><br><strong><?php echo esc_html( $row['count'] ); ?></strong></div>
                 <div><small><?php esc_html_e( 'Conversion', 'yatoon-booking-system' ); ?></small><br><strong><?php echo esc_html( $row['conversion'] ); ?>%</strong></div>
-                <div><small><?php esc_html_e( 'Step rate', 'yatoon-booking-system' ); ?></small><br><strong><?php echo esc_html( $row['step_rate'] ); ?>%</strong><?php if ( $row['dropoff'] ) : ?><br><span style="color:#b42318;font-size:11px"><?php echo esc_html( sprintf( __( '%d dropped', 'yatoon-booking-system' ), $row['dropoff'] ) ); ?></span><?php endif; ?></div>
+                <div><small><?php esc_html_e( 'Step rate', 'yatoon-booking-system' ); ?></small><br><strong><?php echo esc_html( $row['step_rate'] ); ?>%</strong><?php if ( $row['dropoff'] ) : ?><br><span style="color:#b42318;font-size:11px"><?php echo esc_html( sprintf( /* translators: %d is the number of visitors who dropped off. */ __( '%d dropped', 'yatoon-booking-system' ), $row['dropoff'] ) ); ?></span><?php endif; ?></div>
             </div>
             <?php endforeach; ?>
         </div>

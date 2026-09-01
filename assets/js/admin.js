@@ -54,6 +54,13 @@
     };
 
     $(document).ready(function() {
+
+        // Some browsers ignore autocomplete="off" on admin search fields and
+        // inject the logged-in username (often "admin"). Keep these fields
+        // readonly until the user intentionally focuses one.
+        $(document).on('focus', '[data-yatoon-search-guard]', function() {
+            this.removeAttribute('readonly');
+        });
         
         // Test Connection
         $('#sbs-test-connection').on('click', function() {
@@ -125,57 +132,79 @@
             });
         });
         
-        // Sync Now
-        $('#sbs-sync-now, #sbs-sync-services, #sbs-sync-staff').on('click', function() {
-            const $button = $(this);
-            const $status = $('#sbs-sync-status');
-            const $icon   = $button.find('#sbs-sync-icon');
-            const $label  = $button.find('#sbs-sync-label');
-            const hasStructure = $label.length > 0;
+        // Square sync is available from Settings, Services, and Staff. Use a
+        // delegated listener so the action survives app-shell view refreshes.
+        const squareSyncSelector = '#sbs-sync-now, #sbs-sync-services, #sbs-sync-staff';
+        $(document)
+            .off('click.yatoonSquareSync', squareSyncSelector)
+            .on('click.yatoonSquareSync', squareSyncSelector, function(event) {
+                event.preventDefault();
 
-            $button.prop('disabled', true);
-            if (hasStructure) {
-                $icon.text('⏳');
-                $label.text('Syncing...');
-            } else {
-                $button.text('Syncing...');
-            }
+                const $button      = $(this);
+                const originalHtml = $button.html();
+                const config       = window.sbsAdmin || {};
+                const strings      = config.strings || {};
+                let $status        = $('#sbs-sync-status');
 
-            $status.removeClass('success error')
-                   .html('<span style="color:#6b7280;">⏳ Pulling data from Square...</span>');
-
-            $.ajax({
-                url: sbsAdmin.ajax_url,
-                type: 'POST',
-                timeout: 120000,
-                data: { action: 'yatoon_sync_now', nonce: sbsAdmin.nonce },
-                success: function(response) {
-                    if (response.success) {
-                        const now = new Date().toLocaleString('en-US', {month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
-                        $status.html('<span style="color:#10b981;font-weight:600;">OK Sync complete! ' + (response.data.message || '') + '</span>'
-                            + ' <span style="color:#9ca3af;font-size:12px;">· Just now</span>');
-                        showNotice('success', sbsAdmin.strings.sync_success);
-                        setTimeout(function() { location.reload(); }, 2000);
-                    } else {
-                        $status.html('<span style="color:#ef4444;">❌ ' + (response.data.message || 'Sync failed') + '</span>');
-                        showNotice('error', response.data.message || sbsAdmin.strings.sync_error);
-                    }
-                },
-                error: function() {
-                    $status.html('<span style="color:#ef4444;">❌ Sync request timed out or PHP fatal error - check WP error log (wp-content/debug.log)</span>');
-                    showNotice('error', sbsAdmin.strings.sync_error);
-                },
-                complete: function() {
-                    $button.prop('disabled', false);
-                    if (hasStructure) {
-                        $icon.text('🔄');
-                        $label.text('Sync Now');
-                    } else {
-                        $button.text('Sync Now');
-                    }
+                // Services does not have the Settings status container. Always
+                // add visible feedback there instead of failing silently.
+                if (!$status.length) {
+                    $status = $('<span class="yatoon-square-sync-status" role="status" aria-live="polite"></span>');
+                    $status.css({ display: 'inline-block', marginInlineStart: '10px', verticalAlign: 'middle' });
+                    $button.after($status);
                 }
+
+                const responseMessage = function(response, fallback) {
+                    if (!response || typeof response.data === 'undefined') {
+                        return fallback;
+                    }
+                    if (typeof response.data === 'string') {
+                        return response.data || fallback;
+                    }
+                    return response.data && response.data.message ? response.data.message : fallback;
+                };
+
+                if (!config.ajax_url || !config.nonce) {
+                    const configError = 'Square sync could not start because the admin security data is missing. Reload this page and try again.';
+                    $status.removeClass('success').addClass('error').css('color', '#ef4444').text(configError);
+                    showNotice('error', configError);
+                    return;
+                }
+
+                $button.prop('disabled', true).text('Syncing...');
+                $status.removeClass('success error').css('color', '#6b7280').text('⏳ Pulling data from Square...');
+
+                $.ajax({
+                    url: config.ajax_url,
+                    type: 'POST',
+                    timeout: 120000,
+                    data: { action: 'yatoon_sync_now', nonce: config.nonce },
+                    success: function(response) {
+                        if (response && response.success) {
+                            const message = responseMessage(response, 'Sync complete!');
+                            $status.removeClass('error').addClass('success').css('color', '#10b981').text('✓ ' + message + ' · Just now');
+                            showNotice('success', strings.sync_success || 'Sync completed successfully!');
+                            setTimeout(function() { window.location.reload(); }, 1500);
+                            return;
+                        }
+
+                        const message = responseMessage(response, strings.sync_error || 'Sync failed. Please check your settings.');
+                        $status.removeClass('success').addClass('error').css('color', '#ef4444').text('❌ ' + message);
+                        showNotice('error', message);
+                    },
+                    error: function(xhr) {
+                        let message = strings.sync_error || 'Sync failed. Please check your settings.';
+                        if (xhr.responseJSON) {
+                            message = responseMessage(xhr.responseJSON, message);
+                        }
+                        $status.removeClass('success').addClass('error').css('color', '#ef4444').text('❌ ' + message);
+                        showNotice('error', message);
+                    },
+                    complete: function() {
+                        $button.prop('disabled', false).html(originalHtml);
+                    }
+                });
             });
-        });
         
         // Delete Service
         $(document).on('click', '.sbs-delete-service', function() {

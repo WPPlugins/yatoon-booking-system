@@ -8,12 +8,12 @@ $images_table   = $wpdb->prefix . 'yatoon_service_images';
 $services       = $wpdb->get_results("SELECT id, name, category, image_url, is_active FROM $services_table ORDER BY sort_order ASC, name ASC");
 $booking_page   = get_option('yatoon_booking_page_url', '');
 
-function ycs_opt( $key, $default = '' ) {
+function yatoon_catalog_settings_opt( $key, $default = '' ) {
  return get_option($key, $default); }
-function ycs_checked( $key, $default = '1' ) {
- checked(ycs_opt($key, $default), '1'); }
-function ycs_sel( $key, $val, $default = '' ) {
- selected(ycs_opt($key, $default), $val); }
+function yatoon_catalog_settings_checked( $key, $default = '1' ) {
+ checked(yatoon_catalog_settings_opt($key, $default), '1'); }
+function yatoon_catalog_settings_sel( $key, $val, $default = '' ) {
+ selected(yatoon_catalog_settings_opt($key, $default), $val); }
 ?>
 <div class="wrap" id="yatoon-catalog-wrap">
 <h1><?php esc_html_e( 'Catalog & Gallery Settings 🖼️', 'yatoon-booking-system' ); ?></h1>
@@ -69,21 +69,21 @@ function ycs_sel( $key, $val, $default = '' ) {
             <label><?php esc_html_e( 'Default columns', 'yatoon-booking-system' ); ?></label>
             <select name="catalog_cols" style="width:120px;">
                 <?php foreach(array(2,3,4,5) as $c): ?>
-                <option value="<?php echo esc_attr( $c ); ?>" <?php ycs_sel('yatoon_catalog_cols',(string) $c,'3');?>><?php echo esc_html( $c ); ?> columns</option>
+                <option value="<?php echo esc_attr( $c ); ?>" <?php yatoon_catalog_settings_sel('yatoon_catalog_cols',(string) $c,'3');?>><?php echo esc_html( $c ); ?> columns</option>
                 <?php endforeach;?>
             </select>
         </div>
         <div class="ycs-row">
             <label><?php esc_html_e( 'Book button text', 'yatoon-booking-system' ); ?></label>
-            <input type="text" name="book_label" value="<?php echo esc_attr(ycs_opt('yatoon_catalog_book_label','Book Now'));?>">
+            <input type="text" name="book_label" value="<?php echo esc_attr(yatoon_catalog_settings_opt('yatoon_catalog_book_label','Book Now'));?>">
         </div>
         <div class="ycs-row">
             <label><?php esc_html_e( 'Show on each card', 'yatoon-booking-system' ); ?></label>
-            <label class="ycs-check"><input type="checkbox" name="show_price" <?php ycs_checked('yatoon_catalog_show_price');?>> <?php esc_html_e( 'Price', 'yatoon-booking-system' ); ?></label>
-            <label class="ycs-check"><input type="checkbox" name="show_duration" <?php ycs_checked('yatoon_catalog_show_duration');?>> <?php esc_html_e( 'Duration', 'yatoon-booking-system' ); ?></label>
-            <label class="ycs-check"><input type="checkbox" name="show_desc" <?php ycs_checked('yatoon_catalog_show_desc');?>> <?php esc_html_e( 'Description snippet', 'yatoon-booking-system' ); ?></label>
-            <label class="ycs-check"><input type="checkbox" name="show_tabs" <?php ycs_checked('yatoon_catalog_show_tabs');?>> <?php esc_html_e( 'Category filter tabs', 'yatoon-booking-system' ); ?></label>
-            <label class="ycs-check"><input type="checkbox" name="catalog_popup" <?php ycs_checked('yatoon_catalog_popup');?>> <?php esc_html_e( 'Open booking in popup', 'yatoon-booking-system' ); ?></label>
+            <label class="ycs-check"><input type="checkbox" name="show_price" <?php yatoon_catalog_settings_checked('yatoon_catalog_show_price');?>> <?php esc_html_e( 'Price', 'yatoon-booking-system' ); ?></label>
+            <label class="ycs-check"><input type="checkbox" name="show_duration" <?php yatoon_catalog_settings_checked('yatoon_catalog_show_duration');?>> <?php esc_html_e( 'Duration', 'yatoon-booking-system' ); ?></label>
+            <label class="ycs-check"><input type="checkbox" name="show_desc" <?php yatoon_catalog_settings_checked('yatoon_catalog_show_desc');?>> <?php esc_html_e( 'Description snippet', 'yatoon-booking-system' ); ?></label>
+            <label class="ycs-check"><input type="checkbox" name="show_tabs" <?php yatoon_catalog_settings_checked('yatoon_catalog_show_tabs');?>> <?php esc_html_e( 'Category filter tabs', 'yatoon-booking-system' ); ?></label>
+            <label class="ycs-check"><input type="checkbox" name="catalog_popup" <?php yatoon_catalog_settings_checked('yatoon_catalog_popup');?>> <?php esc_html_e( 'Open booking in popup', 'yatoon-booking-system' ); ?></label>
         </div>
         <div class="ycs-code">
             <?php esc_html_e( '[yatoon_catalog]', 'yatoon-booking-system' ); ?><br>
@@ -102,51 +102,51 @@ function ycs_sel( $key, $val, $default = '' ) {
         <div class="ycs-row">
             <label><?php esc_html_e( 'Display mode', 'yatoon-booking-system' ); ?></label>
             <select name="gallery_mode" style="width:160px;">
-                <option value="grid" <?php ycs_sel('yatoon_gallery_mode','grid','grid');?>><?php esc_html_e( 'Grid (multiple columns)', 'yatoon-booking-system' ); ?></option>
-                <option value="slider" <?php ycs_sel('yatoon_gallery_mode','slider','grid');?>><?php esc_html_e( 'Slider (full-width carousel)', 'yatoon-booking-system' ); ?></option>
+                <option value="grid" <?php yatoon_catalog_settings_sel('yatoon_gallery_mode','grid','grid');?>><?php esc_html_e( 'Grid (multiple columns)', 'yatoon-booking-system' ); ?></option>
+                <option value="slider" <?php yatoon_catalog_settings_sel('yatoon_gallery_mode','slider','grid');?>><?php esc_html_e( 'Slider (full-width carousel)', 'yatoon-booking-system' ); ?></option>
             </select>
         </div>
         <div class="ycs-row">
             <label><?php esc_html_e( 'Columns', 'yatoon-booking-system' ); ?> <span style="font-weight:400;color:#9ca3af;"><?php esc_html_e( '(grid mode, desktop)', 'yatoon-booking-system' ); ?></span></label>
             <div class="ycs-inline">
-                <input type="number" name="gallery_cols" value="<?php echo esc_attr(ycs_opt('yatoon_gallery_cols','5'));?>" min="2" max="8">
+                <input type="number" name="gallery_cols" value="<?php echo esc_attr(yatoon_catalog_settings_opt('yatoon_gallery_cols','5'));?>" min="2" max="8">
                 <span class="ycs-hint"><?php esc_html_e( 'Phone: 2 cols · Tablet: 3 cols · Desktop: this', 'yatoon-booking-system' ); ?></span>
             </div>
         </div>
         <div class="ycs-row">
             <label><?php esc_html_e( 'Image ratio', 'yatoon-booking-system' ); ?></label>
             <select name="gallery_ratio" style="width:180px;">
-                <option value="1/1" <?php ycs_sel('yatoon_gallery_ratio','1/1','1/1');?>><?php esc_html_e( 'Square (1:1)', 'yatoon-booking-system' ); ?></option>
-                <option value="4/3" <?php ycs_sel('yatoon_gallery_ratio','4/3','1/1');?>><?php esc_html_e( 'Landscape (4:3)', 'yatoon-booking-system' ); ?></option>
-                <option value="3/4" <?php ycs_sel('yatoon_gallery_ratio','3/4','1/1');?>><?php esc_html_e( 'Portrait (3:4) - best for nail art', 'yatoon-booking-system' ); ?></option>
-                <option value="16/9" <?php ycs_sel('yatoon_gallery_ratio','16/9','1/1');?>><?php esc_html_e( 'Wide (16:9)', 'yatoon-booking-system' ); ?></option>
+                <option value="1/1" <?php yatoon_catalog_settings_sel('yatoon_gallery_ratio','1/1','1/1');?>><?php esc_html_e( 'Square (1:1)', 'yatoon-booking-system' ); ?></option>
+                <option value="4/3" <?php yatoon_catalog_settings_sel('yatoon_gallery_ratio','4/3','1/1');?>><?php esc_html_e( 'Landscape (4:3)', 'yatoon-booking-system' ); ?></option>
+                <option value="3/4" <?php yatoon_catalog_settings_sel('yatoon_gallery_ratio','3/4','1/1');?>><?php esc_html_e( 'Portrait (3:4) - best for nail art', 'yatoon-booking-system' ); ?></option>
+                <option value="16/9" <?php yatoon_catalog_settings_sel('yatoon_gallery_ratio','16/9','1/1');?>><?php esc_html_e( 'Wide (16:9)', 'yatoon-booking-system' ); ?></option>
             </select>
         </div>
         <div class="ycs-row">
             <label><?php esc_html_e( 'Gap between images (px)', 'yatoon-booking-system' ); ?></label>
-            <input type="number" name="gallery_gap" value="<?php echo esc_attr(ycs_opt('yatoon_gallery_gap','6'));?>" min="0" max="24" style="width:90px;">
+            <input type="number" name="gallery_gap" value="<?php echo esc_attr(yatoon_catalog_settings_opt('yatoon_gallery_gap','6'));?>" min="0" max="24" style="width:90px;">
         </div>
         <div class="ycs-row">
             <label><?php esc_html_e( 'Options', 'yatoon-booking-system' ); ?></label>
-            <label class="ycs-check"><input type="checkbox" name="gallery_lightbox" <?php ycs_checked('yatoon_gallery_lightbox');?>> <?php esc_html_e( 'Lightbox on click (full-screen view)', 'yatoon-booking-system' ); ?></label>
-            <label class="ycs-check"><input type="checkbox" name="gallery_captions" <?php ycs_checked('yatoon_gallery_captions','0');?>> <?php esc_html_e( 'Show service name on image', 'yatoon-booking-system' ); ?></label>
+            <label class="ycs-check"><input type="checkbox" name="gallery_lightbox" <?php yatoon_catalog_settings_checked('yatoon_gallery_lightbox');?>> <?php esc_html_e( 'Lightbox on click (full-screen view)', 'yatoon-booking-system' ); ?></label>
+            <label class="ycs-check"><input type="checkbox" name="gallery_captions" <?php yatoon_catalog_settings_checked('yatoon_gallery_captions','0');?>> <?php esc_html_e( 'Show service name on image', 'yatoon-booking-system' ); ?></label>
         </div>
         <div class="ycs-row">
             <label><?php esc_html_e( 'Slider height', 'yatoon-booking-system' ); ?> <span style="font-weight:400;color:#9ca3af;"><?php esc_html_e( '(slider mode only)', 'yatoon-booking-system' ); ?></span></label>
-            <input type="text" name="gallery_height" value="<?php echo esc_attr(ycs_opt('yatoon_gallery_height','460px'));?>" style="width:120px;" placeholder="460px">
+            <input type="text" name="gallery_height" value="<?php echo esc_attr(yatoon_catalog_settings_opt('yatoon_gallery_height','460px'));?>" style="width:120px;" placeholder="460px">
         </div>
         <div class="ycs-row">
             <label><?php esc_html_e( 'Auto-play', 'yatoon-booking-system' ); ?> <span style="font-weight:400;color:#9ca3af;"><?php esc_html_e( '(slider mode)', 'yatoon-booking-system' ); ?></span></label>
-            <label class="ycs-check"><input type="checkbox" name="gallery_autoplay" <?php ycs_checked('yatoon_gallery_autoplay');?>> <?php esc_html_e( 'Enable auto-play', 'yatoon-booking-system' ); ?></label>
+            <label class="ycs-check"><input type="checkbox" name="gallery_autoplay" <?php yatoon_catalog_settings_checked('yatoon_gallery_autoplay');?>> <?php esc_html_e( 'Enable auto-play', 'yatoon-booking-system' ); ?></label>
             <div class="ycs-inline" style="margin-top:4px;">
                 <span style="font-size:13px;color:#374151;"><?php esc_html_e( 'Speed:', 'yatoon-booking-system' ); ?></span>
-                <input type="number" name="gallery_interval" value="<?php echo esc_attr(ycs_opt('yatoon_gallery_interval','3500'));?>" min="1000" max="10000" step="500">
+                <input type="number" name="gallery_interval" value="<?php echo esc_attr(yatoon_catalog_settings_opt('yatoon_gallery_interval','3500'));?>" min="1000" max="10000" step="500">
                 <span class="ycs-hint"><?php esc_html_e( 'milliseconds (3500 = 3.5s)', 'yatoon-booking-system' ); ?></span>
             </div>
         </div>
         <div class="ycs-row">
             <label><?php esc_html_e( 'Book button text', 'yatoon-booking-system' ); ?></label>
-            <input type="text" name="gallery_book_label" value="<?php echo esc_attr(ycs_opt('yatoon_gallery_book_label','Book Now'));?>">
+            <input type="text" name="gallery_book_label" value="<?php echo esc_attr(yatoon_catalog_settings_opt('yatoon_gallery_book_label','Book Now'));?>">
             <span class="ycs-hint"><?php esc_html_e( 'Shown on hover over each image (links to booking page)', 'yatoon-booking-system' ); ?></span>
         </div>
         <div class="ycs-code">

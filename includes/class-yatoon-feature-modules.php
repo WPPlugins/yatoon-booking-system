@@ -249,9 +249,69 @@ class YATOON_Feature_Modules {
         return $loaded;
     }
 
+    /**
+     * Load every module switch into the object cache in one query.
+     *
+     * 4.7.0: enabled() runs at include time and the main plugin file asks it
+     * about eleven modules on every single request -- front page, wp-admin,
+     * admin-ajax, REST and cron alike. Those switches are stored with
+     * autoload = false, which is the right call (they are rarely read outside
+     * this class) but it meant eleven separate uncached queries on every page
+     * view of the entire site whenever no persistent object cache is
+     * installed. One multi-key read costs about the same as one of them.
+     *
+     * @since 4.7.0
+     * @return void
+     */
+    private static function prime_option_cache() {
+        static $primed = false;
+        if ( $primed ) {
+            return;
+        }
+        $primed = true;
+
+        $names = array( self::PROFILE_OPTION, self::PROFILE_AUTO_OPTION, 'yatoon_pwa_enabled' );
+        foreach ( self::module_keys() as $key ) {
+            $names[] = 'yatoon_module_' . $key;
+        }
+
+        // WordPress 6.4+ does exactly this, notoptions bookkeeping included.
+        if ( function_exists( 'wp_prime_option_caches' ) ) {
+            wp_prime_option_caches( $names );
+            return;
+        }
+
+        // 5.8 - 6.3 fallback. Mirrors core's caching contract: raw value into
+        // the 'options' group, every miss recorded in 'notoptions' so
+        // get_option() does not go back to the database for it.
+        global $wpdb;
+        $placeholders = implode( ',', array_fill( 0, count( $names ), '%s' ) );
+        $rows = $wpdb->get_results( $wpdb->prepare(
+            "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders are generated from a fixed internal name list; values are bound below.
+            ...$names
+        ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+
+        $found = array();
+        foreach ( (array) $rows as $row ) {
+            wp_cache_set( $row->option_name, $row->option_value, 'options' );
+            $found[ $row->option_name ] = true;
+        }
+        $notoptions = wp_cache_get( 'notoptions', 'options' );
+        if ( ! is_array( $notoptions ) ) {
+            $notoptions = array();
+        }
+        foreach ( $names as $name ) {
+            if ( ! isset( $found[ $name ] ) ) {
+                $notoptions[ $name ] = true;
+            }
+        }
+        wp_cache_set( 'notoptions', $notoptions, 'options' );
+    }
+
     public static function enabled( $module ) {
         $module = sanitize_key( $module );
         if ( ! in_array( $module, self::module_keys(), true ) ) { return false; }
+        self::prime_option_cache();
         if ( 'pwa' === $module && '1' !== get_option( 'yatoon_pwa_enabled', '0' ) ) { return false; }
         $explicit = get_option( 'yatoon_module_' . $module, null );
         if ( null !== $explicit ) { return '0' !== (string) $explicit; }

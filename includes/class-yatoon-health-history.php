@@ -64,6 +64,7 @@ class YATOON_Health_History {
     public static function technical_summary( array $checks = array() ) {
         $sync = (array) get_option( 'yatoon_square_sync_health', array() );
         $webhook = (array) get_option( 'yatoon_square_webhook_health', array() );
+        $outlook = (array) get_option( 'yatoon_ms_graph_sync_health', array() );
         $failed = array_values( array_map( static function ( $check ) {
             return (string) ( $check['label'] ?? '' );
         }, array_filter( $checks, static function ( $check ) {
@@ -76,6 +77,7 @@ class YATOON_Health_History {
             'Business timezone: ' . yatoon_timezone_string(),
             'Square sync: ' . sanitize_key( $sync['status'] ?? 'unknown' ) . ' @ ' . sanitize_text_field( $sync['checked_at'] ?? '-' ),
             'Square webhook: ' . sanitize_key( $webhook['status'] ?? 'unknown' ) . ' @ ' . sanitize_text_field( $webhook['checked_at'] ?? '-' ),
+            'Outlook sync: ' . sanitize_key( $outlook['status'] ?? 'unknown' ) . ' @ ' . sanitize_text_field( $outlook['checked_at'] ?? '-' ),
             'Checks needing attention: ' . ( $failed ? implode( ', ', $failed ) : 'none' ),
         ) );
     }

@@ -1,0 +1,94 @@
+/* Service artwork: preserve the full composition while retaining high-DPI detail. */
+.sbs-service-img-wrap img,
+.sbs-service-thumb img,
+.ybs-svc-hero img,
+.ycat-img-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain !important;
+    object-position: center;
+    transform: none !important;
+    background: #f8fafc;
+}
+
+/* Thumbnail cards: keep every card the same height while preserving the full
+ * artwork. The foreground image uses contain; a soft version of that same
+ * image fills any unused ratio space so portrait/landscape files do not leave
+ * harsh blank bars. The no-image placeholder keeps its existing size. */
+.sbs-service-img-wrap.has-image {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    aspect-ratio: 1 / 1 !important;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    isolation: isolate;
+    background: #f8fafc;
+}
+
+.sbs-service-img-wrap.has-image::before {
+    position: absolute;
+    z-index: -1;
+    content: "";
+    inset: -12px;
+    background-image: var(--yatoon-service-image);
+    background-position: center;
+    background-size: cover;
+    filter: blur(12px);
+    opacity: .22;
+    transform: scale(1.08);
+}
+
+.sbs-service-img-wrap.has-image img,
+.sbs-service-thumb img {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100%;
+    object-fit: contain !important;
+    object-position: center;
+    position: relative;
+    z-index: 1;
+    background: rgba(248, 250, 252, .82);
+}
+
+/* Mobile density: reduce the marked empty gutters by roughly 40%. */
+@media (max-width: 782px) {
+    .sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-category-tabs-wrap,
+    body.sbs-booking-immersive .sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-category-tabs-wrap {
+        margin-bottom: 2px !important;
+        padding-top: 2px !important;
+        padding-bottom: 2px !important;
+    }
+
+    .sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-service-search-wrap {
+        margin-top: 0 !important;
+        margin-bottom: 8px !important;
+    }
+
+    .sbs-booking-container .sbs-form-step.sbs-step-1 .sbs-category-title {
+        margin-top: 8px !important;
+        margin-bottom: 8px !important;
+    }
+
+    .sbs-booking-container .sbs-form-step.sbs-step-2 {
+        padding-inline: 8px !important;
+    }
+
+    .sbs-booking-container .sbs-step-2 > .sbs-step-section-title {
+        margin-top: 0 !important;
+        margin-bottom: 8px !important;
+    }
+
+    .sbs-booking-container .sbs-step-2 > .sbs-options-container {
+        padding: 12px !important;
+        margin-bottom: 18px !important;
+    }
+
+    .sbs-booking-container .sbs-step-2 .sbs-service-detail-panel {
+        gap: 10px !important;
+        padding: 10px !important;
+        margin-bottom: 10px !important;
+    }
+}

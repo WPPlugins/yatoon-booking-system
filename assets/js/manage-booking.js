@@ -176,6 +176,17 @@ var __ = (function () {
         });
     }
 
+    // Every management lookup/mutation gets strict JSON and bounded waiting.
+    function request(data, callback) {
+        return $.ajax({ url: ajaxurl, type: 'POST', dataType: 'json', timeout: 30000, data: data })
+            .done(function (resp) {
+                if (!resp || typeof resp.success !== 'boolean' || !resp.data || typeof resp.data !== 'object') {
+                    resp = { success: false, data: { message: __('Could not confirm the result. Refresh the appointment before trying again.') } };
+                }
+                callback(resp);
+            });
+    }
+
     // ── Cancel ────────────────────────────────────────────────────────────────
     $('#yatoon-cancel-btn').on('click', function () {
         var $btn = $(this);
@@ -209,32 +220,53 @@ var __ = (function () {
             i18n.cancel_title || __('Cancel appointment?'),
             confirmBody,
             function () {
-                $btn.prop('disabled', true).text(i18n.loading || __('Processing...'));
+                if ($btn.prop('disabled')) return;
+                $btn.prop('disabled', true).attr('aria-busy', 'true').text(__('Cancelling...'));
+                $('#yatoon-cancel-status-check').remove();
 
-                $.post(ajaxurl, {
-                    action: 'yatoon_customer_cancel',
-                    nonce:  nonce,
-                    token:  token,
-                    booking_ids: totalChoices ? JSON.stringify(selectedIds) : ''
-                }, function (resp) {
-                    if (resp.success) {
-                        showMsg($manageMSG, resp.data.message, 'success');
-                        if (isPartialCancel) {
-                            window.setTimeout(function () {
-                                reloadFresh();
-                            }, 900);
-                        } else {
-                            $actions.hide();
-                            $reschedulePanel.hide();
-                            showAfterCancelActions();
-                        }
-                    } else {
-                        showMsg($manageMSG, resp.data.message, 'error');
-                        $btn.prop('disabled', false).text(originalText);
+                function checkStatus(message) {
+                    showMsg($manageMSG, message, 'error');
+                    $('<button type="button" id="yatoon-cancel-status-check" class="yatoon-btn yatoon-btn-ghost">')
+                        .text(__('Check appointment status'))
+                        .on('click', reloadFresh).insertAfter($manageMSG);
+                }
+
+                $.ajax({
+                    url: ajaxurl,
+                    type: 'POST',
+                    dataType: 'json',
+                    timeout: 30000,
+                    data: {
+                        action: 'yatoon_customer_cancel',
+                        nonce: nonce,
+                        token: token,
+                        booking_ids: totalChoices ? JSON.stringify(selectedIds) : ''
                     }
-                }).fail(function () {
-                    showMsg($manageMSG, __('Request failed. Please try again.'), 'error');
-                    $btn.prop('disabled', false).text(originalText);
+                }).done(function (resp) {
+                    var data = resp && resp.data && typeof resp.data === 'object' ? resp.data : {};
+                    if (!resp || resp.success !== true || !Number.isInteger(data.remaining_count) || data.remaining_count < 0) {
+                        checkStatus(data.message || __('Could not confirm the cancellation. Check the appointment status before trying again.'));
+                        return;
+                    }
+                    var partial = typeof data.remaining_count === 'number' ? data.remaining_count > 0 : isPartialCancel;
+                    showMsg($manageMSG, data.message || __('Your appointment has been cancelled.'), 'success');
+                    $reschedulePanel.hide();
+                    $changePanel.hide();
+                    if (!partial) {
+                        $('#yatoon-manage-status').attr('class', 'ymr-value yatoon-status-cancelled').text(__('Cancelled'));
+                        $actions.hide();
+                        $('.yatoon-cancel-item').prop('disabled', true);
+                        showAfterCancelActions();
+                    }
+                    // Refresh both full and partial cancellations; preserve token and other query parameters.
+                    window.setTimeout(reloadFresh, 700);
+                }).fail(function (xhr, status) {
+                    var message = xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message;
+                    checkStatus(message || (status === 'timeout'
+                        ? __('This is taking longer than expected. The cancellation may still complete. Check the appointment status before trying again.')
+                        : __('We could not confirm the result. Check the appointment status before trying again.')));
+                }).always(function () {
+                    $btn.prop('disabled', false).removeAttr('aria-busy').text(originalText);
                 });
             }
         );
@@ -266,14 +298,14 @@ var __ = (function () {
         var $btn = $(this).prop('disabled', true).text(i18n.loading || __('Loading...'));
         resetSlots();
 
-        $.post(ajaxurl, {
+        request({
             action: 'yatoon_get_reschedule_slots',
             nonce:  nonce,
             token:  token,
             date:   date,
         }, function (resp) {
             $btn.prop('disabled', false).text(__('Show Available Times'));
-            if (resp.success && resp.data.slots && resp.data.slots.length) {
+            if (resp.success && Array.isArray(resp.data.slots) && resp.data.slots.length) {
                 renderSlots(resp.data.slots);
             } else {
                 var msg = (resp.data && resp.data.message) ? resp.data.message : __('No times available on this date.');
@@ -334,7 +366,7 @@ var __ = (function () {
             function () {
                 $btn.prop('disabled', true).text(i18n.loading || __('Processing...'));
 
-                $.post(ajaxurl, {
+                request({
                     action:   'yatoon_customer_reschedule',
                     nonce:    nonce,
                     token:    token,
@@ -364,7 +396,7 @@ var __ = (function () {
     function showMsg($el, msg, type) {
         $el.removeClass('yatoon-notice-success yatoon-notice-error yatoon-notice-info yatoon-notice-warning')
            .addClass('yatoon-notice-' + type)
-           .html(msg)
+           .text(msg)
            .show();
     }
 
@@ -440,7 +472,7 @@ var __ = (function () {
             __('We will update the services for this appointment. If Square cannot safely make this change, your original appointment will stay as-is.'),
             function () {
                 $btn.prop('disabled', true).text(i18n.loading || __('Processing...'));
-                $.post(ajaxurl, {
+                request({
                     action: 'yatoon_customer_change_services',
                     nonce: nonce,
                     token: token,
@@ -471,14 +503,14 @@ var __ = (function () {
         }
 
         $changeList.html('<p class="yatoon-change-services-help">Loading services...</p>');
-        $.post(ajaxurl, {
+        request({
             action: 'yatoon_get_manage_services',
             nonce: nonce,
             token: token
         }, function (resp) {
             if (resp && resp.success && resp.data) {
-                manageServices = resp.data.services || [];
-                currentManageItems = resp.data.current || [];
+                manageServices = Array.isArray(resp.data.services) ? resp.data.services : [];
+                currentManageItems = Array.isArray(resp.data.current) ? resp.data.current : [];
                 renderChangeServices();
             } else {
                 var msg = resp && resp.data && resp.data.message ? resp.data.message : __('Could not load services.');
@@ -504,7 +536,7 @@ var __ = (function () {
                 .text(item.booking_id ? ('Service ' + (idx + 1)) : __('New service'))
                 .appendTo($row);
             var $select = $('<select class="yatoon-service-change-select">').attr('id', selectId);
-            var groups = {};
+            var groups = Object.create(null);
             var hasSelectedOption = false;
             $.each(manageServices, function (_, service) {
                 var groupName = service.group || service.name;
@@ -582,7 +614,7 @@ var __ = (function () {
         if (!draft.length) return;
         $('#yatoon-save-services-btn').prop('disabled', true);
         $('.yatoon-service-change-staff').prop('disabled', true).empty().append($('<option>').text(__('Checking live availability...')));
-        $.post(ajaxurl, {
+        request({
             action: 'yatoon_get_manage_service_staff', nonce: nonce, token: token, items: JSON.stringify(draft)
         }, function (resp) {
             if (requestId !== manageStaffRequestId) return;
@@ -591,8 +623,15 @@ var __ = (function () {
                 $('.yatoon-service-change-staff-note').text(error);
                 return;
             }
-            var allAvailable = true;
-            $.each(resp.data.rows || [], function (_, row) {
+            var rows = Array.isArray(resp.data.rows) ? resp.data.rows : [];
+            var allAvailable = rows.length === draft.length && rows.length > 0;
+            var seen = Object.create(null);
+            $.each(rows, function (_, row) {
+                if (!row || !Number.isInteger(row.index) || row.index < 0 || row.index >= draft.length || seen[row.index] || !Array.isArray(row.staff) || row.staff.some(function (staff) { return !staff || !Number.isFinite(Number(staff.id)) || typeof staff.name !== 'string'; })) {
+                    allAvailable = false;
+                    return;
+                }
+                seen[row.index] = true;
                 var $select = $changeList.find('.yatoon-service-change-staff').eq(row.index);
                 var $note = $changeList.find('.yatoon-service-change-staff-note').eq(row.index);
                 var preferred = currentManageItems[row.index] ? parseInt(currentManageItems[row.index].staff_id, 10) || 0 : 0;
@@ -606,6 +645,7 @@ var __ = (function () {
                 if (!(row.staff || []).length) allAvailable = false;
                 $note.text(row.message || ((row.staff || []).length + ' available'));
             });
+            if (!allAvailable) $('.yatoon-service-change-staff-note').text(__('Availability could not be confirmed for every service. Please refresh before saving.'));
             $('#yatoon-save-services-btn').prop('disabled', !allAvailable);
         }).fail(function () {
             if (requestId === manageStaffRequestId) $('.yatoon-service-change-staff-note').text(__('Could not check staff availability. Please try again.'));

@@ -41,7 +41,7 @@ $yd_launch_items   = array(
     array(
         'ok'    => $yd_service_total >= 3,
         'title' => __( 'Build service menu', 'yatoon-booking-system' ),
-        'meta'  => sprintf( _n( '%d active service', '%d active services', $yd_service_total, 'yatoon-booking-system' ), $yd_service_total ),
+        'meta'  => sprintf( /* translators: %d is the number of active services. */ _n( '%d active service', '%d active services', $yd_service_total, 'yatoon-booking-system' ), $yd_service_total ),
         'url'   => admin_url( 'admin.php?page=sbs-services' ),
     ),
     array(

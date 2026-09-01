@@ -3,7 +3,7 @@
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
  * Description: Mobile-first salon scheduling with Square and Vagaro workflows, payments, reminders, staff tools, and customer self-service.
- * Version:     4.6.2
+ * Version:     4.7.0
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -33,7 +33,7 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.6.2' );
+define( 'YATOON_VERSION', '4.7.0' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
 // Free/Pro 3.3.20 on any Pro site whose stored yatoon_schema_version option
@@ -41,7 +41,7 @@ define( 'YATOON_VERSION', '4.6.2' );
 // of the yatoon_clients table, the staff time-off table, and the consent/
 // policy/payment/design-upload columns on yatoon_bookings and yatoon_services.
 // Restored to match Free so yatoon_run_migrations() actually runs again.
-define( 'YATOON_DB_VERSION', '4.6.0' );
+define( 'YATOON_DB_VERSION', '4.7.0' );
 define( 'YATOON_PACKAGE_TIER', 'free' );
 define( 'YATOON_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'YATOON_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -61,6 +61,107 @@ define( 'SBS_VERSION', YATOON_VERSION );
 define( 'SBS_PLUGIN_DIR', YATOON_PLUGIN_DIR );
 define( 'SBS_PLUGIN_URL', YATOON_PLUGIN_URL );
 define( 'SBS_PLUGIN_FILE', YATOON_PLUGIN_FILE );
+
+/**
+ * Return the original WordPress media URL for a locally uploaded image.
+ *
+ * Older service records stored WordPress's "medium" rendition. Resolving the
+ * attachment here keeps those existing records sharp wherever the image is
+ * displayed, while leaving remote image URLs (for example Square CDN URLs)
+ * untouched.
+ */
+function yatoon_full_size_image_url( $image_url ) {
+    static $resolved_urls = array();
+
+    $image_url = (string) $image_url;
+    if ( '' === $image_url || isset( $resolved_urls[ $image_url ] ) ) {
+        return $resolved_urls[ $image_url ] ?? $image_url;
+    }
+
+    $full_url = $image_url;
+    $uploads_base = '';
+    if ( function_exists( 'wp_get_upload_dir' ) ) {
+        $uploads_dir  = wp_get_upload_dir();
+        $uploads_base = $uploads_dir['baseurl'] ?? '';
+    }
+
+    if ( $uploads_base && 0 === strpos( $image_url, $uploads_base ) && function_exists( 'attachment_url_to_postid' ) && function_exists( 'wp_get_attachment_image_url' ) ) {
+        $attachment_id = attachment_url_to_postid( $image_url );
+        if ( $attachment_id ) {
+            $attachment_url = wp_get_attachment_image_url( $attachment_id, 'full' );
+            if ( $attachment_url ) {
+                $full_url = $attachment_url;
+            }
+        }
+    }
+
+    $resolved_urls[ $image_url ] = $full_url;
+    return $full_url;
+}
+
+/**
+ * Return the focal-point settings used when a service image is cropped into
+ * the fixed thumbnail frame. Settings live in an option per service so this
+ * feature does not require a schema migration and remains compatible with
+ * older service tables.
+ */
+function yatoon_service_image_crop( $service_id ) {
+    $defaults = array(
+        'x'    => 50,
+        'y'    => 50,
+        'zoom' => 1,
+    );
+    $service_id = absint( $service_id );
+    if ( ! $service_id ) {
+        return $defaults;
+    }
+
+    $saved = get_option( 'yatoon_service_image_crop_' . $service_id, array() );
+    if ( ! is_array( $saved ) ) {
+        $saved = array();
+    }
+
+    return array(
+        'x'    => max( 0, min( 100, (float) ( $saved['x'] ?? $defaults['x'] ) ) ),
+        'y'    => max( 0, min( 100, (float) ( $saved['y'] ?? $defaults['y'] ) ) ),
+        'zoom' => max( 1, min( 2, (float) ( $saved['zoom'] ?? $defaults['zoom'] ) ) ),
+    );
+}
+
+/**
+ * Return CSS custom properties for a service image wrapper.
+ */
+function yatoon_service_image_style( $service_id ) {
+    $crop = yatoon_service_image_crop( $service_id );
+
+    return sprintf(
+        '--yatoon-service-image-position-x:%s%%;--yatoon-service-image-position-y:%s%%;--yatoon-service-image-zoom:%s;',
+        esc_attr( (string) $crop['x'] ),
+        esc_attr( (string) $crop['y'] ),
+        esc_attr( (string) $crop['zoom'] )
+    );
+}
+
+/**
+ * Persist a service image focal point without changing the service table.
+ */
+function yatoon_save_service_image_crop( $service_id, $crop ) {
+    $service_id = absint( $service_id );
+    if ( ! $service_id || ! is_array( $crop ) ) {
+        return;
+    }
+
+    update_option(
+        'yatoon_service_image_crop_' . $service_id,
+        array(
+            'x'    => max( 0, min( 100, (float) ( $crop['x'] ?? 50 ) ) ),
+            'y'    => max( 0, min( 100, (float) ( $crop['y'] ?? 50 ) ) ),
+            'zoom' => max( 1, min( 2, (float) ( $crop['zoom'] ?? 1 ) ) ),
+        ),
+        false
+    );
+}
+
 /**
  * Load this plugin's own translation catalogs.
  *
@@ -91,6 +192,7 @@ if ( version_compare( (string) get_bloginfo( 'version' ), '6.7', '>=' ) ) {
     add_action( 'plugins_loaded', 'yatoon_load_textdomain', 0 );
 }
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-core.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-option-groups.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-schema-verifier.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-google-identity.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-apple-identity.php';
@@ -117,6 +219,12 @@ if ( YATOON_Feature_Modules::enabled( 'insights' ) || YATOON_Feature_Modules::en
 }
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-job-queue.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-booking-lock.php';
+// 4.7.0: surface a database that cannot grant advisory locks. Registering the
+// hooks costs nothing on the front end; the probe itself only runs in wp-admin
+// and Site Health, and is cached for an hour.
+if ( is_admin() ) {
+    YATOON_Booking_Lock::init();
+}
 // 4.6.2: unconditional on purpose -- see the header comment in this file for
 // why a feature-module-gated require is exactly the mistake to avoid here.
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-client-looks.php';
@@ -433,6 +541,10 @@ if ( !function_exists( 'ybs_fs' ) ) {
         if ( !isset( $ybs_fs ) ) {
             $sdk = YATOON_PLUGIN_DIR . 'vendor/freemius/start.php';
             if ( !file_exists( $sdk ) ) {
+                // Freemius cannot emit after_uninstall without its SDK. Keep a
+                // native WordPress fallback for incomplete/manual installs,
+                // while release packages continue to use Freemius normally.
+                register_uninstall_hook( __FILE__, 'yatoon_after_freemius_uninstall' );
                 $ybs_fs = new YBS_Freemius_Stub();
                 return $ybs_fs;
             }
@@ -449,7 +561,6 @@ if ( !function_exists( 'ybs_fs' ) ) {
                 'public_key'      => 'pk_9ea1930d28662bc2799978e732475',
                 'is_premium'      => false,
                 'has_premium_sdk' => false,
-                'premium_suffix'  => 'Pro',
                 'has_addons'      => false,
                 'has_paid_plans'  => true,
                 'menu'            => array(
@@ -583,6 +694,7 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-license.php';
 // YATOON_No_Show::is_active()), and its admin_post save handler has to exist
 // even while the feature is off, or the switch that turns it on cannot post.
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-no-show.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-schedule-repository.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-business-hours.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-tax.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-invoice.php';
@@ -590,6 +702,7 @@ if ( YATOON_Feature_Modules::enabled( 'notifications' ) ) { require_once YATOON_
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-growth-modules.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-growth-storefront.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-change-service-safety.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-service-categories.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-manage-service-catalog.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-manage-booking.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-calendar-links.php';
@@ -604,6 +717,7 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-admin.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-app-shell.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-frontend.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-request-guard.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-booking-creator.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ajax.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-cron.php';
 if ( YATOON_Feature_Modules::enabled( 'customer_portal' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-customer-portal.php'; }
@@ -614,7 +728,7 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-pwa.php';
 function yatoon_missing_feature_notice( $label ) {
     add_action( 'admin_notices', function () use ( $label ) {
         if ( current_user_can( 'manage_options' ) ) {
-        echo '<div class="notice notice-error"><p>' . esc_html( sprintf( __( 'Yatoon Booking System package is incomplete: %s integration file is missing. Please reinstall the latest ZIP package.', 'yatoon-booking-system' ), $label ) ) . '</p></div>';
+        echo '<div class="notice notice-error"><p>' . esc_html( sprintf( /* translators: %s is the integration name. */ __( 'Yatoon Booking System package is incomplete: %s integration file is missing. Please reinstall the latest ZIP package.', 'yatoon-booking-system' ), $label ) ) . '</p></div>';
         }
     } );
 }
@@ -812,7 +926,13 @@ function yatoon_should_load_optional_integration( $integration ) {
     if ( 'webhooks' === $integration ) { return '1' === get_option( 'yatoon_webhooks_enabled', '0' ); }
     if ( 'zoom' === $integration ) { return '1' === get_option( 'yatoon_zoom_enabled', '0' ); }
     if ( 'stripe' === $integration ) {
-        return ( '1' === get_option( 'yatoon_deposit_enabled', '0' ) && 'stripe' === get_option( 'yatoon_deposit_gateway', 'stripe' ) )
+        // These Pro features also use Stripe's shared money/cart helpers or
+        // saved-card API. Their frontend and cron requests need the same class
+        // as AJAX, even when booking deposits themselves are disabled.
+        return '1' === get_option( 'yatoon_deposit_enabled', '0' )
+            || '1' === get_option( 'yatoon_square_payments_enabled', '0' )
+            || '1' === get_option( 'yatoon_cof_enabled', '0' )
+            || ! empty( YATOON_Crypto::get_option( 'yatoon_deposit_stripe_secret', '' ) )
             || isset( $_GET['yatoon_stripe_webhook'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
     }
     if ( 'paypal' === $integration ) { return '1' === get_option( 'yatoon_deposit_enabled', '0' ) && 'paypal' === get_option( 'yatoon_deposit_gateway', 'stripe' ); }
@@ -907,6 +1027,15 @@ register_activation_hook( __FILE__, array('YATOON_Activator', 'activate') );
 register_deactivation_hook( __FILE__, array('YATOON_Deactivator', 'deactivate') );
 function yatoon_run_migrations() {
     global $wpdb;
+
+    // Pro-only schemas are loaded at plugins_loaded priority 2, while this
+    // migration runs at priority 5. Keep their dbDelta migrations on the
+    // normal upgrade path, including sites whose main schema version is
+    // already current.
+    if ( class_exists( 'YATOON_Automations' ) ) {
+        YATOON_Automations::maybe_create_tables();
+    }
+
     $legacy_repair_option     = 'yatoon_legacy_schema_repairs_443_complete';
     $installed_schema_version = (string) get_option( 'yatoon_schema_version', '0' );
     $capability_version       = (string) get_option( 'yatoon_capability_version', '0' );
@@ -1066,11 +1195,12 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_bookings', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $table_exists( 'yatoon_bookings' ) && !$exists ) {
-            $wpdb->query( $sql );
+            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
     $service_columns = array(
+        'is_addon_only'       => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN is_addon_only tinyint(1) NOT NULL DEFAULT 0 AFTER is_active",
         'require_policy'      => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN require_policy tinyint(1) DEFAULT 0 AFTER is_active",
         'require_consent'     => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN require_consent tinyint(1) DEFAULT 0 AFTER require_policy",
         'allow_staff_select'  => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN allow_staff_select tinyint(1) DEFAULT 1 AFTER require_consent",
@@ -1085,7 +1215,7 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_services', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $table_exists( 'yatoon_services' ) && !$exists ) {
-            $wpdb->query( $sql );
+            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
@@ -1102,7 +1232,7 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_staff', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $table_exists( 'yatoon_staff' ) && !$exists ) {
-            $wpdb->query( $sql );
+            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
@@ -1149,7 +1279,7 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_clients', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $clients_exists && !$exists ) {
-            $wpdb->query( $sql );
+            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
@@ -1163,7 +1293,7 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_waitlist', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $table_exists( 'yatoon_waitlist' ) && !$exists ) {
-            $wpdb->query( $sql );
+            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
@@ -1190,6 +1320,94 @@ function yatoon_run_migrations() {
         set_transient( $schema_retry_transient, '1', 5 * MINUTE_IN_SECONDS );
     }
 }
+
+/**
+ * Separate "how far ahead must a customer book" from "how late may they change".
+ *
+ * 4.7.0: the Setup Wizard has always offered "Minimum advance notice (hours)"
+ * and saved it to yatoon_min_advance_hours. Nothing ever read that option --
+ * YATOON_Business_Hours generated slots from yatoon_manage_min_hours_before,
+ * which is the cutoff for changing or cancelling an appointment that already
+ * exists. Two unrelated policies shared one control, and the visible one did
+ * nothing at all.
+ *
+ * The engine now reads yatoon_min_advance_hours. Seeding it from the old value
+ * keeps every site that never touched the wizard behaving exactly as before.
+ * A site that DID set a value in the wizard is about to have it take effect for
+ * the first time, so we flag that for a one-time admin notice rather than
+ * letting availability change without explanation.
+ *
+ * Runs outside yatoon_run_migrations() on purpose: that function returns early
+ * once the schema version is current, which is true on most existing installs.
+ *
+ * @since 4.7.0
+ * @return void
+ */
+function yatoon_migrate_lead_time_split() {
+    if ( '1' === get_option( 'yatoon_lead_time_split_migrated', '0' ) ) {
+        return;
+    }
+
+    $manage_cutoff = get_option( 'yatoon_manage_min_hours_before', 2 );
+    $existing      = get_option( 'yatoon_min_advance_hours', false );
+
+    if ( false === $existing ) {
+        // Never configured: inherit the value that was actually in effect.
+        add_option( 'yatoon_min_advance_hours', max( 0, (int) $manage_cutoff ), '', false );
+    } elseif ( (int) $existing !== (int) $manage_cutoff ) {
+        // Configured but never honoured. Availability is about to change.
+        update_option( 'yatoon_lead_time_split_notice', (int) $existing, false );
+    }
+
+    update_option( 'yatoon_lead_time_split_migrated', '1', false );
+}
+add_action( 'plugins_loaded', 'yatoon_migrate_lead_time_split', 6 );
+
+/**
+ * One-time notice explaining that the advance-notice control now takes effect.
+ *
+ * @since 4.7.0
+ * @return void
+ */
+function yatoon_lead_time_split_notice() {
+    if ( ! current_user_can( 'manage_options' ) ) {
+        return;
+    }
+    $hours = get_option( 'yatoon_lead_time_split_notice', false );
+    if ( false === $hours ) {
+        return;
+    }
+    $dismiss = wp_nonce_url(
+        add_query_arg( 'yatoon_dismiss_lead_notice', '1' ),
+        'yatoon_dismiss_lead_notice'
+    );
+    echo '<div class="notice notice-info is-dismissible"><p>';
+    printf(
+        /* translators: %d: minimum advance notice in hours. */
+        esc_html__( 'Yatoon: your Setup Wizard value for "Minimum advance notice" (%d hours) had no effect in earlier versions. It now genuinely blocks bookings made inside that window, so some near-term times will stop being offered. Change it under Yatoon Booking if that is not what you want.', 'yatoon-booking-system' ),
+        (int) $hours
+    );
+    echo ' <a href="' . esc_url( $dismiss ) . '">' . esc_html__( 'Got it', 'yatoon-booking-system' ) . '</a>';
+    echo '</p></div>';
+}
+add_action( 'admin_notices', 'yatoon_lead_time_split_notice' );
+
+/**
+ * Dismiss handler for the notice above.
+ *
+ * @since 4.7.0
+ * @return void
+ */
+function yatoon_dismiss_lead_time_split_notice() {
+    if ( ! isset( $_GET['yatoon_dismiss_lead_notice'] ) || ! current_user_can( 'manage_options' ) ) {
+        return;
+    }
+    if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'yatoon_dismiss_lead_notice' ) ) {
+        return;
+    }
+    delete_option( 'yatoon_lead_time_split_notice' );
+}
+add_action( 'admin_init', 'yatoon_dismiss_lead_time_split_notice' );
 
 add_action( 'plugins_loaded', 'yatoon_run_migrations', 5 );
 function yatoon_init() {

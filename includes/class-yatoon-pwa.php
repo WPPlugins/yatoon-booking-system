@@ -158,7 +158,7 @@ class YATOON_PWA {
         if ( ! isset( $_GET['yatoon_admin_sw'] ) ) { return;
         }
         if ( ! current_user_can( 'manage_options' ) ) {
-            wp_die( __( 'Forbidden', 'yatoon-booking-system' ), 403 );
+            wp_die( esc_html__( 'Forbidden', 'yatoon-booking-system' ), 403 );
         }
 
         $sw_file = YATOON_PLUGIN_DIR . 'assets/js/sw-admin.js';

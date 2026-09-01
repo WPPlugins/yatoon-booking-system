@@ -277,6 +277,10 @@ class YATOON_Invoice {
             $lines[]      = sprintf( '%-42s %s', YATOON_Tax::label() . ' (' . $rate_display . '%)', YATOON_Tax::format_money( $tax ) );
         }
         $lines[] = sprintf( '%-42s %s', __( 'Total', 'yatoon-booking-system' ), YATOON_Tax::format_money( $gross ) );
+        if ( (float) ( $booking->gift_card_amount ?? 0 ) > 0 ) {
+            $lines[] = sprintf( '%-42s -%s', __( 'Gift card payment', 'yatoon-booking-system' ), YATOON_Tax::format_money( $booking->gift_card_amount ) );
+            $lines[] = sprintf( '%-42s %s', __( 'Amount due', 'yatoon-booking-system' ), YATOON_Tax::format_money( YATOON_Gift_Cards::amount_due( $booking ) ) );
+        }
         $lines[] = '';
         $lines[] = __( 'Payment status', 'yatoon-booking-system' ) . ': ' . ( $booking->payment_status ?: 'unpaid' );
 

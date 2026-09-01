@@ -35,7 +35,7 @@ if ( $search ) {
 }
 
 $total_sql = "SELECT COUNT(*) FROM $table c $where";
-$total     = $args ? $wpdb->get_var( $wpdb->prepare( $total_sql, $args ) ) : $wpdb->get_var( $total_sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+$total     = $args ? $wpdb->get_var( $wpdb->prepare( $total_sql, $args ) ) : $wpdb->get_var( $total_sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Table and clauses are internal; arguments are prepared when present.
 $pages     = ceil( $total / $per_page );
 
 // 4.6.1 V2 -- this list was empty on every install, for everyone.
@@ -94,7 +94,7 @@ ORDER BY $order_sql
 LIMIT %d OFFSET %d";
 
 $query_args = $args ? array_merge( $args, array( $per_page, $offset ) ) : array( $per_page, $offset );
-$clients    = $wpdb->get_results( $wpdb->prepare( $select_sql, $query_args ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+$clients    = $wpdb->get_results( $wpdb->prepare( $select_sql, $query_args ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Query uses placeholders and prepared arguments. // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Table and clauses are internal; arguments are prepared when present.
 
 // A failed query and a salon with no customers both produce an empty array.
 // Telling them apart matters: one is a normal empty state, the other is a bug

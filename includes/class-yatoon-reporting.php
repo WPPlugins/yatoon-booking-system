@@ -1,4 +1,6 @@
 <?php
+// SQL fragments below are built only from fixed internal expressions and esc_sql()-validated table names.
+// phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
 /**
  * Advanced business metrics and portable report exports.
  *
@@ -62,11 +64,11 @@ final class YATOON_Reporting {
 			COUNT(DISTINCT {$key}) unique_clients,
 			SUM(CASE WHEN {$completed} THEN 1 ELSE 0 END) completed_count,
 			SUM(CASE WHEN status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) no_show_count,
-			SUM(CASE WHEN status LIKE 'cancelled%%' OR status LIKE 'CANCELLED%%' OR status='DECLINED' THEN 1 ELSE 0 END) cancelled_count,
+			SUM(CASE WHEN status LIKE %s OR status LIKE %s OR status='DECLINED' THEN 1 ELSE 0 END) cancelled_count,
 			SUM(CASE WHEN {$active} THEN total_price ELSE 0 END) gross_revenue,
 			SUM(CASE WHEN {$active} THEN TIMESTAMPDIFF(MINUTE,start_time,end_time) ELSE 0 END) booked_minutes
 			FROM {$b} b WHERE DATE(start_time) BETWEEN %s AND %s",
-			$from, $to
+			'cancelled%', 'CANCELLED%', $from, $to
 		) );
 
 		$repeat_clients = (int) $wpdb->get_var( $wpdb->prepare(

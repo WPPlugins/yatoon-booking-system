@@ -294,17 +294,136 @@ class YATOON_Staff_Portal {
     const SESSION_TTL          = 2 * HOUR_IN_SECONDS;
     const SESSION_ABSOLUTE_TTL = 12 * HOUR_IN_SECONDS;
 
+    /**
+     * Is the durable session table available?
+     *
+     * @since 4.7.0
+     * @return bool
+     */
+    private static function sessions_table_ready() {
+        global $wpdb;
+        static $ready = null;
+        if ( null !== $ready ) {
+            return $ready;
+        }
+        $table = $wpdb->prefix . 'yatoon_staff_sessions';
+        $ready = ( $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) );
+        return $ready;
+    }
+
+    /**
+     * Persist one session.
+     *
+     * 4.7.0: sessions used to live in transients, which a persistent object
+     * cache running an LRU eviction policy may drop at any moment. In practice
+     * that is a stylist being signed out mid-shift for no visible reason, with
+     * nothing in any log and no way to reproduce it on demand. Sessions now go
+     * to their own table; transients remain the fallback for a host where the
+     * table could not be created.
+     *
+     * @since 4.7.0
+     * @param string $token
+     * @param array  $session staff_id / fingerprint / issued_at.
+     * @return void
+     */
+    private static function session_put( $token, array $session ) {
+        if ( ! self::sessions_table_ready() ) {
+            set_transient( 'ysp_staff_session_' . md5( $token ), $session, self::SESSION_TTL );
+            return;
+        }
+        global $wpdb;
+        $wpdb->replace(
+            $wpdb->prefix . 'yatoon_staff_sessions',
+            array(
+                'token_hash'  => hash( 'sha256', $token ),
+                'staff_id'    => (int) $session['staff_id'],
+                'fingerprint' => (string) $session['fingerprint'],
+                'issued_at'   => (int) $session['issued_at'],
+                'expires_at'  => time() + self::SESSION_TTL,
+            ),
+            array( '%s', '%d', '%s', '%d', '%d' )
+        );
+    }
+
+    /**
+     * Read one session, falling back to a pre-4.7.0 transient.
+     *
+     * @since 4.7.0
+     * @param string $token
+     * @return array|int|false Session array, a legacy bare staff id, or false.
+     */
+    private static function session_get( $token ) {
+        if ( self::sessions_table_ready() ) {
+            global $wpdb;
+            $row = $wpdb->get_row( $wpdb->prepare(
+                "SELECT staff_id, fingerprint, issued_at, expires_at
+                 FROM {$wpdb->prefix}yatoon_staff_sessions WHERE token_hash = %s LIMIT 1",
+                hash( 'sha256', $token )
+            ) );
+            if ( $row ) {
+                if ( (int) $row->expires_at > 0 && (int) $row->expires_at < time() ) {
+                    self::session_delete( $token );
+                    return false;
+                }
+                return array(
+                    'staff_id'    => (int) $row->staff_id,
+                    'fingerprint' => (string) $row->fingerprint,
+                    'issued_at'   => (int) $row->issued_at,
+                );
+            }
+        }
+        // Tokens minted before the upgrade stay in flight for up to 12 hours.
+        // Signing the whole salon out to install a fix is not a fix.
+        return get_transient( 'ysp_staff_session_' . md5( $token ) );
+    }
+
+    /**
+     * Destroy one session in both stores.
+     *
+     * @since 4.7.0
+     * @param string $token
+     * @return void
+     */
+    private static function session_delete( $token ) {
+        if ( self::sessions_table_ready() ) {
+            global $wpdb;
+            $wpdb->delete(
+                $wpdb->prefix . 'yatoon_staff_sessions',
+                array( 'token_hash' => hash( 'sha256', $token ) ),
+                array( '%s' )
+            );
+        }
+        delete_transient( 'ysp_staff_session_' . md5( $token ) );
+    }
+
+    /**
+     * Occasional sweep of expired rows. Not worth a cron entry of its own.
+     *
+     * @since 4.7.0
+     * @return void
+     */
+    private static function sweep_expired_sessions() {
+        if ( ! self::sessions_table_ready() || 1 !== wp_rand( 1, 50 ) ) {
+            return;
+        }
+        global $wpdb;
+        $wpdb->query( $wpdb->prepare(
+            "DELETE FROM {$wpdb->prefix}yatoon_staff_sessions WHERE expires_at > 0 AND expires_at < %d",
+            time() - DAY_IN_SECONDS
+        ) );
+    }
+
     private static function create_staff_session( $staff_id ) {
         $token = wp_generate_password( 32, false, false );
-        set_transient(
-            'ysp_staff_session_' . md5( $token ),
+        self::session_put(
+            $token,
             array(
                 'staff_id'    => (int) $staff_id,
                 'fingerprint' => self::session_fingerprint(),
                 'issued_at'   => time(),
-            ),
-            self::SESSION_TTL
+            )
         );
+        self::sweep_expired_sessions();
         return $token;
     }
 
@@ -381,8 +500,7 @@ class YATOON_Staff_Portal {
             return false;
         }
 
-        $transient_key = 'ysp_staff_session_' . md5( $token );
-        $session       = get_transient( $transient_key );
+        $session       = self::session_get( $token );
         $staff_id      = (int) $staff_id;
 
         // 4.5.0: sessions became arrays (staff id + fingerprint + issued_at).
@@ -396,11 +514,11 @@ class YATOON_Staff_Portal {
 
             // Absolute cap: sliding renewal must not make a session immortal.
             if ( $issued_at && ( time() - $issued_at ) > self::SESSION_ABSOLUTE_TTL ) {
-                delete_transient( $transient_key );
+                self::session_delete( $token );
                 return false;
             }
             if ( $fingerprint && ! hash_equals( $fingerprint, self::session_fingerprint() ) ) {
-                delete_transient( $transient_key );
+                self::session_delete( $token );
                 return false;
             }
         } else {
@@ -422,12 +540,12 @@ class YATOON_Staff_Portal {
             $staff_id
         ) );
         if ( ! $still_active ) {
-            delete_transient( $transient_key );
+            self::session_delete( $token );
             return false;
         }
 
         // Sliding renewal: an in-use session keeps working, an idle one dies.
-        set_transient( $transient_key, $session, self::SESSION_TTL );
+        self::session_put( $token, $session );
 
         return true;
     }
@@ -447,7 +565,7 @@ class YATOON_Staff_Portal {
 
         $token = sanitize_text_field( wp_unslash( $_POST['portal_token'] ?? '' ) );
         if ( $token ) {
-            delete_transient( 'ysp_staff_session_' . md5( $token ) );
+            self::session_delete( $token );
         }
 
         wp_send_json_success( array( 'message' => __( 'Signed out.', 'yatoon-booking-system' ) ) );
@@ -996,9 +1114,9 @@ class YATOON_Staff_Portal {
                 : substr( $request->start_at, 0, 16 ) . '|' . substr( $request->end_at, 0, 16 ) . '|' . $request->reason;
             $lines = array_filter( array_map( 'trim', preg_split( '/\r?\n/', (string) $rules ) ) );
             $lines[] = $line;
-            update_option(
-                YATOON_Business_Hours::get_staff_time_off_option_key( $request->staff_id ),
-                YATOON_Business_Hours::normalize_staff_time_off_rules( implode( "\n", array_unique( $lines ) ) )
+            YATOON_Business_Hours::save_staff_time_off_rules(
+                $request->staff_id,
+                implode( "\n", array_unique( $lines ) )
             );
         }
         wp_send_json_success( array( 'message' => $decision === 'approved' ? __( 'Time off approved.', 'yatoon-booking-system' ) : __( 'Time off rejected.', 'yatoon-booking-system' ) ) );
@@ -1109,7 +1227,7 @@ class YATOON_Staff_Portal {
                 GROUP BY c.id
                 ORDER BY c.updated_at DESC, c.id DESC
                 LIMIT 100";
-        $clients = $params ? yatoon_db_get_results( $wpdb->prepare( $sql, $params ) ) : yatoon_db_get_results( $sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $clients = $params ? yatoon_db_get_results( $wpdb->prepare( $sql, $params ) ) : yatoon_db_get_results( $sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- SQL uses fixed clauses; user values are passed through $params when present.
 
         wp_send_json_success( array(
             'clients'       => $clients,
@@ -1539,7 +1657,7 @@ class YATOON_Staff_Portal {
             $args = array_merge( $args, $related_ids );
         }
         $sql .= ' LIMIT 1';
-        return (bool) yatoon_db_get_var( $wpdb->prepare( $sql, $args ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        return (bool) yatoon_db_get_var( $wpdb->prepare( $sql, $args ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- SQL uses fixed clauses and prepared arguments.
     }
 
     private static function get_square_customer_id( $name, $email, $phone ) {

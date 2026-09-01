@@ -283,7 +283,7 @@ class YATOON_App_Shell {
 		echo '<button type="button" class="yatoon-app-menu-toggle" aria-label="Menu" aria-controls="yatoon-app-sidebar" aria-expanded="false"><span class="dashicons dashicons-menu"></span></button>';
 		echo '<div class="yatoon-app-search">';
 		echo '<span class="dashicons dashicons-search"></span>';
-		echo '<input type="text" id="yatoon-app-search-input" placeholder="Search all Yatoon pages and settings... (press /)" autocomplete="off" />';
+		echo '<input type="text" id="yatoon-app-search-input" placeholder="Search all Yatoon pages and settings... (press /)" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" />';
 		echo '<div class="yatoon-app-search-results" id="yatoon-app-search-results"></div>';
 		echo '</div>';
 		echo '<div class="yatoon-app-topbar-spacer"></div>';
@@ -380,7 +380,7 @@ class YATOON_App_Shell {
             }
 			$module_key = $module_pages[ $page[1] ] ?? '';
 			$module_disabled = $module_key && class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( $module_key );
-			$label = $module_disabled ? sprintf( __( '%s — Enable feature', 'yatoon-booking-system' ), $page[0] ) : $page[0];
+			$label = $module_disabled ? sprintf( /* translators: %s is the feature or settings page name. */ __( '%s — Enable feature', 'yatoon-booking-system' ), $page[0] ) : $page[0];
 			$url = $module_disabled
 				? admin_url( 'admin.php?page=yatoon-feature-modules#yatoon-module-' . $module_key )
 				: admin_url( 'admin.php?page=' . $page[1] );

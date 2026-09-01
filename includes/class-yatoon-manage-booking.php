@@ -36,6 +36,9 @@ class Yatoon_Manage_Booking {
     private function __construct() {
         add_shortcode( 'yatoon_manage_booking', array( $this, 'render_shortcode' ) );
 
+        add_action( 'yatoon_run_job_customer_cancel_notice', array( $this, 'run_cancel_notice' ) );
+        add_action( 'yatoon_customer_cancel_notice_fallback', array( $this, 'run_cancel_notice' ) );
+
         // AJAX handlers (nopriv = unauthenticated customers)
         add_action( 'wp_ajax_nopriv_yatoon_customer_cancel',     array( $this, 'ajax_cancel' ) );
         add_action( 'wp_ajax_yatoon_customer_cancel',            array( $this, 'ajax_cancel' ) );
@@ -708,7 +711,7 @@ class Yatoon_Manage_Booking {
                     <div class="yatoon-manage-row"><span class="ymr-label"><?php esc_html_e( 'Date', 'yatoon-booking-system' ); ?></span><span class="ymr-value"><?php echo esc_html( $start_dt->format( 'F j, Y' ) ); ?></span></div>
                     <div class="yatoon-manage-row"><span class="ymr-label"><?php esc_html_e( 'Time', 'yatoon-booking-system' ); ?></span><span class="ymr-value"><?php echo esc_html( $start_dt->format( 'g:i A' ) . ' - ' . $end_dt->format( 'g:i A' ) ); ?></span></div>
                     <div class="yatoon-manage-row"><span class="ymr-label"><?php esc_html_e( 'Name', 'yatoon-booking-system' ); ?></span><span class="ymr-value"><?php echo esc_html( $booking->customer_name ); ?></span></div>
-                    <div class="yatoon-manage-row"><span class="ymr-label"><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></span><span class="ymr-value yatoon-status-<?php echo esc_attr( strtolower( $display_status ) ); ?>"><?php echo esc_html( ucfirst( str_replace( '_', ' ', $display_status ) ) ); ?></span></div>
+                    <div class="yatoon-manage-row"><span class="ymr-label"><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></span><span id="yatoon-manage-status" class="ymr-value yatoon-status-<?php echo esc_attr( strtolower( $display_status ) ); ?>"><?php echo esc_html( ucfirst( str_replace( '_', ' ', $display_status ) ) ); ?></span></div>
                 </div>
 
                 <?php if ( $is_cancelled ) : ?>
@@ -1072,6 +1075,9 @@ break; }
             if ( ! YATOON_Change_Service_Safety::acquire( $change_lock ) ) {
                 wp_send_json_error( array( 'message' => __( 'Another change is being processed for this appointment. Please wait a moment and try again.', 'yatoon-booking-system' ) ) );
             }
+            register_shutdown_function( array( 'YATOON_Change_Service_Safety', 'release' ), $change_lock );
+            $booking = $this->get_booking_by_token( $token );
+            if ( ! $booking ) wp_send_json_error( array( 'message' => __( 'Invalid or expired link.', 'yatoon-booking-system' ) ) );
         }
 
         $rows = $this->get_related_bookings( $booking, true );
@@ -1085,17 +1091,9 @@ break; }
             wp_send_json_error( array( 'message' => __( 'This booking has an invalid scheduled time.', 'yatoon-booking-system' ) ) );
         }
 
-        $min_hours = intval( get_option( 'yatoon_manage_min_hours_before', 2 ) );
-        if ( $min_hours > 0 ) {
-            $cutoff = new DateTime( 'now', $local_tz );
-            $cutoff->modify( "+{$min_hours} hours" );
-            if ( $start_dt <= $cutoff ) {
-                wp_send_json_error( array( 'message' => sprintf(
-                    /* translators: %d: Minimum notice in hours. */
-                    __( 'Changes must be made at least %d hour(s) in advance. Please call us directly.', 'yatoon-booking-system' ),
-                    $min_hours
-                ), ) );
-            }
+        foreach ( $rows as $row ) {
+            $policy_error = YATOON_Change_Service_Safety::cancellation_error( $row, 'change' );
+            if ( is_wp_error( $policy_error ) ) wp_send_json_error( array( 'message' => $policy_error->get_error_message() ) );
         }
 
         $platform = $this->get_active_platform();
@@ -1375,7 +1373,7 @@ break; }
     private function get_active_service( $service_id ) {
         global $wpdb;
         return yatoon_db_get_row( $wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id = %d AND is_active = 1 LIMIT 1",
+            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id = %d AND is_active = 1 AND is_addon_only = 0 LIMIT 1",
             absint( $service_id )
         ) );
     }
@@ -2444,24 +2442,39 @@ break; }
         if ( ! $booking ) {
             wp_send_json_error( array( 'message' => __( 'Invalid or expired link.', 'yatoon-booking-system' ) ) );
         }
+        $mutation_lock = YATOON_Change_Service_Safety::lock_for_request( $booking );
+        if ( is_wp_error( $mutation_lock ) ) wp_send_json_error( array( 'message' => $mutation_lock->get_error_message() ) );
+        // A request may have waited behind another writer: never act on the old row.
+        $booking = $this->get_booking_by_token( $token );
+        if ( ! $booking ) wp_send_json_error( array( 'message' => __( 'Invalid or expired link.', 'yatoon-booking-system' ) ) );
         $booking = $this->refresh_external_status_if_needed( $booking );
 
         $active_rows = $this->get_related_bookings( $booking, true );
         if ( empty( $active_rows ) ) {
-            wp_send_json_error( array( 'message' => __( 'This appointment is already cancelled.', 'yatoon-booking-system' ) ) );
+            wp_send_json_success( array(
+                'message' => __( 'This appointment is already cancelled.', 'yatoon-booking-system' ),
+                'cancelled_count' => 0,
+                'remaining_count' => 0,
+            ) );
         }
 
         $requested_ids_raw = isset( $_POST['booking_ids'] ) ? wp_unslash( $_POST['booking_ids'] ) : '';
         $requested_ids = array();
-        if ( is_string( $requested_ids_raw ) && $requested_ids_raw !== '' ) {
-            $decoded = json_decode( $requested_ids_raw, true );
-            if ( is_array( $decoded ) ) {
-                $requested_ids = array_map( 'absint', $decoded );
+        // Only an omitted/empty-string field means cancel all (legacy single-booking UI).
+        // Empty arrays, invalid JSON, negative/fractional IDs must never expand to cancel-all.
+        if ( $requested_ids_raw !== '' ) {
+            $decoded = is_string( $requested_ids_raw ) ? json_decode( $requested_ids_raw, true ) : $requested_ids_raw;
+            if ( ! is_array( $decoded ) || empty( $decoded ) || count( $decoded ) > 100 || array_keys( $decoded ) !== range( 0, count( $decoded ) - 1 ) ) {
+                wp_send_json_error( array( 'message' => __( 'The cancellation selection is invalid. Refresh the page and try again.', 'yatoon-booking-system' ) ) );
             }
-        } elseif ( is_array( $requested_ids_raw ) ) {
-            $requested_ids = array_map( 'absint', $requested_ids_raw );
+            foreach ( $decoded as $id ) {
+                if ( ! ( is_int( $id ) || is_string( $id ) ) || ! ctype_digit( (string) $id ) || (int) $id < 1 ) {
+                    wp_send_json_error( array( 'message' => __( 'The cancellation selection is invalid. Refresh the page and try again.', 'yatoon-booking-system' ) ) );
+                }
+                $requested_ids[] = (int) $id;
+            }
+            $requested_ids = array_values( array_unique( $requested_ids ) );
         }
-        $requested_ids = array_values( array_filter( array_unique( $requested_ids ) ) );
 
         $allowed_rows = array();
         foreach ( $active_rows as $row ) {
@@ -2471,9 +2484,10 @@ break; }
         if ( ! empty( $requested_ids ) ) {
             $rows_to_cancel = array();
             foreach ( $requested_ids as $requested_id ) {
-                if ( isset( $allowed_rows[ $requested_id ] ) ) {
-                    $rows_to_cancel[] = $allowed_rows[ $requested_id ];
+                if ( ! isset( $allowed_rows[ $requested_id ] ) ) {
+                    wp_send_json_error( array( 'message' => __( 'The selection has changed. Refresh the page before cancelling.', 'yatoon-booking-system' ) ) );
                 }
+                $rows_to_cancel[] = $allowed_rows[ $requested_id ];
             }
             if ( empty( $rows_to_cancel ) ) {
                 wp_send_json_error( array( 'message' => __( 'Please select at least one appointment item to cancel.', 'yatoon-booking-system' ) ) );
@@ -2503,22 +2517,9 @@ break; }
             }
         }
 
-        $local_tz = $this->get_booking_timezone( $booking );
-        $start_dt = $this->parse_booking_datetime( $booking->start_time, $local_tz );
-        if ( ! $start_dt ) {
-            wp_send_json_error( array( 'message' => __( 'This booking has an invalid scheduled time.', 'yatoon-booking-system' ) ) );
-        }
-        $min_hours = intval( get_option( 'yatoon_manage_min_hours_before', 2 ) );
-        if ( $min_hours > 0 ) {
-            $cutoff = new DateTime( 'now', $local_tz );
-            $cutoff->modify( "+{$min_hours} hours" );
-            if ( $start_dt <= $cutoff ) {
-                wp_send_json_error( array( 'message' => sprintf(
-                    /* translators: %d: Minimum cancellation notice in hours. */
-                    __( 'Cancellations must be made at least %d hour(s) in advance. Please call us directly.', 'yatoon-booking-system' ),
-                    $min_hours
-                ), ) );
-            }
+        foreach ( $rows_to_cancel as $row_to_cancel ) {
+            $policy_error = YATOON_Change_Service_Safety::cancellation_error( $row_to_cancel );
+            if ( is_wp_error( $policy_error ) ) wp_send_json_error( array( 'message' => $policy_error->get_error_message() ) );
         }
 
         $table = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
@@ -2595,17 +2596,22 @@ break; }
             }
         }
 
-        $notification_booking = ! empty( $rows_to_cancel[0] ) ? $rows_to_cancel[0] : $booking;
+        $notification_booking = clone ( ! empty( $rows_to_cancel[0] ) ? $rows_to_cancel[0] : $booking );
+        $notification_booking->status = 'cancelled';
 
-        // Fire notifications
-        do_action( 'yatoon_booking_cancelled_by_customer', $notification_booking );
-
-        // Send cancel email via notifications class
-        $notifications = new Yatoon_Notifications();
-        $notifications->send_cancel_email( (array) $notification_booking );
-
-        // Notify admin
-        $this->notify_admin_cancel( $notification_booking );
+        // Cancellation is committed. SMTP/calendar/webhook latency must not delay its response.
+        // Separate jobs prevent an email retry from repeating successful integration hooks.
+        foreach ( array( 'integrations', 'customer', 'admin' ) as $channel ) {
+            $payload = array( 'booking' => (array) $notification_booking, 'channel' => $channel );
+            $queued = class_exists( 'YATOON_Job_Queue' )
+                ? YATOON_Job_Queue::enqueue( 'customer_cancel_notice', $payload ) : 0;
+            if ( ! $queued ) {
+                $scheduled = wp_schedule_single_event( time() + 5, 'yatoon_customer_cancel_notice_fallback', array( $payload ) );
+                if ( ! $scheduled ) {
+                    yatoon_safe_log( 'Could not schedule cancellation notice for booking ' . intval( $notification_booking->id ) . ' (' . $channel . ').' );
+                }
+            }
+        }
 
         $cancelled_count = count( $rows_to_cancel );
         $message = $cancelled_count > 1
@@ -2619,7 +2625,28 @@ break; }
         wp_send_json_success( array(
             'message'         => $message,
             'cancelled_count' => $cancelled_count,
+            'remaining_count' => count( $this->get_related_bookings( $this->get_booking_by_id( $booking->id ), true ) ),
         ) );
+    }
+
+    /** Run after cancellation; the durable queue retries failed mail deliveries. */
+    public function run_cancel_notice( $payload ) {
+        if ( empty( $payload['booking']['id'] ) ) return;
+        $booking = (object) $payload['booking'];
+        if ( 'integrations' === $payload['channel'] ) {
+            do_action( 'yatoon_booking_cancelled_by_customer', $booking );
+        } elseif ( 'customer' === $payload['channel'] ) {
+            if ( class_exists( 'Yatoon_Notifications' ) && ! empty( $booking->customer_email ) ) {
+                $notifications = new Yatoon_Notifications();
+                if ( false === $notifications->send_cancel_email( (array) $booking ) ) {
+                    throw new RuntimeException( 'Cancellation email could not be sent.' );
+                }
+            }
+        } elseif ( 'admin' === $payload['channel'] ) {
+            if ( false === $this->notify_admin_cancel( $booking ) ) {
+                throw new RuntimeException( 'Admin cancellation email could not be sent.' );
+            }
+        }
     }
 
     // --- AJAX: Get reschedule slots ------------------------------------------
@@ -2671,9 +2698,19 @@ break; }
         if ( ! $booking ) {
             wp_send_json_error( array( 'message' => __( 'Invalid or expired link.', 'yatoon-booking-system' ) ) );
         }
+        $mutation_lock = YATOON_Change_Service_Safety::lock_for_request( $booking );
+        if ( is_wp_error( $mutation_lock ) ) wp_send_json_error( array( 'message' => $mutation_lock->get_error_message() ) );
+        // A request may have waited behind another writer: never act on the old row.
+        $booking = $this->get_booking_by_token( $token );
+        if ( ! $booking ) wp_send_json_error( array( 'message' => __( 'Invalid or expired link.', 'yatoon-booking-system' ) ) );
         $booking = $this->refresh_external_status_if_needed( $booking );
         if ( $this->is_cancelled_status( $booking->status ) ) {
             wp_send_json_error( array( 'message' => __( 'This appointment is already cancelled.', 'yatoon-booking-system' ) ) );
+        }
+
+        foreach ( $this->get_related_bookings( $booking, true ) as $row ) {
+            $policy_error = YATOON_Change_Service_Safety::cancellation_error( $row, 'change' );
+            if ( is_wp_error( $policy_error ) ) wp_send_json_error( array( 'message' => $policy_error->get_error_message() ) );
         }
 
         if ( empty( $new_time ) || ! preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/', $new_time ) ) {
@@ -2779,7 +2816,7 @@ break; }
                 break;
             }
         }
-        $wpdb->query( $local_update_ok ? 'COMMIT' : 'ROLLBACK' );
+        $wpdb->query( $local_update_ok ? 'COMMIT' : 'ROLLBACK' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Transaction keywords are fixed SQL commands.
         if ( ! $local_update_ok ) {
             wp_send_json_error( array(
                 'message' => __( 'The appointment could not be rescheduled locally. Please refresh and contact us if the time changed in the external booking system.', 'yatoon-booking-system' ),
@@ -2846,7 +2883,7 @@ break; }
             $start_dt->format( 'F j, Y g:i A' ),
             admin_url( 'admin.php?page=yatoon-booking-system&tab=bookings' )
         );
-        wp_mail( $admin_email, $subject, $body );
+        return wp_mail( $admin_email, $subject, $body );
     }
 
     private function notify_admin_reschedule( $booking, $old_start ) {

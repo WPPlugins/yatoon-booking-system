@@ -130,6 +130,49 @@ var _x = (function () {
     window.ysFormatMoney = ysFormatMoney;
 
     /**
+     * 4.6.3: does this option / service carry a price that is not final?
+     *
+     * A salon prices nail art, custom design and similar work by the design
+     * itself, so those options are stored with no amount and the option card
+     * renders them as "Price varies". Everything downstream then added zero for
+     * them and printed a hard total - a customer who picked a $45 fill-in plus
+     * "Standard Nail Art (Price varies by design)" was shown "$45.00" on the
+     * summary, at checkout and on the confirmation page, and had every reason
+     * to believe $45 was the price.
+     *
+     * The test is deliberately the SAME one the option card uses (see
+     * _renderServiceOptionsPayload): no positive amount, or the "price varies"
+     * marker in the name. So anything the customer read as "Price varies" on
+     * the card also makes the totals it feeds into a starting price. A
+     * genuinely free add-on is caught by that rule too - it already showed
+     * "Price varies" on its own card, so the two agree.
+     */
+    function ysPriceVaries(entry) {
+        if (!entry) return false;
+        if (entry.price_mode === 'fixed') return false;
+        if (entry.price_mode === 'varies') return true;
+        if (/price\s*varies/i.test(String(entry.name || ''))) return true;
+        return !(Number(entry.price) > 0);
+    }
+    window.ysPriceVaries = ysPriceVaries;
+
+    /**
+     * Format an amount that may be a STARTING price rather than the price.
+     *
+     * Marked amounts get a "+" suffix ("$45.00+"). It is short enough for a
+     * mobile bar and a summary row, and the note that accompanies the totals
+     * (see _variesNoteHtml) carries the explanation, so the "+" never has to be
+     * self-explanatory. An amount of zero has nothing to start from, so it
+     * falls back to the words - matching what the option card shows.
+     */
+    function ysMoneyFrom(amount, varies) {
+        const value = Number(amount) || 0;
+        if (value <= 0) return varies ? __('Price varies') : ysFormatMoney(0);
+        return varies ? ysFormatMoney(value) + '+' : ysFormatMoney(value);
+    }
+    window.ysMoneyFrom = ysMoneyFrom;
+
+    /**
      * What the customer will actually be charged up front, for a given total.
      *
      * 4.6.2: the booking form could only say "Deposit ready" on the service
@@ -348,7 +391,7 @@ var _x = (function () {
 
     class SquareBookingForm {
 	        constructor() {
-	            this._stateVersion = '3.5.0-booking-flow';
+            this._stateVersion = '4.6.3-option-groups';
 	            this.currentStep = 1;
             this.selectedService = null;
             this.selectedCategory = null; // FIX: track parent category
@@ -392,6 +435,8 @@ var _x = (function () {
             this._densityRequest = null;
             this._densitySeq = 0;
             this._densityKey = '';
+            this._externalDensityRequests = [];
+            this._externalDensitySeq = 0;
 
             // 4.6.2: debounce timer for loadAvailableTimes(). See the comment on
             // that method for which call sites debounce and which run at once.
@@ -405,6 +450,8 @@ var _x = (function () {
 
             // 4.6.2: focus-trap release handle for the duplicate-service dialog.
             this._dupDialogRelease = null;
+            this._textModalRelease = null;
+            this._waitlistModalRelease = null;
 
             this.init();
         }
@@ -528,6 +575,9 @@ var _x = (function () {
                     selectedStaff:    this.selectedStaff,
                     selectedDateTime: this.selectedDateTime,
                     bookingCart:      this.bookingCart,
+                    bookingReference: this._bookingAttemptReference || '',
+                    giftSubmission:   this._giftSubmissionQuote || null,
+                    giftCode:         $('#sbs-gift-card-code-confirmed').val() || this._giftCode || '',
                     pendingServices:  this.pendingServices,
                     _nextGuestLabel:  this._nextGuestLabel,
                     _guestCount:      this._guestCount,
@@ -570,6 +620,14 @@ var _x = (function () {
                 this.selectedStaff    = state.selectedStaff    || null;
                 this.selectedDateTime = state.selectedDateTime || null;
                 this.bookingCart      = state.bookingCart      || [];
+                this._bookingAttemptReference = state.bookingReference || '';
+                this._giftSubmissionQuote = state.giftSubmission || null;
+                this._giftCode = state.giftCode || '';
+                if (this._giftCode) {
+                    $('#sbs-gift-card-code-confirmed').val(this._giftCode);
+                    $('#sbs-gift-card-code').val(this._giftCode).prop('readonly', true);
+                    $('#sbs-gift-card-apply').text(__('Applied')).prop('disabled', true);
+                }
                 this.pendingServices  = state.pendingServices  || [];
                 this._nextGuestLabel  = state._nextGuestLabel  || null;
                 this._guestCount      = state._guestCount      || 0;
@@ -631,7 +689,7 @@ var _x = (function () {
                         return index !== needsOptionsIndex && item.optionsComplete;
                     }).map(function (item) {
                         if (item.staff) return item;
-                        item.staff = { id: 0, name: __('Any Staff'), price_override: null };
+                        item.staff = { id: 0, name: __('Any professional'), price_override: null };
                         return item;
                     });
                     this.currentStep = 2;
@@ -648,7 +706,7 @@ var _x = (function () {
                         return index !== needsStaffIndex;
                     }).map(function (item) {
                         if (item.staff) return item;
-                        item.staff = { id: 0, name: __('Any Staff'), price_override: null };
+                        item.staff = { id: 0, name: __('Any professional'), price_override: null };
                         return item;
                     });
                     this.currentStep = 3;
@@ -681,10 +739,232 @@ var _x = (function () {
                 }
                 this[key] = null;
             });
+            this._externalDensitySeq++;
+            (this._externalDensityRequests || []).forEach((req) => {
+                if (req && req.readyState !== 4 && typeof req.abort === 'function') {
+                    try { req.abort(); } catch(e) {}
+                }
+            });
+            this._externalDensityRequests = [];
+        }
+
+        /** Load an interaction chunk only when its feature is reached. */
+        _loadFeatureChunk(name) {
+            const chunks = (typeof yatoonData !== 'undefined' && yatoonData.featureChunks)
+                ? yatoonData.featureChunks
+                : {};
+            const url = chunks[name] || '';
+            if (!url) return Promise.reject(new Error(__('A booking component is unavailable. Please refresh and try again.')));
+            window._yatoonFeatureChunkPromises = window._yatoonFeatureChunkPromises || {};
+            if (window._yatoonFeatureChunkPromises[name]) return window._yatoonFeatureChunkPromises[name];
+
+            window._yatoonFeatureChunkPromises[name] = new Promise(function(resolve, reject) {
+                const script = document.createElement('script');
+                script.src = url;
+                script.async = true;
+                script.dataset.yatoonFeatureChunk = name;
+                script.onload = resolve;
+                script.onerror = function() {
+                    reject(new Error(__('A booking component could not be loaded. Check your connection and try again.')));
+                };
+                document.head.appendChild(script);
+            }).catch(function(error) {
+                delete window._yatoonFeatureChunkPromises[name];
+                throw error;
+            });
+            return window._yatoonFeatureChunkPromises[name];
+        }
+
+        /** Load a page/step stylesheet without making it render-blocking. */
+        _loadFeatureStyle(name) {
+            const styles = (typeof yatoonData !== 'undefined' && yatoonData.featureStyles)
+                ? yatoonData.featureStyles
+                : {};
+            const url = styles[name] || '';
+            // SCRIPT_DEBUG already enqueues every readable component file.
+            if (!url) return Promise.resolve();
+            window._yatoonFeatureStylePromises = window._yatoonFeatureStylePromises || {};
+            if (window._yatoonFeatureStylePromises[name]) return window._yatoonFeatureStylePromises[name];
+
+            window._yatoonFeatureStylePromises[name] = new Promise(function(resolve, reject) {
+                const existing = document.querySelector(`link[data-yatoon-feature-style="${name}"]`);
+                if (existing && existing.dataset.loaded === '1') {
+                    resolve();
+                    return;
+                }
+                const link = existing || document.createElement('link');
+                link.rel = 'stylesheet';
+                link.href = url;
+                link.dataset.yatoonFeatureStyle = name;
+                link.onload = function() {
+                    link.dataset.loaded = '1';
+                    resolve();
+                };
+                link.onerror = function() {
+                    reject(new Error(__('Booking styles could not be loaded. Check your connection and try again.')));
+                };
+                if (!existing) {
+                    // Keep the dedicated final-override layer last in the
+                    // cascade even though this chunk arrives later.
+                    const finalStyle = document.getElementById('yatoon-booking-final-css');
+                    if (finalStyle && finalStyle.parentNode) finalStyle.parentNode.insertBefore(link, finalStyle);
+                    else document.head.appendChild(link);
+                }
+            }).catch(function(error) {
+                delete window._yatoonFeatureStylePromises[name];
+                throw error;
+            });
+            return window._yatoonFeatureStylePromises[name];
+        }
+
+        /** Lightweight provider check kept in the core; provider SDK logic is lazy. */
+        _paymentProviderEnabled(provider) {
+            if (typeof yatoonData === 'undefined') return false;
+            if (provider === 'square') return !!yatoonData.squarePaymentsEnabled;
+            if (provider === 'paypal') return !!yatoonData.paypalPaymentsEnabled;
+            if (provider === 'stripe') return !!yatoonData.depositEnabled;
+            return false;
+        }
+
+        _paymentsConfigured() {
+            return this._paymentProviderEnabled('square')
+                || this._paymentProviderEnabled('paypal')
+                || this._paymentProviderEnabled('stripe');
         }
         // --------------------------------------------------------------------
 
+        /**
+         * 4.6.3: reconcile self.selectedOptions with what the option cards on
+         * screen actually show.
+         *
+         * The Continue button on step 2 is driven entirely by
+         * self.selectedOptions. Any navigation path that changes that array
+         * without repainting the cards - or repaints the cards without telling
+         * the array - leaves the customer looking at a selected option beside a
+         * dead Continue button, with no way out: the main option is a radio, so
+         * tapping an already-checked one fires no 'change' event and nothing
+         * ever pushes it back into the array.
+         *
+         * This is deliberately ADDITIVE. Removing a selection is already handled
+         * correctly by the 'change' handler; all this does is make sure that
+         * anything ticked on screen is also known to the widget, so the step can
+         * never trap the customer.
+         *
+         * @returns {boolean} true if something was recovered.
+         */
+        _syncOptionSelectionFromDom() {
+            const $container = $('.sbs-options-container');
+            // Only run against a fully rendered step - during loading the
+            // container holds a spinner and has no groups to read.
+            if (!$container.find('.sbs-option-group').length) return false;
+            // ...and only when those cards belong to the service currently being
+            // configured. Edit flows land on step 2 while the previous service's
+            // cards are still on screen; adopting those would be worse than the
+            // bug this guards against.
+            const renderedServiceId = String($container.attr('data-service-id') || '');
+            const activeServiceId = String((this.selectedService && this.selectedService.id) || '');
+            if (!renderedServiceId || !activeServiceId || renderedServiceId !== activeServiceId) return false;
+
+            const self = this;
+            if (!Array.isArray(self.selectedOptions)) self.selectedOptions = [];
+            let recovered = false;
+
+            $container.find('.sbs-option-checkbox').each(function() {
+                const $cb = $(this);
+                const optId = parseInt($cb.val(), 10);
+                if (!optId) return;
+                const $item = $cb.closest('.sbs-option-item');
+                if (!$cb.is(':checked')) return;
+                $item.addClass('selected');
+                if (self.selectedOptions.some(function(o) { return o.id === optId; })) return;
+                self.selectedOptions.push(self._optionFromCard($item));
+                recovered = true;
+            });
+
+            if (recovered) {
+                $('#sbs-selected-options').val(JSON.stringify(self.selectedOptions.map(function(o) { return o.id; })));
+                if (self.selectedOptions.some(function(o) { return !o.is_addon; })) {
+                    self._clearMainOptionRequired();
+                }
+                self._saveSession();
+                self._updateMobileCartBar();
+            }
+            return recovered;
+        }
+
+        _optionFromCard($item) {
+            return {
+                id: parseInt($item.find('.sbs-option-checkbox').val(), 10),
+                // Keep the catalog name/price type even when the visible badge
+                // replaces a parenthetical. Summaries must not lose "varies".
+                name: $item.attr('data-option-name') || $item.find('.sbs-option-name').text(),
+                price: parseFloat($item.data('absolute-price')),
+                price_modifier: parseFloat($item.data('price')) || 0,
+                duration: parseInt($item.data('duration')) || 0,
+                group: $item.data('group') || '',
+                option_group_id: $item.attr('data-option-group-id') || '',
+                price_mode: $item.attr('data-price-mode') || 'auto',
+                is_addon: $item.hasClass('sbs-option-addon'),
+                linked_service_id: parseInt($item.data('linked-service-id')) || null,
+                allowDesignUpload: parseInt($item.data('allow-design-upload')) === 1,
+                square_id: ($item.data('square-id') || '').toString().trim()
+            };
+        }
+
+        _optionSelectionIssue() {
+            if (String(this._optionRulesServiceId || '') !== String((this.selectedService || {}).id || '')) {
+                return { message: __('Please wait for the service options to load.') };
+            }
+            const selected = this.selectedOptions || [];
+            for (const rule of (this._optionGroupRules || [])) {
+                const count = selected.filter(o => rule.ids.includes(Number(o.id))).length;
+                if (rule.required && !count) return { id: rule.id, message: __('Please select an option in') + ' ' + rule.label + '.' };
+                if (rule.mode === 'single' && count > 1) return { id: rule.id, message: __('Please select only one option in') + ' ' + rule.label + '.' };
+            }
+            return null;
+        }
+
+        _validateOptionGroups() {
+            const issue = this._optionSelectionIssue();
+            $('.sbs-option-section').removeClass('sbs-option-group-invalid');
+            $('.sbs-option-group-error').remove();
+            if (!issue) return true;
+            this._showToast(issue.message, 'error');
+            const $group = $('.sbs-option-group').filter(function() { return $(this).attr('data-option-group-id') === issue.id; }).closest('.sbs-option-section');
+            if ($group.length) {
+                this._setOptionGroupExpanded($group, true);
+                $group.addClass('sbs-option-group-invalid').append($('<p class="sbs-option-group-error" role="alert"></p>').text(issue.message));
+                $group.attr('tabindex', '-1').trigger('focus');
+                this._scrollToTarget($group, 16);
+            }
+            return false;
+        }
+
+        _setOptionGroupExpanded($section, expanded) {
+            const $toggle = $section.find('.sbs-option-group-toggle');
+            if (!$toggle.length) return;
+            $toggle.attr('aria-expanded', expanded ? 'true' : 'false');
+            $section.find('.sbs-option-group-body').prop('hidden', !expanded);
+            $section.toggleClass('is-collapsed', !expanded);
+            const serviceId = String((this.selectedService || {}).id || '');
+            const key = $section.find('.sbs-option-group').attr('data-option-group-id');
+            this._optionExpansion = this._optionExpansion || {};
+            this._optionExpansion[serviceId] = this._optionExpansion[serviceId] || {};
+            this._optionExpansion[serviceId][key] = expanded;
+        }
+
+        _refreshOptionGroupSummaries() {
+            $('.sbs-option-section').each(function() {
+                const $section = $(this);
+                const names = $section.find('.sbs-option-checkbox:checked').map(function() { return $(this).closest('.sbs-option-item').find('.sbs-option-name').text(); }).get();
+                $section.find('.sbs-option-group-selected').text(names.length ? names.join(', ') : __('View options'));
+                $section.toggleClass('has-selection', names.length > 0);
+                $section.find('.sbs-clear-option-group').prop('disabled', !names.length).prop('hidden', !names.length);
+            });
+        }
+
         _updateOptionActionSummary() {
+            this._refreshOptionGroupSummaries();
             const $step = $('.sbs-step-2');
             const $summary = $step.find('.sbs-option-action-summary');
             const $next = $step.find('.sbs-btn-next');
@@ -694,20 +974,19 @@ var _x = (function () {
             const mainSelected = selected.filter(o => !o.is_addon);
             const addonSelected = selected.filter(o => o.is_addon);
             const requiresMain = !!this._optionHasMainGroup;
-            const canContinue = !requiresMain || mainSelected.length > 0;
+            const issue = this._optionSelectionIssue();
+            const canContinue = !issue;
             const price = this._optionsPrice(this.selectedService, selected);
-            const duration = selected.length
-                ? selected.reduce((sum, o) => sum + (parseInt(o.duration) || 0), 0)
-                : parseInt((this.selectedService || {}).duration || 0);
+            const duration = this.getItemDuration({ service: this.selectedService, options: selected });
             const addonText = addonSelected.length
                 ? ` + ${addonSelected.length} add-on${addonSelected.length > 1 ? 's' : ''}`
                 : '';
             const title = canContinue
                 ? `${mainSelected.length ? mainSelected[0].name : ((this.selectedService || {}).name || __('Service'))}${addonText}`
-                : __('Choose one option to continue');
+                : issue.message;
             const meta = canContinue
-                ? `${duration || 0} min - ${price > 0 ? ysFormatMoney(price) : __('Price varies')}`
-                : __('Add-ons are optional after the main choice');
+                ? `${duration || 0} min - ${ysMoneyFrom(price, this._priceVaries(this.selectedService, selected))}`
+                : __('Complete the required choices to continue.');
 
             $summary.html(`
                 <div class="sbs-option-action-title">${this._esc(title)}</div>
@@ -719,17 +998,22 @@ var _x = (function () {
                 .toggleClass('is-disabled', !canContinue);
         }
 
-        // -- 4.6.2: single-choice auto-advance (steps 2 and 3) --------------------
+        // -- 4.6.2: single-choice auto-advance (step 2 only since 4.6.3) ----------
         //
-        // Steps 2 (Options) and 3 (Staff) each ended with their own Continue
-        // button, even when the step offered exactly one decision to make. The
-        // customer tapped their choice, saw it highlight, and then had to tap
-        // Continue to confirm a decision they had already communicated - two
-        // taps for one intent, twice, on the narrowest part of the funnel.
+        // Step 2 (Options) ended with its own Continue button even when the step
+        // offered exactly one decision to make. The customer tapped their
+        // choice, saw it highlight, and then had to tap Continue to confirm a
+        // decision they had already communicated - two taps for one intent, on
+        // the narrowest part of the funnel.
         //
         // Auto-advance removes the second tap for the single-choice case only.
         // Multi-select stays on Continue: with add-ons the customer may want
         // several, so advancing on the first tick would be actively wrong.
+        //
+        // 4.6.3 removed step 3 (Staff) from this treatment. A photo grid of
+        // people is easy to mis-tap, and there the cost of a wrong tap is not a
+        // wrong highlight but being carried into the next step before you can
+        // see what you hit. Staff is confirmed with Continue again.
         //
         // THE RISK THIS GUARDS AGAINST: the classic failure of this pattern is
         // "user presses Back, lands on step 3 where a staff member is still
@@ -802,6 +1086,7 @@ var _x = (function () {
             const $groups = $('.sbs-options-container .sbs-option-group');
             if ($groups.length !== 1) return false;
             if (String($groups.first().attr('data-multi')) === '1') return false;
+            if (String($groups.first().attr('data-required')) !== '1') return false;
             // A reference-photo upload lives on this step; advancing past it
             // would silently drop a feature the customer was about to use.
             if (this.selectedService && this.selectedService.allowDesignUpload) return false;
@@ -822,7 +1107,7 @@ var _x = (function () {
             const map = {
                 1: { title: __('Choose service'), hint: __('Pick a service, then customize it if options are available.') },
                 2: { title: __('Customize service'), hint: __('Select the option that fits your visit.') },
-                3: { title: __('Choose staff'), hint: __('Any available staff is fastest, or choose your preferred person.') },
+                3: { title: __('Choose a professional'), hint: __('Choose any available professional for the most availability, or select your preferred person.') },
                 4: { title: __('Choose time'), hint: __('Pick a date and available time.') },
                 5: { title: __('Review your booking'), hint: __('Check your appointment and enter your details.') }
             };
@@ -861,7 +1146,7 @@ var _x = (function () {
                 : __('No options selected yet');
             const staffLabel = this.selectedStaff
                 ? this.getFirstName(this.selectedStaff.name)
-                : (hasStaff ? __('Staff selected') : __('Choose staff'));
+                : (hasStaff ? __('Professional selected') : __('Choose a professional'));
             const timeLabel = this._formatSelectedDateTime() || (hasTime ? __('Time selected') : __('Choose a time'));
 
             return [
@@ -890,12 +1175,12 @@ var _x = (function () {
                 {
                     key: 'staff',
                     number: 3,
-                    title: 'Staff',
+                    title: __('Professional'),
                     target: 3,
                     isActive: this.currentStep === 3,
                     isDone: hasStaff && this.currentStep > 3,
                     isLocked: !hasService,
-                    summary: hasStaff ? staffLabel : __('Choose any available staff or a preferred person')
+                    summary: hasStaff ? staffLabel : __('Choose any available professional or your preferred person')
                 },
                 {
                     key: 'time',
@@ -910,7 +1195,7 @@ var _x = (function () {
                 {
                     key: 'details',
                     number: 5,
-                    title: __('Details / Pay'),
+                    title: __('Confirm'),
                     target: 5,
                     isActive: this.currentStep === 5 && !bookingConfirmed,
                     isDone: bookingConfirmed,
@@ -1213,6 +1498,8 @@ var _x = (function () {
             if (this._bookingAttemptReference) return this._bookingAttemptReference;
             const random = Math.random().toString(36).slice(2, 8).toUpperCase();
             this._bookingAttemptReference = `YB-${Date.now().toString(36).toUpperCase()}-${random}`;
+            this._giftSubmissionQuote = null;
+            this._saveSession();
             return this._bookingAttemptReference;
         }
 
@@ -1376,7 +1663,12 @@ var _x = (function () {
             }
             this.bindEvents();
             this._bindSummaryEditButtons();
-            this.initWeekView();
+            // In production the calendar/availability engine is a lazy chunk.
+            // SCRIPT_DEBUG keeps the readable methods in this file.
+            if (typeof this.initWeekView === 'function') {
+                this.initWeekView();
+                this._availabilityInitialized = true;
+            }
             this.initMobileCart();
             this._updateMobileCartBar();
             this._bindFormPolish();
@@ -1493,12 +1785,12 @@ var _x = (function () {
         
         getFirstName(fullName) {
             if (!fullName) return '';
-            if (fullName === 'Any staff') return __('Any Staff Available');
+            if (['Any staff', 'Any Staff', __('Any professional'), __('Any available professional')].includes(fullName)) return __('Any available professional');
             return fullName.trim().split(/\s+/)[0];
         }
 
         _staffDisplayName(name) {
-            return name === 'Any staff' ? __('Any Staff Available') : (name || __('Any Staff Available'));
+            return ['Any staff', 'Any Staff', __('Any professional'), __('Any available professional')].includes(name) ? __('Any available professional') : (name || __('Any available professional'));
         }
 
         _peopleCount(services) {
@@ -1616,26 +1908,33 @@ var _x = (function () {
             $('#sbs-guest-name-overlay').remove();
 
             const safeLabel = this._esc(this._displayGuestLabel(fallbackLabel));
-            const overlay = $(`<div id="sbs-guest-name-overlay" style="
+            const overlay = $(`<div id="sbs-guest-name-overlay" role="dialog" aria-modal="true" aria-labelledby="sbs-guest-name-title" aria-describedby="sbs-guest-name-description" style="
                 position:fixed;inset:0;background:rgba(17,24,39,.32);z-index:9995;
                 display:flex;align-items:center;justify-content:center;padding:18px;">
                 <div style="background:#fff;border-radius:16px;width:100%;max-width:420px;box-shadow:0 18px 50px rgba(15,23,42,.18);padding:20px;">
-                    <h3 style="margin:0 0 6px;font-size:20px;line-height:1.2;color:#111827;font-weight:800;">${safeLabel} name</h3>
-                    <p style="margin:0 0 14px;font-size:13px;line-height:1.45;color:#6b7280;">Name is optional. You can keep ${safeLabel}.</p>
-                    <input type="text" id="sbs-guest-name-input" maxlength="40" autocomplete="off" placeholder="Name (optional)"
+                    <h3 id="sbs-guest-name-title" style="margin:0 0 6px;font-size:20px;line-height:1.2;color:#111827;font-weight:800;">${safeLabel} ${__('name')}</h3>
+                    <p id="sbs-guest-name-description" style="margin:0 0 14px;font-size:13px;line-height:1.45;color:#6b7280;">${__('Name is optional. You can keep')} ${safeLabel}.</p>
+                    <input type="text" id="sbs-guest-name-input" maxlength="40" autocomplete="off" placeholder="${__('Name (optional)')}"
                         style="width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:10px;padding:12px 13px;font-size:15px;color:#111827;outline:none;">
                     <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap;">
                         <button type="button" id="sbs-guest-use-default"
                             style="background:#fff;color:#374151;border:1px solid #d1d5db;border-radius:999px;padding:11px 16px;font-size:13px;font-weight:700;cursor:pointer;">
-                            Use ${safeLabel}
+                            ${__('Use')} ${safeLabel}
                         </button>
                         <button type="button" id="sbs-guest-save-name"
                             style="background:#43a047;color:#fff;border:none;border-radius:999px;padding:11px 18px;font-size:13px;font-weight:800;cursor:pointer;">
-                            Save &amp; Continue
+                            ${__('Save & Continue')}
                         </button>
                     </div>
                 </div>
             </div>`);
+
+            let release = function() {};
+            const close = function(next) {
+                overlay.remove();
+                release();
+                if (typeof next === 'function') next();
+            };
 
             const continueWith = function(label) {
                 const normalized = self._normalizeGuestName(label) || fallbackLabel;
@@ -1648,11 +1947,11 @@ var _x = (function () {
                     self._showToast(__('That guest is already added. Add a service to that guest or use a different name.'), 'error');
                     return;
                 }
-                overlay.remove();
-                self._enterServiceSelection(normalized, true);
+                close(function() { self._enterServiceSelection(normalized, true); });
             };
 
             $('body').append(overlay);
+            release = ysFocusTrap(overlay, function() { close(function() { self._showGuestReviewScreen(); }); });
             const $input = overlay.find('#sbs-guest-name-input');
             setTimeout(() => $input.trigger('focus'), 40);
             overlay.on('click', '#sbs-guest-use-default', function() {
@@ -1667,8 +1966,7 @@ var _x = (function () {
                     continueWith($input.val());
                 } else if (e.key === 'Escape') {
                     e.preventDefault();
-                    overlay.remove();
-                    self._showGuestReviewScreen();
+                    close(function() { self._showGuestReviewScreen(); });
                 }
             });
             overlay.on('click', function(e) {
@@ -1679,9 +1977,14 @@ var _x = (function () {
         _serviceDuration(s) {
             if (!s) return 0;
             const opts = s.options || [];
-            const optsDur = opts.reduce((sum, o) => sum + (parseInt(o.duration) || 0), 0);
             const baseDur = parseInt(s.service && s.service.duration) || 0;
-            return Math.max(1, optsDur > 0 ? optsDur : baseDur);
+            const mainOpts = opts.filter(o => !o.is_addon);
+            const addonDur = opts.filter(o => o.is_addon)
+                .reduce((sum, o) => sum + (parseInt(o.duration) || 0), 0);
+            const mainDur = mainOpts.length > 0
+                ? Math.max(...mainOpts.map(o => parseInt(o.duration) || 0))
+                : baseDur;
+            return Math.max(1, mainDur + addonDur);
         }
 
         _durationByGuest(services) {
@@ -1732,6 +2035,29 @@ var _x = (function () {
             return `${dateStr} &bull; ${startLabel}`;
         }
 
+        _isVirtualItem(item) {
+            const configured = (yatoonData && Array.isArray(yatoonData.virtualServiceIds))
+                ? yatoonData.virtualServiceIds.map(Number)
+                : [];
+            if (!configured.length || !item) return false;
+            const services = item.services || [{ service: item.service }];
+            return services.some(entry => configured.includes(Number(entry && entry.service ? entry.service.id : 0)));
+        }
+
+        /** Client-local companion time for virtual appointments on checkout. */
+        _clientTimeRange(item) {
+            if (!this._isVirtualItem(item) || !item.dateTime || !item.dateTime.start_at) return '';
+            const clientTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+            const siteTimezone = (yatoonData && yatoonData.siteTimezone) ? String(yatoonData.siteTimezone) : '';
+            if (!clientTimezone || clientTimezone === siteTimezone) return '';
+            const start = new Date(item.dateTime.start_at);
+            if (isNaN(start.getTime())) return '';
+            const end = new Date(start.getTime() + this._getItemVisitDuration(item) * 60000);
+            const date = start.toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric', timeZone:clientTimezone });
+            const fmt = { hour:'numeric', minute:'2-digit', timeZone:clientTimezone, timeZoneName:'short' };
+            return `${__('Your time:')} ${date}, ${start.toLocaleTimeString(undefined, fmt)} – ${end.toLocaleTimeString(undefined, fmt)}`;
+        }
+
         _renderSuccessBookingSummary(items) {
             const $summary = $('#sbs-success-booking-summary');
             if (!$summary.length) return;
@@ -1765,7 +2091,9 @@ var _x = (function () {
                     ? dateObj.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
                     : '';
                 const bookingPrice = this.getItemPrice(item);
+                const bookingVaries = this._itemPriceVaries(item);
                 const bookingDuration = this._getItemVisitDuration(item);
+                const clientTime = this._clientTimeRange(item);
                 totalPrice += bookingPrice;
 
                 const serviceRows = services.map((entry, serviceIndex) => {
@@ -1787,7 +2115,7 @@ var _x = (function () {
                                 <strong>${this._svcDisplayLabelHtml(entry.service, entry.options || [])}</strong>
                                 <span>${this._esc(staffName)}${timeLabel ? ' &bull; ' + this._esc(timeLabel) : ''}</span>
                             </div>
-                            <span class="sbs-success-service-price">${ysFormatMoney(servicePrice)}</span>
+                            <span class="sbs-success-service-price">${ysMoneyFrom(servicePrice, this._priceVaries(entry.service, entry.options || []))}</span>
                         </div>`;
                 }).join('');
 
@@ -1802,6 +2130,7 @@ var _x = (function () {
                     <section class="sbs-success-booking-card">
                         ${bookings.length > 1 ? `<div class="sbs-success-booking-number">Appointment ${bookingIndex + 1}</div>` : ''}
                         ${dateLabel ? `<div class="sbs-success-date">${this._esc(dateLabel)}</div>` : ''}
+                        ${clientTime ? `<div class="sbs-success-date">${this._esc(clientTime)}</div>` : ''}
                         ${serviceRows}
                         ${taxParts.hasTax ? `
                         <div class="sbs-success-booking-tax">
@@ -1815,8 +2144,9 @@ var _x = (function () {
                         </div>` : ''}
                         <div class="sbs-success-booking-total">
                             <span>${bookingDuration} min</span>
-                            <strong>${ysFormatMoney(taxParts.total + bookingTip)}</strong>
+                            <strong>${ysMoneyFrom(taxParts.total + bookingTip, bookingVaries)}</strong>
                         </div>
+                        ${bookings.length > 1 ? '' : this._variesNoteHtml(bookingVaries)}
                     </section>`;
             });
 
@@ -1828,7 +2158,9 @@ var _x = (function () {
                 if (checkoutTip > 0) {
                     html += `<div class="sbs-success-booking-tax"><span>${__('Tip')}</span><span>${ysFormatMoney(checkoutTip)}</span></div>`;
                 }
-                html += `<div class="sbs-success-grand-total"><span>${__('Total')}</span><strong>${ysFormatMoney(grandParts.total + checkoutTip)}</strong></div>`;
+                const grandVaries = bookings.some((item) => this._itemPriceVaries(item));
+                html += `<div class="sbs-success-grand-total"><span>${__('Total')}</span><strong>${ysMoneyFrom(grandParts.total + checkoutTip, grandVaries)}</strong></div>`;
+                html += this._variesNoteHtml(grandVaries);
             }
             $summary.html(html).show();
         }
@@ -2102,6 +2434,48 @@ var _x = (function () {
         // modifier stacked on top. Add-ons must be summed (not maxed) so a genuinely
         // priced add-on (e.g. French Tips) actually adds to the total instead of being
         // silently dropped whenever a cheaper/free add-on is also selected.
+        /**
+         * Does this one service + its chosen options add up to a starting price?
+         * With options chosen, they decide it; with none, the service's own
+         * price does.
+         */
+        _priceVaries(service, options) {
+            const opts = options || [];
+            if (opts.length) return opts.some(function(o) { return ysPriceVaries(o); });
+            return ysPriceVaries(service);
+        }
+
+        /** Same question for one cart item (which may hold several services). */
+        _itemPriceVaries(item) {
+            if (!item) return false;
+            const services = item.services || [{ service: item.service, options: item.options }];
+            return services.some((s) => this._priceVaries(s.service, s.options));
+        }
+
+        /**
+         * Same question for everything the customer is currently booking, which
+         * is what a Total covers: the confirmed cart, the services staged for
+         * this appointment, and the one being configured right now.
+         */
+        _anyPriceVaries() {
+            if ((this.bookingCart || []).some((item) => this._itemPriceVaries(item))) return true;
+            if ((this.pendingServices || []).some((s) => this._priceVaries(s.service, s.options))) return true;
+            if (this.selectedService) return this._priceVaries(this.selectedService, this.selectedOptions);
+            return false;
+        }
+
+        /**
+         * The one sentence that makes "+" mean something. Rendered under a
+         * total, never beside a single row - repeating it per line would be
+         * noise, and the row already carries the option's own "Price varies".
+         */
+        _variesNoteHtml(varies) {
+            if (!varies) return '';
+            return '<div class="sbs-price-varies-note" style="font-size:12px;line-height:1.45;color:var(--sbs-muted,#6b7280);margin-top:6px;">'
+                + this._esc(__('Starting price. Final pricing may vary based on shape, length, design, and other add-ons. We’ll always confirm the price with you before proceeding.'))
+                + '</div>';
+        }
+
         _optionsPrice(service, options) {
             const opts = options || [];
             const base = (service && service.price) || 0;
@@ -2153,33 +2527,33 @@ var _x = (function () {
             const personBadge = `<span style="display:inline-block;background:${badgeBg};color:${badgeColor};border-radius:4px;font-size:13px;font-weight:700;padding:2px 8px;margin-left:6px;">${self._esc(self._displayGuestLabel(currentPersonLabel))}</span>`;
 
             const overlay = $(`
-                <div id="sbs-add-more-overlay" style="
+                <div id="sbs-add-more-overlay" role="dialog" aria-modal="true" aria-labelledby="sbs-add-more-title" aria-describedby="sbs-add-more-description" style="
                     position:fixed;inset:0;background:rgba(0,0,0,0.5);
                     z-index:9999;display:flex;align-items:center;justify-content:center;
                     padding:20px;box-sizing:border-box;">
                     <div style="
                         background:#fff;border-radius:20px;padding:28px 24px;
                         max-width:380px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,0.2);">
-                        <h3 style="margin:0 0 6px;font-size:19px;font-weight:700;color:#1a1a1a;text-align:center;">What would you like to do?</h3>
-                        <p style="margin:0 0 18px;font-size:14px;color:#6b7280;text-align:center;">Add more to this appointment or select a time.</p>
+                        <h3 id="sbs-add-more-title" style="margin:0 0 6px;font-size:19px;font-weight:700;color:#1a1a1a;text-align:center;">${__('What would you like to do?')}</h3>
+                        <p id="sbs-add-more-description" style="margin:0 0 18px;font-size:14px;color:#6b7280;text-align:center;">${__('Add more to this appointment or select a time.')}</p>
                         <div style="display:flex;flex-direction:column;gap:10px;">
                             <button type="button" id="sbs-add-more-yes" style="
                                 padding:12px 16px;border:2px solid var(--sbs-primary,#ec4899);
                                 background:#fff;color:var(--sbs-primary,#ec4899);
                                 border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;text-align:left;display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
-                                <span>&#10133; Add Another Service for</span>${personBadge}
+                                <span>&#10133; ${__('Add Another Service for')}</span>${personBadge}
                             </button>
                             <button type="button" id="sbs-add-more-guest" style="
                                 padding:12px 16px;border:2px solid #16a34a;
                                 background:#f0fdf4;color:#16a34a;
                                 border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;text-align:left;">
-                                &#128101; Add Guest Together
+                                &#128101; ${__('Add Guest Together')}
                             </button>
                             <button type="button" id="sbs-add-more-no" style="
                                 padding:12px 16px;border:none;
                                 background:#111;color:#fff;
                                 border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;text-align:center;">
-                                Select Time &#8594;
+                                ${__('Select Time')} &#8594;
                             </button>
                         </div>
                     </div>
@@ -2187,29 +2561,32 @@ var _x = (function () {
             `);
 
             $('body').append(overlay);
+            let release = function() {};
+            const close = function(next) {
+                overlay.remove();
+                release();
+                if (typeof next === 'function') next();
+            };
+            release = ysFocusTrap(overlay, function() { close(function() { self.goToStep(4); }); });
 
             $('#sbs-add-more-yes').on('click', function() {
-                $('#sbs-add-more-overlay').remove();
                 // Set _nextGuestLabel so Step 1 knows we're adding for the same person
-                self._enterServiceSelection(currentPersonLabel, true);
+                close(function() { self._enterServiceSelection(currentPersonLabel, true); });
             });
 
             $('#sbs-add-more-guest').on('click', function(e) {
                 e.preventDefault();
                 e.stopPropagation();
-                $('#sbs-add-more-overlay').remove();
-                self._addGuestTogether();
+                close(function() { self._addGuestTogether(); });
             });
 
             $('#sbs-add-more-no').on('click', function() {
-                $('#sbs-add-more-overlay').remove();
-                self.goToStep(4);
+                close(function() { self.goToStep(4); });
             });
 
             overlay.on('click', function(e) {
                 if (e.target === overlay[0]) {
-                    $('#sbs-add-more-overlay').remove();
-                    self.goToStep(4);
+                    close(function() { self.goToStep(4); });
                 }
             });
         }
@@ -2225,11 +2602,11 @@ var _x = (function () {
                     padding:14px 16px;margin:0 0 18px;box-sizing:border-box;min-height:68px;overflow:visible;
                     display:flex;align-items:center;justify-content:space-between;line-height:1.3;">
                     <span style="font-size:14px;font-weight:600;color:#16a34a;">
-                        &#128101; Selecting service for <strong>${label}</strong>
+                        &#128101; ${__('Selecting service for')} <strong>${label}</strong>
                     </span>
                     <button type="button" id="sbs-guest-banner-cancel" style="
                         background:none;border:none;color:#6b7280;font-size:13px;cursor:pointer;">
-                        Cancel
+                        ${__('Cancel')}
                     </button>
                 </div>
             `);
@@ -2252,22 +2629,22 @@ var _x = (function () {
                 return;
             }
             const preloaded = this._getPreloadedServiceStaff(serviceId);
-            if (preloaded && preloaded.staff && preloaded.staff.length > 0) {
+            if (preloaded && Array.isArray(preloaded.staff) && preloaded.staff.length > 0) {
                 this._staffCache[serviceId] = preloaded.staff;
                 cb(preloaded.staff);
                 return;
             }
             const self = this;
             $.ajax({
-                url: yatoonData.ajax_url, type: 'POST',
+                url: yatoonData.ajax_url, type: 'POST', dataType: 'json', timeout: 30000,
                 data: { action: 'yatoon_get_available_staff', nonce: yatoonData.nonce, service_id: serviceId },
                 success: function(r) {
-                    if (r.success && r.data.staff) {
+                    if (r && r.success && r.data && Array.isArray(r.data.staff)) {
                         self._staffCache[serviceId] = r.data.staff;
                         cb(r.data.staff);
-                    } else { cb([]); }
+                    } else { self._staffCache[serviceId] = []; cb([]); }
                 },
-                error: function() { cb([]); }
+                error: function() { self._staffCache[serviceId] = []; cb([]); }
             });
         }
 
@@ -2288,12 +2665,12 @@ var _x = (function () {
                     });
                 }
                 const n = current ? self.getFirstName(current.name) : 'Any';
-                return `<span style="color:#6b7280;font-size:12px;">&#128100; ${n}</span>`;
+                return `<span style="color:#6b7280;font-size:12px;">&#128100; ${self._esc(n)}</span>`;
             }
 
             if (cached.length <= 1) {
                 const n = current ? self.getFirstName(current.name) : 'Any';
-                return `<span style="color:#6b7280;font-size:12px;">&#128100; ${n}</span>`;
+                return `<span style="color:#6b7280;font-size:12px;">&#128100; ${self._esc(n)}</span>`;
             }
 
             // -- Time-aware staff conflict detection ------------------------
@@ -2400,7 +2777,7 @@ var _x = (function () {
                 return `<div class="sbs-banner-service-row" data-idx="${idx}">
                     <div class="sbs-banner-service-main">
                         <div class="sbs-banner-service-name">${guestBadge}${guestSep}${orderLabel}${svcName}${optName}</div>
-                        <div class="sbs-banner-service-meta">${staffSelectHtml}<span>${dur} min</span><span>${ysFormatMoney(price)}</span></div>
+                        <div class="sbs-banner-service-meta">${staffSelectHtml}<span>${dur} min</span><span>${ysMoneyFrom(price, this._priceVaries(s.service, s.options))}</span></div>
                     </div>
                     <div class="sbs-banner-service-actions">
                         ${upBtn}${downBtn}
@@ -2755,7 +3132,7 @@ var _x = (function () {
             if (parts.hasTax) {
                 $('#sbs-summary-row-total').before(parts.row);
             }
-            $('#sbs-summary-total').text(netOrGross ? ysFormatMoney(parts.total) : '-');
+            $('#sbs-summary-total').text(netOrGross ? ysMoneyFrom(parts.total, this._anyPriceVaries()) : '-');
         }
 
         bindEvents() {
@@ -2774,13 +3151,34 @@ var _x = (function () {
                     return;
                 }
                 if (target < self.currentStep) {
-                    if (target <= 1) { self.selectedService = null; self.selectedCategory = null; }
-                    if (target <= 2) self.selectedOptions = [];
+                    // Going back to step 1 means picking a service again, so the
+                    // options that belonged to the old service must go with it.
+                    if (target <= 1) {
+                        self.selectedService  = null;
+                        self.selectedCategory = null;
+                        self.selectedOptions  = [];
+                    }
                     if (target <= 3) self.selectedStaff = null;
                     if (target <= 4) self.selectedDateTime = null;
                 }
-                self.goToStep(target, target !== 3);  // Staff scrolls after its cards render.
+                // 4.6.3 FIX - jumping back to step 2 used to wipe
+                // self.selectedOptions WITHOUT re-rendering the step. The option
+                // cards on screen kept their checkmarks (nothing repainted them),
+                // so the customer saw their main option still selected while the
+                // widget believed nothing was chosen - and Continue stayed
+                // greyed out. Re-selecting could not rescue it either: the main
+                // option is a radio that is already checked, so tapping its label
+                // fires no 'change' event and nothing was ever pushed back.
+                //
+                // Every other backwards path (the step accordion, the drawer's
+                // Edit links) reloads the step it lands on. This one now does the
+                // same, and the selection is kept instead of thrown away, so the
+                // customer comes back to exactly what they had.
+                self.goToStep(target, target !== 2 && target !== 3);  // Options/Staff scroll after their content renders.
+                if (target === 2) self.loadServiceOptions();
                 if (target === 3) self.loadAvailableStaff();
+                // Step 4 needs no call here: goToStep() already clears the stale
+                // slots and reloads them for the selected date.
             }
             $(document).on('click', '.sbs-prog-step', function(e) {
                 e.preventDefault();
@@ -2918,13 +3316,30 @@ var _x = (function () {
 
             // Text Us modal
             $(document).on('click', '#sbs-text-us-btn', function() {
-                $('#sbs-text-us-modal').addClass('open');
+                const $modal = $('#sbs-text-us-modal').addClass('open');
                 $('#sbs-text-us-form').show();
                 $('#sbs-text-success').hide();
+                if (self._textModalRelease) self._textModalRelease();
+                self._textModalRelease = ysFocusTrap($modal, function() {
+                    $modal.removeClass('open');
+                    if (self._textModalRelease) {
+                        const release = self._textModalRelease;
+                        self._textModalRelease = null;
+                        release();
+                    }
+                });
             });
             $(document).on('click', '.sbs-text-modal-close, .sbs-text-modal', function(e) {
                 if (e.target === this) {
-                    $('#sbs-text-us-modal').removeClass('open');
+                    const $modal = $(this).closest('.sbs-text-modal');
+                    if ($modal.is('#sbs-text-us-modal')) {
+                        $modal.removeClass('open');
+                        if (self._textModalRelease) {
+                            const release = self._textModalRelease;
+                            self._textModalRelease = null;
+                            release();
+                        }
+                    }
                     // Re-collapse after modal closes
                     setTimeout(function() { $textUsBtn.addClass('sbs-textus-collapsed'); }, 1500);
                 }
@@ -2947,6 +3362,11 @@ var _x = (function () {
                         $('#sbs-text-success').show();
                         setTimeout(function() {
                             $('#sbs-text-us-modal').removeClass('open');
+                            if (self._textModalRelease) {
+                                const release = self._textModalRelease;
+                                self._textModalRelease = null;
+                                release();
+                            }
                             $form[0].reset();
                             $btn.prop('disabled', false).text(__('Send message'));
                             setTimeout(function() { $textUsBtn.addClass('sbs-textus-collapsed'); }, 500);
@@ -3562,6 +3982,11 @@ var _x = (function () {
                 _handleServiceSelection(e, this);
             });
 
+            $(document).on('click', '.sbs-retry-load', function() {
+                if ($(this).attr('data-load') === 'options') self.loadServiceOptions();
+                else self.loadAvailableStaff();
+            });
+
             // Step 2: Options selection
             $(document).on('change', '.sbs-option-checkbox', function() {
                 const optionItem = $(this).closest('.sbs-option-item');
@@ -3583,18 +4008,7 @@ var _x = (function () {
                     const newOptId = parseInt($(this).val());
                     // Guard: don't push duplicate (can happen in edit mode where options are pre-restored)
                     if (!self.selectedOptions.some(o => o.id === newOptId)) {
-                        self.selectedOptions.push({
-                            id:                newOptId,
-                            name:              optionItem.find('.sbs-option-name').text(),
-                            price:             parseFloat(optionItem.data('absolute-price')),
-                            price_modifier:    parseFloat(optionItem.data('price')) || 0,
-                            duration:          parseInt(optionItem.data('duration')),
-                            group:             optionItem.data('group') || '',
-                            is_addon:          optionItem.hasClass('sbs-option-addon'),
-                            linked_service_id: parseInt(optionItem.data('linked-service-id')) || null,
-                            allowDesignUpload: parseInt(optionItem.data('allow-design-upload')) === 1,
-                            square_id:         (optionItem.data('square-id') || '').toString().trim()
-                        });
+                        self.selectedOptions.push(self._optionFromCard(optionItem));
                     }
                 } else {
                     optionItem.removeClass('selected');
@@ -3608,6 +4022,7 @@ var _x = (function () {
                 self._updateOptionActionSummary();
                 self._updateMobileCartBar();
                 self._syncDesignUploadCard(true, optionItem);
+                optionItem.closest('.sbs-option-section').removeClass('sbs-option-group-invalid').find('.sbs-option-group-error').remove();
                 self._saveSession();
 
                 // 4.6.2: auto-advance out of a single-choice options step.
@@ -3635,30 +4050,59 @@ var _x = (function () {
             });
 
             // Make the full option card tappable on mobile, not only the hidden checkbox/label.
+            $(document).on('click', '.sbs-option-group-toggle', function(e) {
+                e.preventDefault();
+                self._setOptionGroupExpanded($(this).closest('.sbs-option-section'), $(this).attr('aria-expanded') !== 'true');
+            });
+            $(document).on('click', '.sbs-clear-option-group', function(e) {
+                e.preventDefault();
+                const $section = $(this).closest('.sbs-option-section');
+                $section.find('.sbs-option-checkbox:checked').prop('checked', false).trigger('change');
+                // The clear control is now hidden; keep keyboard focus in this group.
+                const $focusTarget = $section.find('.sbs-option-group-toggle').first();
+                if ($focusTarget.length) $focusTarget.trigger('focus');
+                else $section.find('.sbs-option-checkbox').first().trigger('focus');
+            });
             $(document).on('click', '.sbs-option-item', function(e) {
-                if ($(e.target).is('input, label') || $(e.target).closest('label').length) return;
+                if ($(e.target).is('input, label') || $(e.target).closest('label').length) {
+                    // Tapping the label of a radio that is ALREADY checked fires
+                    // no 'change' event, so a customer trying to "re-pick" their
+                    // option cannot recover a lost selection that way. Reconcile
+                    // from the DOM instead of leaving them stuck.
+                    if (self._syncOptionSelectionFromDom()) {
+                        self._updateOptionActionSummary();
+                    }
+                    return;
+                }
                 const $cb = $(this).find('.sbs-option-checkbox').first();
                 if ($cb.length) {
-                    $cb.prop('checked', !$cb.prop('checked')).trigger('change');
+                    const requiredRadio = $cb.attr('type') === 'radio' && $cb.closest('.sbs-option-group').attr('data-required') === '1';
+                    $cb.prop('checked', requiredRadio ? true : !$cb.prop('checked')).trigger('change');
                 }
             });
 
             // Step 3: Staff selection
             $(document).on('click', '.sbs-staff-card', function() {
                 self._selectStaffCard($(this));
-                // 4.6.2: staff is always a single choice, so the tap that picks
-                // a person IS the decision - Continue only confirmed what the
-                // customer had already said. Advance after a beat so the
-                // selected state is visible first.
+                // 4.6.3: tapping a staff card selects that person and nothing
+                // more - the customer confirms with Continue.
                 //
-                // Scheduled here, in the CLICK handler, and deliberately not
-                // inside _selectStaffCard(): _renderStaffList() calls that
-                // function to restore a previous choice when the customer comes
-                // Back to this step, and restoring a selection must never count
-                // as making one.
-                self._scheduleAutoAdvance(3, function() {
-                    self._commitSelectedStaff();
-                });
+                // 4.6.2 auto-advanced out of this step on the tap itself, on the
+                // reasoning that staff is a single choice so the tap IS the
+                // decision. In practice it costs more than it saves: a mis-tap
+                // on a small photo grid does not just pick the wrong person, it
+                // carries the customer into the date step before they can see
+                // what they hit, and undoing it means Back plus a re-tap. Naming
+                // who will do your nails deserves a beat to look at the cards.
+                // Cancel any advance still queued from elsewhere so a stale
+                // timer can never fire late and jump the customer forward.
+                // Deliberately NOT _blockAutoAdvance(): that also arms a 900ms
+                // window which the "only one possible staff member, skip step 3"
+                // shortcut reads as "we got here by going backwards".
+                if (self._autoAdvanceTimer) {
+                    clearTimeout(self._autoAdvanceTimer);
+                    self._autoAdvanceTimer = null;
+                }
             });
 
             $(document).on('keydown', '.sbs-staff-card[role="button"], .sbs-time-slot[role="button"]', function(e) {
@@ -3909,13 +4353,7 @@ var _x = (function () {
                     if (self._isGroupAppointmentFlow()) self._showGuestReviewScreen();
                     else self.goToStep(4, true);
                 } else if (self.currentStep === 2) {
-                    const needsMain = !!self._optionHasMainGroup;
-                    const hasMain = (self.selectedOptions || []).some(function(o) { return !o.is_addon; });
-                    if (needsMain && !hasMain) {
-                        self._showToast(__('Please choose one main option before continuing.'), 'error');
-                        self._showMainOptionRequired();
-                        return;
-                    }
+                    if (!self._validateOptionGroups()) return;
                     self.loadAvailableStaff();
                 } else if (self.currentStep === 3) {
                     self._commitSelectedStaff();
@@ -3951,16 +4389,19 @@ var _x = (function () {
                 if (self.bookingCart.length >= MAX_APPOINTMENTS) {
                     // Show limit reached dialog
                     const $overlay = $(`
-                        <div style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">
+                        <div role="dialog" aria-modal="true" aria-labelledby="sbs-limit-title" aria-describedby="sbs-limit-description" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">
                             <div style="background:#fff;border-radius:16px;padding:28px 24px;max-width:360px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
                                 <div style="font-size:36px;margin-bottom:12px;">!</div>
-                                <h3 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#111;">Maximum 2 Appointments</h3>
-                                <p style="color:#6b7280;font-size:14px;margin:0 0 20px;line-height:1.5;">You can book up to 2 appointments at a time. Please complete your current booking first, then book again for more.</p>
-                                <button type="button" id="sbs-limit-ok" style="background:#ec4899;color:#fff;border:none;border-radius:8px;padding:12px 32px;font-size:15px;font-weight:600;cursor:pointer;width:100%;">Got it</button>
+                                <h3 id="sbs-limit-title" style="margin:0 0 8px;font-size:18px;font-weight:700;color:#111;">${__('Maximum 2 Appointments')}</h3>
+                                <p id="sbs-limit-description" style="color:#6b7280;font-size:14px;margin:0 0 20px;line-height:1.5;">${__('You can book up to 2 appointments at a time. Please complete your current booking first, then book again for more.')}</p>
+                                <button type="button" id="sbs-limit-ok" style="background:#ec4899;color:#fff;border:none;border-radius:8px;padding:12px 32px;font-size:15px;font-weight:600;cursor:pointer;width:100%;">${__('Got it')}</button>
                             </div>
                         </div>`);
                     $('body').append($overlay);
-                    $overlay.on('click', '#sbs-limit-ok', function() { $overlay.remove(); });
+                    let release = function() {};
+                    const close = function() { $overlay.remove(); release(); };
+                    release = ysFocusTrap($overlay, close);
+                    $overlay.on('click', '#sbs-limit-ok', close);
                     return;
                 }
                 self.pendingServices  = [];
@@ -4014,7 +4455,7 @@ var _x = (function () {
                 $preview.html(
                     '<img src="" alt="">' +
                     '<span class="yatoon-design-file-name" title="' + self._esc(file.name) + '">' + self._esc(file.name) + '</span>' +
-                    '<span class="yatoon-design-upload-status is-uploading" role="status" aria-live="polite">Uploading...</span>'
+                    '<span class="yatoon-design-upload-status is-uploading" role="status" aria-live="polite">' + self._esc(__('Uploading...')) + '</span>'
                 ).show();
                 const reader = new FileReader();
                 reader.onload = function(e) {
@@ -4397,10 +4838,7 @@ var _x = (function () {
             });
 
             const totalPrice    = this.pendingServices.reduce((sum, s) => {
-                const p = s.options && s.options.length > 0
-                    ? s.options.reduce((t, o) => t + (parseFloat(o.price) || 0), 0)
-                    : (parseFloat(s.service && s.service.price) || 0);
-                return sum + p;
+                return sum + this._optionsPrice(s.service, s.options);
             }, 0);
             const totalDuration = this._durationByGuest(this.pendingServices).totalDuration;
             const totalServices = this.pendingServices.length;
@@ -4476,7 +4914,7 @@ var _x = (function () {
                 <div style="background:#fff;border-bottom:1px solid #f3f4f6;padding:16px 20px;display:flex;align-items:center;gap:12px;flex-shrink:0;">
                     <button type="button" id="sbs-gr-back" style="background:none;border:none;font-size:20px;cursor:pointer;color:#111;padding:0 4px;line-height:1;">&#8592;</button>
                     <div style="flex:1;">
-                        <h2 style="margin:0;font-size:20px;font-weight:700;color:#1a1a1a;line-height:1.2;">Add guests and services</h2>
+                        <h2 style="margin:0;font-size:20px;font-weight:700;color:#1a1a1a;line-height:1.2;">${__('Add guests and services')}</h2>
                         <p style="margin:4px 0 0;font-size:13px;color:#9ca3af;">Add up to ${maxGuests > 0 ? maxGuests : 4} guests; everyone starts together</p>
                     </div>
                     <button type="button" id="sbs-gr-close" style="background:none;border:none;font-size:22px;cursor:pointer;color:#9ca3af;padding:0 4px;line-height:1;">&times;</button>
@@ -4495,7 +4933,7 @@ var _x = (function () {
                 <!-- Footer bar -->
                 <div style="background:#fff;border-top:1px solid #f3f4f6;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
                     <div>
-                        <div style="font-size:18px;font-weight:700;color:#1a1a1a;">${ysFormatMoney(totalPrice)}</div>
+                        <div style="font-size:18px;font-weight:700;color:#1a1a1a;">${ysMoneyFrom(totalPrice, self._anyPriceVaries())}</div>
                         <div style="font-size:12px;color:#9ca3af;">${totalServices} service${totalServices !== 1 ? 's' : ''} &bull; ${totalDuration} min</div>
                     </div>
                     <button type="button" id="sbs-gr-continue"
@@ -4583,7 +5021,7 @@ var _x = (function () {
                 const names = {
                     1: __('Choose service'),
                     2: __('Choose options'),
-                    3: __('Choose staff'),
+                    3: __('Choose a professional'),
                     4: __('Choose date and time'),
                     5: __('Review and confirm'),
                 };
@@ -4599,6 +5037,19 @@ var _x = (function () {
                 const alertRegion = document.getElementById('sbs-a11y-alert');
                 if (alertRegion) alertRegion.textContent = '';
             } catch (e) { /* announcement must never break navigation */ }
+        }
+
+        /** Move keyboard focus into the panel that just became visible. */
+        _focusStepHeading(step) {
+            const $panel = $('.sbs-step-' + step + '.sbs-form-step');
+            if (!$panel.length) return;
+            const $heading = $panel.find('h1:visible, h2:visible, h3.sbs-step-section-title:visible').first();
+            const $target = $heading.length ? $heading : $panel.find('[id^="sbs-step-"][id$="-label"]').first();
+            if (!$target.length) return;
+            $target.attr('tabindex', '-1');
+            window.requestAnimationFrame(function() {
+                try { $target.get(0).focus({ preventScroll: true }); } catch (e) { $target.trigger('focus'); }
+            });
         }
 
         /**
@@ -4620,6 +5071,39 @@ var _x = (function () {
         }
 
         goToStep(step, scrollToTop = false) {
+            // The landing/service screen has its own small stylesheet. Fetch the
+            // rest of the booking UI only when it is actually needed, and apply
+            // the most recent requested step once that stylesheet is ready.
+            if (step > 1 && !this._bookingFlowStyleReady) {
+                this._pendingFlowNavigation = { step, scrollToTop };
+                if (!this._bookingFlowStyleLoading) {
+                    this._bookingFlowStyleLoading = true;
+                    const styleReady = this._loadFeatureStyle('bookingFlow').catch(() => {
+                        // A blocked stylesheet must not permanently trap the
+                        // customer on step 1; continue with core fallbacks.
+                    });
+                    const availabilityReady = typeof this.loadAvailabilityDensity === 'function'
+                        ? Promise.resolve()
+                        : this._loadFeatureChunk('availability');
+                    Promise.all([styleReady, availabilityReady]).then(() => {
+                        if (!this._availabilityInitialized && typeof this.initWeekView === 'function') {
+                            this.initWeekView();
+                            this._availabilityInitialized = true;
+                        }
+                        this._bookingFlowStyleReady = true;
+                        this._bookingFlowStyleLoading = false;
+                        const pending = this._pendingFlowNavigation;
+                        this._pendingFlowNavigation = null;
+                        if (pending) this.goToStep(pending.step, pending.scrollToTop);
+                    }).catch((error) => {
+                        this._bookingFlowStyleLoading = false;
+                        this._pendingFlowNavigation = null;
+                        this._showToast(error && error.message ? error.message : __('The booking calendar could not be loaded.'), 'error');
+                    });
+                }
+                return false;
+            }
+            if (this.currentStep === 2 && step > 2 && this.selectedService && !this._validateOptionGroups()) return false;
             // 4.6.2: single choke point for the auto-advance back-guard. Every
             // backwards move in this widget - Back button, browser Back, the
             // progress bar, the summary Edit links, the mobile accordion - ends
@@ -4702,6 +5186,11 @@ var _x = (function () {
             if (step === 2) {
                 $('#sbs-sidebar-next-btn').show();
                 $('#sbs-cart-next-btn').show();
+                // Safety net: if anything left the option cards and
+                // self.selectedOptions out of step, recover before the Continue
+                // button's state is computed from that array below.
+                this._syncOptionSelectionFromDom();
+                this._updateOptionActionSummary();
             } else {
                 $('#sbs-sidebar-next-btn').hide();
                 $('#sbs-cart-next-btn').hide();
@@ -4712,6 +5201,7 @@ var _x = (function () {
             
             $('.sbs-form-step').removeClass('active');
             $(`.sbs-step-${step}`).addClass('active');
+            if (previousStep !== step) this._focusStepHeading(step);
 
             // Update step bubbles: completed = green check, active = primary color, future = grey
             $('.sbs-booking-steps .sbs-step').each(function() {
@@ -4768,6 +5258,12 @@ var _x = (function () {
                 this.updateSummary();
             }
             if (step === 5) {
+                // Payment provider UI is not part of the service-picker
+                // payload. Warm it while the customer reviews the final step;
+                // submission still has a guarded loader for slow connections.
+                if (this._paymentsConfigured() && typeof this._ensurePaymentSdk !== 'function') {
+                    this._loadFeatureChunk('payments').catch(function() {});
+                }
                 this.renderCart();
                 this.updateSummary();
                 this.updateSummaryForCheckout();
@@ -4852,11 +5348,14 @@ var _x = (function () {
                 self.selectedService.allowDesignUpload = parseInt(payload.service_allow_design_upload, 10) === 1;
                 self._saveSession();
             }
-            if (payload.options.length === 0) {
+            self._optionRulesServiceId = (self.selectedService || {}).id;
+            self._optionGroupRules = [];
+            if (payload.options.length === 0 && !Object.values(payload.group_settings || {}).some(g => g.required)) {
                 self._optionHasMainGroup = false;
                 self.selectedOptions = [];
                 if (self.selectedService && self.selectedService.allowDesignUpload && $('.yatoon-design-upload-card').length) {
                     container.html('<div class="sbs-option-empty-note">No additional options are required. You may add a reference photo below.</div>');
+                    container.attr('data-service-id', String(self.selectedService.id));
                     self._ensureOptionActionSummary();
                     self._syncDesignUploadCard();
                     self._scrollToFormTop();
@@ -4864,29 +5363,19 @@ var _x = (function () {
                 }
                 return false;
             }
-                        // Group options by group_name. null/'' = "Main" group (single-select).
-                        const groups = {};
+                        // Selection groups never change the pricing role in group_name.
+                        const groups = Object.create(null);
+                        Object.entries(payload.group_settings || {}).forEach(([id, rule]) => { if (rule.required) groups[id] = []; });
                         payload.options.forEach(function(option) {
-                            const g = option.group_name || '';
+                            const addon = option.group_name === 'Add-on';
+                            const g = addon ? (option.option_group_id || 'addons') : 'main';
                             if (!groups[g]) groups[g] = [];
                             groups[g].push(option);
                         });
-                        self._optionHasMainGroup = Object.keys(groups).some(function(groupKey) {
-                            const key = (groupKey || '').trim().toLowerCase();
-                            return !(key === 'add-on' || key === 'add on' || /^add[\s\-_]?on$/i.test(key));
-                        });
-                        const orderedGroupKeys = Object.keys(groups).sort(function(a, b) {
-                            const aAddon = /^add[\s\-_]?on$/i.test((a || '').trim()) || (a || '').trim().toLowerCase() === 'add on';
-                            const bAddon = /^add[\s\-_]?on$/i.test((b || '').trim()) || (b || '').trim().toLowerCase() === 'add on';
-                            if (aAddon === bAddon) return 0;
-                            return aAddon ? 1 : -1;
-                        });
-                        const mainOptionsForPrice = orderedGroupKeys
-                            .filter(function(groupKey) {
-                                const key = (groupKey || '').trim().toLowerCase();
-                                return !(key === 'add-on' || key === 'add on' || /^add[\s\-_]?on$/i.test(key));
-                            })
-                            .flatMap(function(groupKey) { return groups[groupKey] || []; });
+                        self._optionHasMainGroup = !!(groups.main && groups.main.length);
+                        const orderedGroupKeys = ['main', ...Object.keys(payload.group_settings || {}), ...Object.keys(groups), 'addons'].filter((key, index, keys) => groups[key] && keys.indexOf(key) === index && key !== 'addons');
+                        if (groups.addons) orderedGroupKeys.push('addons');
+                        const mainOptionsForPrice = groups.main || [];
 
                         const serviceName = self._esc((self.selectedService && self.selectedService.name) || __('Service'));
                         const serviceDesc = self._esc((self.selectedService && self.selectedService.description) || '');
@@ -4939,29 +5428,47 @@ var _x = (function () {
                         `;
 
                         orderedGroupKeys.forEach(function(groupKey) {
-                            const isAddon = /^add[\s\-_]?on$/i.test(groupKey.trim()) || groupKey.trim().toLowerCase() === 'add on';
-                            const groupLabel = isAddon ? labelText('addonGroupLabel', __('Recommended add-ons')) : labelText('mainGroupLabel', __('Choose one option'));
-                            const groupHelp  = isAddon ? labelText('addonGroupHelp', __('Optional extras you can add to this appointment.')) : labelText('mainGroupHelp', __('Pick the main style or variation for this service.'));
+                            const isAddon = groupKey !== 'main';
+                            const first = groups[groupKey][0] || {};
+                            const config = (payload.group_settings || {})[groupKey];
+                            const required = !isAddon || !!(config ? config.required : first.group_required);
+                            const mode = !isAddon ? 'single' : (config ? config.mode : (first.selection_mode || 'multiple'));
+                            const groupLabel = config ? self._esc(config.name) : (isAddon ? labelText('addonGroupLabel', __('Recommended add-ons')) : labelText('mainGroupLabel', __('Choose one option')));
+                            const groupHelp = (required ? __('Required') : __('Optional')) + ' · ' + (mode === 'single' ? __('Choose one') : __('Choose multiple'));
+                            const display = isAddon && config ? (config.display || 'fixed') : 'fixed';
+                            const collapsible = display !== 'fixed';
+                            const remembered = ((self._optionExpansion || {})[String(self.selectedService.id)] || {})[groupKey];
+                            const expanded = !collapsible || (typeof remembered === 'boolean' ? remembered : display !== 'collapsed');
+                            const bodyId = 'sbs-group-body-' + self._esc(groupKey);
+                            const groupHeading = collapsible ? `<button type="button" class="sbs-option-group-toggle" aria-expanded="${expanded}" aria-controls="${bodyId}"><span class="sbs-option-group-copy"><span class="sbs-option-group-title">${groupLabel}</span><span class="sbs-option-group-rule">${self._esc(groupHelp)}</span><span class="sbs-option-group-selected" aria-live="polite"></span></span><span class="sbs-option-group-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>` : groupLabel;
+                            const clearButton = !required ? `<button type="button" class="sbs-clear-option-group" aria-label="${self._esc(__('Clear selection') + ': ' + (config ? config.name : __('Add-ons')))}" hidden disabled>${__('Clear selection')}</button>` : '';
+                            self._optionGroupRules.push({ id: groupKey, label: config ? config.name : (isAddon ? __('Add-ons') : __('Main service')), mode, required, ids: groups[groupKey].map(o => Number(o.id)) });
                             let addonRank = 0;
 
                             html += `
-                                <section class="sbs-option-section ${isAddon ? 'sbs-option-section-addon' : 'sbs-option-section-main'}">
+                                <section class="sbs-option-section ${isAddon ? 'sbs-option-section-addon' : 'sbs-option-section-main'} ${collapsible ? 'sbs-option-section-collapsible' : ''} ${expanded ? '' : 'is-collapsed'}">
                                     <div class="sbs-option-section-head">
-                                        <h4>${groupLabel}</h4>
-                                        <p>${groupHelp}</p>
+                                        <h4 id="sbs-group-title-${self._esc(groupKey)}">${groupHeading}</h4>
+                                        ${collapsible ? clearButton : `<p><span class="sbs-option-group-rule">${self._esc(groupHelp)}</span>${clearButton}</p>`}
                                     </div>
-                                    <div class="sbs-option-group" data-group="${self._esc(groupKey)}" data-multi="${isAddon ? '1' : '0'}">
+                                    <div class="sbs-option-group-body" id="${bodyId}" ${expanded ? '' : 'hidden'}>
+                                    <div class="sbs-option-group" role="${mode === 'single' ? 'radiogroup' : 'group'}" aria-labelledby="sbs-group-title-${self._esc(groupKey)}" ${mode === 'single' ? `aria-required="${required}"` : ''} data-option-group-id="${self._esc(groupKey)}" data-group="${self._esc(groupKey)}" data-multi="${mode === 'multiple' ? '1' : '0'}" data-required="${required ? '1' : '0'}">
                             `;
 
                             groups[groupKey].forEach(function(option) {
                                 if (isAddon) addonRank++;
                                 const absolutePrice = parseFloat(option.absolute_price);
-                                const priceVaries = absolutePrice <= 0 || /price varies/i.test(String(option.name || ''));
-                                const priceDisplay  = priceVaries ? __('Price varies') : ysFormatMoney(absolutePrice);
+                                const priceVaries = ysPriceVaries({ name: option.name, price: absolutePrice, price_mode: option.price_mode });
+                                const priceDisplay = priceVaries ? __('Price varies') : (absolutePrice === 0 ? __('Included') : (isAddon ? '+' : '') + ysFormatMoney(absolutePrice));
 
                                 let displayName = option.name;
                                 if (option.name.toLowerCase() === 'regular' || option.name === self.selectedService.name) {
                                     displayName = self.selectedService.name;
+                                }
+                                // The badge below carries this information more clearly than
+                                // a muted parenthetical appended to the option name.
+                                if (priceVaries) {
+                                    displayName = String(displayName).replace(/\s*\(price\s+varies[^)]*\)\s*$/i, '').trim() || displayName;
                                 }
                                 const safeName = self._esc(displayName);
                                 const safeDesc = self._esc(option.description || '');
@@ -4979,22 +5486,26 @@ var _x = (function () {
                                     }
                                 }
 
-                                const inputType = isAddon ? 'checkbox' : 'radio';
+                                const inputType = mode === 'multiple' ? 'checkbox' : 'radio';
                                 html += `
                                     <div class="sbs-option-item ${isAddon ? 'sbs-option-addon' : 'sbs-option-main'}"
                                          data-price="${option.price_modifier}"
                                          data-absolute-price="${absolutePrice}"
                                          data-duration="${option.duration_minutes}"
-                                         data-group="${groupKey}"
+                                         data-group="${isAddon ? 'Add-on' : ''}"
+                                         data-option-group-id="${self._esc(groupKey)}"
+                                         data-price-mode="${self._esc(option.price_mode || 'auto')}"
+                                         data-option-name="${self._esc(option.name)}"
                                          data-linked-service-id="${option.linked_service_id || ''}"
                                          data-allow-design-upload="${parseInt(option.allow_design_upload || 0)}"
-                                         data-square-id="${option.square_id || ''}">
+                                         data-square-id="${self._esc(option.square_id || '')}">
                                         <input type="${inputType}" name="sbs-option-${self._esc(groupKey)}" class="sbs-option-checkbox" value="${option.id}" id="option-${option.id}">
                                         <label for="option-${option.id}" class="sbs-option-info">
                                             ${badge ? `<span class="sbs-option-badge">${badge}</span>` : ''}
                                             <div class="sbs-option-name">${safeName}</div>
+                                            ${priceVaries ? `<span class="sbs-option-variable-badge">${__('Price varies by design')}</span>` : ''}
                                             ${safeDesc ? `<div class="sbs-option-description">${safeDesc}</div>` : ''}
-                                            <div class="sbs-option-duration">${option.duration_minutes} min</div>
+                                            ${Number(option.duration_minutes) > 0 ? `<div class="sbs-option-duration">${option.duration_minutes} min</div>` : ''}
                                         </label>
                                         <span class="sbs-option-price ${priceVaries ? 'is-variable' : ''}">${priceDisplay}</span>
                                         <span class="sbs-option-check" aria-hidden="true">&#10003;</span>
@@ -5002,10 +5513,14 @@ var _x = (function () {
                                 `;
                             });
 
-                            html += '</div></section>';
+                            html += '</div></div></section>';
                         });
 
                         container.html(html);
+                        // Stamp which service these cards belong to, so
+                        // _syncOptionSelectionFromDom() can never adopt options
+                        // left on screen from a previously viewed service.
+                        container.attr('data-service-id', String((self.selectedService && self.selectedService.id) || ''));
                         self._ensureOptionActionSummary();
 
                         // -- EDIT MODE: restore previously selected options --------------
@@ -5024,11 +5539,22 @@ var _x = (function () {
                                 }
                             });
                         }
+                        // Refresh prices, names and roles from the current catalog.
+                        // Native radios normalize any old multi-selection in a new single group.
+                        self.selectedOptions = [];
+                        container.find('.sbs-option-item').removeClass('selected');
+                        self._syncOptionSelectionFromDom();
+                        $('#sbs-selected-options').val(JSON.stringify(self.selectedOptions.map(o => o.id)));
                         self._updateOptionActionSummary();
                         self._syncDesignUploadCard();
 
                         self._scrollToFormTop();
             return true;
+        }
+
+        _renderLoadError($container, kind) {
+            const message = kind === 'options' ? __('Could not load service options.') : __('Could not load professionals.');
+            $container.html('<div class="sbs-load-error" role="alert"><strong>' + this._esc(message) + '</strong><p>' + this._esc(__('Check your connection and try again.')) + '</p><button type="button" class="sbs-retry-load" data-load="' + kind + '">' + this._esc(__('Try again')) + '</button></div>');
         }
 
         loadServiceOptions() {
@@ -5037,11 +5563,13 @@ var _x = (function () {
             if (!self.selectedService || !self.selectedService.id) return;
             const requestServiceId = self.selectedService.id;
             const requestSeq = ++self._optionsSeq;
+            self._optionRulesServiceId = null;
             if (self._optionsRequest && self._optionsRequest.readyState !== 4) {
                 try { self._optionsRequest.abort(); } catch(e) {}
             }
             self._parkDesignUploadCard();
             container.html('<div class="sbs-loading"><span class="spinner"></span> ' + self._esc(__('Loading options...')) + '</div>');
+            container.removeAttr('data-service-id');
             self.goToStep(2);
 
             const preloaded = self._getPreloadedServiceOptions(requestServiceId);
@@ -5070,18 +5598,20 @@ var _x = (function () {
                     if (requestSeq !== self._optionsSeq || !self.selectedService || String(self.selectedService.id) !== String(requestServiceId)) return;
                     if (response && response.success && response.data && Array.isArray(response.data.options) && response.data.options.length > 0) {
                         self._renderServiceOptionsPayload(response.data);
+                    } else if (response && response.success && response.data && Array.isArray(response.data.options)) {
+                        if (!self._renderServiceOptionsPayload(response.data)) {
+                            container.html('');
+                            self.selectedOptions = [];
+                            self.goToStep(3);
+                            self.loadAvailableStaff();
+                        }
                     } else {
-                        container.html('');
-                        self.selectedOptions = [];
-                        self.goToStep(3);
-                        self.loadAvailableStaff();
+                        self._renderLoadError(container, 'options');
                     }
                 },
                 error: function(xhr, status) {
-                    if (requestSeq !== self._optionsSeq || status === 'abort' || (xhr && xhr.status === 0)) return;
-                    container.html(
-                        '<div class="sbs-error">' + self._esc(__('Failed to load options. Please tap Back and choose the service again.')) + '</div>'
-                    );
+                    if (requestSeq !== self._optionsSeq || status === 'abort') return;
+                    self._renderLoadError(container, 'options');
                     self._ensureOptionActionSummary();
                 },
                 complete: function() {
@@ -5213,6 +5743,7 @@ var _x = (function () {
             const self = this;
             const container = $('.sbs-staff-grid');
             if (!self.selectedService || !self.selectedService.id) return;
+            if (self.currentStep === 2 && !self._validateOptionGroups()) return;
             const requestServiceId = self.selectedService.id;
             const requestSeq = ++self._staffSeq;
             if (self._staffRequest && self._staffRequest.readyState !== 4) {
@@ -5242,12 +5773,12 @@ var _x = (function () {
                     if (response && response.success && response.data && Array.isArray(response.data.staff)) {
                         self._renderStaffList(response.data.staff);
                     } else {
-                        container.html('<p>' + self._esc(__('No staff available. Please try again later.')) + '</p>');
+                        self._renderLoadError(container, 'staff');
                     }
                 },
                 error: function(xhr, status) {
-                    if (requestSeq !== self._staffSeq || status === 'abort' || (xhr && xhr.status === 0)) return;
-                    container.html('<div class="sbs-error">' + self._esc(__('Could not load staff. Please tap Back and choose the service again.')) + '</div>');
+                    if (requestSeq !== self._staffSeq || status === 'abort') return;
+                    self._renderLoadError(container, 'staff');
                 },
                 complete: function() {
                     if (requestSeq === self._staffSeq && self._staffRequest && self._staffRequest.readyState === 4) {
@@ -5307,11 +5838,15 @@ var _x = (function () {
         // 4.6.2: the original loadAvailableTimes() body, unchanged, moved behind
         // the debounce above. Everything that must run without delay calls
         // loadAvailableTimes(date, true) rather than reaching in here.
-        _loadAvailableTimesNow(date) {
+        _loadAvailableTimesNow(date, backgroundLookup) {
             const self = this;
+            const isBackground = !!backgroundLookup;
+            const backgroundSeq = isBackground && backgroundLookup.seq ? backgroundLookup.seq : 0;
             const container = $('.sbs-time-slots');
-            $('#sbs-next-openings').hide().empty();
-            self._updateDateAvailabilityMeter(date, null);
+            if (!isBackground) {
+                $('#sbs-next-openings').hide().empty();
+                self._updateDateAvailabilityMeter(date, null);
+            }
 
             // -- FIX: Multi-service support ------------------------------------
             // When pendingServices has items (user added multiple services/staff),
@@ -5369,12 +5904,14 @@ var _x = (function () {
                 container.html('<p style="color:#c00;text-align:center;padding:20px;">' + self._esc(__('Please select a service first.')) + '</p>');
                 return;
             }
-            const requestSeq = ++self._timesSeq;
-            if (self._timesRequest && self._timesRequest.readyState !== 4) {
+            const requestSeq = isBackground ? 0 : ++self._timesSeq;
+            if (!isBackground && self._timesRequest && self._timesRequest.readyState !== 4) {
                 try { self._timesRequest.abort(); } catch(e) {}
             }
-            container.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
-            self._timesRequest = $.ajax({
+            if (!isBackground) {
+                container.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
+            }
+            const availabilityRequest = $.ajax({
                 url: yatoonData.ajax_url,
                 type: 'POST',
                 timeout: 15000,
@@ -5449,9 +5986,20 @@ var _x = (function () {
                     })()
                 },
                 success: function(response) {
-                    if (requestSeq !== self._timesSeq) return;
+                    if (isBackground && backgroundSeq !== self._externalDensitySeq) return;
+                    if (!isBackground && requestSeq !== self._timesSeq) return;
                     const responseTimes = response.success && response.data.times ? response.data.times : [];
                     const visibleTimes = self._filterPastSlotsForDate(responseTimes, date);
+                    if (isBackground) {
+                        const confirmedUnavailable = !!(
+                            response && response.data && response.data.no_availability
+                        ) || !!(response && response.success);
+                        self._updateDateAvailabilityMeter(
+                            date,
+                            visibleTimes.length > 0 ? visibleTimes.length : (confirmedUnavailable ? 0 : null)
+                        );
+                        return;
+                    }
                     if (visibleTimes.length > 0) {
                         self._updateDateAvailabilityMeter(date, visibleTimes.length);
                         // Availability conflict checks
@@ -5532,7 +6080,7 @@ var _x = (function () {
                                     offsetMs:         offsets.shift() * 60000,
                                     durationMs:       dur * 60000,
                                     eligibleStaffIds: ps.eligibleStaffIds || [],
-                                    label:            staffId !== 0 ? self.getFirstName(ps.staff.name) : __('Any Staff Available')
+                                    label:            staffId !== 0 ? self.getFirstName(ps.staff.name) : __('Any available professional')
                                 });
                             });
                         } else if (self.selectedService) {
@@ -5547,7 +6095,7 @@ var _x = (function () {
                                 offsetMs:         0,
                                 durationMs:       dur * 60000,
                                 eligibleStaffIds: (self.selectedService && self.selectedService._eligibleStaffIds) || [],
-                                label:            staffId !== 0 ? self.getFirstName(self.selectedStaff.name) : __('Any Staff Available')
+                                label:            staffId !== 0 ? self.getFirstName(self.selectedStaff.name) : __('Any available professional')
                             });
                         }
 
@@ -5624,21 +6172,21 @@ var _x = (function () {
                             });
 
                             if (hardBlock) {
-                                html += `<div class="sbs-time-slot sbs-time-slot-unavail" role="button" tabindex="-1" data-time="${time.time}" data-start-at="${time.start_at}" title="No staff available at this time" aria-disabled="true">
-                                    <span class="sbs-slot-time">${time.display}</span>
+                                html += `<div class="sbs-time-slot sbs-time-slot-unavail" role="button" tabindex="-1" data-time="${time.time}" data-start-at="${self._esc(time.start_at)}" title="${self._esc(__('No staff available at this time'))}" aria-disabled="true">
+                                    <span class="sbs-slot-time">${self._esc(time.display)}</span>
                                     <span class="sbs-slot-tag unavail">Unavailable</span>
                                 </div>`;
                             } else if (warningLabels.length > 0) {
                                 const combinedLabel = warningLabels.join(', ');
                                 const staffIdsAttr  = conflictStaffIds.join(',');
-                                html += `<div class="sbs-time-slot sbs-time-slot-busy" role="button" tabindex="0" data-time="${time.time}" data-start-at="${time.start_at}" data-busy="${combinedLabel}" data-busy-staff-ids="${staffIdsAttr}" title="${combinedLabel} - tap to reassign">
-                                    <span class="sbs-slot-time">${time.display}</span>
+                                html += `<div class="sbs-time-slot sbs-time-slot-busy" role="button" tabindex="0" data-time="${time.time}" data-start-at="${self._esc(time.start_at)}" data-busy="${combinedLabel}" data-busy-staff-ids="${staffIdsAttr}" title="${combinedLabel} - tap to reassign">
+                                    <span class="sbs-slot-time">${self._esc(time.display)}</span>
                                     <span class="sbs-slot-tag busy">Reassign</span>
                                 </div>`;
                             } else {
                                 const staffMapAttr = time.staff_map ? ` data-staff-map='${JSON.stringify(time.staff_map)}'` : '';
-                                html += `<div class="sbs-time-slot" role="button" tabindex="0" data-time="${time.time}" data-start-at="${time.start_at}"${staffMapAttr}>
-                                    <span class="sbs-slot-time">${time.display}</span>
+                                html += `<div class="sbs-time-slot" role="button" tabindex="0" data-time="${time.time}" data-start-at="${self._esc(time.start_at)}"${staffMapAttr}>
+                                    <span class="sbs-slot-time">${self._esc(time.display)}</span>
                                     <span class="sbs-slot-check" aria-hidden="true">&#10003;</span>
                                 </div>`;
                             }
@@ -5649,7 +6197,10 @@ var _x = (function () {
                         self._renderNextOpenings(visibleTimes, date);
                         $('#sbs-sync-status').html(visibleTimes.length + ' times available from Square');
                     } else {
-                        self._updateDateAvailabilityMeter(date, 0);
+                        const confirmedUnavailable = !!(
+                            response && response.data && response.data.no_availability
+                        ) || !!(response && response.success);
+                        self._updateDateAvailabilityMeter(date, confirmedUnavailable ? 0 : null);
                         // Server said no availability (could be early fast-return)
                         const msg = responseTimes.length > 0
                             ? __('No remaining available times today.')
@@ -5660,13 +6211,13 @@ var _x = (function () {
                     }
                 },
                 error: function(xhr, status) {
-                    if (requestSeq !== self._timesSeq || status === 'abort' || (xhr && xhr.status === 0)) return;
+                    if (isBackground && backgroundSeq !== self._externalDensitySeq) return;
+                    if ((!isBackground && requestSeq !== self._timesSeq) || status === 'abort') return;
                     // Check if it's a timeout or a real error with a clean message
                     let isNoAvail = false;
                     let errMsg = null;
                     if (status === 'timeout') {
                         errMsg = __('Network timeout while checking availability.');
-                        isNoAvail = true;
                     } else {
                         try {
                             const r = JSON.parse(xhr.responseText);
@@ -5676,20 +6227,28 @@ var _x = (function () {
                             }
                         } catch(e) {}
                     }
+                    if (!errMsg) errMsg = __('Request failed while checking availability.');
+                    // A transport/provider error is not proof that the day is
+                    // full. Only paint a zero when the server explicitly says
+                    // this is a real no-availability result.
+                    self._updateDateAvailabilityMeter(date, isNoAvail ? 0 : null);
+                    if (isBackground) return;
                     container.html(self._noTimesHtml(errMsg, date));
-                    self._updateDateAvailabilityMeter(date, 0);
                     $('#sbs-next-openings').hide().empty();
                     $('#sbs-sync-status').html('');
                 },
                 complete: function() {
-                    if (requestSeq === self._timesSeq && self._timesRequest && self._timesRequest.readyState === 4) {
+                    if (!isBackground && requestSeq === self._timesSeq && self._timesRequest && self._timesRequest.readyState === 4) {
                         self._timesRequest = null;
                     }
                 }
             });
+            if (!isBackground) self._timesRequest = availabilityRequest;
+            return availabilityRequest;
         }
 
         _renderNextOpenings(times, date) {
+            const self = this;
             const $wrap = $('#sbs-next-openings');
             if (!$wrap.length || !Array.isArray(times) || times.length === 0) return;
 
@@ -5710,8 +6269,8 @@ var _x = (function () {
 
             const chips = openTimes.map(function(time, index) {
                 const label = index === 0 ? __('Earliest') : __('Open');
-                return `<button type="button" class="sbs-next-opening-chip" data-start-at="${time.start_at}" data-time="${time.time || ''}">
-                    <span>${label}</span><strong>${time.display}</strong>
+                return `<button type="button" class="sbs-next-opening-chip" data-start-at="${self._esc(time.start_at)}" data-time="${self._esc(time.time || '')}">
+                    <span>${label}</span><strong>${self._esc(time.display)}</strong>
                 </button>`;
             }).join('');
 
@@ -5901,6 +6460,56 @@ var _x = (function () {
         }
 
         /**
+         * Square/Vagaro cannot use the local schedule-density shortcut. Query
+         * the same authoritative endpoint used by a date click for every date
+         * currently on screen, with bounded concurrency so Step 4 becomes
+         * accurate without sending a burst of provider requests.
+         */
+        _preloadExternalAvailabilityDensity() {
+            const self = this;
+            const dates = [];
+            const $visibleCalendar = $('.sbs-month-view').hasClass('active')
+                ? $('.sbs-month-view')
+                : $('.sbs-week-view');
+            $visibleCalendar.find('.sbs-day-button[data-date]:not(.disabled)').each(function() {
+                const date = String($(this).data('date') || '');
+                if (date && dates.indexOf(date) === -1) dates.push(date);
+            });
+            if (!dates.length) return;
+
+            self._externalDensitySeq++;
+            const seq = self._externalDensitySeq;
+            (self._externalDensityRequests || []).forEach(function(req) {
+                if (req && req.readyState !== 4 && typeof req.abort === 'function') {
+                    try { req.abort(); } catch(e) {}
+                }
+            });
+            self._externalDensityRequests = [];
+
+            const queue = dates.slice();
+            const worker = function() {
+                if (seq !== self._externalDensitySeq || !queue.length) return;
+                const date = queue.shift();
+                const req = self._loadAvailableTimesNow(date, { seq: seq });
+                if (!req || typeof req.always !== 'function') {
+                    worker();
+                    return;
+                }
+                self._externalDensityRequests.push(req);
+                req.always(function() {
+                    self._externalDensityRequests = self._externalDensityRequests.filter(function(active) {
+                        return active !== req;
+                    });
+                    worker();
+                });
+            };
+
+            // Three concurrent lookups keep a week quick while protecting the
+            // provider and the public 60-requests/minute availability limit.
+            for (let i = 0; i < Math.min(3, queue.length); i++) worker();
+        }
+
+        /**
          * Fetch the density for the visible range and paint it.
          *
          * @param {boolean} force Re-fetch even when the request key is unchanged
@@ -5954,6 +6563,14 @@ var _x = (function () {
                         // key so the next navigation retries instead of treating
                         // this range as permanently answered.
                         self._densityKey = '';
+                        return;
+                    }
+                    // Square and Vagaro do not support the inexpensive local
+                    // density scan. Proactively run their authoritative live
+                    // lookup for every visible date instead of showing unknown
+                    // dates as full or waiting for individual taps.
+                    if (response.data.supported === false) {
+                        self._preloadExternalAvailabilityDensity();
                         return;
                     }
                     const density = response.data.density;
@@ -6023,7 +6640,7 @@ var _x = (function () {
 
         _isTodayDate(dateStr) {
             if (!dateStr) return false;
-            const now = new Date();
+            const now = ysSiteNow();
             const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
             return String(dateStr) === today;
         }
@@ -6079,7 +6696,7 @@ var _x = (function () {
             // "From" date = currently selected day, or today
             let fromDate = $('.sbs-day-button.selected').data('date') || $('.sbs-day-button.active').data('date');
             if (!fromDate) {
-                const t = new Date();
+                const t = ysSiteNow();
                 fromDate = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
             }
 
@@ -6210,8 +6827,8 @@ var _x = (function () {
             }
 
             const chooseStaffBtn = staffName
-                ? `<button type="button" class="sbs-try-other-staff">Choose another staff</button>`
-                : `<button type="button" class="sbs-availability-choose-staff">Choose staff</button>`;
+                ? `<button type="button" class="sbs-try-other-staff">${__('Choose another professional')}</button>`
+                : `<button type="button" class="sbs-availability-choose-staff">${__('Choose a professional')}</button>`;
             const waitlistBtn = yatoonData.waitlistEnabled
                 ? `<button type="button" class="sbs-join-waitlist">Join Waitlist</button>`
                 : '';
@@ -6238,7 +6855,7 @@ var _x = (function () {
                     <p class="sbs-empty-title">${this._esc(headline)}</p>
                     <p class="sbs-empty-subtext">${this._esc(subtext)}</p>
                     <div class="sbs-empty-actions sbs-availability-actions">
-                        <button type="button" class="sbs-try-next-date">Find next opening</button>
+                        <button type="button" class="sbs-try-next-date">${__('Go to next available')}</button>
                         ${chooseStaffBtn}
                         ${textUsBtn}
                         ${waitlistBtn}
@@ -6247,10 +6864,12 @@ var _x = (function () {
         }
 
         _calcDurationPrice() {
-            if (this.selectedOptions.length > 0) {
-                return { duration: this.selectedOptions[0].duration, price: this.selectedOptions[0].price, hasExact: true };
-            }
-            return { duration: 0, price: this.selectedService ? this.selectedService.price : 0, hasExact: false };
+            const hasMain = (this.selectedOptions || []).some(o => !o.is_addon);
+            return {
+                duration: this.getItemDuration({ service: this.selectedService, options: this.selectedOptions }),
+                price: this._optionsPrice(this.selectedService, this.selectedOptions),
+                hasExact: !!this.selectedService && (!this._optionHasMainGroup || hasMain)
+            };
         }
 
         // FIX: Summary now shows category + service name, with X remove buttons
@@ -6270,7 +6889,7 @@ var _x = (function () {
                     const svcSummary = services.map(function(s) {
                         const label     = self._svcDisplayLabelHtml(s.service, s.options);
                         const staffName = s.staff ? self.getFirstName(s.staff.name) : '-';
-                        return '<div style="font-size:12px;color:#374151;"><strong>' + label + '</strong><br><span style="color:#6b7280;">' + staffName + '</span></div>';
+                        return '<div style="font-size:12px;color:#374151;"><strong>' + label + '</strong><br><span style="color:#6b7280;">' + self._esc(staffName) + '</span></div>';
                     }).join('');
                     const parts = item.dateTime.date.split('-');
                     const dObj  = new Date(parts[0], parts[1]-1, parts[2]);
@@ -6279,11 +6898,11 @@ var _x = (function () {
                         + '<div class="sbs-checkout-appt-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
                         + '<span class="sbs-checkout-appt-title" style="font-size:12px;font-weight:700;color:#111;">' + title + '</span>'
                         + '<div class="sbs-checkout-actions" style="display:flex;gap:4px;">'
-                        + '<button type="button" class="sbs-sidebar-cart-edit" data-index="' + idx + '" style="background:#e0e7ff;color:#4338ca;border:none;padding:2px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">Edit</button>'
-                        + '<button type="button" class="sbs-sidebar-cart-remove" data-index="' + idx + '" style="background:#fee2e2;color:#dc2626;border:none;padding:2px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">Remove</button>'
+                        + '<button type="button" class="sbs-sidebar-cart-edit" data-index="' + idx + '" style="background:#e0e7ff;color:#4338ca;border:none;padding:2px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">' + self._esc(__('Edit')) + '</button>'
+                        + '<button type="button" class="sbs-sidebar-cart-remove" data-index="' + idx + '" style="background:#fee2e2;color:#dc2626;border:none;padding:2px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">' + self._esc(__('Remove')) + '</button>'
                         + '</div></div>'
                         + svcSummary
-                        + '<div class="sbs-checkout-time" style="font-size:11px;color:#9ca3af;margin-top:4px;">' + dStr + ' at ' + item.dateTime.display + '</div>'
+                        + '<div class="sbs-checkout-time" style="font-size:11px;color:#9ca3af;margin-top:4px;">' + dStr + ' ' + self._esc(__('at')) + ' ' + self._esc(item.dateTime.display) + '</div>'
                         + '</div>';
                 });
                 const MAX_APPTS  = 2;
@@ -6294,8 +6913,8 @@ var _x = (function () {
                     + '<div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:8px;">Confirmed (' + this.bookingCart.length + '/' + MAX_APPTS + ')</div>'
                     + cartRows
                     + (!isStep5 && canAddMore ? '<div style="border-top:1px solid #f3f4f6;margin:10px 0;"></div>'
-                        + '<div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:8px;">Appointment ' + (this.bookingCart.length + 1) + ' - In Progress</div>'
-                        : (!isStep5 ? '<div style="font-size:12px;color:#dc2626;text-align:center;padding:6px;background:#fee2e2;border-radius:6px;">Maximum 2 appointments reached</div>' : ''))
+                        + '<div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:8px;">' + __('Appointment') + ' ' + (this.bookingCart.length + 1) + ' - ' + __('In Progress') + '</div>'
+                        : (!isStep5 ? '<div style="font-size:12px;color:#dc2626;text-align:center;padding:6px;background:#fee2e2;border-radius:6px;">' + self._esc(__('Maximum 2 appointments reached')) + '</div>' : ''))
                     + '</div>';
             }
 
@@ -6325,7 +6944,7 @@ var _x = (function () {
                     const s = item.s; const idx = item.idx;
                     const svcLabel   = self._svcDisplayLabelHtml(s.service, s.options);
                     const svcPrice   = self._optionsPrice(s.service, s.options);
-                    const svcDur     = s.options.length > 0 ? s.options.reduce(function(d,o){ return d+(o.duration||0); }, 0) : (s.service.duration||0);
+                    const svcDur     = self.getItemDuration(s);
                     const gLabel     = s.guestLabel || 'Me';
                     const safeGLabel = self._esc(self._displayGuestLabel(gLabel));
                     const hasPeople  = self.pendingServices.some(function(ps){ return ps.guestLabel && ps.guestLabel !== 'Me'; });
@@ -6337,17 +6956,14 @@ var _x = (function () {
                     rowsHtml += `
                         <div class="sbs-summary-item sbs-summary-pending-row" data-pending-idx="${idx}"
                              style="flex-direction:column;align-items:stretch;border-bottom:1px solid #f3f4f6;padding-bottom:10px;margin-bottom:6px;">
-                            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
-                                <div style="flex:1;min-width:0;">
-                                    <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3;">${personBadge}${personSep}${svcLabel}</div>
-                                    <div style="font-size:12px;color:#6b7280;margin-top:3px;">${staffSelectHtml} &nbsp;&middot;&nbsp; ${svcDur}min &nbsp;&middot;&nbsp; ${ysFormatMoney(svcPrice)}</div>
-                                </div>
-                                <div style="display:flex;gap:4px;flex-shrink:0;margin-top:2px;">
-                                    <button type="button" class="sbs-pending-edit-btn" data-idx="${idx}"
-                                            style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;">Edit</button>
-                                    <button type="button" class="sbs-pending-remove-btn sbs-summary-remove-service-btn" data-idx="${idx}"
-                                            aria-label="${__('Remove this service')}" title="${__('Remove service')}">${__('Remove')}</button>
-                                </div>
+                            <div class="sbs-summary-service-content">
+                                <div class="sbs-summary-service-name">${personBadge}${personSep}${svcLabel}</div>
+                                <div class="sbs-summary-service-professional">${staffSelectHtml}</div>
+                                <div class="sbs-summary-service-meta"><span>${svcDur} ${__('min')}</span><span>${ysMoneyFrom(svcPrice, self._priceVaries(s.service, s.options))}</span></div>
+                            </div>
+                            <div class="sbs-service-actions" role="group" aria-label="${self._esc(__('Service actions'))}">
+                                <button type="button" class="sbs-pending-edit-btn" data-idx="${idx}" aria-label="${self._esc(__('Edit this service'))}">${__('Edit')}</button>
+                                <button type="button" class="sbs-pending-remove-btn sbs-summary-remove-service-btn" data-idx="${idx}" aria-label="${self._esc(__('Remove this service'))}">${__('Remove')}</button>
                             </div>
                         </div>`;
                 });
@@ -6364,7 +6980,7 @@ var _x = (function () {
                         <div class="sbs-summary-item" style="margin-top:4px;">
                             <div style="flex:1;">
                                 <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:2px;">Date &amp; Time</div>
-                                <span style="font-size:13px;color:#111;">${dtStr} at ${this.selectedDateTime.display}</span>
+                                <span style="font-size:13px;color:#111;">${dtStr} at ${this._esc(this.selectedDateTime.display)}</span>
                             </div>
                             <div style="display:flex;gap:4px;">
                                 <button type="button" class="sbs-summary-edit-btn" data-goto="4"
@@ -6376,7 +6992,7 @@ var _x = (function () {
                         <div class="sbs-summary-item" style="margin-top:4px;">
                             <div style="flex:1;">
                                 <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:2px;">Date &amp; Time</div>
-                                <span style="font-size:13px;color:#9ca3af;">Not selected</span>
+                                <span style="font-size:13px;color:#9ca3af;">${__('Not selected')}</span>
                             </div>
                         </div>`;
                 }
@@ -6397,8 +7013,9 @@ var _x = (function () {
                             <div style="font-weight:600;font-size:15px;">${__('Total')}</div>
                             <div style="font-size:12px;color:var(--sbs-muted,#6b7280);">${__('Appointment Length: %s min').replace('%s', totalDur)}</div>
                         </div>
-                        <span id="sbs-summary-total" style="font-size:18px;font-weight:700;color:var(--primary-color,#ec4899);">${ysFormatMoney(taxA.total)}</span>
+                        <span id="sbs-summary-total" style="font-size:18px;font-weight:700;color:var(--primary-color,#ec4899);">${ysMoneyFrom(taxA.total, this._anyPriceVaries())}</span>
                     </div>
+                    ${this._variesNoteHtml(this._anyPriceVaries())}
                     ${this._depositRowHtml(taxA.total)}`;
 
                 $summaryBox.html(cartSectionHtml + summaryHtml);
@@ -6460,7 +7077,7 @@ var _x = (function () {
                         <div class="sbs-summary-item" id="sbs-summary-options-container">
                             <div style="flex:1;">
                                 <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:2px;">Options</div>
-                                <span id="sbs-summary-options" style="font-size:14px;">${this.selectedOptions.map(function(o){return o.name;}).join(', ')}</span>
+                                <span id="sbs-summary-options" style="font-size:14px;">${this._esc(this.selectedOptions.map(function(o){return o.name;}).join(', '))}</span>
                             </div>
                             <div style="display:flex;gap:4px;align-items:center;">
                                 <button type="button" class="sbs-summary-edit-btn" data-goto="2"
@@ -6487,7 +7104,7 @@ var _x = (function () {
                     <div class="sbs-summary-item" id="sbs-summary-row-service">
                         <div style="flex:1;">
                             <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:2px;">Service</div>
-                            <span id="sbs-summary-service" style="color:${hasService ? '#1a1a1a' : '#9ca3af'};font-size:14px;">${serviceDisplay}</span>
+                            <span id="sbs-summary-service" style="color:${hasService ? '#1a1a1a' : '#9ca3af'};font-size:14px;">${this._esc(serviceDisplay)}</span>
                         </div>
                         ${hasService ? `
                         <div style="display:flex;gap:4px;align-items:center;">
@@ -6500,7 +7117,7 @@ var _x = (function () {
                     ${optRow}
                     <div class="sbs-summary-item" id="sbs-summary-row-staff">
                         <div style="flex:1;">
-                            <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:2px;">Staff</div>
+                            <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:2px;">${__('Professional')}</div>
                             <span id="sbs-summary-staff" style="color:${this.selectedStaff ? '#1a1a1a' : '#9ca3af'};font-size:14px;">${selectedStaffName}</span>
                         </div>
                         ${this.selectedStaff ? `
@@ -6512,7 +7129,7 @@ var _x = (function () {
                     <div class="sbs-summary-item" id="sbs-summary-row-datetime">
                         <div style="flex:1;">
                             <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:2px;">Date &amp; Time</div>
-                            <span id="sbs-summary-datetime" style="color:${dtColor};font-size:14px;">${dtText}</span>
+                            <span id="sbs-summary-datetime" style="color:${dtColor};font-size:14px;">${this._esc(dtText)}</span>
                         </div>
                         ${dtEditBtn}
                     </div>
@@ -6525,8 +7142,9 @@ var _x = (function () {
                     ${hasExact ? this._taxParts(price).row : ''}
                     <div class="sbs-summary-item sbs-summary-total" style="border-top:2px solid var(--sbs-line,#f3f4f6);margin-top:4px;padding-top:14px;">
                         <strong style="font-size:15px;">${__('Total')}</strong>
-                        <span id="sbs-summary-total" style="font-size:18px;font-weight:700;color:var(--primary-color,#ec4899);">${hasExact ? ysFormatMoney(this._taxParts(price).total) : '-'}</span>
+                        <span id="sbs-summary-total" style="font-size:18px;font-weight:700;color:var(--primary-color,#ec4899);">${hasExact ? ysMoneyFrom(this._taxParts(price).total, this._anyPriceVaries()) : '-'}</span>
                     </div>
+                    ${hasExact ? this._variesNoteHtml(this._anyPriceVaries()) : ''}
                     ${hasExact ? this._depositRowHtml(this._taxParts(price).total) : ''}`);
             }
 
@@ -6540,19 +7158,22 @@ var _x = (function () {
                 })
                 .on('click.sidecart', '.sbs-sidebar-cart-remove', function() {
                     const removeIndex = parseInt($(this).data('index'));
-                    const $overlay = $('<div style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">'
+                    const $overlay = $('<div role="dialog" aria-modal="true" aria-labelledby="sbs-remove-title" aria-describedby="sbs-remove-description" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">'
                         + '<div style="background:#fff;border-radius:16px;padding:28px 24px;max-width:340px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,0.3);">'
                         + '<div style="font-size:36px;margin-bottom:12px;">!</div>'
-                        + '<h3 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#111;">Remove Appointment ' + (removeIndex+1) + '?</h3>'
-                        + '<p style="color:#6b7280;font-size:14px;margin:0 0 20px;line-height:1.5;">This will remove all services in this appointment. You cannot undo this action.</p>'
+                        + '<h3 id="sbs-remove-title" style="margin:0 0 8px;font-size:18px;font-weight:700;color:#111;">' + self._esc(__('Remove appointment %s?').replace('%s', String(removeIndex + 1))) + '</h3>'
+                        + '<p id="sbs-remove-description" style="color:#6b7280;font-size:14px;margin:0 0 20px;line-height:1.5;">' + self._esc(__('This will remove all services in this appointment. You cannot undo this action.')) + '</p>'
                         + '<div style="display:flex;gap:10px;">'
-                        + '<button type="button" id="sbs-remove-cancel" style="flex:1;background:#f3f4f6;color:#374151;border:none;border-radius:8px;padding:12px;font-size:14px;font-weight:600;cursor:pointer;">Keep it</button>'
-                        + '<button type="button" id="sbs-remove-confirm" style="flex:1;background:#dc2626;color:#fff;border:none;border-radius:8px;padding:12px;font-size:14px;font-weight:600;cursor:pointer;">Yes, Remove</button>'
+                        + '<button type="button" id="sbs-remove-cancel" style="flex:1;background:#f3f4f6;color:#374151;border:none;border-radius:8px;padding:12px;font-size:14px;font-weight:600;cursor:pointer;">' + self._esc(__('Keep it')) + '</button>'
+                        + '<button type="button" id="sbs-remove-confirm" style="flex:1;background:#dc2626;color:#fff;border:none;border-radius:8px;padding:12px;font-size:14px;font-weight:600;cursor:pointer;">' + self._esc(__('Yes, Remove')) + '</button>'
                         + '</div></div></div>');
                     $('body').append($overlay);
-                    $overlay.on('click', '#sbs-remove-cancel', function() { $overlay.remove(); });
+                    let release = function() {};
+                    const close = function() { $overlay.remove(); release(); };
+                    release = ysFocusTrap($overlay, close);
+                    $overlay.on('click', '#sbs-remove-cancel', close);
                     $overlay.on('click', '#sbs-remove-confirm', function() {
-                        $overlay.remove();
+                        close();
                         self.removeFromCart(removeIndex);
                     });
                 });
@@ -6578,21 +7199,24 @@ var _x = (function () {
         _removePendingService(idx, onRemoved) {
             const self = this;
             const $overlay = $(`
-                <div id="sbs-confirm-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;">
+                <div id="sbs-confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="sbs-confirm-title" aria-describedby="sbs-confirm-description" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;">
                   <div style="background:#fff;border-radius:12px;padding:28px 24px;max-width:340px;width:100%;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,.2);">
                     <div style="font-size:28px;margin-bottom:12px;">!</div>
-                    <h3 style="margin:0 0 8px;font-size:18px;font-weight:700;">Remove this service?</h3>
-                    <p style="margin:0 0 20px;color:#6b7280;font-size:14px;">You'll need to re-add it if you change your mind.</p>
+                    <h3 id="sbs-confirm-title" style="margin:0 0 8px;font-size:18px;font-weight:700;">${__('Remove this service?')}</h3>
+                    <p id="sbs-confirm-description" style="margin:0 0 20px;color:#6b7280;font-size:14px;">${__('You will need to add it again if you change your mind.')}</p>
                     <div style="display:flex;gap:12px;">
-                      <button type="button" id="sbs-confirm-cancel" style="flex:1;padding:12px;background:#f3f4f6;color:#374151;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;">Keep it</button>
-                      <button type="button" id="sbs-confirm-delete" style="flex:1;padding:12px;background:#dc2626;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;">Yes, remove</button>
+                      <button type="button" id="sbs-confirm-cancel" style="flex:1;padding:12px;background:#f3f4f6;color:#374151;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;">${__('Keep it')}</button>
+                      <button type="button" id="sbs-confirm-delete" style="flex:1;padding:12px;background:#dc2626;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;">${__('Yes, remove')}</button>
                     </div>
                   </div>
                 </div>`);
             $('body').append($overlay);
-            $overlay.on('click', '#sbs-confirm-cancel', function() { $overlay.remove(); });
+            let release = function() {};
+            const close = function() { $overlay.remove(); release(); };
+            release = ysFocusTrap($overlay, close);
+            $overlay.on('click', '#sbs-confirm-cancel', close);
             $overlay.on('click', '#sbs-confirm-delete', function() {
-                $overlay.remove();
+                close();
                 self.pendingServices.splice(idx, 1);
                 self.selectedDateTime = null;
                 $('#sbs-selected-start-at').val('');
@@ -6684,9 +7308,10 @@ var _x = (function () {
                 : '';
             $step5Total.html(
                 taxRows
-                + '<div class="sbs-checkout-total-primary"><strong>' + __('Total') + '</strong><span class="sbs-checkout-total-amount">' + ysFormatMoney(taxC.total + checkoutTip) + '</span></div>'
+                + '<div class="sbs-checkout-total-primary"><strong>' + __('Total') + '</strong><span class="sbs-checkout-total-amount">' + ysMoneyFrom(taxC.total + checkoutTip, this._anyPriceVaries()) + '</span></div>'
                 + '<div class="sbs-checkout-total-duration"><span>Appointment Length</span><strong>' + totalDuration + ' min</strong></div>'
                 + '<div class="sbs-checkout-total-note" hidden></div>'
+                + this._variesNoteHtml(this._anyPriceVaries())
             ).show();
 
             this._refreshServerPriceQuote($step5Total, totalDuration, checkoutTip);
@@ -6695,6 +7320,12 @@ var _x = (function () {
         }
 
         _refreshServerPriceQuote($totalRow, totalDuration, checkoutTip) {
+            if ($('#sbs-gift-card-code-confirmed').val() || this._giftCode) {
+                this._fetchGiftQuote(checkoutTip).then(quote => this._renderGiftQuote(quote)).catch(error => {
+                    $('#sbs-gift-card-result').show().removeClass('success').addClass('error').text(error.message);
+                });
+                return;
+            }
             if (!(typeof yatoonData !== 'undefined' && yatoonData.dynamicPricingEnabled) || !this.bookingCart.length) return;
             const services = [];
             this.bookingCart.forEach(item => {
@@ -6748,8 +7379,54 @@ var _x = (function () {
             if (!$totalRow || !$totalRow.length) return;
             const parts = this._taxParts(subtotal);
             const total = parts.total + checkoutTip;
-            $totalRow.find('.sbs-checkout-total-amount').first().text(ysFormatMoney(total));
+            $totalRow.find('.sbs-checkout-total-amount').first().text(ysMoneyFrom(total, this._anyPriceVaries()));
             $totalRow.find('.sbs-checkout-total-note').first().text(__('Includes current pricing rules')).prop('hidden', false);
+        }
+
+        _fetchGiftQuote(tip) {
+            const code = $('#sbs-gift-card-code-confirmed').val() || this._giftCode || '';
+            const cart = this.bookingCart.map(item => ({
+                start_at: item.dateTime.start_at,
+                services: (item.services || [{service: item.service, options: item.options || [], staff: item.staff}]).map(row => ({
+                    service_id: row.service.id,
+                    staff_id: row.staff ? row.staff.id : 0,
+                    option_ids: (row.options || []).map(option => option.id),
+                    guest_label: row.guestLabel || item.guestLabel || 'Me'
+                }))
+            }));
+            const payload = {
+                action: 'yatoon_gift_card_quote', nonce: yatoonData.nonce,
+                gift_card_code: code, cart_json: JSON.stringify(cart),
+                customer_email: $('#sbs-customer-email').val() || '',
+                customer_phone: $('#sbs-customer-phone').val() || '',
+                coupon_code: $('#sbs-coupon-code').val() || '',
+                tip_amount: typeof tip === 'number' ? tip : (parseFloat($('#sbs-tip-amount').val()) || 0),
+                yatoon_location_id: yatoonData.locationId || 0
+            };
+            const key = JSON.stringify(payload);
+            this._giftQuoteKey = key;
+            return new Promise((resolve, reject) => {
+                $.post(yatoonData.ajax_url || yatoonData.ajaxUrl, payload).done(response => {
+                    if (key !== this._giftQuoteKey) { reject(new Error(__('The cart changed. Please review the latest total.'))); return; }
+                    if (!response || !response.success) { reject(new Error(response?.data?.message || __('Gift card quote failed.'))); return; }
+                    this._giftQuote = response.data;
+                    this._giftCode = code;
+                    resolve(response.data);
+                }).fail(() => reject(new Error(__('Unable to verify gift card totals. Please try again.'))));
+            });
+        }
+
+        _renderGiftQuote(quote) {
+            const applied = Math.max(0, parseFloat(quote.gift_card_amount) || 0);
+            const appliedDisplay = (applied > 0 ? '-' : '') + ysMoneyFrom(applied);
+            $('.sbs-checkout-total-amount').text(ysMoneyFrom(quote.amount_due, this._anyPriceVaries()));
+            $('.sbs-checkout-total-note').text(__('Gift card applied:') + ' ' + appliedDisplay).prop('hidden', false);
+            $('#sbs-gift-card-result').show().removeClass('error').addClass('success').text(
+                __('Subtotal:') + ' ' + ysMoneyFrom(quote.subtotal) + ' · ' + __('Tax / fee:') + ' ' + ysMoneyFrom(quote.tax)
+                + ' · ' + __('Total:') + ' ' + ysMoneyFrom(quote.total) + ' · ' + __('Gift card applied:') + ' ' + appliedDisplay
+                + ' · ' + __('Remaining gift card balance:') + ' ' + ysMoneyFrom(quote.remaining_balance)
+                + ' · ' + __('Amount due:') + ' ' + ysMoneyFrom(quote.amount_due)
+            );
         }
 
         _renderDrawer() {
@@ -6884,8 +7561,9 @@ var _x = (function () {
                 }
                 if ($(this).prop('disabled')) return;
                 if (self._blockWhileDesignUploadInProgress()) return;
-                const btnText = $(this).text();
-                const isCheckoutAction = btnText.indexOf('Review') !== -1 || btnText.indexOf('Book') !== -1 || btnText.indexOf('Booking') !== -1 || btnText.indexOf('Checkout') !== -1 || btnText.indexOf('Confirm') !== -1;
+                // The rendered label is translatable, so control flow must use
+                // the booking state recorded by _updateMobileCartBar().
+                const isCheckoutAction = $(this).attr('data-checkout-action') === '1';
                 if (isCheckoutAction && self.currentStep === 5) {
                     self._requestCustomerFormSubmit();
                 } else if (isCheckoutAction) {
@@ -6894,13 +7572,7 @@ var _x = (function () {
                     if (self._isGroupAppointmentFlow()) self._showGuestReviewScreen();
                     else self.goToStep(4, true);
                 } else if (self.currentStep === 2) {
-                    const needsMain = !!self._optionHasMainGroup;
-                    const hasMain = (self.selectedOptions || []).some(function(o) { return !o.is_addon; });
-                    if (needsMain && !hasMain) {
-                        self._showToast(__('Please choose one main option before continuing.'), 'error');
-                        self._showMainOptionRequired();
-                        return;
-                    }
+                    if (!self._validateOptionGroups()) return;
                     self.loadAvailableStaff();
                 } else if (self.currentStep === 3) {
                     if (self.selectedService) {
@@ -6966,15 +7638,15 @@ var _x = (function () {
                           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
                             <div style="flex:1;min-width:0;">
                                 ${svcsHtml}
-                                <div style="font-size:12px;color:#6b7280;margin-top:4px;line-height:1.45;">${this._formatItemTimeRange(item, dateStr)}<br><span>Appointment Length: ${duration} min</span></div>
+                                <div style="font-size:12px;color:#6b7280;margin-top:4px;line-height:1.45;">${this._formatItemTimeRange(item, dateStr)}<br><span>${__('Appointment Length: %s min').replace('%s', duration)}</span></div>
                             </div>
                             <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;">
-                                <span style="font-weight:700;font-size:15px;color:#ec4899;">${ysFormatMoney(price)}</span>
+                                <span style="font-weight:700;font-size:15px;color:#ec4899;">${ysMoneyFrom(price, this._itemPriceVaries(item))}</span>
                                 <div style="display:flex;gap:6px;">
                                     <button type="button" class="sbs-mobile-cart-edit" data-index="${index}"
-                                            style="background:#f0f9ff;color:#0369a1;border:1px solid #bae6fd;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">Edit</button>
+                                            style="background:#f0f9ff;color:#0369a1;border:1px solid #bae6fd;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">${__('Edit')}</button>
                                     <button type="button" class="sbs-mobile-cart-remove" data-index="${index}"
-                                            style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">Remove</button>
+                                            style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">${__('Remove')}</button>
                                 </div>
                             </div>
                           </div>
@@ -6984,12 +7656,13 @@ var _x = (function () {
                 html += `</div>
                     <div style="padding:16px;border-top:1px solid #e5e7eb;">
                       <div class="sbs-checkout-totals sbs-checkout-totals-compact">
-                        <div class="sbs-checkout-total-primary"><strong>${__('Total')}</strong><span class="sbs-checkout-total-amount">${ysFormatMoney(this._taxParts(totalPrice).total)}</span></div>
-                        <div class="sbs-checkout-total-duration"><span>Appointment Length</span><strong>${totalDuration} min</strong></div>
+                        <div class="sbs-checkout-total-primary"><strong>${__('Total')}</strong><span class="sbs-checkout-total-amount">${ysMoneyFrom(this._taxParts(totalPrice).total, this._anyPriceVaries())}</span></div>
+                        <div class="sbs-checkout-total-duration"><span>${__('Appointment Length')}</span><strong>${totalDuration} ${__('min')}</strong></div>
                       </div>
+                      ${this._variesNoteHtml(this._anyPriceVaries())}
                       <button type="button" id="sbs-drawer-checkout-btn"
                               style="width:100%;padding:14px;background:#111;color:#fff;border:none;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;letter-spacing:.02em;">
-                          Review &amp; Book
+                          ${__('Review & Book')}
                       </button>
                     </div>`;
 
@@ -7011,9 +7684,7 @@ var _x = (function () {
                 all.forEach((s, idx) => {
                     const svcLabel = this._svcDisplayLabelHtml(s.service, s.options);
                     const staffLabel = s.staff ? this.getFirstName(s.staff.name) : '-';
-                    const dur = s.options.length > 0
-                        ? s.options.reduce((d, o) => d + (o.duration || 0), 0)
-                        : (s.service.duration || 0);
+                    const dur = this.getItemDuration(s);
                     const pric = this._optionsPrice(s.service, s.options);
 
                     svcsHtml += `
@@ -7024,12 +7695,12 @@ var _x = (function () {
                                     <div style="font-size:12px;color:#6b7280;">${staffLabel} - ${dur}min</div>
                                 </div>
                                 <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">
-                                    <span style="font-size:13px;font-weight:700;color:#ec4899;">${ysFormatMoney(pric)}</span>
+                                    <span style="font-size:13px;font-weight:700;color:#ec4899;">${ysMoneyFrom(pric, this._priceVaries(s.service, s.options))}</span>
                                     <div style="display:flex;gap:5px;">
                                         <button type="button" class="sbs-drawer-pending-edit" data-idx="${idx}"
-                                                style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;">Edit</button>
+                                                style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;">${__('Edit')}</button>
                                         <button type="button" class="sbs-drawer-pending-remove" data-idx="${idx}"
-                                                style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;">Remove</button>
+                                                style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;">${__('Remove')}</button>
                                     </div>
                                 </div>
                             </div>
@@ -7046,7 +7717,7 @@ var _x = (function () {
                         <div style="padding:12px 16px;border-bottom:1px solid #f3f4f6;display:flex;justify-content:space-between;align-items:center;">
                             <div>
                                 <div style="font-size:11px;text-transform:uppercase;color:#9ca3af;font-weight:600;margin-bottom:1px;">Date &amp; Time</div>
-                                <div style="font-size:13px;font-weight:600;color:#111;">${ds} at ${this.selectedDateTime.display}</div>
+                                <div style="font-size:13px;font-weight:600;color:#111;">${ds} at ${this._esc(this.selectedDateTime.display)}</div>
                             </div>
                             <button type="button" class="sbs-drawer-progress-edit" data-step="4"
                                     style="background:none;border:1px solid #e5e7eb;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;color:#374151;">Change</button>
@@ -7055,7 +7726,7 @@ var _x = (function () {
                     dtHtml = `
                         <div style="padding:12px 16px;border-bottom:1px solid #f3f4f6;">
                             <div style="font-size:11px;text-transform:uppercase;color:#9ca3af;font-weight:600;margin-bottom:1px;">Date &amp; Time</div>
-                            <div style="font-size:13px;color:#9ca3af;">Select a time to continue</div>
+                            <div style="font-size:13px;color:#9ca3af;">${__('Select a time to continue')}</div>
                         </div>`;
                 }
 
@@ -7067,14 +7738,15 @@ var _x = (function () {
                 container.html(`
                     <div style="padding:14px 16px 6px;">
                         <h3 style="margin:0 0 2px;font-size:16px;font-weight:700;">Your appointment</h3>
-                        <div style="font-size:12px;color:#9ca3af;">${all.length} service${all.length > 1 ? 's' : ''} &middot; Appointment Length: ${totalDur} min</div>
+                        <div style="font-size:12px;color:#9ca3af;">${all.length} ${all.length > 1 ? __('services') : __('service')} &middot; ${__('Appointment Length: %s min').replace('%s', totalDur)}</div>
                     </div>
                     ${svcsHtml}
                     ${dtHtml}
                     <div style="padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid #f3f4f6;">
-                        <span style="font-size:14px;color:#6b7280;">Appointment Length: ${totalDur} min</span>
-                        <span style="font-size:17px;font-weight:700;color:#ec4899;">${ysFormatMoney(this._taxParts(totalPric).total)}</span>
+                        <span style="font-size:14px;color:#6b7280;">${__('Appointment Length: %s min').replace('%s', totalDur)}</span>
+                        <span style="font-size:17px;font-weight:700;color:#ec4899;">${ysMoneyFrom(this._taxParts(totalPric).total, this._anyPriceVaries())}</span>
                     </div>
+                    ${this._anyPriceVaries() ? '<div style="padding:0 16px 12px;">' + this._variesNoteHtml(true) + '</div>' : ''}
                     ${hasTime ? `<div style="padding:0 16px 16px;">${reviewBtn}</div>` : ''}
                 `);
 
@@ -7119,7 +7791,7 @@ var _x = (function () {
                         <button type="button" class="sbs-drawer-progress-edit" data-step="1"
                                 style="background:none;border:1px solid #e5e7eb;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;color:#374151;">Edit</button>
                         <button type="button" class="sbs-drawer-del-service"
-                                style="background:none;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;color:#dc2626;">Remove</button>
+                                style="background:none;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;color:#dc2626;">${__('Remove')}</button>
                       </div>
                     </div>`);
             } else {
@@ -7138,7 +7810,7 @@ var _x = (function () {
                         <button type="button" class="sbs-drawer-progress-edit" data-step="2"
                                 style="background:none;border:1px solid #e5e7eb;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;color:#374151;">Edit</button>
                         <button type="button" class="sbs-drawer-del-options"
-                                style="background:none;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;color:#dc2626;">Remove</button>
+                                style="background:none;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;color:#dc2626;">${__('Remove')}</button>
                       </div>
                     </div>`);
             }
@@ -7147,8 +7819,8 @@ var _x = (function () {
                 rows.push(`
                     <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #f3f4f6;">
                       <div>
-                        <div style="font-size:11px;text-transform:uppercase;color:#9ca3af;font-weight:600;letter-spacing:.05em;margin-bottom:2px;">Staff</div>
-                        <div style="font-weight:500;font-size:14px;">with ${this.selectedStaff.name}</div>
+                        <div style="font-size:11px;text-transform:uppercase;color:#9ca3af;font-weight:600;letter-spacing:.05em;margin-bottom:2px;">${__('Professional')}</div>
+                        <div style="font-weight:500;font-size:14px;">with ${this._esc(this.selectedStaff.name)}</div>
                       </div>
                       <button type="button" class="sbs-drawer-progress-edit" data-step="3"
                               style="background:none;border:1px solid #e5e7eb;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;color:#374151;">Change</button>
@@ -7159,8 +7831,9 @@ var _x = (function () {
                 rows.push(`
                     <div style="padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid #f3f4f6;margin-top:4px;">
                       <span style="font-size:13px;color:#6b7280;">${durVal > 0 ? durVal + ' min' : ''}</span>
-                      <span style="font-size:17px;font-weight:700;color:#ec4899;">${ysFormatMoney(this._taxParts(priceVal).total)}</span>
-                    </div>`);
+                      <span style="font-size:17px;font-weight:700;color:#ec4899;">${ysMoneyFrom(this._taxParts(priceVal).total, this._anyPriceVaries())}</span>
+                    </div>
+                    ${this._anyPriceVaries() ? '<div style="padding:0 16px 12px;">' + this._variesNoteHtml(true) + '</div>' : ''}`);
             }
 
             container.html(rows.join(''));
@@ -7203,28 +7876,31 @@ var _x = (function () {
                 ? __('This will clear the service, options, staff, and time for this appointment.')
                 : __('This will clear the selected options for this service.');
             const $overlay = $(`
-                <div id="sbs-confirm-overlay" style="
+                <div id="sbs-confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="sbs-drawer-confirm-title" aria-describedby="sbs-drawer-confirm-description" style="
                     position:fixed;inset:0;background:rgba(17,24,39,.52);z-index:99999;
                     display:flex;align-items:center;justify-content:center;padding:18px;">
                   <div style="background:#fff;border-radius:18px;padding:24px;max-width:360px;width:100%;box-shadow:0 24px 70px rgba(17,24,39,.28);">
-                    <h3 style="margin:0 0 8px;font-size:20px;font-weight:800;color:#111827;">${title}</h3>
-                    <p style="margin:0 0 20px;color:#6b7280;font-size:14px;line-height:1.5;">${body}</p>
+                    <h3 id="sbs-drawer-confirm-title" style="margin:0 0 8px;font-size:20px;font-weight:800;color:#111827;">${title}</h3>
+                    <p id="sbs-drawer-confirm-description" style="margin:0 0 20px;color:#6b7280;font-size:14px;line-height:1.5;">${body}</p>
                     <div style="display:flex;gap:12px;">
-                      <button type="button" id="sbs-confirm-cancel" style="flex:1;min-height:46px;background:#fff;color:#374151;border:1px solid #d8dde6;border-radius:999px;cursor:pointer;font-size:14px;font-weight:800;">Keep it</button>
-                      <button type="button" id="sbs-confirm-delete" style="flex:1;min-height:46px;background:#dc2626;color:#fff;border:none;border-radius:999px;cursor:pointer;font-size:14px;font-weight:800;">Remove</button>
+                      <button type="button" id="sbs-confirm-cancel" style="flex:1;min-height:46px;background:#fff;color:#374151;border:1px solid #d8dde6;border-radius:999px;cursor:pointer;font-size:14px;font-weight:800;">${__('Keep it')}</button>
+                      <button type="button" id="sbs-confirm-delete" style="flex:1;min-height:46px;background:#dc2626;color:#fff;border:none;border-radius:999px;cursor:pointer;font-size:14px;font-weight:800;">${__('Remove')}</button>
                     </div>
                   </div>
                 </div>`);
             $('body').append($overlay);
+            let release = function() {};
+            const close = function() { $overlay.remove(); release(); };
+            release = ysFocusTrap($overlay, close);
             $overlay.on('click touchend', '#sbs-confirm-cancel', function(e) {
                 e.preventDefault();
                 e.stopPropagation();
-                $overlay.remove();
+                close();
             });
             $overlay.on('click touchend', '#sbs-confirm-delete', function(e) {
                 e.preventDefault();
                 e.stopPropagation();
-                $overlay.remove();
+                close();
                 if (isService) {
                     self.selectedService = null;
                     self.selectedCategory = null;
@@ -7246,543 +7922,26 @@ var _x = (function () {
             });
         }
 
-        _squarePaymentsReady() {
-            return !!(
-                typeof yatoonData !== 'undefined' &&
-                yatoonData.squarePaymentsEnabled &&
-                yatoonData.squareApplicationId &&
-                yatoonData.squareLocationId &&
-                window.Square &&
-                typeof window.Square.payments === 'function'
-            );
-        }
-
-        _paymentProviderEnabled(provider) {
-            if (typeof yatoonData === 'undefined') return false;
-            if (provider === 'square') return !!yatoonData.squarePaymentsEnabled;
-            if (provider === 'paypal') return !!yatoonData.paypalPaymentsEnabled;
-            if (provider === 'stripe') return !!yatoonData.depositEnabled;
-            return false;
-        }
-
-        _ensurePaymentSdk(provider) {
-            const ready = {
-                square: () => this._squarePaymentsReady(),
-                paypal: () => this._paypalPaymentsReady(),
-                stripe: () => this._stripePaymentsReady()
-            }[provider];
-            const url = {
-                square: yatoonData.squareSdkUrl,
-                paypal: yatoonData.paypalSdkUrl,
-                stripe: yatoonData.stripeSdkUrl
-            }[provider];
-
-            if (ready && ready()) return Promise.resolve();
-            if (!url) return Promise.reject(new Error(__('The secure payment service is not configured.')));
-            this._paymentSdkPromises = this._paymentSdkPromises || {};
-            if (this._paymentSdkPromises[provider]) return this._paymentSdkPromises[provider];
-
-            this._paymentSdkPromises[provider] = new Promise(function(resolve, reject) {
-                const script = document.createElement('script');
-                script.src = url;
-                script.async = true;
-                script.dataset.yatoonPaymentSdk = provider;
-                script.onload = function() {
-                    if (ready && ready()) resolve();
-                    else reject(new Error(__('The secure payment service did not initialize.')));
-                };
-                script.onerror = function() {
-                    reject(new Error(__('The secure payment service could not be loaded. Check your connection and try again.')));
-                };
-                document.head.appendChild(script);
-            }).catch((error) => {
-                delete this._paymentSdkPromises[provider];
-                throw error;
-            });
-            return this._paymentSdkPromises[provider];
-        }
-
-        _paypalPaymentsReady() {
-            return !!(
-                typeof yatoonData !== 'undefined' &&
-                yatoonData.paypalPaymentsEnabled &&
-                window.paypal &&
-                typeof window.paypal.Buttons === 'function'
-            );
-        }
-
-        _stripePaymentsReady() {
-            return !!(
-                typeof yatoonData !== 'undefined' &&
-                yatoonData.depositEnabled &&
-                yatoonData.stripePublishableKey &&
-                typeof window.Stripe === 'function'
-            );
-        }
-
-        _createStripePaymentForPayload(payload) {
-            const self = this;
-            return new Promise(function(resolve, reject) {
-                if (!self._stripePaymentsReady()) {
-                    reject(new Error(__('Stripe payment form is not ready. Please refresh and try again.')));
-                    return;
-                }
-                const fd = new FormData();
-                Object.keys(payload).forEach(function(key) {
-                    const value = payload[key];
-                    if (Array.isArray(value)) value.forEach(function(item) { fd.append(key + '[]', item); });
-                    else fd.append(key, value == null ? '' : value);
-                });
-                fd.set('action', 'yatoon_stripe_create_intent');
-                fd.set('nonce', yatoonData.nonce);
-                fetch(yatoonData.ajax_url || yatoonData.ajaxUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
-                    .then(function(response) { return response.json(); })
-                    .then(function(json) {
-                        if (!json || !json.success || !json.data || !json.data.client_secret) {
-                            throw new Error(json && json.data && json.data.message ? json.data.message : __('Could not start the Stripe payment.'));
-                        }
-                        let $box = $('#sbs-stripe-payment-box');
-                        if (!$box.length) {
-                            $box = $(`
-                                <div id="sbs-stripe-payment-box" style="margin:16px 0;padding:16px;border:1px solid #ddd6fe;border-radius:14px;background:#f5f3ff;">
-                                    <div style="font-size:14px;font-weight:800;color:#2e1065;margin-bottom:6px;">Secure Stripe Payment</div>
-                                    <div id="sbs-stripe-payment-amount" style="font-size:13px;color:#475569;margin-bottom:12px;"></div>
-                                    <div id="sbs-stripe-payment-element"></div>
-                                    <button type="button" id="sbs-stripe-pay-button" style="width:100%;min-height:46px;margin-top:14px;border:0;border-radius:9px;background:#635bff;color:#fff;font-weight:800;cursor:pointer;">Pay deposit</button>
-                                    <div id="sbs-stripe-payment-status" style="font-size:12px;color:#64748b;margin-top:10px;"></div>
-                                </div>`);
-                            const $form = $('#sbs-booking-form');
-                            if ($form.length) $form.prepend($box);
-                            else $('.sbs-step-5').prepend($box);
-                        }
-                        $('#sbs-stripe-payment-element').empty();
-                        $('#sbs-stripe-payment-amount').text(__('Deposit due now:') + ' ' + (json.data.deposit_display || ''));
-                        const stripe = window.Stripe(yatoonData.stripePublishableKey);
-                        const elements = stripe.elements({ clientSecret: json.data.client_secret });
-                        const paymentElement = elements.create('payment');
-                        paymentElement.mount('#sbs-stripe-payment-element');
-                        const $status = $('#sbs-stripe-payment-status');
-                        $('#sbs-stripe-pay-button').off('.yatoonStripe').on('click.yatoonStripe', function() {
-                            const $button = $(this).prop('disabled', true).text(__('Processing...'));
-                            $status.text(__('Confirming your payment securely...'));
-                            stripe.confirmPayment({
-                                elements: elements,
-                                redirect: 'if_required'
-                            }).then(function(result) {
-                                if (result.error) throw new Error(result.error.message || __('Stripe could not complete the payment.'));
-                                if (!result.paymentIntent || result.paymentIntent.status !== 'succeeded') {
-                                    throw new Error(__('Stripe payment is not complete.'));
-                                }
-                                $status.text(__('Payment approved. Confirming your appointment...'));
-                                $box.hide();
-                                resolve(result.paymentIntent.id);
-                            }).catch(function(error) {
-                                $button.prop('disabled', false).text(__('Pay deposit'));
-                                $status.text(error.message || __('Stripe payment failed.'));
-                                self._showToast(error.message || __('Stripe payment failed.'), 'error');
-                                reject(error);
-                            });
-                        });
-                        $box.show();
-                        if ($box[0] && $box[0].scrollIntoView) $box[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }).catch(reject);
-            });
-        }
-
-        _createPayPalPaymentForPayload(payload) {
-            const self = this;
-            return new Promise(function(resolve, reject) {
-                if (!self._paypalPaymentsReady()) {
-                    reject(new Error(__('PayPal Checkout is not ready. Please refresh and try again.')));
-                    return;
-                }
-
-                let $box = $('#sbs-paypal-payment-box');
-                if (!$box.length) {
-                    $box = $(`
-                        <div id="sbs-paypal-payment-box" style="margin:16px 0;padding:16px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff;">
-                            <div style="font-size:14px;font-weight:800;color:#172554;margin-bottom:6px;">Secure PayPal Payment</div>
-                            <div style="font-size:13px;color:#475569;margin-bottom:12px;">Choose PayPal below to pay the deposit and confirm your appointment.</div>
-                            <div id="sbs-paypal-button-container"></div>
-                            <div id="sbs-paypal-payment-status" style="font-size:12px;color:#64748b;margin-top:10px;"></div>
-                        </div>`);
-                    const $form = $('#sbs-booking-form');
-                    if ($form.length) $form.prepend($box);
-                    else $('.sbs-step-5').prepend($box);
-                }
-                const $status = $('#sbs-paypal-payment-status');
-                const endpoint = yatoonData.ajax_url || yatoonData.ajaxUrl;
-
-                function post(action, extra) {
-                    const fd = new FormData();
-                    Object.keys(payload).forEach(function(key) {
-                        const value = payload[key];
-                        if (Array.isArray(value)) value.forEach(function(item) { fd.append(key + '[]', item); });
-                        else fd.append(key, value == null ? '' : value);
-                    });
-                    fd.set('action', action);
-                    fd.set('nonce', yatoonData.nonce);
-                    Object.keys(extra || {}).forEach(function(key) { fd.set(key, extra[key]); });
-                    return fetch(endpoint, { method: 'POST', body: fd, credentials: 'same-origin' })
-                        .then(function(response) { return response.json(); })
-                        .then(function(json) {
-                            if (!json || !json.success || !json.data) {
-                                throw new Error(json && json.data && json.data.message ? json.data.message : __('PayPal payment failed.'));
-                            }
-                            return json.data;
-                        });
-                }
-
-                $('#sbs-paypal-button-container').empty();
-                window.paypal.Buttons({
-                    style: { layout: 'vertical', shape: 'rect', label: 'paypal' },
-                    createOrder: function() {
-                        $status.text(__('Preparing secure PayPal Checkout...'));
-                        return post('yatoon_paypal_create_order').then(function(data) {
-                            if (data.amount_display) $status.text('Deposit due now: ' + data.amount_display);
-                            return data.order_id;
-                        });
-                    },
-                    onApprove: function(data) {
-                        $status.text(__('Confirming your PayPal payment...'));
-                        return post('yatoon_paypal_capture_order', { order_id: data.orderID }).then(function(result) {
-                            $status.text(__('Payment approved. Confirming your appointment...'));
-                            $box.hide();
-                            resolve(result.order_id || data.orderID);
-                        }).catch(function(error) {
-                            $status.text(error.message || __('PayPal could not capture the payment.'));
-                            self._showToast(error.message || __('PayPal could not capture the payment.'), 'error');
-                            reject(error);
-                        });
-                    },
-                    onCancel: function() {
-                        const error = new Error(__('PayPal Checkout was cancelled.'));
-                        $status.text(error.message);
-                        reject(error);
-                    },
-                    onError: function(error) {
-                        $status.text(__('PayPal Checkout could not be opened. Please try again.'));
-                        self._showToast(error && error.message ? error.message : __('PayPal Checkout failed.'), 'error');
-                        reject(error instanceof Error ? error : new Error(__('PayPal Checkout failed.')));
-                    }
-                }).render('#sbs-paypal-button-container').then(function() {
-                    $box.show();
-                    if ($box[0] && $box[0].scrollIntoView) $box[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }).catch(reject);
-            });
-        }
-
-        _squareMethods() {
-            const methods = (yatoonData && Array.isArray(yatoonData.squarePaymentMethods))
-                ? yatoonData.squarePaymentMethods
-                : ['card'];
-            return methods.length ? methods : ['card'];
-        }
-
-        _previewSquarePayment(payload) {
-            const fd = new FormData();
-            Object.keys(payload).forEach(function(key) {
-                const val = payload[key];
-                if (Array.isArray(val)) {
-                    val.forEach(function(itemVal) { fd.append(key + '[]', itemVal); });
-                } else {
-                    fd.append(key, val == null ? '' : val);
-                }
-            });
-            fd.set('action', 'yatoon_square_preview_payment');
-            return fetch((yatoonData.ajax_url || yatoonData.ajaxUrl), {
-                method: 'POST',
-                body: fd,
-                credentials: 'same-origin'
-            }).then(function(resp) { return resp.json(); }).then(function(json) {
-                if (!json || !json.success || !json.data) {
-                    const msg = json && json.data && json.data.message ? json.data.message : __('Could not calculate the Square payment amount.');
-                    throw new Error(msg);
-                }
-                return json.data;
-            });
-        }
-
-        _buildSquarePaymentRequest(payments, preview) {
-            return payments.paymentRequest({
-                countryCode: (yatoonData.squareCountryCode || 'US').toUpperCase(),
-                currencyCode: (preview.currency || yatoonData.currency || 'USD').toUpperCase(),
-                total: {
-                    amount: preview.amount || '0.00',
-                    label: yatoonData.squarePaymentMode === 'full' ? __('Appointment total') : __('Booking deposit'),
-                }
-            });
-        }
-
-        _ensureSquarePaymentCard(payload) {
-            const self = this;
-            const payloadKey = JSON.stringify({
-                services_json: payload.services_json || '',
-                service_id: payload.service_id || '',
-                selected_options: payload.selected_options || [],
-                coupon_code: payload.coupon_code || '',
-                customer_email: payload.customer_email || '',
-                customer_phone: payload.customer_phone || ''
-            });
-            if (!this._squareCardPromise || this._squarePaymentPayloadKey !== payloadKey) {
-                this._squarePaymentPayloadKey = payloadKey;
-                this._squareCardPromise = new Promise(function(resolve, reject) {
-                    if (!self._squarePaymentsReady()) {
-                        reject(new Error(__('Square payment form is not ready. Please refresh and try again.')));
-                        return;
-                    }
-
-                    let $box = $('#sbs-square-payment-box');
-                    if (!$box.length) {
-                        const modeText = yatoonData.squarePaymentMode === 'full'
-                            ? __('Pay securely now to confirm your appointment.')
-                            : __('Pay your deposit securely now to confirm your appointment.');
-                        $box = $(`
-                            <div id="sbs-square-payment-box" class="sbs-square-payment-box" style="margin:16px 0;padding:16px;border:1px solid #dbeafe;border-radius:14px;background:#eff6ff;">
-                                <div style="font-size:14px;font-weight:800;color:#1e3a8a;margin-bottom:6px;">Secure Square Payment</div>
-                                <div style="font-size:13px;color:#475569;margin-bottom:12px;">${modeText}</div>
-                                <div id="sbs-square-payment-amount" style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:12px;"></div>
-                                <div id="sbs-square-method-tabs" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;"></div>
-                                <button id="sbs-square-apple-pay-button" type="button" class="sbs-square-method-panel" data-method-panel="apple_pay" style="display:none;width:100%;min-height:44px;border-radius:8px;border:0;background:#000;color:#fff;font-weight:800;">Apple Pay</button>
-                                <div id="sbs-square-google-pay" class="sbs-square-method-panel" data-method-panel="google_pay" style="display:none;"></div>
-                                <div id="sbs-square-cash-app-pay" class="sbs-square-method-panel" data-method-panel="cash_app_pay" style="display:none;"></div>
-                                <div id="sbs-square-gift-card-container" class="sbs-square-method-panel" data-method-panel="gift_card" style="display:none;"></div>
-                                <div id="sbs-square-card-container"></div>
-                                <div id="sbs-square-payment-status" style="font-size:12px;color:#64748b;margin-top:10px;"></div>
-                            </div>
-                        `);
-                        const $form = $('#sbs-booking-form');
-                        if ($form.length) $form.prepend($box);
-                        else $('.sbs-step-5').prepend($box);
-                    }
-
-                    $('#sbs-square-payment-status').text(__('Loading secure Square card form...'));
-                    self._previewSquarePayment(payload)
-                        .then(function(preview) {
-                            $('#sbs-square-payment-amount').text((preview.payment_mode === 'full' ? 'Pay now: ' : 'Deposit due now: ') + preview.amount_display);
-                            return Promise.resolve(window.Square.payments(yatoonData.squareApplicationId, yatoonData.squareLocationId))
-                                .then(function(payments) {
-                                    const enabled = self._squareMethods();
-                                    const state = { payments: payments, preview: preview, methods: {}, selected: enabled[0] || 'card' };
-                                    const paymentRequest = self._buildSquarePaymentRequest(payments, preview);
-                                    const methodLabels = {
-                                        card: 'Card',
-                                        apple_pay: __('Apple Pay'),
-                                        google_pay: __('Google Pay'),
-                                        cash_app_pay: __('Cash App'),
-                                        gift_card: __('Gift Card')
-                                    };
-                                    const $tabs = $('#sbs-square-method-tabs').empty();
-                                    enabled.forEach(function(method) {
-                                        $('<button/>', {
-                                            type: 'button',
-                                            class: 'sbs-square-method-tab',
-                                            'data-method': method,
-                                            text: methodLabels[method] || method
-                                        }).css({
-                                            border: '1px solid #bfdbfe',
-                                            background: method === state.selected ? '#1d4ed8' : '#fff',
-                                            color: method === state.selected ? '#fff' : '#1e3a8a',
-                                            borderRadius: '999px',
-                                            padding: '8px 12px',
-                                            fontWeight: '800',
-                                            cursor: 'pointer'
-                                        }).appendTo($tabs);
-                                    });
-
-                                    function selectMethod(method) {
-                                        state.selected = method;
-                                        $('.sbs-square-method-tab').each(function() {
-                                            const active = $(this).data('method') === method;
-                                            $(this).css({ background: active ? '#1d4ed8' : '#fff', color: active ? '#fff' : '#1e3a8a' });
-                                        });
-                                        $('.sbs-square-method-panel').hide();
-                                        $('#sbs-square-card-container').toggle(method === 'card');
-                                        $('[data-method-panel="' + method + '"]').show();
-                                        $('#sbs-square-payment-status').text(method === 'apple_pay' || method === 'cash_app_pay'
-                                            ? __('Tap the wallet button above to authorize payment, then booking will continue automatically.')
-                                            : __('Payment details are encrypted by Square.'));
-                                    }
-                                    $(document).off('click.squareMethod').on('click.squareMethod', '.sbs-square-method-tab', function() {
-                                        selectMethod($(this).data('method'));
-                                    });
-
-                                    const initTasks = [];
-                                    if (enabled.includes('card')) {
-                                        initTasks.push(payments.card().then(function(card) {
-                                            state.methods.card = card;
-                                            return card.attach('#sbs-square-card-container');
-                                        }));
-                                    }
-                                    if (enabled.includes('gift_card') && typeof payments.giftCard === 'function') {
-                                        initTasks.push(payments.giftCard().then(function(giftCard) {
-                                            state.methods.gift_card = giftCard;
-                                            return giftCard.attach('#sbs-square-gift-card-container');
-                                        }).catch(function() {}));
-                                    }
-                                    if (enabled.includes('apple_pay') && typeof payments.applePay === 'function') {
-                                        initTasks.push(payments.applePay(paymentRequest).then(function(applePay) {
-                                            state.methods.apple_pay = applePay;
-                                            $('#sbs-square-apple-pay-button').off('click.squareApple').on('click.squareApple', function(e) {
-                                                e.preventDefault();
-                                                self._handleSquareWalletButton(payload, applePay, 'apple_pay');
-                                            });
-                                        }).catch(function() {
-                                            $('[data-method="apple_pay"], [data-method-panel="apple_pay"]').hide();
-                                        }));
-                                    }
-                                    if (enabled.includes('google_pay') && typeof payments.googlePay === 'function') {
-                                        initTasks.push(payments.googlePay(paymentRequest).then(function(googlePay) {
-                                            state.methods.google_pay = googlePay;
-                                            return googlePay.attach('#sbs-square-google-pay');
-                                        }).catch(function() {
-                                            $('[data-method="google_pay"], [data-method-panel="google_pay"]').hide();
-                                        }));
-                                    }
-                                    if (enabled.includes('cash_app_pay') && typeof payments.cashAppPay === 'function') {
-                                        initTasks.push(payments.cashAppPay(paymentRequest, {
-                                            redirectURL: window.location.href,
-                                            referenceId: 'yatoon-' + Date.now()
-                                        }).then(function(cashAppPay) {
-                                            state.methods.cash_app_pay = cashAppPay;
-                                            cashAppPay.addEventListener('ontokenization', function(event) {
-                                                const detail = event.detail || {};
-                                                if (detail.error) {
-                                                    self._showToast(__('Cash App Pay could not be authorized.'), 'error');
-                                                    return;
-                                                }
-                                                if (detail.tokenResult && detail.tokenResult.status === 'OK') {
-                                                    self._finishSquareTokenPayment(payload, detail.tokenResult.token, 'cash_app_pay');
-                                                }
-                                            });
-                                            return cashAppPay.attach('#sbs-square-cash-app-pay');
-                                        }).catch(function() {
-                                            $('[data-method="cash_app_pay"], [data-method-panel="cash_app_pay"]').hide();
-                                        }));
-                                    }
-
-                                    return Promise.all(initTasks).then(function() {
-                                        self._squarePaymentState = state;
-                                        selectMethod(state.methods[state.selected] ? state.selected : (state.methods.card ? 'card' : Object.keys(state.methods)[0]));
-                                        resolve(state);
-                                    });
-                                });
-                        })
-                        .catch(function(err) {
-                            self._squareCardPromise = null;
-                            reject(err);
-                        });
-                });
-            }
-            return this._squareCardPromise;
-        }
-
-        _finishSquareTokenPayment(payload, token, method) {
-            const self = this;
-            $('#sbs-square-payment-status').text(__('Completing') + ' ' + (method || __('Square')) + ' ' + __('payment...'));
-            return this._sendSquareTokenPayment(payload, token)
-                .then(function(paymentId) {
-                    self._squarePreparedPaymentId = paymentId;
-                    $('#sbs-square-payment-status').text(__('Payment approved by Square. Confirming your booking...'));
-                    self._isSubmitting = false;
-                    self.submitBooking();
-                    return paymentId;
-                })
-                .catch(function(err) {
-                    self._showToast(err && err.message ? err.message : __('Square payment failed. Please try again.'), 'error');
-                    throw err;
-                });
-        }
-
-        _handleSquareWalletButton(payload, paymentMethod, method) {
-            const self = this;
-            $('#sbs-square-payment-status').text(__('Opening') + ' ' + (method === 'apple_pay' ? __('Apple Pay') : __('Square wallet')) + '...');
-            return paymentMethod.tokenize()
-                .then(function(result) {
-                    if (!result || result.status !== 'OK' || !result.token) {
-                        const detail = result && result.errors && result.errors.length
-                            ? result.errors.map(function(e) { return e.message; }).join(' ')
-                            : __('The wallet payment was not authorized.');
-                        throw new Error(detail);
-                    }
-                    return self._finishSquareTokenPayment(payload, result.token, method);
-                })
-                .catch(function(err) {
-                    $('#sbs-square-payment-status').text(err && err.message ? err.message : __('Wallet payment failed.'));
-                    self._showToast(err && err.message ? err.message : __('Wallet payment failed. Please try again.'), 'error');
-                });
-        }
-
-        _sendSquareTokenPayment(payload, token) {
-            const fd = new FormData();
-            Object.keys(payload).forEach(function(key) {
-                const val = payload[key];
-                if (Array.isArray(val)) {
-                    val.forEach(function(itemVal) { fd.append(key + '[]', itemVal); });
-                } else {
-                    fd.append(key, val == null ? '' : val);
-                }
-            });
-            fd.set('action', 'yatoon_square_create_payment');
-            fd.set('source_id', token);
-            return fetch((yatoonData.ajax_url || yatoonData.ajaxUrl), {
-                method: 'POST',
-                body: fd,
-                credentials: 'same-origin'
-            }).then(function(resp) { return resp.json(); }).then(function(json) {
-                if (!json || !json.success || !json.data || !json.data.payment_id) {
-                    const msg = json && json.data && json.data.message ? json.data.message : __('Square payment failed. Please try again.');
-                    throw new Error(msg);
-                }
-                return json.data.payment_id;
-            });
-        }
-
-        _createSquarePaymentForPayload(payload) {
-            const self = this;
-            if (!this._squarePaymentsReady()) {
-                return Promise.reject(new Error(__('Square payment is enabled but the secure payment form is unavailable.')));
-            }
-
-            return this._ensureSquarePaymentCard(payload)
-                .then(function(state) {
-                    $('#sbs-square-payment-box').show();
-                    const box = document.getElementById('sbs-square-payment-box');
-                    if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    const method = state.selected || 'card';
-                    const paymentMethod = state.methods[method];
-                    if (!paymentMethod) {
-                        throw new Error(__('This Square payment method is not available on this device. Please choose another method.'));
-                    }
-                    if (method === 'cash_app_pay') {
-                        $('#sbs-square-payment-status').text(__('Tap the Cash App Pay button above to authorize payment.'));
-                        return new Promise(function() {});
-                    }
-                    $('#sbs-square-payment-status').text(__('Securing your payment with Square...'));
-                    return paymentMethod.tokenize();
-                })
-                .then(function(result) {
-                    if (!result || result.status !== 'OK' || !result.token) {
-                        const detail = result && result.errors && result.errors.length
-                            ? result.errors.map(function(e) { return e.message; }).join(' ')
-                            : __('Please check your card details and try again.');
-                        throw new Error(detail);
-                    }
-                    return self._sendSquareTokenPayment(payload, result.token);
-                })
-                .then(function(paymentId) {
-                    $('#sbs-square-payment-status').text(__('Payment approved by Square.'));
-                    return paymentId;
-                })
-                .catch(function(err) {
-                    $('#sbs-square-payment-status').text(err && err.message ? err.message : __('Square payment failed.'));
-                    self._showToast(err && err.message ? err.message : __('Square payment failed. Please try again.'), 'error');
-                    throw err;
-                });
-        }
-
         submitBooking() {
             const self = this;
+            if (this._paymentsConfigured() && typeof this._ensurePaymentSdk !== 'function') {
+                if (this._submissionChunkPromise) return;
+                const $submitButtons = $('.sbs-btn-submit').prop('disabled', true).text(__('Loading secure payment...'));
+                this._submissionChunkPromise = this._loadFeatureChunk('payments')
+                    .then(function() {
+                        self._submissionChunkPromise = null;
+                        $submitButtons.prop('disabled', false);
+                        self._applyConfirmBtn();
+                        self.submitBooking();
+                    })
+                    .catch(function(error) {
+                        self._submissionChunkPromise = null;
+                        $submitButtons.prop('disabled', false);
+                        self._applyConfirmBtn();
+                        self._showToast(error.message || __('The secure payment component could not be loaded.'), 'error');
+                    });
+                return;
+            }
             if (this._isSubmitting) {
                 return;
             }
@@ -7903,6 +8062,7 @@ var _x = (function () {
                 customer_name:  $('#sbs-customer-name').val(),
                 customer_email: $('#sbs-customer-email').val(),
                   customer_phone: $('#sbs-customer-phone').val(),
+                  client_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
                   notes:          $('#sbs-customer-notes').val(),
                   coupon_code:    $('#sbs-coupon-code').length ? $('#sbs-coupon-code').val() : '',
                   consent_accepted: $('#sbs-consent-accepted').length ? ($('#sbs-consent-accepted').is(':checked') ? 1 : 0) : 0,
@@ -7970,7 +8130,7 @@ var _x = (function () {
 
             const hasGroupedCartItem = cartItems.some(item => item && item.services && item.services.length > 1);
             const submissionGroupId = (cartItems.length > 1 || hasGroupedCartItem)
-                ? ('yatoon-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10))
+                ? ('yatoon-' + bookingReference)
                 : '';
             let uploadedDesignAttachmentId = this.designUploadAttachmentId || 0;
             let uploadedDesignToken = this.designUploadToken || '';
@@ -8037,7 +8197,7 @@ var _x = (function () {
                                 } else {
                                     // Multi-service same person: label by service name
                                     const svcName = (r.data && r.data.service_name) ? r.data.service_name : (__('Appointment') + ' ' + (i + 1));
-                                    btnText = 'Change or cancel: ' + svcName;
+                                    btnText = __('Change or cancel:') + ' ' + svcName;
                                 }
                                 $('<a/>', {
                                     class: 'sbs-success-action-link compact',
@@ -8166,6 +8326,9 @@ var _x = (function () {
                         self._clearSession();
                         self._clearBookingRecovery();
                         self._bookingAttemptReference = '';
+                        self._giftCode = '';
+                        self._giftSubmissionQuote = null;
+                        $('#sbs-gift-card-code-confirmed').val('');
                         // Hide the mobile cart bar - booking is complete
                         $('#sbs-mobile-cart-bar').removeClass('sbs-bar-visible').css('display', 'none');
                         self._clearCartBarSpacing();
@@ -8267,7 +8430,8 @@ var _x = (function () {
                     // once so grouped services and guest carts cannot double
                     // charge them.
                     tip_amount:       idx === 0 ? customerInfo.tip_amount : 0,
-                    gift_card_code:   idx === 0 ? customerInfo.gift_card_code : '',
+                    gift_card_code:   self._giftSubmissionQuote?.cart[idx]?.gift_card_amount > 0 ? (customerInfo.gift_card_code || self._giftCode) : '',
+                    gift_card_amount: self._giftSubmissionQuote?.cart[idx]?.gift_card_amount || 0,
                     custom_fields:    customerInfo.custom_fields,
                     customer_name:    customerInfo.customer_name,
                     customer_email:   customerInfo.customer_email,
@@ -8277,6 +8441,7 @@ var _x = (function () {
                     consent_accepted: customerInfo.consent_accepted,
                     consent_signature: customerInfo.consent_signature,
                     policy_acknowledged: customerInfo.policy_acknowledged,
+                    client_timezone:  customerInfo.client_timezone,
                     design_attachment_id: uploadedDesignAttachmentId || '',
                     design_upload_token: uploadedDesignToken || '',
                     website:          $('#sbs-website').val() || '',
@@ -8391,7 +8556,22 @@ var _x = (function () {
                 });
                 };
 
-                if (self._squarePreparedPaymentId) {
+                const rememberGiftPayment = (field, id) => {
+                    if (!self._giftSubmissionQuote) return;
+                    self._giftSubmissionQuote.payments = self._giftSubmissionQuote.payments || {};
+                    self._giftSubmissionQuote.payments[idx] = {field, id};
+                    self._saveSession();
+                };
+                const savedGiftPayment = self._giftSubmissionQuote?.payments?.[idx];
+                if (savedGiftPayment) {
+                    if (ajaxData instanceof FormData) ajaxData.set(savedGiftPayment.field, savedGiftPayment.id);
+                    else ajaxData[savedGiftPayment.field] = savedGiftPayment.id;
+                    sendBookingRequest();
+                } else if (payload.gift_card_code && self._giftSubmissionQuote?.cart[idx]?.amount_due === 0) {
+                    // The server re-verifies the total and credit before saving.
+                    sendBookingRequest();
+                } else if (self._squarePreparedPaymentId) {
+                    rememberGiftPayment('square_payment_id', self._squarePreparedPaymentId);
                     if (ajaxData instanceof FormData) {
                         ajaxData.set('square_payment_id', self._squarePreparedPaymentId);
                     } else {
@@ -8403,6 +8583,7 @@ var _x = (function () {
                     self._ensurePaymentSdk('square')
                         .then(function() { return self._createSquarePaymentForPayload(payload); })
                         .then(function(paymentId) {
+                            rememberGiftPayment('square_payment_id', paymentId);
                             if (ajaxData instanceof FormData) {
                                 ajaxData.set('square_payment_id', paymentId);
                             } else {
@@ -8418,6 +8599,7 @@ var _x = (function () {
                     self._ensurePaymentSdk('paypal')
                         .then(function() { return self._createPayPalPaymentForPayload(payload); })
                         .then(function(orderId) {
+                            rememberGiftPayment('paypal_order_id', orderId);
                             if (ajaxData instanceof FormData) {
                                 ajaxData.set('paypal_order_id', orderId);
                             } else {
@@ -8433,6 +8615,7 @@ var _x = (function () {
                     self._ensurePaymentSdk('stripe')
                         .then(function() { return self._createStripePaymentForPayload(payload); })
                         .then(function(intentId) {
+                            rememberGiftPayment('deposit_intent_id', intentId);
                             if (ajaxData instanceof FormData) {
                                 ajaxData.set('deposit_intent_id', intentId);
                             } else {
@@ -8450,7 +8633,21 @@ var _x = (function () {
             };
 
             try {
-                submitNext(0);
+                if (customerInfo.gift_card_code || self._giftCode) {
+                    const ready = self._giftSubmissionQuote
+                        ? Promise.resolve(self._giftSubmissionQuote)
+                        : self._fetchGiftQuote(parseFloat(customerInfo.tip_amount) || 0);
+                    ready.then(quote => {
+                        self._giftSubmissionQuote = quote;
+                        self._saveSession();
+                        self._renderGiftQuote(quote);
+                        submitNext(0);
+                    }).catch(error => {
+                        self._showToast(error.message, 'error');
+                        self._isSubmitting = false;
+                        restoreSubmitButtons();
+                    });
+                } else { submitNext(0); }
             } catch (err) {
                 console.error(__('Yatoon booking submit error:'), err);
                 this._showToast(__('Something went wrong before the booking could be sent. Please refresh and try again.'), 'error');
@@ -8522,7 +8719,7 @@ var _x = (function () {
                         <circle cx="36" cy="24" r="7" fill="var(--primary-color, #ec4899)" opacity="0.15"/>
                         <path d="M33 24h6M36 21v6" stroke="var(--primary-color, #ec4899)" stroke-width="2" stroke-linecap="round"/>
                     </svg>
-                    <p style="font-size:14px;font-weight:600;color:#374151;margin:0 0 4px;">Pick a service above</p>
+                    <p style="font-size:14px;font-weight:600;color:#374151;margin:0 0 4px;">${__('Pick a service above')}</p>
                     <p style="font-size:12px;color:#9ca3af;margin:0;">Tap any service card to add it to your booking</p>
                 </div>`);
                 this._applyConfirmBtn();
@@ -8573,14 +8770,15 @@ var _x = (function () {
                             </div>
                         </div>
                         ${servicesHtml}
-                        <p style="margin:8px 0 0;font-size:13px;color:#6b7280;line-height:1.45;">${this._formatItemTimeRange(item, dateStr)}<br><span>Appointment Length: ${duration} min</span></p>
-                        <div style="font-size:18px;font-weight:700;color:#ec4899;margin-top:8px;">${ysFormatMoney(price)}</div>
+                        <p style="margin:8px 0 0;font-size:13px;color:#6b7280;line-height:1.45;">${this._formatItemTimeRange(item, dateStr)}${this._clientTimeRange(item) ? `<br><span class="sbs-client-time">${this._clientTimeRange(item)}</span>` : ''}<br><span>${__('Appointment Length: %s min').replace('%s', duration)}</span></p>
+                        <div style="font-size:18px;font-weight:700;color:#ec4899;margin-top:8px;">${ysMoneyFrom(price, this._itemPriceVaries(item))}</div>
                     </div>`;
             });
             
             html += `<div class="sbs-checkout-totals sbs-cart-summary-totals">
-                <div class="sbs-checkout-total-primary"><strong>${__('Total')}</strong><span class="sbs-checkout-total-amount">${ysFormatMoney(this._taxParts(totalPrice).total)}</span></div>
+                <div class="sbs-checkout-total-primary"><strong>${__('Total')}</strong><span class="sbs-checkout-total-amount">${ysMoneyFrom(this._taxParts(totalPrice).total, this._anyPriceVaries())}</span></div>
                 <div class="sbs-checkout-total-duration"><span>Appointment Length</span><strong>${totalDuration} min</strong></div>
+                ${this._variesNoteHtml(this._anyPriceVaries())}
             </div>`;
             
             container.html(html);
@@ -8629,8 +8827,8 @@ var _x = (function () {
                 const pendingCount = this.pendingServices.length;
                 nameText = __('Selected services');
                 const pendingParts = [];
-                if (totalPrice > 0)    pendingParts.push(ysFormatMoney(this._taxParts(totalPrice).total));
-                if (totalDuration > 0) pendingParts.push('Appointment Length: ' + totalDuration + ' min');
+                if (totalPrice > 0)    pendingParts.push(ysMoneyFrom(this._taxParts(totalPrice).total, this._anyPriceVaries()));
+                if (totalDuration > 0) pendingParts.push(__('Appointment Length: %s min').replace('%s', totalDuration));
                 pendingParts.push(stepLabel);
                 metaText = __('Tap to view cart');
 
@@ -8640,16 +8838,15 @@ var _x = (function () {
                 const svc = this.selectedService;
                 nameText = __('Selected service');
                 const parts = [];
-                if (price > 0)    parts.push(ysFormatMoney(price));
+                if (price > 0)    parts.push(ysMoneyFrom(price, this._anyPriceVaries()));
                 if (duration > 0) parts.push(duration + ' min');
                 parts.push(stepLabel);
                 metaText = __('Tap to view cart');
                 if (this.currentStep === 2) {
-                    const needsMain = !!this._optionHasMainGroup;
-                    const hasMain = (this.selectedOptions || []).some(function(o) { return !o.is_addon; });
-                    if (needsMain && !hasMain) {
+                    const issue = this._optionSelectionIssue();
+                    if (issue) {
                         nameText = __('Choose an option');
-                        metaText = __('Add-ons are optional after the main choice');
+                        metaText = issue.message;
                     }
                 }
             }
@@ -8661,12 +8858,11 @@ var _x = (function () {
             $nextBtn.add($sidebarNextBtn)
                 .attr('aria-disabled', 'false')
                 .removeClass('is-disabled');
-            const needsMainOption = this.currentStep === 2 && !!this._optionHasMainGroup;
-            const hasMainOption = (this.selectedOptions || []).some(function(o) { return !o.is_addon; });
+            const needsOptionChoice = this.currentStep === 2 && !!this._optionSelectionIssue();
             const itemCount = hasCart
                 ? this.bookingCart.reduce((count, item) => count + ((item.services && item.services.length) ? item.services.length : 1), 0)
                 : (hasPending ? this.pendingServices.length : 1);
-            if (itemCount > 0 && this.currentStep >= 2 && !(this.currentStep === 2 && nameText === 'Choose an option')) {
+            if (itemCount > 0 && this.currentStep >= 2 && !(this.currentStep === 2 && needsOptionChoice)) {
                 nameText = itemCount + (itemCount === 1 ? ' service' : ' services');
                 const barServices = hasCart
                     ? this.bookingCart.flatMap((item) => item.services && item.services.length ? item.services : [{ service: item.service, guestLabel: item.guestLabel || 'Me' }])
@@ -8681,7 +8877,7 @@ var _x = (function () {
             $('#sbs-mobile-cart-bar')
                 .removeClass('sbs-unified-step-1 sbs-unified-step-2 sbs-unified-step-3 sbs-unified-step-4 sbs-unified-step-5 sbs-needs-choice')
                 .addClass('sbs-unified-step-' + this.currentStep)
-                .toggleClass('sbs-needs-choice', needsMainOption && !hasMainOption);
+                .toggleClass('sbs-needs-choice', needsOptionChoice);
             if ((hasPending || hasService) && hasTime) {
                 $nextBtn.prop('disabled', false).text(__('Review & Book')).show();
                 $sidebarNextBtn.prop('disabled', false).text(__('Review & Book')).show();
@@ -8694,15 +8890,15 @@ var _x = (function () {
             } else if (this.currentStep === 2 && hasService) {
                 $nextBtn
                     .prop('disabled', false)
-                    .attr('aria-disabled', needsMainOption && !hasMainOption ? 'true' : 'false')
-                    .toggleClass('is-disabled', needsMainOption && !hasMainOption)
-                    .text(needsMainOption && !hasMainOption ? __('Continue') : __('Continue'))
+                    .attr('aria-disabled', needsOptionChoice ? 'true' : 'false')
+                    .toggleClass('is-disabled', needsOptionChoice)
+                    .text(__('Continue'))
                     .show();
                 $sidebarNextBtn
                     .prop('disabled', false)
-                    .attr('aria-disabled', needsMainOption && !hasMainOption ? 'true' : 'false')
-                    .toggleClass('is-disabled', needsMainOption && !hasMainOption)
-                    .text(needsMainOption && !hasMainOption ? __('Continue') : __('Continue'))
+                    .attr('aria-disabled', needsOptionChoice ? 'true' : 'false')
+                    .toggleClass('is-disabled', needsOptionChoice)
+                    .text(__('Continue'))
                     .show();
             } else if (this.currentStep === 3 && hasService) {
                 $nextBtn
@@ -8729,6 +8925,11 @@ var _x = (function () {
             const unifiedLabel = this.currentStep === 4
                 ? (hasTime ? __('Review booking') : __('Pick a time'))
                 : (this.currentStep === 5 || hasTime || hasCart ? __('Confirm Booking') : __('Continue'));
+            const isCheckoutAction = this.currentStep === 4
+                ? hasTime
+                : (this.currentStep === 5 || hasTime || hasCart);
+            $nextBtn.attr('data-checkout-action', isCheckoutAction ? '1' : '0');
+            $sidebarNextBtn.attr('data-checkout-action', isCheckoutAction ? '1' : '0');
             if ($nextBtn.is(':visible')) $nextBtn.text(unifiedLabel);
             if ($sidebarNextBtn.is(':visible')) $sidebarNextBtn.text(unifiedLabel);
 
@@ -8787,23 +8988,26 @@ var _x = (function () {
             const self = this;
             // Build a simple inline confirmation overlay
             const $overlay = $(`
-                <div id="sbs-confirm-overlay" style="
+                <div id="sbs-confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="sbs-remove-appointment-title" aria-describedby="sbs-remove-appointment-description" style="
                     position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;
                     display:flex;align-items:center;justify-content:center;padding:16px;">
                   <div style="background:#fff;border-radius:12px;padding:28px 24px;max-width:340px;width:100%;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,.2);">
                     <div style="font-size:28px;margin-bottom:12px;">!</div>
-                    <h3 style="margin:0 0 8px;font-size:18px;font-weight:700;">Remove this appointment?</h3>
-                    <p style="margin:0 0 20px;color:#6b7280;font-size:14px;">This can't be undone. You'll need to re-add the service if you change your mind.</p>
+                    <h3 id="sbs-remove-appointment-title" style="margin:0 0 8px;font-size:18px;font-weight:700;">${__('Remove this appointment?')}</h3>
+                    <p id="sbs-remove-appointment-description" style="margin:0 0 20px;color:#6b7280;font-size:14px;">${__("This can't be undone. You'll need to re-add the service if you change your mind.")}</p>
                     <div style="display:flex;gap:12px;">
-                      <button type="button" id="sbs-confirm-cancel" style="flex:1;padding:12px;background:#f3f4f6;color:#374151;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;">Keep it</button>
-                      <button type="button" id="sbs-confirm-delete" style="flex:1;padding:12px;background:#dc2626;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;">Yes, remove</button>
+                      <button type="button" id="sbs-confirm-cancel" style="flex:1;padding:12px;background:#f3f4f6;color:#374151;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;">${__('Keep it')}</button>
+                      <button type="button" id="sbs-confirm-delete" style="flex:1;padding:12px;background:#dc2626;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;">${__('Yes, remove')}</button>
                     </div>
                   </div>
                 </div>`);
             $('body').append($overlay);
-            $overlay.on('click', '#sbs-confirm-cancel', function() { $overlay.remove(); });
+            let release = function() {};
+            const close = function() { $overlay.remove(); release(); };
+            release = ysFocusTrap($overlay, close);
+            $overlay.on('click', '#sbs-confirm-cancel', close);
             $overlay.on('click', '#sbs-confirm-delete', function() {
-                $overlay.remove();
+                close();
                 self.removeFromCart(index);
                 if (isMobile) self._renderMobileCart();
             });
@@ -8888,7 +9092,8 @@ var _x = (function () {
 
             function renderMonthView() {
                 const today = ysSiteNow(); today.setHours(0,0,0,0);
-                const maxDate = ysSiteNow(); maxDate.setDate(maxDate.getDate() + 60);
+                const maxAdvanceDays = Math.max(1, Math.min(730, parseInt((yatoonData && yatoonData.maxAdvanceDays) || 90, 10) || 90));
+                const maxDate = ysSiteNow(); maxDate.setDate(maxDate.getDate() + maxAdvanceDays);
                 const year  = self._monthDate.getFullYear();
                 const month = self._monthDate.getMonth();
                 const monthNames = [__('January'),__('February'),__('March'),__('April'),__('May'),__('June'),
@@ -9096,6 +9301,11 @@ var _x = (function () {
         }
     }
 
+    // Feature chunks extend this prototype after the core has loaded. Keeping
+    // the constructor global also lets a loaded chunk patch an existing form
+    // instance without reinitializing the booking flow.
+    window.YatoonSquareBookingForm = SquareBookingForm;
+
     $(document).ready(function() {
         if ($('.sbs-booking-container').length) {
             window._sbsFormInstance = new SquareBookingForm();
@@ -9248,7 +9458,7 @@ var _x = (function () {
             if (!code) return;
             const $btn = $(this).prop('disabled', true).text(__('Checking...'));
             const $result = $('#sbs-gift-card-result');
-            $.post(ajaxurl, {
+            $.post(yatoonData.ajax_url || yatoonData.ajaxUrl, {
                 action: 'yatoon_validate_gift_card',
                 nonce:  yatoonData.nonce,
                 code,
@@ -9259,6 +9469,18 @@ var _x = (function () {
                     $result.removeClass('error').addClass('success')
                         .text(resp.data.message);
                     $('#sbs-gift-card-code-confirmed').val(code);
+                    const inst = window._sbsFormInstance;
+                    if (inst) {
+                        inst._giftCode = code;
+                        inst._giftSubmissionQuote = null;
+                        inst._fetchGiftQuote().then(quote => inst._renderGiftQuote(quote)).catch(error => {
+                            $result.removeClass('success').addClass('error').text(error.message);
+                            inst._giftCode = '';
+                            $('#sbs-gift-card-code-confirmed').val('');
+                            $('#sbs-gift-card-code').prop('readonly', false);
+                            $btn.prop('disabled', false).text(__('Apply'));
+                        });
+                    }
                     $('#sbs-gift-card-code').prop('readonly', true);
                     $btn.text(__('Applied')).prop('disabled', true);
                 } else {
@@ -9394,6 +9616,16 @@ var _x = (function () {
             }
         });
         // Waitlist button
+        function closeWaitlistModal() {
+            const instance = window._sbsFormInstance;
+            $('#sbs-waitlist-modal').fadeOut(200, function() {
+                if (instance && instance._waitlistModalRelease) {
+                    const release = instance._waitlistModalRelease;
+                    instance._waitlistModalRelease = null;
+                    release();
+                }
+            });
+        }
         $(document).on('click', '.sbs-join-waitlist', function() {
             $('#sbs-waitlist-form')[0].reset();
             const currentServiceId = $('#sbs-selected-service-id').val();
@@ -9405,7 +9637,12 @@ var _x = (function () {
             if (currentDate) $('#waitlist-date').val(currentDate);
             $('#sbs-waitlist-form').show();
             $('#sbs-waitlist-success').hide();
-            $('#sbs-waitlist-modal').fadeIn(200);
+            const $modal = $('#sbs-waitlist-modal').fadeIn(200);
+            const instance = window._sbsFormInstance;
+            if (instance) {
+                if (instance._waitlistModalRelease) instance._waitlistModalRelease();
+                instance._waitlistModalRelease = ysFocusTrap($modal, closeWaitlistModal);
+            }
         });
         
         $(document).on('change', '.waitlist-svc-chk', function() {
@@ -9421,7 +9658,7 @@ var _x = (function () {
             $(this).closest('.waitlist-time-label').css({ 'border-color':'var(--primary-color,#ec4899)', 'background':'#fdf2f8' });
         });
         $(document).on('click', '#sbs-waitlist-modal .sbs-text-modal-close, #sbs-waitlist-modal', function(e) {
-            if (e.target === this) $('#sbs-waitlist-modal').fadeOut(200);
+            if (e.target === this) closeWaitlistModal();
         });
         $(document).on('submit', '#sbs-waitlist-form', function(e) {
             e.preventDefault();
@@ -9444,7 +9681,7 @@ var _x = (function () {
                     if (response.success) {
                         $('#sbs-waitlist-form').hide();
                         $('#sbs-waitlist-success').fadeIn(200);
-                        setTimeout(function() { $('#sbs-waitlist-modal').fadeOut(200); }, 3500);
+                        setTimeout(closeWaitlistModal, 3500);
                     } else {
                         if (window._sbsFormInstance) window._sbsFormInstance._showToast(response.data.message || __('Failed to join waitlist. Please try again.'), 'error');
                     }

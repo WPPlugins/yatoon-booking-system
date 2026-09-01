@@ -730,20 +730,27 @@ class YATOON_Customer_Portal {
  return intval( $row->id );
 }, $rows );
         $slots = YATOON_Business_Hours::get_available_slots_for_date(
-            $date, intval( $base->service_id ), intval( $base->staff_id ), $ids, $tz
+            $date, intval( $base->service_id ), intval( $base->staff_id ), $ids, $tz,
+            max( 1, (int) ceil( ( ( new DateTime( $base->end_time, $tz ) )->getTimestamp() - $base_old->getTimestamp() ) / 60 ) )
         );
         if ( count( $rows ) <= 1 ) { return $slots;
         }
 
-        return array_values( array_filter( $slots, function ( $slot ) use ( $rows, $base_old, $tz ) {
-            $new_base = new DateTime( $slot['datetime'], $tz );
-            foreach ( $rows as $row ) {
-                $old_start = new DateTime( $row->start_time, $tz );
-                $old_end   = new DateTime( $row->end_time, $tz );
-                $new_start = ( clone $new_base )->modify( ( $old_start->getTimestamp() - $base_old->getTimestamp() ) . ' seconds' );
-                $new_end   = ( clone $new_start )->modify( ( $old_end->getTimestamp() - $old_start->getTimestamp() ) . ' seconds' );
-                if ( ! $this->local_staff_window_available( $row->staff_id, $new_start, $new_end, $rows ) ) { return false;
-                }
+        $allowed = array();
+        foreach ( $rows as $row ) {
+            $start = new DateTime( $row->start_time, $tz );
+            $end = new DateTime( $row->end_time, $tz );
+            $duration = max( 1, (int) ceil( ( $end->getTimestamp() - $start->getTimestamp() ) / 60 ) );
+            $offset = $start->getTimestamp() - $base_old->getTimestamp();
+            $allowed[] = array( 'offset' => $offset, 'times' => array_fill_keys( array_column(
+                YATOON_Business_Hours::get_available_slots_for_date( $date, intval( $row->service_id ), intval( $row->staff_id ), $ids, $tz, $duration ), 'datetime'
+            ), true ) );
+        }
+        return array_values( array_filter( $slots, static function ( $slot ) use ( $allowed, $tz ) {
+            $base = new DateTime( $slot['datetime'], $tz );
+            foreach ( $allowed as $segment ) {
+                $start = ( clone $base )->modify( $segment['offset'] . ' seconds' );
+                if ( ! isset( $segment['times'][ $start->format( 'Y-m-d H:i:s' ) ] ) ) return false;
             }
             return true;
         } ) );
@@ -1026,9 +1033,9 @@ class YATOON_Customer_Portal {
 
         $sent = false;
         if ( 'sms' === $channel ) {
-            $sent = (bool) YATOON_Twilio::send( $destination, sprintf( __( 'Your %1$s sign-in code is %2$s. It expires in 10 minutes.', 'yatoon-booking-system' ), get_bloginfo( 'name' ), $code ) );
+            $sent = (bool) YATOON_Twilio::send( $destination, sprintf( /* translators: %1$s is the site name and %2$s is the one-time sign-in code. */ __( 'Your %1$s sign-in code is %2$s. It expires in 10 minutes.', 'yatoon-booking-system' ), get_bloginfo( 'name' ), $code ) );
         } else {
-            $sent = wp_mail( $destination, sprintf( __( '[%s] Your verification code', 'yatoon-booking-system' ), get_bloginfo( 'name' ) ), $this->build_otp_email( get_bloginfo( 'name' ), $code ), array( 'Content-Type: text/html; charset=UTF-8' ) );
+            $sent = wp_mail( $destination, sprintf( /* translators: %s is the site name. */ __( '[%s] Your verification code', 'yatoon-booking-system' ), get_bloginfo( 'name' ) ), $this->build_otp_email( get_bloginfo( 'name' ), $code ), array( 'Content-Type: text/html; charset=UTF-8' ) );
         }
         if ( ! $sent ) {
             delete_transient( self::OTP_PREFIX . 'challenge_' . $challenge );
@@ -1178,9 +1185,17 @@ class YATOON_Customer_Portal {
         }
         $challenge = preg_replace( '/[^A-Za-z0-9]/', '', (string) $pending['challenge'] );
         $otp_key = self::OTP_PREFIX . 'challenge_' . $challenge;
+        // Reserve an attempt before checking the password. A read/modify/write
+        // counter in the pending-login transient loses concurrent increments.
+        $attempts = YATOON_Request_Guard::consume_counter( $otp_key . '_attempts', self::OTP_TTL );
+        if ( $attempts > 6 ) {
+            delete_transient( $otp_key );
+            $this->clear_pending_login();
+            wp_send_json_error( array( 'message' => __( 'Too many incorrect codes. Please request a new code.', 'yatoon-booking-system' ) ) );
+        }
         $stored = get_transient( $otp_key );
         if ( ! $stored || ! wp_check_password( $code, $stored ) ) {
-            $pending['attempts'] = (int) ( $pending['attempts'] ?? 0 ) + 1;
+            $pending['attempts'] = $attempts;
             // 4.6.2: the attempt counter has to survive the request, so it is
             // written back to the transient rather than to $_SESSION.
             $this->update_pending_login( array( 'pending_auth' => $pending ) );
@@ -1407,6 +1422,7 @@ class YATOON_Customer_Portal {
             ) );
             $gift_balance = 0.0;
             foreach ( (array) $cards as $card ) {
+                if ( YATOON_Gift_Cards::expired( $card->expires_at ) || (float) $card->balance <= 0 ) { continue; }
                 $gift_balance += max( 0, (float) $card->balance );
                 $wallet['gift_cards']['items'][] = array(
                     'label'   => '•••• ' . substr( preg_replace( '/[^A-Z0-9]/i', '', (string) $card->code ), -4 ),
@@ -1466,7 +1482,7 @@ class YATOON_Customer_Portal {
                 foreach ( (array) $rewards as $reward ) {
                     $eligible = $wallet['loyalty']['points'] >= (int) $reward->points_required;
                     $wallet['loyalty']['rewards'][] = array( 'id' => (int) $reward->id, 'name' => sanitize_text_field( $reward->name ), 'points' => (int) $reward->points_required, 'eligible' => $eligible, 'value' => $reward->discount_type === 'percent' ? rtrim( rtrim( number_format( (float) $reward->discount_value, 2 ), '0' ), '.' ) . '%' : '$' . number_format( (float) $reward->discount_value, 2 ) );
-                    if ( ! $eligible && $wallet['loyalty']['next_reward'] === '' ) { $wallet['loyalty']['next_reward'] = sprintf( __( '%1$s at %2$d points', 'yatoon-booking-system' ), $reward->name, $reward->points_required );
+                    if ( ! $eligible && $wallet['loyalty']['next_reward'] === '' ) { $wallet['loyalty']['next_reward'] = sprintf( /* translators: %1$s is the reward name and %2$d is the points threshold. */ __( '%1$s at %2$d points', 'yatoon-booking-system' ), $reward->name, $reward->points_required );
                     }
                 }
             }
@@ -1474,7 +1490,7 @@ class YATOON_Customer_Portal {
 
         $booking_table = $wpdb->prefix . 'yatoon_bookings';
         if ( $this->wallet_table_exists( $booking_table ) ) {
-            $rows = $wpdb->get_results( "SELECT id,customer_email,customer_phone,start_time,total_price,tip_amount,payment_status,status FROM {$booking_table} ORDER BY start_time DESC LIMIT 500" );
+            $rows = $wpdb->get_results( "SELECT * FROM {$booking_table} ORDER BY start_time DESC LIMIT 500" );
             $due = 0.0;
             foreach ( (array) $rows as $row ) {
                 if ( ! $matches( $row ) ) { continue;
@@ -1483,9 +1499,9 @@ class YATOON_Customer_Portal {
                 if ( in_array( $status, array( 'cancelled','canceled','cancelled_by_customer','cancelled_by_seller','declined' ), true ) ) { continue;
                 }
                 $payment = sanitize_key( (string) $row->payment_status );
-                $amount = max( 0, (float) $row->total_price + (float) $row->tip_amount );
+                $amount = YATOON_Gift_Cards::amount_due( $row );
                 $is_future = mysql2date( 'U', $row->start_time, false ) >= current_time( 'timestamp' );
-                if ( $is_future && in_array( $payment, array( '', 'unpaid', 'pending', 'deposit_required' ), true ) ) { $due += $amount;
+                if ( $is_future && in_array( $payment, array( '', 'unpaid', 'pending', 'deposit_required', 'deposit_paid', 'gift_pending' ), true ) ) { $due += $amount;
                 }
                 if ( count( $wallet['payment_history'] ) < 10 && ! in_array( $payment, array( '', 'unpaid', 'pending' ), true ) ) {
                     $wallet['payment_history'][] = array( 'date' => mysql2date( get_option( 'date_format' ), $row->start_time ), 'amount' => '$' . number_format( $amount, 2 ), 'status' => ucwords( str_replace( '_', ' ', $payment ) ) );
@@ -1775,6 +1791,10 @@ class YATOON_Customer_Portal {
         );
         $payment_status = sanitize_key((string) ( $booking->payment_status ?? 'unpaid' ));
         $portal_actions = $this->get_booking_portal_actions( $booking, $is_upcoming );
+        $can_modify = $is_upcoming && ! $is_cancelled;
+        foreach ( $bookings as $group_row ) {
+            if ( is_wp_error( YATOON_Change_Service_Safety::cancellation_error( $group_row ) ) ) $can_modify = false;
+        }
         $can_change_service = '1' === (string) get_option( 'yatoon_portal_change_service_enabled', '1' )
             && $is_upcoming && ! $is_cancelled && 1 === count( $bookings )
             && in_array( $payment_status, array( '', 'unpaid', 'pending' ), true );
@@ -1792,12 +1812,21 @@ class YATOON_Customer_Portal {
             'is_upcoming'   => $is_upcoming,
             'is_cancelled'  => $is_cancelled,
             'price_raw'     => $price_raw,
-            'price'         => '$' . number_format($price_raw, 2),
+            // 4.6.3: "+" when the visit includes an option priced by design -
+            // the same starting-price marker the booking form and the
+            // confirmation email now use.
+            'price'         => '$' . number_format($price_raw, 2)
+                               . ( function_exists( 'yatoon_price_varies_suffix' )
+                                   ? yatoon_price_varies_suffix( array(
+                                       'booking_id'   => intval( $booking->id ),
+                                       'service_name' => (string) $service_name,
+                                   ) )
+                                   : '' ),
             'payment_status'=> $payment_status,
             'payment_label' => $payment_label_map[ $payment_status ] ?? ucwords(str_replace('_', ' ', $payment_status)),
-            'can_cancel'    => $is_upcoming && !$is_cancelled,
-            'can_reschedule'=> $is_upcoming && !$is_cancelled,
-            'can_change_service' => $can_change_service,
+            'can_cancel'    => $can_modify,
+            'can_reschedule'=> $can_modify,
+            'can_change_service' => $can_change_service && $can_modify,
             'pay_url'       => $portal_actions['pay_url'],
             'invoice_url'   => $portal_actions['invoice_url'],
             'rebook'        => $this->build_rebook_payload_from_local_rows( $bookings ),
@@ -1876,7 +1905,7 @@ class YATOON_Customer_Portal {
         if ( ! $service_id ) { return null; }
 
         $service = $wpdb->get_row( $wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1 LIMIT 1",
+            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1 AND is_addon_only=0 LIMIT 1",
             $service_id
         ) );
         if ( ! $service ) { return null; }
@@ -1902,7 +1931,7 @@ class YATOON_Customer_Portal {
                     "SELECT * FROM {$wpdb->prefix}yatoon_service_options WHERE service_id=%d AND id IN ($placeholders) ORDER BY sort_order ASC, id ASC",
                     array_merge( array( $service_id ), $ids )
                 );
-                $options = $wpdb->get_results( $query );
+                $options = $wpdb->get_results( $query ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Query was prepared with placeholders immediately above.
             } else {
                 $options = array();
             }
@@ -1924,13 +1953,14 @@ class YATOON_Customer_Portal {
         }
         $options_complete = count( (array) $options ) === $requested_option_count
             && ( ! $has_current_main_options || $has_selected_main_option );
+        $options_complete = $options_complete && ! is_wp_error( yatoon_validate_service_options( $service_id, array_map( static function( $row ) { return intval( $row->id ); }, (array) $options ) ) );
 
         $base_price = (float) $service->price;
         $option_payload = array();
         foreach ( (array) $options as $option ) {
             $is_addon = 'add-on' === strtolower( trim( (string) ( $option->group_name ?? '' ) ) );
             $modifier = (float) $option->price_modifier;
-            $option_payload[] = array(
+            $option_payload[] = array_merge( array(
                 'id' => absint( $option->id ),
                 'name' => sanitize_text_field( $option->name ),
                 'price' => $is_addon ? $modifier : $base_price + $modifier,
@@ -1941,7 +1971,7 @@ class YATOON_Customer_Portal {
                 'linked_service_id' => null,
                 'allowDesignUpload' => ! empty( $service->allow_design_upload ),
                 'square_id' => sanitize_text_field( $option->square_id ?? '' ),
-            );
+            ), yatoon_option_group_meta( $option ) );
         }
 
         $staff = $wpdb->get_results( $wpdb->prepare(
@@ -2112,6 +2142,7 @@ class YATOON_Customer_Portal {
             $payment_status = sanitize_key( (string) $local_mirror->payment_status );
             $portal_actions = $this->get_booking_portal_actions( $local_mirror, $is_upcoming );
         }
+        $can_modify = $is_upcoming && ! $is_cancelled && ! is_wp_error( YATOON_Change_Service_Safety::cancellation_error( (object) array( 'start_time' => $sb['start_at'] ?? '', 'status' => $status ) ) );
         $can_change_service = '1' === (string) get_option( 'yatoon_portal_change_service_enabled', '1' )
             && $local_mirror && $is_upcoming && ! $is_cancelled && 1 === count( (array) ( $sb['appointment_segments'] ?? array() ) )
             && in_array( $payment_status, array( '', 'unpaid', 'pending' ), true );
@@ -2142,14 +2173,19 @@ class YATOON_Customer_Portal {
             'is_upcoming'  => $is_upcoming,
             'is_cancelled' => $is_cancelled,
             'price_raw'    => $price_raw,
-            'price'        => $price_raw > 0 ? '$' . number_format($price_raw, 2) : '-',
+            'price'        => $price_raw > 0
+                ? '$' . number_format($price_raw, 2)
+                    . ( function_exists( 'yatoon_price_varies_suffix' )
+                        ? yatoon_price_varies_suffix( array( 'option_names' => implode( ', ', $services ) ) )
+                        : '' )
+                : '-',
             'payment_status'=> $payment_status,
             'payment_label' => $payment_status ? ucwords( str_replace( '_', ' ', $payment_status ) ) : ( get_option('yatoon_deposit_enabled', '0') === '1'
                 ? __('Payment handled at booking or salon', 'yatoon-booking-system')
                 : __('Pay at salon', 'yatoon-booking-system') ),
-            'can_cancel'   => $is_upcoming && !$is_cancelled,
-            'can_reschedule'=> $is_upcoming && !$is_cancelled,
-            'can_change_service' => $can_change_service,
+            'can_cancel'   => $can_modify,
+            'can_reschedule'=> $can_modify,
+            'can_change_service' => $can_change_service && $can_modify,
             'pay_url'       => $portal_actions['pay_url'],
             'invoice_url'   => $portal_actions['invoice_url'],
             'rebook'        => $local_mirrors
@@ -2253,28 +2289,35 @@ class YATOON_Customer_Portal {
                 wp_send_json_error(array('message' => __('Booking not found.', 'yatoon-booking-system')));
             }
 
+            $lock = YATOON_Change_Service_Safety::lock_for_request( $local );
+            if ( is_wp_error( $lock ) ) wp_send_json_error( array( 'message' => $lock->get_error_message() ) );
+            $local = $this->get_local_booking_row( $booking_id, $customer );
+            if ( ! $local ) wp_send_json_error( array( 'message' => __( 'Booking not found.', 'yatoon-booking-system' ) ) );
             global $wpdb;
-            if ( ! empty( $local->group_booking_id ) ) {
-                $wpdb->update(
-                    $wpdb->prefix . 'yatoon_bookings',
-                    array('status' => 'cancelled'),
-                    array('group_booking_id' => $local->group_booking_id),
-                    array('%s'),
-                    array('%s')
-                );
-            } else {
-                $wpdb->update(
-                    $wpdb->prefix . 'yatoon_bookings',
-                    array('status' => 'cancelled'),
-                    array('id' => intval($local->id)),
-                    array('%s'),
-                    array('%d')
-                );
+            $rows = empty( $local->group_booking_id ) ? array( $local ) : $wpdb->get_results( $wpdb->prepare(
+                "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE group_booking_id = %s ORDER BY start_time ASC, id ASC", $local->group_booking_id
+            ) );
+            if ( ! is_array( $rows ) || empty( $rows ) ) wp_send_json_error( array( 'message' => __( 'Booking not found.', 'yatoon-booking-system' ) ) );
+            $active = array();
+            foreach ( $rows as $row ) {
+                if ( in_array( strtolower( (string) $row->status ), array( 'cancelled', 'canceled', 'cancelled_by_customer', 'cancelled_by_seller' ), true ) ) continue;
+                $policy_error = YATOON_Change_Service_Safety::cancellation_error( $row );
+                if ( is_wp_error( $policy_error ) ) wp_send_json_error( array( 'message' => $policy_error->get_error_message() ) );
+                $active[] = $row;
             }
+            if ( empty( $active ) ) wp_send_json_success( array( 'message' => __( 'This appointment is already cancelled.', 'yatoon-booking-system' ) ) );
+            // One statement avoids partially cancelling a group after a DB failure.
+            $ids = implode( ',', array_map( static function( $row ) { return absint( $row->id ); }, $active ) );
+            $updated = $wpdb->query( "UPDATE {$wpdb->prefix}yatoon_bookings SET status = 'cancelled' WHERE id IN ({$ids})" );
+            $local = clone $active[0];
 
-            if ( class_exists( 'YATOON_Notifications' ) ) {
-                $notif = new YATOON_Notifications();
-                $notif->send_cancel_email( (array) $local );
+            if ( false === $updated ) {
+                wp_send_json_error( array( 'message' => __( 'Could not save the cancellation. Please check the appointment status and try again.', 'yatoon-booking-system' ) ) );
+            }
+            $local->status = 'cancelled';
+            $payload = array( 'booking' => (array) $local, 'channel' => 'customer' );
+            if ( ! YATOON_Job_Queue::enqueue( 'customer_cancel_notice', $payload ) ) {
+                wp_schedule_single_event( time() + 5, 'yatoon_customer_cancel_notice_fallback', array( $payload ) );
             }
 
             wp_send_json_success(array('message' => __('Appointment cancelled successfully.', 'yatoon-booking-system')));
@@ -2291,6 +2334,21 @@ class YATOON_Customer_Portal {
             wp_send_json_error( array( 'message' => __( 'You do not have permission to cancel this booking.', 'yatoon-booking-system' ) ) );
         }
 
+        global $wpdb;
+        $lock_row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE square_booking_id = %s ORDER BY id ASC LIMIT 1", $booking_id ) );
+        if ( ! $lock_row ) $lock_row = (object) array( 'square_booking_id' => $booking_id, 'id' => $booking_id );
+        $lock = YATOON_Change_Service_Safety::lock_for_request( $lock_row );
+        if ( is_wp_error( $lock ) ) wp_send_json_error( array( 'message' => $lock->get_error_message() ) );
+        $fresh = $this->square_api->get_booking( $booking_id );
+        if ( is_wp_error( $fresh ) || empty( $fresh['booking'] ) || ! $this->square_booking_belongs_to_customer( $fresh['booking'], $customer ) ) {
+            wp_send_json_error( array( 'message' => __( 'Booking not found.', 'yatoon-booking-system' ) ) );
+        }
+        $bk = $fresh['booking'];
+        if ( in_array( strtoupper( (string) ( $bk['status'] ?? '' ) ), array( 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SELLER' ), true ) ) {
+            wp_send_json_success( array( 'message' => __( 'This appointment is already cancelled.', 'yatoon-booking-system' ) ) );
+        }
+        $policy_error = YATOON_Change_Service_Safety::cancellation_error( (object) array( 'start_time' => $bk['start_at'] ?? '', 'status' => $bk['status'] ?? '' ) );
+        if ( is_wp_error( $policy_error ) ) wp_send_json_error( array( 'message' => $policy_error->get_error_message() ) );
         $version = intval($bk['version'] ?? 0);
         $result  = $this->square_api->cancel_booking($booking_id, $version);
 
@@ -2300,11 +2358,15 @@ class YATOON_Customer_Portal {
 
         // Update local DB too
         global $wpdb;
-        $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+        $updated = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             $wpdb->prefix . 'yatoon_bookings', // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             array('status' => 'cancelled'),
             array('square_booking_id' => $booking_id)
         );
+
+        if ( false === $updated ) {
+            wp_send_json_error( array( 'message' => __( 'Square cancelled the appointment, but the local status could not be saved. Refresh the page or contact us; do not submit another cancellation.', 'yatoon-booking-system' ) ) );
+        }
 
         // Send cancellation notification if customer opted in
         if ( ! empty( $_POST['notify_customer'] ) && intval( $_POST['notify_customer'] ) === 1 ) {
@@ -2313,11 +2375,9 @@ class YATOON_Customer_Portal {
                 $booking_id
             ) );
             if ( $local ) {
-                if ( class_exists( 'YATOON_Notifications' ) ) {
-                    $notif = new YATOON_Notifications();
-                    $notif->send_cancel_email( $local );
-                }
-                if ( class_exists( 'YATOON_WhatsApp' ) ) { YATOON_WhatsApp::send_cancel( $local );
+                $payload = array( 'booking' => (array) $local, 'channel' => 'customer' );
+                if ( ! YATOON_Job_Queue::enqueue( 'customer_cancel_notice', $payload ) ) {
+                    wp_schedule_single_event( time() + 5, 'yatoon_customer_cancel_notice_fallback', array( $payload ) );
                 }
             }
         }
@@ -2793,8 +2853,29 @@ class YATOON_Customer_Portal {
                 wp_send_json_error(array('message' => __('Booking not found.', 'yatoon-booking-system')));
             }
 
+            $lock = YATOON_Change_Service_Safety::lock_for_request( $local );
+            if ( is_wp_error( $lock ) ) wp_send_json_error( array( 'message' => $lock->get_error_message() ) );
+            $local = $this->get_local_booking_row( $booking_id, $customer );
+            if ( ! $local ) wp_send_json_error( array( 'message' => __( 'Booking not found.', 'yatoon-booking-system' ) ) );
+            $rows = $this->get_local_booking_group( $local );
+            foreach ( $rows as $row ) {
+                $error = YATOON_Change_Service_Safety::cancellation_error( $row, 'change' );
+                if ( is_wp_error( $error ) ) wp_send_json_error( array( 'message' => $error->get_error_message() ) );
+            }
             $tz = $this->get_local_booking_timezone( $local );
-            $new_start_dt = new DateTime($new_start, $tz);
+            try {
+                $new_start_dt = new DateTime( $new_start, $tz );
+                if ( $new_start_dt <= new DateTime( 'now', $tz ) ) throw new RuntimeException( 'Past time' );
+                $base = new DateTime( $rows[0]->start_time, $tz );
+                $span = 0;
+                foreach ( $rows as $row ) $span = max( $span, ( new DateTime( $row->end_time, $tz ) )->getTimestamp() - $base->getTimestamp() );
+                $end = ( clone $new_start_dt )->modify( '+' . max( 60, $span ) . ' seconds' );
+            } catch ( Exception $error ) {
+                wp_send_json_error( array( 'message' => __( 'Please select a valid time slot.', 'yatoon-booking-system' ) ) );
+            }
+            $calendar_locks = YATOON_Booking_Lock::acquire( $new_start_dt, $end );
+            if ( false === $calendar_locks ) wp_send_json_error( array( 'message' => __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ) ) );
+            register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $calendar_locks );
             $valid_slots = $this->get_local_group_reschedule_slots( $local, $new_start_dt->format( 'Y-m-d' ) );
             if ( ! in_array( $new_start_dt->format( 'Y-m-d H:i:s' ), array_column( $valid_slots, 'datetime' ), true ) ) {
                 wp_send_json_error(array('message' => __('That time slot is no longer available. Please choose another.', 'yatoon-booking-system')));
@@ -2819,7 +2900,7 @@ class YATOON_Customer_Portal {
                     break;
                 }
             }
-            $wpdb->query( $ok ? 'COMMIT' : 'ROLLBACK' );
+            $wpdb->query( $ok ? 'COMMIT' : 'ROLLBACK' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Transaction keywords are fixed SQL commands.
             if ( ! $ok ) { wp_send_json_error( array( 'message' => __( 'The appointment could not be rescheduled. Nothing was changed.', 'yatoon-booking-system' ) ) );
             }
 
@@ -2843,6 +2924,22 @@ class YATOON_Customer_Portal {
 
         if ( ! $this->square_booking_belongs_to_customer( $bk, $customer ) ) {
             wp_send_json_error( array( 'message' => __( 'Permission denied', 'yatoon-booking-system' ) ) );
+        }
+
+        global $wpdb;
+        $lock_row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE square_booking_id = %s ORDER BY id ASC LIMIT 1", $booking_id ) );
+        if ( ! $lock_row ) $lock_row = (object) array( 'square_booking_id' => $booking_id, 'id' => $booking_id );
+        $lock = YATOON_Change_Service_Safety::lock_for_request( $lock_row );
+        if ( is_wp_error( $lock ) ) wp_send_json_error( array( 'message' => $lock->get_error_message() ) );
+        $fresh = $this->square_api->get_booking( $booking_id );
+        if ( is_wp_error( $fresh ) || empty( $fresh['booking'] ) || ! $this->square_booking_belongs_to_customer( $fresh['booking'], $customer ) ) wp_send_json_error( array( 'message' => __( 'Booking not found.', 'yatoon-booking-system' ) ) );
+        $bk = $fresh['booking'];
+        $error = YATOON_Change_Service_Safety::cancellation_error( (object) array( 'start_time' => $bk['start_at'] ?? '', 'status' => $bk['status'] ?? '' ), 'change' );
+        if ( is_wp_error( $error ) ) wp_send_json_error( array( 'message' => $error->get_error_message() ) );
+        try {
+            if ( new DateTime( $new_start ) <= new DateTime( 'now' ) ) throw new RuntimeException( 'Past time' );
+        } catch ( Exception $error ) {
+            wp_send_json_error( array( 'message' => __( 'Please select a valid time slot.', 'yatoon-booking-system' ) ) );
         }
 
         // Build minimal update payload - only fields Square accepts on PUT /v2/bookings/:id
@@ -2888,11 +2985,15 @@ class YATOON_Customer_Portal {
         $end_dt->modify("+{$total_min} minutes");
 
         global $wpdb;
-        $wpdb->update($wpdb->prefix . 'yatoon_bookings', array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+        $local_saved = $wpdb->update($wpdb->prefix . 'yatoon_bookings', array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             'start_time' => $start_dt->format('Y-m-d H:i:s'),
             'end_time'   => $end_dt->format('Y-m-d H:i:s'),
             'status'     => 'confirmed',
         ), array('square_booking_id' => $booking_id));
+
+        if ( false === $local_saved ) {
+            wp_send_json_error( array( 'message' => __( 'The appointment could not be rescheduled locally. Please refresh and contact us if the time changed in the external booking system.', 'yatoon-booking-system' ) ) );
+        }
 
         // Send reschedule notification if customer opted in
         if ( ! empty( $_POST['notify_customer'] ) && intval( $_POST['notify_customer'] ) === 1 ) {
@@ -2938,6 +3039,8 @@ class YATOON_Customer_Portal {
             $row = $this->get_local_booking_row( $booking_id, $customer );
             if ( ! $row || ! empty( $row->group_booking_id ) ) { return new WP_Error( 'not_editable', __( 'This appointment cannot be changed online.', 'yatoon-booking-system' ) ); }
             if ( ! in_array( sanitize_key( $row->payment_status ?? '' ), array( '', 'unpaid', 'pending' ), true ) ) { return new WP_Error( 'payment_locked', __( 'Paid or deposit appointments must be changed by the salon.', 'yatoon-booking-system' ) ); }
+            $policy = YATOON_Change_Service_Safety::cancellation_error( $row, 'change' );
+            if ( is_wp_error( $policy ) ) return $policy;
             $tz = $this->get_local_booking_timezone( $row );
             if ( new DateTime( $row->start_time, $tz ) <= ( new DateTime( 'now', $tz ) )->modify( "+{$cutoff} hours" ) ) { return new WP_Error( 'cutoff', __( 'This appointment is too close to its start time to change online.', 'yatoon-booking-system' ) ); }
             return array( 'mode' => 'local', 'local' => $row, 'timezone' => $tz );
@@ -2952,6 +3055,8 @@ class YATOON_Customer_Portal {
         $mirror = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE square_booking_id=%s ORDER BY id ASC LIMIT 1", sanitize_text_field( $booking_id ) ) );
         if ( ! $mirror ) { return new WP_Error( 'not_synced', __( 'This Square appointment must be changed by the salon because its local payment record is unavailable.', 'yatoon-booking-system' ) ); }
         if ( ! in_array( sanitize_key( $mirror->payment_status ?? '' ), array( '', 'unpaid', 'pending' ), true ) ) { return new WP_Error( 'payment_locked', __( 'Paid or deposit appointments must be changed by the salon.', 'yatoon-booking-system' ) ); }
+        $policy = YATOON_Change_Service_Safety::cancellation_error( (object) array( 'start_time' => $booking['start_at'] ?? '', 'status' => $booking['status'] ?? '' ), 'change' );
+        if ( is_wp_error( $policy ) ) return $policy;
         $tz = yatoon_timezone();
         if ( new DateTime( $booking['start_at'] ?? 'now', new DateTimeZone( 'UTC' ) ) <= ( new DateTime( 'now', new DateTimeZone( 'UTC' ) ) )->modify( "+{$cutoff} hours" ) ) { return new WP_Error( 'cutoff', __( 'This appointment is too close to its start time to change online.', 'yatoon-booking-system' ) ); }
         return array( 'mode' => 'square', 'booking' => $booking, 'local' => $mirror, 'timezone' => $tz );
@@ -2959,7 +3064,7 @@ class YATOON_Customer_Portal {
 
     private function resolve_change_service_choice( $service_id, $option_id = 0 ) {
         global $wpdb;
-        $service = $wpdb->get_row( $wpdb->prepare( "SELECT id,name,price,duration_minutes,square_id FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1 LIMIT 1", absint( $service_id ) ) );
+        $service = $wpdb->get_row( $wpdb->prepare( "SELECT id,name,price,duration_minutes,square_id FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1 AND is_addon_only=0 LIMIT 1", absint( $service_id ) ) );
         if ( ! $service ) { return null; }
         $option = null;
         if ( $option_id ) {
@@ -2984,7 +3089,7 @@ class YATOON_Customer_Portal {
         $context = $this->get_change_service_context( $booking_id, $customer );
         if ( is_wp_error( $context ) ) { wp_send_json_error( array( 'message' => $context->get_error_message() ) ); }
         global $wpdb;
-        $services = $wpdb->get_results( "SELECT id,name,price,duration_minutes,square_id FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY sort_order ASC,name ASC" );
+        $services = $wpdb->get_results( "SELECT id,name,price,duration_minutes,square_id FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 AND is_addon_only=0 ORDER BY sort_order ASC,name ASC" );
         $choices = array();
         foreach ( (array) $services as $service ) {
             $options = $wpdb->get_results( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_service_options WHERE service_id=%d AND COALESCE(group_name,'')<>'Add-on' ORDER BY sort_order ASC,id ASC", $service->id ) );
@@ -3046,20 +3151,42 @@ class YATOON_Customer_Portal {
         $choice = $this->resolve_change_service_choice( absint( $_POST['service_id'] ?? 0 ), absint( $_POST['option_id'] ?? 0 ) );
         $context = $this->get_change_service_context( $booking_id, $customer );
         if ( is_wp_error( $context ) || ! $choice || ! $new_start || ! $staff_id ) { wp_send_json_error( array( 'message' => is_wp_error( $context ) ? $context->get_error_message() : __( 'Please select a service and available time.', 'yatoon-booking-system' ) ) ); }
+        $lock = YATOON_Change_Service_Safety::lock_for_request( $context['local'] );
+        if ( is_wp_error( $lock ) ) wp_send_json_error( array( 'message' => $lock->get_error_message() ) );
+        $context = $this->get_change_service_context( $booking_id, $customer );
+        if ( is_wp_error( $context ) ) wp_send_json_error( array( 'message' => $context->get_error_message() ) );
+        try {
+            $target_start = new DateTime( $new_start, $context['timezone'] );
+            if ( $target_start <= new DateTime( 'now', $context['timezone'] ) ) throw new RuntimeException( 'Past time' );
+            $target_end = ( clone $target_start )->modify( '+' . $choice['duration'] . ' minutes' );
+        } catch ( Exception $error ) {
+            wp_send_json_error( array( 'message' => __( 'Please select a valid time slot.', 'yatoon-booking-system' ) ) );
+        }
+        $calendar_locks = YATOON_Booking_Lock::acquire( $target_start, $target_end );
+        if ( false === $calendar_locks ) wp_send_json_error( array( 'message' => __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ) ) );
+        register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $calendar_locks );
         global $wpdb;
+        if ( ! YATOON_Change_Service_Safety::booking_storage_is_transactional() ) {
+            wp_send_json_error( array( 'message' => __( 'Online changes require transactional booking storage. Please contact the salon.', 'yatoon-booking-system' ) ) );
+        }
         $price = class_exists( 'YATOON_Tax' ) ? YATOON_Tax::payable_total( $choice['price'], $choice['service_id'] ) : $choice['price'];
         if ( 'local' === $context['mode'] ) {
             $staff_id = absint( $staff_id );
+            if ( ! $staff_id || ! (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $staff_id ) ) ) {
+                wp_send_json_error( array( 'message' => __( 'That employee is not available for the selected service.', 'yatoon-booking-system' ) ) );
+            }
             $assigned_count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id=%d", $choice['service_id'] ) );
             if ( $assigned_count && ! (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id=%d AND staff_id=%d", $choice['service_id'], $staff_id ) ) ) { wp_send_json_error( array( 'message' => __( 'That employee is not available for the selected service.', 'yatoon-booking-system' ) ) ); }
             $start = new DateTime( $new_start, $context['timezone'] );
             $valid = YATOON_Business_Hours::get_available_slots_for_date( $start->format( 'Y-m-d' ), $choice['service_id'], $staff_id, $context['local']->id, $context['timezone'], $choice['duration'] );
             if ( ! in_array( $start->format( 'Y-m-d H:i:s' ), array_column( $valid, 'datetime' ), true ) ) { wp_send_json_error( array( 'message' => __( 'That time is no longer available.', 'yatoon-booking-system' ) ) ); }
             $end = ( clone $start )->modify( '+' . $choice['duration'] . ' minutes' );
-            $ok = $wpdb->update( $wpdb->prefix . 'yatoon_bookings', array( 'service_id' => $choice['service_id'], 'staff_id' => $staff_id, 'start_time' => $start->format( 'Y-m-d H:i:s' ), 'end_time' => $end->format( 'Y-m-d H:i:s' ), 'total_price' => $price, 'status' => 'pending' ), array( 'id' => absint( $context['local']->id ) ), array( '%d','%d','%s','%s','%f','%s' ), array( '%d' ) );
-            if ( false === $ok ) { wp_send_json_error( array( 'message' => __( 'The appointment could not be changed.', 'yatoon-booking-system' ) ) ); }
-            $wpdb->delete( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $context['local']->id ) ), array( '%d' ) );
-            if ( $choice['option_id'] ) { $wpdb->insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $context['local']->id ), 'option_id' => $choice['option_id'] ), array( '%d', '%d' ) ); }
+            $ok = YATOON_Change_Service_Safety::replace_booking_selection(
+                $context['local']->id,
+                array( 'service_id' => $choice['service_id'], 'staff_id' => $staff_id, 'start_time' => $start->format('Y-m-d H:i:s'), 'end_time' => $end->format('Y-m-d H:i:s'), 'total_price' => $price, 'status' => 'pending' ),
+                array( '%d','%d','%s','%s','%f','%s' ), $choice['option_id']
+            );
+            if ( ! $ok ) wp_send_json_error( array( 'message' => __( 'The service change could not be saved. Please refresh the appointment before trying again.', 'yatoon-booking-system' ) ) );
         } else {
             $date = new DateTime( $new_start ); $date->setTimezone( $context['timezone'] );
             $day_start = ( new DateTime( $date->format( 'Y-m-d' ) . ' 00:00:00', $context['timezone'] ) )->format( 'c' );
@@ -3074,15 +3201,20 @@ class YATOON_Customer_Portal {
             if ( $choice['variation_version'] ) { $segment['service_variation_version'] = $choice['variation_version']; }
             $payload = array( 'version' => absint( $booking['version'] ?? 0 ), 'start_at' => $new_start, 'location_id' => sanitize_text_field( $booking['location_id'] ?? get_option( 'yatoon_square_location_id' ) ), 'customer_id' => sanitize_text_field( $booking['customer_id'] ?? '' ), 'appointment_segments' => array( $segment ) );
             if ( ! $payload['customer_id'] ) { unset( $payload['customer_id'] ); }
+            $local_staff = absint( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE square_id=%s AND is_active=1 AND is_bookable=1 LIMIT 1", $staff_id ) ) );
+            if ( ! $local_staff ) wp_send_json_error( array( 'message' => __( 'That employee is not available for the selected service.', 'yatoon-booking-system' ) ) );
             $result = $this->square_api->update_booking( $booking_id, $payload );
             if ( is_wp_error( $result ) ) { wp_send_json_error( array( 'message' => $result->get_error_message() ) ); }
             if ( $context['local'] ) {
                 $local_start = new DateTime( $new_start ); $local_start->setTimezone( $context['timezone'] );
                 $local_end = ( clone $local_start )->modify( '+' . $choice['duration'] . ' minutes' );
-                $local_staff = absint( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE square_id=%s LIMIT 1", $staff_id ) ) );
-                $wpdb->update( $wpdb->prefix . 'yatoon_bookings', array( 'service_id' => $choice['service_id'], 'staff_id' => $local_staff, 'start_time' => $local_start->format( 'Y-m-d H:i:s' ), 'end_time' => $local_end->format( 'Y-m-d H:i:s' ), 'total_price' => $price, 'status' => 'confirmed' ), array( 'id' => absint( $context['local']->id ) ), array( '%d','%d','%s','%s','%f','%s' ), array( '%d' ) );
-                $wpdb->delete( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $context['local']->id ) ), array( '%d' ) );
-                if ( $choice['option_id'] ) { $wpdb->insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $context['local']->id ), 'option_id' => $choice['option_id'] ), array( '%d', '%d' ) ); }
+                $saved = YATOON_Change_Service_Safety::replace_booking_selection(
+                    $context['local']->id,
+                    array( 'service_id' => $choice['service_id'], 'staff_id' => $local_staff, 'start_time' => $local_start->format('Y-m-d H:i:s'), 'end_time' => $local_end->format('Y-m-d H:i:s'), 'total_price' => $price, 'status' => 'confirmed' ),
+                    array( '%d','%d','%s','%s','%f','%s' ), $choice['option_id']
+                );
+                if ( ! $saved ) wp_send_json_error( array( 'message' => __( 'Square updated the appointment, but the local service details could not be saved. Please refresh and contact the salon before making another change.', 'yatoon-booking-system' ) ) );
+
             }
         }
         $updated = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d LIMIT 1", absint( $context['local']->id ) ) );

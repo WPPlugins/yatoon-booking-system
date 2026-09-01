@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 /**
  * Safe data migration tools for Yatoon Booking.
  *
@@ -41,6 +42,7 @@ class YATOON_Data_Portability {
 		return array(
 			'bookly' => self::table_exists( $wpdb->prefix . 'bookly_services' ),
 			'amelia' => self::table_exists( $wpdb->prefix . 'amelia_services' ) || self::table_exists( $wpdb->prefix . 'amelia_users' ),
+			'latepoint' => self::table_exists( $wpdb->prefix . 'os_services' ) || self::table_exists( $wpdb->prefix . 'os_agents' ),
 		);
 	}
 
@@ -130,7 +132,7 @@ class YATOON_Data_Portability {
 					<?php endforeach; ?>
 				<?php endif; ?>
 
-				<?php foreach ( array( 'bookly' => 'Bookly', 'amelia' => 'Amelia' ) as $source => $label ) : ?>
+				<?php foreach ( array( 'bookly' => 'Bookly', 'amelia' => 'Amelia', 'latepoint' => 'LatePoint' ) as $source => $label ) : ?>
 					<section class="yatoon-import-card">
 						<h2><?php echo esc_html( $label ); ?></h2>
 						<p><span class="yatoon-import-status <?php echo $detected[ $source ] ? 'is-ready' : ''; ?>"><?php echo esc_html( $detected[ $source ] ? __( 'Detected', 'yatoon-booking-system' ) : __( 'Not detected', 'yatoon-booking-system' ) ); ?></span></p>
@@ -159,62 +161,19 @@ class YATOON_Data_Portability {
 		<?php
 	}
 
-	/**
-	 * Return the portable, deliberately non-secret export definitions.
-	 *
-	 * Tokens, payment-provider IDs, signatures, webhook data, and credentials
-	 * are intentionally excluded from every export.
-	 *
-	 * @return array<string,array<string,mixed>>
-	 */
 	private static function export_datasets() {
 		return array(
-			'services' => array(
-				'table'    => 'yatoon_services',
-				'filename' => 'services.csv',
-				'columns'  => array( 'id', 'square_id', 'name', 'description', 'duration_minutes', 'price', 'estimated_cost', 'category', 'image_url', 'is_active', 'require_policy', 'require_consent', 'allow_staff_select', 'allow_design_upload', 'buffer_before_min', 'buffer_after_min', 'min_lead_time_min', 'sort_order', 'is_featured', 'created_at', 'updated_at' ),
-			),
-			'service_options' => array(
-				'table'    => 'yatoon_service_options',
-				'filename' => 'service-options.csv',
-				'columns'  => array( 'id', 'service_id', 'square_id', 'square_version', 'name', 'description', 'duration_minutes', 'price_modifier', 'is_required', 'group_name', 'badge_label', 'sort_order', 'created_at', 'updated_at' ),
-			),
-			'staff' => array(
-				'table'    => 'yatoon_staff',
-				'filename' => 'staff.csv',
-				'columns'  => array( 'id', 'square_id', 'name', 'email', 'phone', 'bio', 'image_url', 'calendar_color', 'is_bookable', 'is_active', 'sort_order', 'portal_role', 'created_at', 'updated_at' ),
-			),
-			'staff_services' => array(
-				'table'    => 'yatoon_staff_services',
-				'filename' => 'staff-service-assignments.csv',
-				'columns'  => array( 'id', 'staff_id', 'service_id', 'created_at' ),
-			),
-			'clients' => array(
-				'table'    => 'yatoon_clients',
-				'filename' => 'clients.csv',
-				'columns'  => array( 'id', 'customer_name', 'customer_email', 'customer_phone', 'notes', 'allergies', 'preferences', 'preferred_staff', 'tags', 'created_at', 'updated_at' ),
-			),
-			'bookings' => array(
-				'table'    => 'yatoon_bookings',
-				'filename' => 'appointments.csv',
-				'columns'  => array( 'id', 'square_booking_id', 'customer_name', 'customer_email', 'customer_phone', 'client_timezone', 'booking_timezone', 'location_id', 'service_id', 'staff_id', 'start_time', 'end_time', 'status', 'notes', 'design_attachment_id', 'design_image_url', 'total_price', 'net_amount', 'tax_rate', 'tax_amount', 'tax_inclusive', 'tip_amount', 'square_synced', 'is_any_staff', 'google_event_id', 'consent_accepted', 'consent_signed_at', 'policy_acknowledged', 'policy_acknowledged_at', 'payment_status', 'payment_updated_at', 'deposit_amount', 'deposit_paid', 'created_at', 'created_at_gmt', 'updated_at' ),
-			),
-			'booking_options' => array(
-				'table'    => 'yatoon_booking_options',
-				'filename' => 'appointment-options.csv',
-				'columns'  => array( 'id', 'booking_id', 'option_id', 'created_at' ),
-			),
-			'locations' => array(
-				'table'    => 'yatoon_locations',
-				'filename' => 'locations.csv',
-				'columns'  => array( 'id', 'square_id', 'name', 'address', 'phone', 'timezone', 'is_active', 'created_at', 'updated_at' ),
-			),
+			'services'        => array( 'yatoon_services', 'services.csv', array( 'id', 'square_id', 'name', 'description', 'duration_minutes', 'price', 'estimated_cost', 'category', 'image_url', 'is_active', 'is_addon_only', 'require_policy', 'require_consent', 'allow_staff_select', 'allow_design_upload', 'buffer_before_min', 'buffer_after_min', 'min_lead_time_min', 'sort_order', 'is_featured', 'created_at', 'updated_at' ) ),
+			'service_options' => array( 'yatoon_service_options', 'service-options.csv', array( 'id', 'service_id', 'square_id', 'square_version', 'name', 'description', 'duration_minutes', 'price_modifier', 'is_required', 'group_name', 'badge_label', 'sort_order', 'created_at', 'updated_at' ) ),
+			'staff'           => array( 'yatoon_staff', 'staff.csv', array( 'id', 'square_id', 'name', 'email', 'phone', 'bio', 'image_url', 'calendar_color', 'is_bookable', 'is_active', 'sort_order', 'portal_role', 'created_at', 'updated_at' ) ),
+			'staff_services'  => array( 'yatoon_staff_services', 'staff-service-assignments.csv', array( 'id', 'staff_id', 'service_id', 'created_at' ) ),
+			'clients'         => array( 'yatoon_clients', 'clients.csv', array( 'id', 'customer_name', 'customer_email', 'customer_phone', 'notes', 'allergies', 'preferences', 'preferred_staff', 'tags', 'created_at', 'updated_at' ) ),
+			'bookings'        => array( 'yatoon_bookings', 'appointments.csv', array( 'id', 'square_booking_id', 'customer_name', 'customer_email', 'customer_phone', 'client_timezone', 'booking_timezone', 'location_id', 'service_id', 'staff_id', 'start_time', 'end_time', 'status', 'notes', 'design_attachment_id', 'design_image_url', 'total_price', 'net_amount', 'tax_rate', 'tax_amount', 'tax_inclusive', 'tip_amount', 'square_synced', 'is_any_staff', 'google_event_id', 'consent_accepted', 'consent_signed_at', 'policy_acknowledged', 'policy_acknowledged_at', 'payment_status', 'payment_updated_at', 'deposit_amount', 'deposit_paid', 'created_at', 'created_at_gmt', 'updated_at' ) ),
+			'booking_options' => array( 'yatoon_booking_options', 'appointment-options.csv', array( 'id', 'booking_id', 'option_id', 'created_at' ) ),
+			'locations'       => array( 'yatoon_locations', 'locations.csv', array( 'id', 'square_id', 'name', 'address', 'phone', 'timezone', 'is_active', 'created_at', 'updated_at' ) ),
 		);
 	}
 
-	/**
-	 * Download a portable CSV or ZIP export.
-	 */
 	public static function handle_export() {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'You do not have permission to export data.', 'yatoon-booking-system' ) );
@@ -222,15 +181,13 @@ class YATOON_Data_Portability {
 		check_admin_referer( 'yatoon_export_portable_data' );
 		$type     = sanitize_key( wp_unslash( $_POST['export_type'] ?? '' ) );
 		$datasets = self::export_datasets();
-
 		if ( 'all' === $type ) {
 			self::download_complete_export( $datasets );
 		}
 		if ( ! isset( $datasets[ $type ] ) || in_array( $type, array( 'service_options', 'staff_services', 'booking_options', 'locations' ), true ) ) {
 			wp_die( esc_html__( 'Choose a valid export file.', 'yatoon-booking-system' ) );
 		}
-
-		self::send_download_headers( 'yatoon-' . $datasets[ $type ]['filename'], 'text/csv; charset=UTF-8' );
+		self::send_download_headers( 'yatoon-' . $datasets[ $type ][1], 'text/csv; charset=UTF-8' );
 		$handle = fopen( 'php://output', 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		if ( ! $handle ) {
 			wp_die( esc_html__( 'The export file could not be created.', 'yatoon-booking-system' ) );
@@ -241,34 +198,22 @@ class YATOON_Data_Portability {
 		exit;
 	}
 
-	/**
-	 * Build and download the complete portable ZIP.
-	 *
-	 * @param array<string,array<string,mixed>> $datasets Export definitions.
-	 */
 	private static function download_complete_export( $datasets ) {
 		if ( ! class_exists( 'ZipArchive' ) ) {
 			wp_die( esc_html__( 'ZIP export is unavailable on this server. Download the individual CSV files instead.', 'yatoon-booking-system' ) );
 		}
 		$zip_path = wp_tempnam( 'yatoon-portable-export.zip' );
-		if ( ! $zip_path ) {
-			wp_die( esc_html__( 'The export file could not be created.', 'yatoon-booking-system' ) );
-		}
-		$zip       = new ZipArchive();
-		$temp_csvs = array();
-		if ( true !== $zip->open( $zip_path, ZipArchive::OVERWRITE ) ) {
-			wp_delete_file( $zip_path );
+		$zip      = new ZipArchive();
+		if ( ! $zip_path || true !== $zip->open( $zip_path, ZipArchive::OVERWRITE ) ) {
 			wp_die( esc_html__( 'The export ZIP could not be opened.', 'yatoon-booking-system' ) );
 		}
-
+		$temp_csvs = array();
 		foreach ( $datasets as $dataset ) {
-			$csv_path = wp_tempnam( $dataset['filename'] );
+			$csv_path = wp_tempnam( $dataset[1] );
 			$handle   = $csv_path ? fopen( $csv_path, 'wb' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 			if ( ! $handle ) {
 				$zip->close();
-				foreach ( $temp_csvs as $temp_csv ) {
-					wp_delete_file( $temp_csv );
-				}
+				foreach ( $temp_csvs as $temp_csv ) { wp_delete_file( $temp_csv ); }
 				wp_delete_file( $zip_path );
 				wp_die( esc_html__( 'One of the export CSV files could not be created.', 'yatoon-booking-system' ) );
 			}
@@ -276,49 +221,28 @@ class YATOON_Data_Portability {
 			self::write_dataset_csv( $handle, $dataset );
 			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 			$temp_csvs[] = $csv_path;
-			$zip->addFile( $csv_path, $dataset['filename'] );
+			$zip->addFile( $csv_path, $dataset[1] );
 		}
-
-		$zip->addFromString(
-			'README.txt',
-			"Yatoon Booking portable export\r\n" .
-			'Created: ' . gmdate( 'Y-m-d H:i:s' ) . " UTC\r\n\r\n" .
-			"This archive contains UTF-8 CSV files for services, options, staff, staff/service assignments, clients, appointments, appointment options, and locations.\r\n" .
-			"Security-sensitive tokens, credentials, payment-provider IDs, signatures, and webhook data are intentionally excluded.\r\n" .
-			"Client and appointment files contain personal information. Store this archive securely.\r\n" .
-			"For a full restorable Yatoon database snapshot, use Tools > Operations.\r\n"
-		);
+		$zip->addFromString( 'README.txt', "Yatoon Booking portable export\r\nCreated: " . gmdate( 'Y-m-d H:i:s' ) . " UTC\r\n\r\nUTF-8 CSV files are included for services, options, staff, assignments, clients, appointments, appointment options, and locations.\r\nSecurity-sensitive tokens, credentials, payment-provider IDs, signatures, and webhook data are excluded.\r\nThis archive contains personal information; store it securely. For a full restorable snapshot use Tools > Operations.\r\n" );
 		$zip->close();
-		foreach ( $temp_csvs as $temp_csv ) {
-			wp_delete_file( $temp_csv );
-		}
-
-		$filename = 'yatoon-booking-portable-' . gmdate( 'Y-m-d-His' ) . '.zip';
-		self::send_download_headers( $filename, 'application/zip', filesize( $zip_path ) );
+		foreach ( $temp_csvs as $temp_csv ) { wp_delete_file( $temp_csv ); }
+		self::send_download_headers( 'yatoon-booking-portable-' . gmdate( 'Y-m-d-His' ) . '.zip', 'application/zip', filesize( $zip_path ) );
 		readfile( $zip_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile
 		wp_delete_file( $zip_path );
 		exit;
 	}
 
-	/**
-	 * Write one dataset to an open CSV stream in bounded batches.
-	 *
-	 * @param resource                  $handle  Writable stream.
-	 * @param array<string,mixed>       $dataset Export definition.
-	 */
 	private static function write_dataset_csv( $handle, $dataset ) {
 		global $wpdb;
-		$table = $wpdb->prefix . $dataset['table'];
+		$table = $wpdb->prefix . $dataset[0];
 		if ( ! self::table_exists( $table ) ) {
-			fputcsv( $handle, $dataset['columns'] );
+			fputcsv( $handle, $dataset[2] );
 			return;
 		}
-
-		// All identifiers originate from the fixed definitions above, never request data.
 		$available = $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`", 0 ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$columns   = array_values( array_intersect( $dataset['columns'], $available ) );
+		$columns   = array_values( array_intersect( $dataset[2], $available ) );
 		if ( empty( $columns ) || ! in_array( 'id', $columns, true ) ) {
-			fputcsv( $handle, $dataset['columns'] );
+			fputcsv( $handle, $dataset[2] );
 			return;
 		}
 		fputcsv( $handle, $columns );
@@ -334,35 +258,18 @@ class YATOON_Data_Portability {
 		} while ( count( $rows ) === self::EXPORT_BATCH );
 	}
 
-	/**
-	 * Neutralize spreadsheet formulas in user-entered CSV values.
-	 *
-	 * @param mixed $value Cell value.
-	 * @return string
-	 */
 	private static function protect_csv_cell( $value ) {
 		$value = null === $value ? '' : (string) $value;
 		return preg_match( '/^[=+\-@\t\r]/u', $value ) ? "'" . $value : $value;
 	}
 
-	/**
-	 * Send safe download headers after clearing buffered admin markup.
-	 *
-	 * @param string   $filename Download name.
-	 * @param string   $mime     MIME type.
-	 * @param int|null $length   Optional byte count.
-	 */
 	private static function send_download_headers( $filename, $mime, $length = null ) {
-		while ( ob_get_level() ) {
-			ob_end_clean();
-		}
+		while ( ob_get_level() ) { ob_end_clean(); }
 		nocache_headers();
 		header( 'Content-Type: ' . $mime );
 		header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( $filename ) . '"' );
 		header( 'X-Content-Type-Options: nosniff' );
-		if ( null !== $length ) {
-			header( 'Content-Length: ' . (string) (int) $length );
-		}
+		if ( null !== $length ) { header( 'Content-Length: ' . (string) (int) $length ); }
 	}
 
 	public static function handle_import() {
@@ -377,7 +284,7 @@ class YATOON_Data_Portability {
 				$entity = sanitize_key( wp_unslash( $_POST['entity'] ?? '' ) );
 				$rows   = self::read_csv_upload();
 				$result = self::import_rows( $source, $entity, $rows, $dry_run );
-			} elseif ( in_array( $source, array( 'bookly', 'amelia' ), true ) ) {
+			} elseif ( in_array( $source, array( 'bookly', 'amelia', 'latepoint' ), true ) ) {
 				$entities = array_intersect( array_map( 'sanitize_key', (array) wp_unslash( $_POST['entities'] ?? array() ) ), array( 'services', 'staff', 'clients' ) );
 				$result   = self::import_native_source( $source, $entities, $dry_run );
 			} else {
@@ -467,7 +374,7 @@ class YATOON_Data_Portability {
 			if ( in_array( 'clients', $entities, true ) && self::table_exists( $wpdb->prefix . 'bookly_customers' ) ) {
 				$rows_by_entity['clients'] = $wpdb->get_results( "SELECT id,full_name AS name,first_name,last_name,email,phone,notes FROM {$wpdb->prefix}bookly_customers", ARRAY_A );
 			}
-		} else {
+		} elseif ( 'amelia' === $source ) {
 			if ( in_array( 'services', $entities, true ) && self::table_exists( $wpdb->prefix . 'amelia_services' ) ) {
 				$rows_by_entity['services'] = $wpdb->get_results( "SELECT id,name,CEIL(duration/60) AS duration_minutes,price,status,categoryId AS category_id FROM {$wpdb->prefix}amelia_services", ARRAY_A );
 			}
@@ -478,6 +385,16 @@ class YATOON_Data_Portability {
 				if ( in_array( 'clients', $entities, true ) ) {
 					$rows_by_entity['clients'] = $wpdb->get_results( "SELECT id,CONCAT(firstName,' ',lastName) AS name,firstName AS first_name,lastName AS last_name,email,phone,note AS notes FROM {$wpdb->prefix}amelia_users WHERE type='customer'", ARRAY_A );
 				}
+			}
+		} else {
+			if ( in_array( 'services', $entities, true ) && self::table_exists( $wpdb->prefix . 'os_services' ) ) {
+				$rows_by_entity['services'] = $wpdb->get_results( "SELECT id,name,description,duration,charge_amount AS price FROM {$wpdb->prefix}os_services", ARRAY_A );
+			}
+			if ( in_array( 'staff', $entities, true ) && self::table_exists( $wpdb->prefix . 'os_agents' ) ) {
+				$rows_by_entity['staff'] = $wpdb->get_results( "SELECT id,CONCAT(first_name,' ',last_name) AS name,email,phone AS phone_number FROM {$wpdb->prefix}os_agents", ARRAY_A );
+			}
+			if ( in_array( 'clients', $entities, true ) && self::table_exists( $wpdb->prefix . 'os_customers' ) ) {
+				$rows_by_entity['clients'] = $wpdb->get_results( "SELECT id,first_name,last_name,email,phone AS phone_number,notes FROM {$wpdb->prefix}os_customers", ARRAY_A );
 			}
 		}
 		$total = array( 'checked' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0 );

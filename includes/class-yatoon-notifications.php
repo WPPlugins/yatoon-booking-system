@@ -116,25 +116,32 @@ if ( false === $end_ts ) { return;
     // -------------------------------------------------------------------------
 
     public static function replace_vars( $text, $booking ) {
-        $start = new DateTime( $booking->start_time ?? $booking['start_time'] ?? '' );
-        $end   = new DateTime( $booking->end_time   ?? $booking['end_time']   ?? '' );
+        // Database queries return stdClass while some callers pass arrays. Normalize
+        // once so optional fields do not attempt array access on an object.
+        $booking_data = is_object( $booking ) ? get_object_vars( $booking ) : (array) $booking;
+        $start = new DateTime( $booking_data['start_time'] ?? '' );
+        $end   = new DateTime( $booking_data['end_time'] ?? '' );
 
-        $name  = $booking->customer_name ?? $booking['customer_name'] ?? '';
+        $name  = $booking_data['customer_name'] ?? '';
         $parts = explode( ' ', $name, 2 );
 
         $vars = array(
             '{customer_name}'       => $name,
             '{customer_first_name}' => $parts[0],
-            '{customer_email}'      => $booking->customer_email ?? $booking['customer_email'] ?? '',
-            '{customer_phone}'      => $booking->customer_phone ?? $booking['customer_phone'] ?? '',
-            '{service_name}'        => $booking->service_name   ?? $booking['service_name']   ?? '',
-            '{staff_name}'          => $booking->staff_name     ?? $booking['staff_name']     ?? '',
+            '{customer_email}'      => $booking_data['customer_email'] ?? '',
+            '{customer_phone}'      => $booking_data['customer_phone'] ?? '',
+            '{service_name}'        => $booking_data['service_name'] ?? '',
+            '{staff_name}'          => $booking_data['staff_name'] ?? '',
             '{date}'                => $start->format( 'F j, Y' ),
             '{time}'                => $start->format( 'g:i A' ),
             '{end_time}'            => $end->format( 'g:i A' ),
             '{date_time}'           => $start->format( 'F j, Y g:i A' ),
-            '{total_price}'         => number_format( (float) ( $booking->total_price ?? $booking['total_price'] ?? 0 ), 2 ),
-            '{notes}'               => $booking->notes ?? $booking['notes'] ?? '-',
+            // 4.6.3: a total that includes a "price varies" option is a
+            // starting price. Print it as one, so the email and the booking
+            // form cannot tell the customer two different things.
+            '{total_price}'         => number_format( (float) ( $booking_data['total_price'] ?? 0 ), 2 )
+                                       . ( function_exists( 'yatoon_price_varies_suffix' ) ? yatoon_price_varies_suffix( $booking ) : '' ),
+            '{notes}'               => $booking_data['notes'] ?? '-',
             '{business_name}'       => get_option( 'yatoon_business_name', get_bloginfo( 'name' ) ),
             '{business_phone}'      => get_option( 'yatoon_business_phone', get_option( 'yatoon_contact_phone', '' ) ) ?: '-',
             '{business_email}'      => get_option( 'yatoon_contact_email', get_option( 'admin_email' ) ),
@@ -146,7 +153,8 @@ if ( false === $end_ts ) { return;
     }
 
     private static function get_manage_link_for_booking( $booking ) {
-        $token = $booking->manage_token ?? $booking['manage_token'] ?? '';
+        $booking_data = is_object( $booking ) ? get_object_vars( $booking ) : (array) $booking;
+        $token = $booking_data['manage_token'] ?? '';
         if ( empty( $token ) || ! class_exists( 'Yatoon_Manage_Booking' ) ) {
             return '';
         }
@@ -242,7 +250,8 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
             '{time}'                => $start->format( 'g:i A' ),
             '{end_time}'            => $end->format( 'g:i A' ),
             '{duration}'            => $duration,
-            '{total_price}'         => number_format( (float) ( $booking_data['total_price'] ?? 0 ), 2 ),
+            '{total_price}'         => number_format( (float) ( $booking_data['total_price'] ?? 0 ), 2 )
+                                       . ( function_exists( 'yatoon_price_varies_suffix' ) ? yatoon_price_varies_suffix( $booking_data ) : '' ),
             '{notes}'               => $booking_data['notes'] ?? '',
             '{business_name}'       => $biz_name,
             '{business_phone}'      => $biz_phone,
@@ -503,7 +512,7 @@ Thank you so much!
 
         $sent = wp_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), $headers );
         if ( $sent ) {
-            wp_send_json_success( array( 'message' => sprintf( __( 'Test reminder sent to %s', 'yatoon-booking-system' ), $to ) ) );
+            wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test reminder sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {
             wp_send_json_error( array( 'message' => __( 'Failed to send. Check your WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
@@ -537,7 +546,7 @@ Thank you so much!
 
         $sent = wp_mail( $to, '[TEST] ' . $subject, $html, $headers );
         if ( $sent ) {
-            wp_send_json_success( array( 'message' => sprintf( __( 'Test review request sent to %s', 'yatoon-booking-system' ), $to ) ) );
+            wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test review request sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {
             wp_send_json_error( array( 'message' => __( 'Failed to send. Check your WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
@@ -750,7 +759,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
         $fake = $this->fake_booking();
         $sent = $this->send_cancel_email( $fake );
         $to   = get_option( 'admin_email' );
-        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( __( 'Test cancel email sent to %s', 'yatoon-booking-system' ), $to ) ) );
+        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test cancel email sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
     }
@@ -762,7 +771,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
         $fake = $this->fake_booking();
         $sent = $this->send_reschedule_email( $fake );
         $to   = get_option( 'admin_email' );
-        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( __( 'Test reschedule email sent to %s', 'yatoon-booking-system' ), $to ) ) );
+        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test reschedule email sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
     }
@@ -778,7 +787,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
         $body     = $this->replace_vars( $template, $fake );
         $to       = get_option( 'admin_email' );
         $sent     = wp_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), array( 'Content-Type: text/html; charset=UTF-8' ) );
-        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( __( 'Test no-show follow-up sent to %s', 'yatoon-booking-system' ), $to ) ) );
+        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test no-show follow-up sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
     }

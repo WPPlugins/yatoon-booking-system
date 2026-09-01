@@ -9,7 +9,7 @@ $category_filter = sanitize_text_field($atts_filter['category'] ?? '');
 $limit           = max(1, min(100, intval($atts_filter['limit'] ?? 50)));
 $cols            = max(2, min(5, intval($atts_filter['cols'] ?? 3)));
 
-$where = 'WHERE is_active = 1';
+$where = 'WHERE is_active = 1 AND is_addon_only = 0';
 if ($category_filter) {
     $where .= $wpdb->prepare(' AND category = %s', $category_filter);
 }
@@ -25,7 +25,7 @@ if (empty($services)) {
 }
 
 // Get unique categories for filter tabs
-$categories = $wpdb->get_col("SELECT DISTINCT category FROM $services_table WHERE is_active = 1 AND category != '' ORDER BY category ASC");
+$categories = $wpdb->get_col("SELECT DISTINCT category FROM $services_table WHERE is_active = 1 AND is_addon_only = 0 AND category != '' ORDER BY category ASC");
 ?>
 
 <div class="yatoon-catalog" id="yatoon-catalog-<?php echo esc_attr(uniqid()); ?>" data-cols="<?php echo esc_attr($cols); ?>">
@@ -44,15 +44,17 @@ $categories = $wpdb->get_col("SELECT DISTINCT category FROM $services_table WHER
     $price_label = $svc->price > 0 ? 'from $' . number_format($svc->price, 0) : 'Price varies';
     $duration    = $svc->duration_minutes ? $svc->duration_minutes . ' min' : '';
     $cat_slug    = strtolower($svc->category ?? '');
+    $service_image_url = yatoon_full_size_image_url( $svc->image_url ?? '' );
+    $service_image_style = yatoon_service_image_style( $svc->id );
 ?>
 <div class="ycat-card" data-cat="<?php echo esc_attr($cat_slug); ?>" data-service-id="<?php echo esc_attr($svc->id); ?>">
     <?php if ($svc->is_featured): ?>
     <span class="ycat-popular"><?php esc_html_e( 'Popular', 'yatoon-booking-system' ); ?></span>
     <?php endif; ?>
 
-    <div class="ycat-img-wrap">
-        <?php if ($svc->image_url): ?>
-        <img src="<?php echo esc_url($svc->image_url); ?>" alt="<?php echo esc_attr($svc->name); ?>" loading="lazy">
+    <div class="ycat-img-wrap"<?php if ( $service_image_url ) : ?> style="<?php echo esc_attr( $service_image_style ); ?>"<?php endif; ?>>
+        <?php if ($service_image_url): ?>
+        <img src="<?php echo esc_url($service_image_url); ?>" alt="<?php echo esc_attr($svc->name); ?>" loading="lazy">
         <?php else: ?>
         <div class="ycat-img-placeholder">
             <svg width="40" height="40" viewBox="0 0 40 40" fill="none"><rect x="4" y="10" width="32" height="24" rx="4" fill="#f3f4f6" stroke="#e5e7eb" stroke-width="1.5"/><circle cx="14" cy="18" r="3" fill="#d1d5db"/><path d="M4 28l8-8 6 6 4-4 10 10" stroke="#e5e7eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>

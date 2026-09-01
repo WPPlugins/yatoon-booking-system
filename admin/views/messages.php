@@ -24,7 +24,7 @@
     <?php else : ?>
         <div class="sbs-table-toolbar">
             <div class="sbs-table-search">
-                <input type="search" id="sbs-message-search" class="regular-text" autocomplete="off" placeholder="<?php echo esc_attr__( 'Search name, phone, message, or IP', 'yatoon-booking-system' ); ?>">
+                <input type="search" id="sbs-message-search" class="regular-text" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" placeholder="<?php echo esc_attr__( 'Search name, phone, message, or IP', 'yatoon-booking-system' ); ?>">
                 <button type="button" id="sbs-message-clear-search" class="button"><?php esc_html_e( 'Clear', 'yatoon-booking-system' ); ?></button>
             </div>
             <div class="sbs-table-actions">

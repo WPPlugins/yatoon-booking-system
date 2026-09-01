@@ -99,6 +99,160 @@ class YATOON_Resources {
         return true;
     }
 
+    /**
+     * Day-scoped prefetch for is_available().
+     *
+     * 4.7.0: is_available() issues 1 + 2N queries and the slot generator used
+     * to call it once per candidate time. A ten-hour day at fifteen-minute
+     * granularity is ~37 candidates, so a single date click cost well over a
+     * hundred queries per staff member -- multiplied again by every stylist
+     * under "Any staff". This builds the same picture once for a whole day
+     * (2 queries total) and plan_allows() then answers each candidate from
+     * memory with identical arithmetic.
+     *
+     * @since 4.7.0
+     * @param int               $service_id
+     * @param DateTimeInterface $window_start Inclusive lower bound to prefetch.
+     * @param DateTimeInterface $window_end   Exclusive upper bound to prefetch.
+     * @param int|int[]         $exclude_booking_id
+     * @param int|null          $location_id
+     * @param int               $exclude_group_session_id
+     * @return array|null Null when resources are off or the service needs none.
+     */
+    public static function day_planner( $service_id, DateTimeInterface $window_start, DateTimeInterface $window_end, $exclude_booking_id = 0, $location_id = null, $exclude_group_session_id = 0 ) {
+        if ( class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( 'resources' ) ) {
+            return null;
+        }
+        global $wpdb;
+
+        // Keep the historical fallback to the posted location so callers that
+        // never passed one behave exactly as they did before.
+        $location_id = null === $location_id ? absint( $_POST['yatoon_location_id'] ?? 0 ) : absint( $location_id );
+
+        $requirements = $wpdb->get_results( $wpdb->prepare(
+            "SELECT r.id, r.capacity, r.location_id, rs.quantity_required
+             FROM {$wpdb->prefix}yatoon_resources r
+             JOIN {$wpdb->prefix}yatoon_resource_services rs ON rs.resource_id=r.id
+             WHERE rs.service_id=%d AND r.is_active=1 AND (r.location_id=0 OR r.location_id=%d)",
+            $service_id,
+            $location_id
+        ) );
+        if ( ! $requirements ) {
+            return null;
+        }
+
+        $resource_ids = array();
+        foreach ( $requirements as $requirement ) {
+            $resource_ids[] = absint( $requirement->id );
+        }
+        $resource_ids = array_values( array_unique( array_filter( $resource_ids ) ) );
+        if ( ! $resource_ids ) {
+            return null;
+        }
+        // Every id came out of absint() above, so this list is numeric-only.
+        $resource_in = implode( ',', $resource_ids );
+
+        $exclude_ids = array_values( array_filter( array_map( 'absint', (array) $exclude_booking_id ) ) );
+        $exclude_sql = $exclude_ids ? ' AND b.id NOT IN (' . implode( ',', $exclude_ids ) . ')' : '';
+
+        $from = $window_start->format( 'Y-m-d H:i:s' );
+        $to   = $window_end->format( 'Y-m-d H:i:s' );
+
+        $usage = array();
+        foreach ( $resource_ids as $resource_id ) {
+            $usage[ $resource_id ] = array();
+        }
+
+        $rows = $wpdb->get_results( $wpdb->prepare(
+            "SELECT rs.resource_id, rs.quantity_required, b.start_time, b.end_time, b.location_id
+             FROM {$wpdb->prefix}yatoon_bookings b
+             JOIN {$wpdb->prefix}yatoon_resource_services rs ON rs.service_id=b.service_id
+             WHERE rs.resource_id IN ({$resource_in})
+               AND b.status NOT IN ('cancelled','canceled','declined')
+               AND b.start_time < %s AND b.end_time > %s
+               {$exclude_sql}",
+            $to,
+            $from
+        ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- resource id list and exclusion list are absint()ed above.
+        foreach ( (array) $rows as $row ) {
+            $usage[ (int) $row->resource_id ][] = array(
+                'start'       => strtotime( $row->start_time ),
+                'end'         => strtotime( $row->end_time ),
+                'qty'         => max( 1, (int) $row->quantity_required ),
+                'location_id' => (int) $row->location_id,
+            );
+        }
+
+        if ( class_exists( 'YATOON_Feature_Modules' ) && YATOON_Feature_Modules::enabled( 'group_appointments' ) ) {
+            $group_rows = $wpdb->get_results( $wpdb->prepare(
+                "SELECT rs.resource_id, rs.quantity_required, g.start_time, g.end_time, g.location_id
+                 FROM {$wpdb->prefix}yatoon_group_sessions g
+                 JOIN {$wpdb->prefix}yatoon_resource_services rs ON rs.service_id=g.service_id
+                 WHERE rs.resource_id IN ({$resource_in})
+                   AND g.id<>%d AND g.status='active'
+                   AND g.start_time < %s AND g.end_time > %s",
+                absint( $exclude_group_session_id ),
+                $to,
+                $from
+            ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- resource id list is absint()ed above.
+            foreach ( (array) $group_rows as $row ) {
+                $usage[ (int) $row->resource_id ][] = array(
+                    'start'       => strtotime( $row->start_time ),
+                    'end'         => strtotime( $row->end_time ),
+                    'qty'         => max( 1, (int) $row->quantity_required ),
+                    'location_id' => (int) $row->location_id,
+                );
+            }
+        }
+
+        $plan = array( 'resources' => array() );
+        foreach ( $requirements as $requirement ) {
+            $plan['resources'][] = array(
+                'id'          => (int) $requirement->id,
+                'capacity'    => max( 1, (int) $requirement->capacity ),
+                'needed'      => max( 1, (int) $requirement->quantity_required ),
+                'location_id' => (int) $requirement->location_id,
+                'usage'       => isset( $usage[ (int) $requirement->id ] ) ? $usage[ (int) $requirement->id ] : array(),
+            );
+        }
+        return $plan;
+    }
+
+    /**
+     * In-memory equivalent of is_available() against a day_planner() result.
+     *
+     * @since 4.7.0
+     * @param array|null        $plan Result of day_planner(); null means "no constraint".
+     * @param DateTimeInterface $start
+     * @param DateTimeInterface $end
+     * @return bool
+     */
+    public static function plan_allows( $plan, DateTimeInterface $start, DateTimeInterface $end ) {
+        if ( empty( $plan['resources'] ) ) {
+            return true;
+        }
+        $slot_start = $start->getTimestamp();
+        $slot_end   = $end->getTimestamp();
+
+        foreach ( $plan['resources'] as $resource ) {
+            $used = 0;
+            foreach ( $resource['usage'] as $entry ) {
+                // A resource pinned to one location only counts usage at that
+                // location, exactly as the per-resource SQL filter did.
+                if ( 0 !== $resource['location_id'] && $entry['location_id'] !== $resource['location_id'] ) {
+                    continue;
+                }
+                if ( $slot_start < $entry['end'] && $slot_end > $entry['start'] ) {
+                    $used += $entry['qty'];
+                }
+            }
+            if ( $used + $resource['needed'] > $resource['capacity'] ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static function add_menu() {
         add_submenu_page(
             'yatoon-booking-system',
@@ -183,7 +337,7 @@ class YATOON_Resources {
         ?>
         <div class="wrap yr-wrap"><h1><?php esc_html_e( 'Shared resources', 'yatoon-booking-system' ); ?></h1><p><?php esc_html_e( 'Limit simultaneous bookings by equipment, chairs, rooms, or workstations.', 'yatoon-booking-system' ); ?></p>
         <div class="yr-grid"><section class="yr-panel"><h2><?php echo esc_html( $editing ? __( 'Edit resource', 'yatoon-booking-system' ) : __( 'Add resource', 'yatoon-booking-system' ) ); ?></h2><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_save_resource' ); ?><input type="hidden" name="action" value="yatoon_save_resource"><input type="hidden" name="resource_id" value="<?php echo esc_attr( $edit_id ); ?>"><label><?php esc_html_e( 'Name', 'yatoon-booking-system' ); ?><input name="name" required value="<?php echo esc_attr( $editing->name ?? '' ); ?>" placeholder="<?php echo esc_attr__( 'Pedicure chairs', 'yatoon-booking-system' ); ?>"></label><label><?php esc_html_e( 'Location', 'yatoon-booking-system' ); ?><select name="location_id"><option value="0"><?php esc_html_e( 'Shared across all locations', 'yatoon-booking-system' ); ?></option><?php foreach ( $locations as $location ) : ?><option value="<?php echo esc_attr( $location->id ); ?>" <?php selected( $editing->location_id ?? 0, $location->id ); ?>><?php echo esc_html( $location->name ); ?></option><?php endforeach; ?></select></label><label><?php esc_html_e( 'Available capacity', 'yatoon-booking-system' ); ?><input type="number" min="1" name="capacity" value="<?php echo esc_attr( $editing->capacity ?? 1 ); ?>"></label><label class="yr-check"><input type="checkbox" name="is_active" value="1" <?php checked( ! $editing || $editing->is_active ); ?>> <?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></label><h3><?php esc_html_e( 'Services that use this resource', 'yatoon-booking-system' ); ?></h3><div class="yr-services"><?php foreach ( $services as $service ) : $link = $assigned[ $service->id ] ?? null; ?><div><label class="yr-check"><input type="checkbox" name="service_ids[]" value="<?php echo esc_attr( $service->id ); ?>" <?php checked( (bool) $link ); ?>> <?php echo esc_html( $service->name ); ?></label><label><?php esc_html_e( 'Units per booking', 'yatoon-booking-system' ); ?><input type="number" min="1" name="quantity_required[<?php echo esc_attr( $service->id ); ?>]" value="<?php echo esc_attr( $link->quantity_required ?? 1 ); ?>"></label></div><?php endforeach; ?></div><button class="button button-primary"><?php esc_html_e( 'Save resource', 'yatoon-booking-system' ); ?></button></form></section>
-        <section class="yr-panel"><h2><?php esc_html_e( 'Resources', 'yatoon-booking-system' ); ?></h2><?php if ( ! $resources ) : ?><p><?php esc_html_e( 'No shared resources configured. Availability continues to use staff capacity only.', 'yatoon-booking-system' ); ?></p><?php endif; ?><?php foreach ( $resources as $resource ) : ?><article class="yr-row"><div><strong><?php echo esc_html( $resource->name ); ?></strong><small><?php echo esc_html( sprintf( _n( 'Capacity %1$d · %2$d service · %3$s', 'Capacity %1$d · %2$d services · %3$s', $resource->service_count, 'yatoon-booking-system' ), $resource->capacity, $resource->service_count, $resource->is_active ? __( 'Active', 'yatoon-booking-system' ) : __( 'Paused', 'yatoon-booking-system' ) ) ); ?></small></div><div><a class="button button-small" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-resources&resource_id=' . $resource->id ) ); ?>"><?php esc_html_e( 'Edit', 'yatoon-booking-system' ); ?></a> <a class="button button-small" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_delete_resource&resource_id=' . $resource->id ), 'yatoon_delete_resource' ) ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Delete this resource?', 'yatoon-booking-system' ) ); ?>')"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></a></div></article><?php endforeach; ?></section></div>
+        <section class="yr-panel"><h2><?php esc_html_e( 'Resources', 'yatoon-booking-system' ); ?></h2><?php if ( ! $resources ) : ?><p><?php esc_html_e( 'No shared resources configured. Availability continues to use staff capacity only.', 'yatoon-booking-system' ); ?></p><?php endif; ?><?php foreach ( $resources as $resource ) : ?><article class="yr-row"><div><strong><?php echo esc_html( $resource->name ); ?></strong><small><?php echo esc_html( sprintf( /* translators: %1$d is the resource capacity, %2$d is the service count, and %3$s is the resource status. */ _n( 'Capacity %1$d · %2$d service · %3$s', 'Capacity %1$d · %2$d services · %3$s', $resource->service_count, 'yatoon-booking-system' ), $resource->capacity, $resource->service_count, $resource->is_active ? __( 'Active', 'yatoon-booking-system' ) : __( 'Paused', 'yatoon-booking-system' ) ) ); ?></small></div><div><a class="button button-small" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-resources&resource_id=' . $resource->id ) ); ?>"><?php esc_html_e( 'Edit', 'yatoon-booking-system' ); ?></a> <a class="button button-small" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_delete_resource&resource_id=' . $resource->id ), 'yatoon_delete_resource' ) ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Delete this resource?', 'yatoon-booking-system' ) ); ?>')"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></a></div></article><?php endforeach; ?></section></div>
         <style>.yr-wrap{max-width:1200px}.yr-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr);gap:18px}.yr-panel{background:#fff;border:1px solid #dcdcde;border-radius:6px;padding:20px}.yr-panel>h2{margin-top:0}.yr-panel label{display:block;font-weight:600;margin:12px 0}.yr-panel input[type=text],.yr-panel input[type=number],.yr-panel input:not([type]){display:block;width:100%;margin-top:5px}.yr-check{font-weight:500!important}.yr-services{max-height:420px;overflow:auto;border:1px solid #dcdcde;padding:0 14px;margin-bottom:18px}.yr-services>div{display:grid;grid-template-columns:1fr 120px;align-items:center;border-bottom:1px solid #eee}.yr-row{display:flex;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid #eee}.yr-row small{display:block;color:#646970;margin-top:4px}@media(max-width:900px){.yr-grid{grid-template-columns:1fr}}</style></div>
         <?php
     }

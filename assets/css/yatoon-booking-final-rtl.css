@@ -184,7 +184,7 @@
     background: repeating-linear-gradient(-135deg, transparent 0 4px, color-mix(in srgb, currentColor 22%, transparent) 4px 5px);
 }
 
-/* Fully booked: struck-through, demoted date. */
+/* Fully booked or closed: struck-through, demoted date. */
 .sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-month,
 .sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-name,
 .sbs-booking-container .sbs-day-button.sbs-day-full .sbs-day-number,
@@ -240,11 +240,21 @@
     }
 }
 
-/* 4.6.2: inline field validation errors. Identical to the LTR sheet on purpose
-   - every property here is direction-agnostic (flex gap, margin-top, a round
-   badge), so there is nothing to mirror. Kept as a byte-for-byte twin rather
-   than omitted, because this file is a full copy of the LTR sheet, not a delta:
-   anything missing here is simply missing on RTL sites. */
+/* 4.6.2: inline field validation errors.
+   frontend.js now validates name/email/phone on blur and injects a
+   .sbs-field-error node carrying role="alert", wired to its input through
+   aria-invalid + aria-describedby. The markup shipped without any styling, so
+   the message rendered as unstyled body text directly under the field - which
+   reads as a caption, not as a problem, and is the one thing an error message
+   must not do.
+
+   Colour is not the only cue: the message is prefixed with a mark and the
+   offending input gets a border, because roughly one in twelve men cannot rely
+   on a red/grey distinction, and because the message sits below the fold of the
+   field on small screens where the two are not adjacent.
+
+   #b3261e on white is 5.9:1 - above the 4.5:1 floor, unlike the #ef4444 that
+   this codebase reaches for elsewhere (3.76:1, which fails on text this size). */
 
 .sbs-booking-container .sbs-field-error {
     display: flex;
@@ -272,6 +282,9 @@
     line-height: 1;
 }
 
+/* The input itself. aria-invalid is what frontend.js actually sets, so style
+   that rather than a second parallel class that could drift out of sync with
+   the accessibility state. */
 .sbs-booking-container :is(input,select,textarea)[aria-invalid="true"] {
     border-color: #b3261e;
 }
@@ -282,6 +295,9 @@
 }
 
 @media (forced-colors: active) {
+    /* Author colours are dropped here, so the badge would vanish into its own
+       background. Fall back to shape: a bordered marker plus the system's own
+       text colour. */
     .sbs-booking-container .sbs-field-error {
         color: CanvasText;
     }
@@ -295,5 +311,232 @@
     .sbs-booking-container :is(input,select,textarea)[aria-invalid="true"] {
         border-color: CanvasText;
         border-width: 2px;
+    }
+}
+.sbs-option-variable-badge {
+    display: inline-flex;
+    align-items: center;
+    margin: 5px 0 2px;
+    padding: 3px 7px;
+    border: 1px solid color-mix(in srgb, var(--primary-color, #ec4899) 28%, white);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--primary-color, #ec4899) 9%, white);
+    color: var(--primary-color, #be185d);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .01em;
+    line-height: 1.2;
+}
+
+.sbs-option-item.selected .sbs-option-variable-badge {
+    background: color-mix(in srgb, var(--primary-color, #ec4899) 14%, white);
+}
+
+/* Option groups 4.6.3: visibility is independent from selection requirements. */
+.sbs-booking-container .sbs-option-group-body[hidden] { display: none !important; }
+.sbs-booking-container .sbs-option-section-head h4 { flex: 1; min-width: 0; }
+.sbs-booking-container .sbs-option-group-toggle {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    width: 100%; padding: 6px 0; border: 0; border-radius: 0;
+    background: transparent; box-shadow: none; color: inherit;
+    font: inherit; font-weight: 800; text-align: start; cursor: pointer;
+}
+.sbs-booking-container .sbs-option-group-chevron { font-size: 20px; transition: transform .15s; }
+.sbs-booking-container .sbs-option-group-toggle[aria-expanded="true"] .sbs-option-group-chevron { transform: rotate(-180deg); }
+.sbs-booking-container .sbs-option-group-selected { display: none; font-size: 12px; color: #475569; padding: 0 0 12px; overflow-wrap: anywhere; }
+.sbs-booking-container .is-collapsed .sbs-option-group-selected { display: block; }
+.sbs-booking-container .sbs-clear-option-group { font: inherit; color: #9d174d; background: transparent; border: 0; padding: 4px 6px; text-decoration: underline; box-shadow: none; cursor: pointer; }
+.sbs-booking-container .sbs-clear-option-group:disabled { opacity: .45; cursor: default; }
+.sbs-booking-container .sbs-option-group-rule { font-size: 12px; color: #475569; }
+.sbs-booking-container .sbs-option-group-invalid { outline: 2px solid #be123c; outline-offset: 6px; border-radius: 8px; }
+.sbs-booking-container .sbs-option-group-error { color: #be123c; font-size: 13px; margin-top: 10px; }
+.sbs-booking-container .sbs-option-group-toggle:focus-visible, .sbs-booking-container .sbs-clear-option-group:focus-visible { outline: 2px solid #9d174d; outline-offset: 3px; }
+@media(max-width:560px) {
+    .sbs-booking-container .sbs-option-section-head { flex-wrap: wrap; }
+    .sbs-booking-container .sbs-option-section-head h4 { flex-basis: 100%; }
+    .sbs-booking-container .sbs-option-section-head p { max-width: 100% !important; }
+}
+
+/* 4.6.3: compact, whole-row option disclosures. Inherit the merchant's accent. */
+.sbs-booking-container .sbs-option-section-collapsible {
+    margin: 12px 0; padding: 0; border: 1px solid #e2e5eb; border-radius: 18px;
+    background: #fff; box-shadow: 0 2px 5px rgba(17,24,39,.025);
+    overflow: visible;
+}
+.sbs-booking-container .sbs-option-section-collapsible.has-selection {
+    border-color: var(--primary-color, #be185d);
+}
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-section-head {
+    display: block; margin: 0; padding: 0; position: relative;
+}
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-section-head h4 {
+    margin: 0; padding: 0; font-size: 16px; line-height: 1.4;
+    text-transform: none; letter-spacing: normal;
+}
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-group-toggle {
+    display: flex; width: 100%; min-height: 96px; padding: 18px 20px; gap: 16px;
+    color: #172033; border-radius: 18px; text-transform: none; letter-spacing: normal;
+    line-height: 1.4; font-size: 16px; background: transparent;
+}
+.sbs-booking-container .sbs-option-group-toggle:hover { background: #f8fafc; }
+.sbs-booking-container .sbs-option-group-copy { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.sbs-booking-container .sbs-option-group-title { font-weight: 700; overflow-wrap: anywhere; }
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-group-rule {
+    font-size: 12px; font-weight: 400; color: #647084;
+}
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-group-selected {
+    display: block; padding: 2px 0 0; color: #647084; font-size: 13px; font-weight: 400;
+}
+.sbs-booking-container .sbs-option-section-collapsible.has-selection .sbs-option-group-selected {
+    color: #172033; font-weight: 600;
+}
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-group-chevron {
+    display: grid; place-items: center; flex: 0 0 32px; height: 32px;
+    border-radius: 50%; background: #f1f3f6; color: #475569;
+}
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-group-body {
+    padding: 4px 16px 16px;
+}
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-group { margin: 0; }
+.sbs-booking-container .sbs-option-section-collapsible .sbs-clear-option-group {
+    display: block; margin: -4px 16px 8px; padding: 8px 4px; min-height: 44px;
+    color: #475569; font-size: 12px; line-height: 1.4; text-transform: none;
+    letter-spacing: normal; font-weight: 500;
+}
+.sbs-booking-container .sbs-clear-option-group[hidden] { display: none !important; }
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-item { margin-bottom: 10px; }
+.sbs-booking-container .sbs-option-section-collapsible .sbs-option-item:last-child { margin-bottom: 0; }
+/* Real Google preview, one clear direction target; retain attribution in the iframe. */
+.sbs-booking-container .sbs-location-card {
+    max-width: 640px; margin: 22px auto 26px; border: 1px solid #dfe4ec;
+    border-radius: 18px; overflow: hidden; background: #fff; text-align: start;
+}
+.sbs-booking-container .sbs-location-map-link {
+    display: block; color: #172033; text-decoration: none; line-height: 1.5;
+}
+.sbs-booking-container .sbs-location-map {
+    display: block; width: 100%; height: 190px; border: 0; pointer-events: none; background: #edf1f4;
+}
+.sbs-booking-container .sbs-location-map-footer { display: grid; gap: 8px; padding: 14px 18px; font-size: 13px; }
+.sbs-booking-container .sbs-location-map-footer > span { color: #647084; overflow-wrap: anywhere; }
+.sbs-booking-container .sbs-location-map-footer strong { font-size: 14px; color: #172033; }
+.sbs-booking-container .sbs-location-map-link:focus-visible { outline: 3px solid var(--primary-color, #be185d); outline-offset: -3px; }
+@media (prefers-reduced-motion: reduce) {
+    .sbs-booking-container .sbs-option-group-chevron { transition: none; }
+}
+
+/* 4.7.0: sidebar content fits its own width, independently of the desktop viewport. */
+.sbs-booking-container .sbs-booking-summary,
+.sbs-booking-container .sbs-summary-pending-row,
+.sbs-booking-container .sbs-summary-service-content { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.sbs-booking-container .sbs-summary-service-name { font-size: 14px; font-weight: 650; line-height: 1.5; color: #172033; overflow-wrap: anywhere; }
+.sbs-booking-container .sbs-summary-service-professional { margin-top: 10px; min-width: 0; }
+.sbs-booking-container .sbs-booking-summary .sbs-inline-staff-sel { display: block; width: 100% !important; min-width: 0 !important; max-width: 100% !important; box-sizing: border-box; min-height: 44px; font-size: 14px; }
+.sbs-booking-container .sbs-summary-service-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 8px; font-size: 13px; line-height: 1.5; color: #647084; }
+.sbs-booking-container .sbs-service-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-start; margin-top: 12px; }
+.sbs-booking-container .sbs-service-actions > button { flex: 0 1 auto; }
+.sbs-booking-container .sbs-banner-service-main { min-width: 0; }
+.sbs-booking-container .sbs-banner-service-name { overflow-wrap: anywhere; }
+.sbs-booking-container .sbs-banner-service-actions { flex-wrap: wrap; flex-shrink: 0; }
+.sbs-booking-container :is(.sbs-pending-edit-btn,.sbs-pending-remove-btn,.sbs-banner-edit-btn,.sbs-banner-remove-btn,.sbs-sidebar-cart-edit,.sbs-sidebar-cart-remove,.sbs-cart-edit,.sbs-cart-remove,.sbs-summary-edit-btn,.sbs-summary-remove-service-btn) {
+    display: inline-flex !important; align-items: center; justify-content: center; gap: 6px;
+    min-height: 40px !important; width: auto !important; min-width: 0 !important; max-width: 100%;
+    padding: 8px 12px !important; border: 1px solid #dce1e8 !important; border-radius: 10px !important;
+    background: #fff !important; color: #334155 !important; box-shadow: none !important;
+    font-size: 12px !important; font-weight: 600 !important; line-height: 1.4 !important;
+    text-transform: none !important; letter-spacing: normal !important; white-space: normal;
+    cursor: pointer; box-sizing: border-box; overflow-wrap: anywhere;
+}
+.sbs-booking-container :is(.sbs-pending-remove-btn,.sbs-banner-remove-btn,.sbs-sidebar-cart-remove,.sbs-cart-remove,.sbs-summary-remove-service-btn) { color: #b42332 !important; border-color: #efd5d9 !important; }
+.sbs-booking-container :is(.sbs-pending-edit-btn,.sbs-banner-edit-btn,.sbs-sidebar-cart-edit,.sbs-cart-edit,.sbs-summary-edit-btn):hover { background: #f3f5f8 !important; border-color: #aeb9c7 !important; }
+.sbs-booking-container :is(.sbs-pending-remove-btn,.sbs-banner-remove-btn,.sbs-sidebar-cart-remove,.sbs-cart-remove,.sbs-summary-remove-service-btn):hover { background: #fff1f2 !important; border-color: #e7aab3 !important; }
+.sbs-booking-container :is(.sbs-pending-edit-btn,.sbs-pending-remove-btn,.sbs-banner-edit-btn,.sbs-banner-remove-btn,.sbs-sidebar-cart-edit,.sbs-sidebar-cart-remove,.sbs-cart-edit,.sbs-cart-remove,.sbs-summary-edit-btn,.sbs-summary-remove-service-btn):focus-visible { outline: 2px solid #334155; outline-offset: 3px; }
+.sbs-booking-container .sbs-checkout-appt-head { flex-wrap: wrap; gap: 8px; }
+.sbs-booking-container .sbs-checkout-actions { flex-wrap: wrap; }
+.sbs-booking-container .sbs-summary-item > div { min-width: 0; }
+.sbs-booking-container .sbs-summary-item { overflow-wrap: anywhere; }
+.sbs-booking-container .sbs-step-accordion-summary { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.45; }
+.sbs-booking-container .sbs-load-error { border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 16px; padding: 22px; text-align: center; color: #334155; }
+.sbs-booking-container .sbs-load-error p { color: #647084; font-size: 14px; margin: 8px 0 16px; }
+.sbs-booking-container .sbs-retry-load { min-height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 18px; background: #fff; color: #172033; font-size: 14px; font-weight: 600; cursor: pointer; }
+@media (max-width: 640px) {
+    .sbs-booking-container :is(.sbs-pending-edit-btn,.sbs-pending-remove-btn,.sbs-banner-edit-btn,.sbs-banner-remove-btn,.sbs-cart-edit,.sbs-cart-remove) { min-height: 44px !important; }
+}
+/* Service artwork: fill the uniform frame and use the saved focal point. */
+.sbs-service-img-wrap img,
+.sbs-service-thumb img,
+.ybs-svc-hero img,
+.ycat-img-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover !important;
+    object-position: var(--yatoon-service-image-position-x, 50%) var(--yatoon-service-image-position-y, 50%);
+    transform: scale(var(--yatoon-service-image-zoom, 1)) !important;
+    background: transparent;
+}
+
+/* Thumbnail cards: keep every card the same size and let the image fill it. */
+.sbs-service-img-wrap.has-image {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    aspect-ratio: 1 / 1 !important;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f8fafc;
+}
+
+.sbs-service-img-wrap.has-image img,
+.sbs-service-thumb img {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100%;
+    object-fit: cover !important;
+    object-position: var(--yatoon-service-image-position-x, 50%) var(--yatoon-service-image-position-y, 50%);
+    transform: scale(var(--yatoon-service-image-zoom, 1)) !important;
+    position: relative;
+    z-index: 1;
+    background: transparent;
+}
+
+/* Mobile density: reduce the marked empty gutters by roughly 40%. */
+@media (max-width: 782px) {
+    .sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-category-tabs-wrap,
+    body.sbs-booking-immersive .sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-category-tabs-wrap {
+        margin-bottom: 2px !important;
+        padding-top: 2px !important;
+        padding-bottom: 2px !important;
+    }
+
+    .sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-service-search-wrap {
+        margin-top: 0 !important;
+        margin-bottom: 8px !important;
+    }
+
+    .sbs-booking-container .sbs-form-step.sbs-step-1 .sbs-category-title {
+        margin-top: 8px !important;
+        margin-bottom: 8px !important;
+    }
+
+    .sbs-booking-container .sbs-form-step.sbs-step-2 {
+        padding-inline: 8px !important;
+    }
+
+    .sbs-booking-container .sbs-step-2 > .sbs-step-section-title {
+        margin-top: 0 !important;
+        margin-bottom: 8px !important;
+    }
+
+    .sbs-booking-container .sbs-step-2 > .sbs-options-container {
+        padding: 12px !important;
+        margin-bottom: 18px !important;
+    }
+
+    .sbs-booking-container .sbs-step-2 .sbs-service-detail-panel {
+        gap: 10px !important;
+        padding: 10px !important;
+        margin-bottom: 10px !important;
     }
 }

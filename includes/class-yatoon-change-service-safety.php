@@ -8,6 +8,96 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class YATOON_Change_Service_Safety {
+    /** Serialize customer mutations, including cancellation and rescheduling. */
+    public static function lock_for_request( $booking ) {
+        $name = self::lock_name( $booking );
+        if ( ! self::acquire( $name ) ) {
+            return new WP_Error( 'booking_busy', __( 'Another change is being processed for this appointment. Please wait a moment and try again.', 'yatoon-booking-system' ) );
+        }
+        register_shutdown_function( array( __CLASS__, 'release' ), $name );
+        return $name;
+    }
+
+    /** The portal and manage-link must enforce the same cancellation policy. */
+    public static function cancellation_error( $booking, $action = 'cancel' ) {
+        $status = strtolower( (string) ( $booking->status ?? '' ) );
+        if ( in_array( $status, array( 'completed', 'no_show', 'declined', 'cancelled', 'canceled', 'cancelled_by_customer', 'cancelled_by_seller' ), true ) ) {
+            return new WP_Error( 'not_cancellable', __( 'This appointment can no longer be cancelled online. Please contact us.', 'yatoon-booking-system' ) );
+        }
+        try {
+            $zone = ! empty( $booking->booking_timezone ) ? new DateTimeZone( $booking->booking_timezone ) : yatoon_timezone( $booking->location_id ?? null );
+            if ( empty( $booking->start_time ) ) throw new RuntimeException( 'Missing start time' );
+            $start = new DateTimeImmutable( $booking->start_time, $zone );
+            $now = new DateTimeImmutable( 'now', $zone );
+        } catch ( Exception $error ) {
+            return new WP_Error( 'invalid_time', __( 'This booking has an invalid scheduled time.', 'yatoon-booking-system' ) );
+        }
+        if ( $start <= $now ) {
+            return new WP_Error( 'appointment_started', __( 'This appointment has already started. Please contact us for changes.', 'yatoon-booking-system' ) );
+        }
+        $hours = max( 0, intval( get_option( 'yatoon_manage_min_hours_before', 2 ) ) );
+        if ( $hours > 0 && $start <= $now->modify( '+' . $hours . ' hours' ) ) {
+            return new WP_Error( 'cancellation_cutoff', sprintf(
+                /* translators: %d: Minimum cancellation notice in hours. */
+                'cancel' === $action ? __( 'Cancellations must be made at least %d hour(s) in advance. Please call us directly.', 'yatoon-booking-system' ) : __( 'Changes must be made at least %d hour(s) in advance. Please call us directly.', 'yatoon-booking-system' ), $hours
+            ) );
+        }
+        return null;
+    }
+
+    /** Fail before external writes if local booking/option writes cannot roll back. */
+    public static function booking_storage_is_transactional() {
+        global $wpdb;
+        foreach ( array( 'yatoon_bookings', 'yatoon_booking_options' ) as $suffix ) {
+            $engine = $wpdb->get_var( $wpdb->prepare(
+                'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $wpdb->prefix . $suffix
+            ) );
+            if ( 'innodb' !== strtolower( (string) $engine ) ) return false;
+        }
+        return true;
+    }
+
+    /** Keep a booking and its replacement option selection in one transaction. */
+    public static function replace_booking_selection( $id, array $data, array $formats, $option_id ) {
+        global $wpdb;
+        if ( ! self::booking_storage_is_transactional() || false === $wpdb->query( 'START TRANSACTION' ) ) return false;
+        $committed = false;
+        try {
+            if ( false === $wpdb->update( $wpdb->prefix . 'yatoon_bookings', $data, array( 'id' => absint( $id ) ), $formats, array( '%d' ) ) ) return false;
+            if ( false === $wpdb->delete( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $id ) ), array( '%d' ) ) ) return false;
+            if ( $option_id && false === $wpdb->insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $id ), 'option_id' => absint( $option_id ) ), array( '%d', '%d' ) ) ) return false;
+            $committed = false !== $wpdb->query( 'COMMIT' );
+            return $committed;
+        } catch ( Throwable $error ) {
+            return false;
+        } finally {
+            if ( ! $committed ) $wpdb->query( 'ROLLBACK' );
+        }
+    }
+
+    /** Create a booking and all its options, or leave neither behind. */
+    public static function insert_booking_selection( array $data, array $option_ids, $before_commit = null ) {
+        global $wpdb;
+        if ( ! self::booking_storage_is_transactional() || false === $wpdb->query( 'START TRANSACTION' ) ) { return false; }
+        $committed = false;
+        try {
+            if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_bookings', $data ) ) { return false; }
+            $booking_id = (int) $wpdb->insert_id;
+            foreach ( array_unique( array_filter( array_map( 'absint', $option_ids ) ) ) as $option_id ) {
+                if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $booking_id, 'option_id' => $option_id ) ) ) { return false; }
+            }
+            if ( $before_commit && false === call_user_func( $before_commit, $booking_id ) ) { return false; }
+            $committed = false !== $wpdb->query( 'COMMIT' );
+            return $committed ? $booking_id : false;
+        } finally {
+            if ( ! $committed ) {
+                $error = $wpdb->last_error;
+                $wpdb->query( 'ROLLBACK' );
+                $wpdb->last_error = $error;
+            }
+        }
+    }
+
     /** Find a complete non-overlapping employee assignment for a replacement set. */
     public static function choose_staff_assignment( array $prepared, array $candidate_sets ) {
         $order = array_keys( $candidate_sets );
@@ -54,7 +144,7 @@ class YATOON_Change_Service_Safety {
         $identity = ! empty( $booking->group_booking_id )
             ? (string) $booking->group_booking_id
             : ( ! empty( $booking->square_booking_id ) ? (string) $booking->square_booking_id : (string) $booking->id );
-        return 'yatoon_change_' . substr( hash( 'sha256', $identity ), 0, 32 );
+        return 'yatoon_change_' . substr( hash( 'sha256', home_url() . '|' . $identity ), 0, 32 );
     }
 
     public static function acquire( $name, $timeout = 3 ) {
@@ -132,25 +222,7 @@ class YATOON_Change_Service_Safety {
         if ( ! $day || empty( $day['start'] ) || empty( $day['end'] ) ) {
             return false;
         }
-        $tz = $start->getTimezone();
-        $date = $start->format( 'Y-m-d' );
-        $segments = array(
-            array( new DateTime( $date . ' ' . $day['start'], $tz ), new DateTime( $date . ' ' . $day['end'], $tz ) ),
-        );
-        if ( ! empty( $day['break_start'] ) && ! empty( $day['break_end'] ) ) {
-            $break_start = new DateTime( $date . ' ' . $day['break_start'], $tz );
-            $break_end   = new DateTime( $date . ' ' . $day['break_end'], $tz );
-            $segments = array(
-                array( $segments[0][0], $break_start ),
-                array( $break_end, $segments[0][1] ),
-            );
-        }
-        foreach ( $segments as $segment ) {
-            if ( $start >= $segment[0] && $end <= $segment[1] ) {
-                return true;
-            }
-        }
-        return false;
+        return YATOON_Business_Hours::window_fits_day_hours( $day, $start, $end );
     }
 
     public static function is_closed_date( DateTime $start ) {

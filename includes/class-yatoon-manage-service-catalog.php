@@ -12,7 +12,7 @@ class YATOON_Manage_Service_Catalog {
         $services = yatoon_db_get_results(
             "SELECT id, name, duration_minutes, price
              FROM {$wpdb->prefix}yatoon_services
-             WHERE is_active = 1
+             WHERE is_active = 1 AND is_addon_only = 0
              ORDER BY sort_order ASC, name ASC, id ASC"
         );
         $options = yatoon_db_get_results(
@@ -62,7 +62,7 @@ class YATOON_Manage_Service_Catalog {
     public static function resolve( $service_id, $option_id = 0 ) {
         global $wpdb;
         $service = yatoon_db_get_row( $wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1 LIMIT 1",
+            "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1 AND is_addon_only=0 LIMIT 1",
             absint( $service_id )
         ) );
         if ( ! $service || ! $option_id ) {

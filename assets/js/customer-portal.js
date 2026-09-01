@@ -45,12 +45,19 @@ var __ = (function () {
 
     /* ── Helpers ──────────────────────────────────────────── */
     function ajax(action, data, done, fail) {
-        $.post(cfg.ajaxurl, Object.assign({ action, nonce: cfg.nonce }, data))
+        return $.ajax({ url: cfg.ajaxurl, type: 'POST', dataType: 'json', timeout: action.indexOf('ai_') !== -1 ? 60000 : 30000, data: Object.assign({ action, nonce: cfg.nonce }, data) })
             .done(function (r) {
-                if (r.success) done(r.data);
-                else (fail || defaultFail)(r.data);
+                if (!r || typeof r.success !== 'boolean' || !r.data || typeof r.data !== 'object') {
+                    (fail || defaultFail)({ message: __('Could not confirm the result. Refresh the appointment before trying again.') });
+                } else if (r.success) {
+                    if (action === 'yatoon_portal_get_bookings' && (!r.data.customer || !Array.isArray(r.data.upcoming) || !Array.isArray(r.data.past))) {
+                        (fail || defaultFail)({ message: __('Could not load appointments. Please refresh the page.') });
+                        return;
+                    }
+                    done(r.data);
+                } else (fail || defaultFail)(r.data);
             })
-            .fail(function () { (fail || defaultFail)({ message: __('Request failed') }); });
+            .fail(function () { (fail || defaultFail)({ message: __('Could not confirm the result. Refresh the appointment before trying again.') }); });
     }
 
     function defaultFail(d) {
@@ -259,7 +266,9 @@ var __ = (function () {
             renderDashboard();
         }, function (d) {
             if (d && d.code === 'not_logged_in') { renderPhoneStep(); return; }
-            $wrap.find('#sbs-portal-inner').html('<p style="color:red;text-align:center;padding:24px;">' + (d && d.message ? d.message : __('Error loading data.')) + '</p>');
+            const $inner = $wrap.find('#sbs-portal-inner').empty();
+            $('<p role="alert" style="color:#991b1b;text-align:center;padding:24px;"></p>').text(d && d.message ? d.message : __('Error loading data.')).appendTo($inner);
+            $('<button type="button" class="sbs-portal-btn sbs-portal-btn-primary"></button>').text(__('Try again')).on('click', loadDashboard).appendTo($inner);
         });
     }
 
@@ -402,18 +411,18 @@ var __ = (function () {
                 <div class="sbs-portal-booking-actions">
                     ${payNow}
                     ${b.can_reschedule ? `<button class="sbs-portal-btn-sm" style="background:${cfg.primaryColor};color:#fff;"
-                        data-action="reschedule" data-id="${b.id}">${cfg.strings.reschedule}</button>` : ''}
-                    ${b.can_change_service ? `<button class="sbs-portal-btn-sm sbs-portal-btn-outline" data-action="change-service" data-id="${b.id}">${cfg.strings.changeService}</button>` : ''}
+                        data-action="reschedule" data-id="${escHtml(b.id)}">${cfg.strings.reschedule}</button>` : ''}
+                    ${b.can_change_service ? `<button class="sbs-portal-btn-sm sbs-portal-btn-outline" data-action="change-service" data-id="${escHtml(b.id)}">${cfg.strings.changeService}</button>` : ''}
                     ${b.can_cancel ? `<button class="sbs-portal-btn-sm" style="background:#fee2e2;color:#991b1b;"
-                        data-action="cancel" data-id="${b.id}">${cfg.strings.cancel}</button>` : ''}
-                    ${(cfg.aiRescheduleEnabled && (b.can_reschedule || b.can_cancel)) ? `<button type="button" class="sbs-portal-btn-sm sbs-portal-btn-outline" data-action="ai-assistant" data-id="${b.id}">✨ ${__('Ask')}</button>` : ''}
+                        data-action="cancel" data-id="${escHtml(b.id)}">${cfg.strings.cancel}</button>` : ''}
+                    ${(cfg.aiRescheduleEnabled && (b.can_reschedule || b.can_cancel)) ? `<button type="button" class="sbs-portal-btn-sm sbs-portal-btn-outline" data-action="ai-assistant" data-id="${escHtml(b.id)}">✨ ${__('Ask')}</button>` : ''}
                     ${rebook}
                     ${invoice}
                 </div>` : '';
 
             return `
                 <div class="sbs-portal-booking ${b.is_upcoming ? 'upcoming' : 'past'} ${isCancelled ? 'cancelled' : ''}"
-                     data-booking-id="${b.id}">
+                     data-booking-id="${escHtml(b.id)}">
                     <div class="sbs-portal-date-badge">
                         <div class="month">${month}</div>
                         <div class="day">${day}</div>

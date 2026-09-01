@@ -196,7 +196,7 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                 <div class="sbs-prog-line"></div>
                 <button type="button" class="sbs-prog-step" data-go="3" aria-label="<?php esc_attr_e('Go to staff step', 'yatoon-booking-system'); ?>">
                     <span class="sbs-prog-dot">3</span>
-                    <span class="sbs-prog-label"><?php esc_html_e( 'Staff', 'yatoon-booking-system' ); ?></span>
+                    <span class="sbs-prog-label"><?php esc_html_e( 'Professional', 'yatoon-booking-system' ); ?></span>
                 </button>
                 <div class="sbs-prog-line"></div>
                 <button type="button" class="sbs-prog-step" data-go="4" aria-label="<?php esc_attr_e('Go to date and time step', 'yatoon-booking-system'); ?>">
@@ -206,7 +206,7 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                 <div class="sbs-prog-line"></div>
                 <button type="button" class="sbs-prog-step" data-go="5" aria-label="<?php esc_attr_e('Go to details step', 'yatoon-booking-system'); ?>">
                     <span class="sbs-prog-dot">5</span>
-                    <span class="sbs-prog-label"><?php esc_html_e( 'Details', 'yatoon-booking-system' ); ?></span>
+                    <span class="sbs-prog-label"><?php esc_html_e( 'Confirm', 'yatoon-booking-system' ); ?></span>
                 </button>
             </div>
 
@@ -226,7 +226,7 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
             if ($portal_banner_visible) : ?>
             <div class="sbs-portal-banner">
                 <div class="sbs-portal-banner-copy">
-                    <strong class="sbs-portal-banner-text"><?php echo esc_html( $portal_customer ? sprintf( __( 'Welcome back, %s', 'yatoon-booking-system' ), ! empty( $portal_customer['name'] ) ? $portal_customer['name'] : __( 'there', 'yatoon-booking-system' ) ) : $portal_prompt ); ?></strong>
+                    <strong class="sbs-portal-banner-text"><?php echo esc_html( $portal_customer ? sprintf( /* translators: %s is the customer's display name. */ __( 'Welcome back, %s', 'yatoon-booking-system' ), ! empty( $portal_customer['name'] ) ? $portal_customer['name'] : __( 'there', 'yatoon-booking-system' ) ) : $portal_prompt ); ?></strong>
                     <span class="sbs-portal-banner-subtext"><?php echo esc_html( $portal_customer ? __( 'View and manage your appointments.', 'yatoon-booking-system' ) : YATOON_Apple_Identity::customer_banner_subtext( $portal_url ) ); ?></span>
                 </div>
                 <?php if ( $portal_signin_menu ) : ?>
@@ -682,6 +682,8 @@ $label = trim($label);
                         foreach ($services as $service) :
                             $service_summary = yatoon_service_option_summary($service);
                             $svc_rating_sq = $ybs_ratings_map_sq[ $service->name ] ?? null;
+                            $yatoon_service_image_url = yatoon_full_size_image_url( $service->image_url ?? '' );
+                            $yatoon_service_image_style = yatoon_service_image_style( $service->id );
                             if ($service->category != $current_category) {
                                 $current_category = $service->category;
                         // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
@@ -691,14 +693,14 @@ $label = trim($label);
                                 <?php echo esc_html(isset($cat_label_map[ $current_category ]) ? $cat_label_map[ $current_category ] : $current_category); ?>
                             </h2>
                         <?php } ?>
-                            <div class="sbs-service-item <?php echo empty($service->image_url) ? 'yatoon-service-no-image' : 'yatoon-service-has-image'; ?>"
+                            <div class="sbs-service-item <?php echo empty($yatoon_service_image_url) ? 'yatoon-service-no-image' : 'yatoon-service-has-image'; ?>"
                                  data-service-id="<?php echo esc_attr($service->id); ?>"
                                  data-service-name="<?php echo esc_attr($service->name); ?>"
                                  data-service-price="<?php echo esc_attr($service->price); ?>"
                                  data-service-tax-rate="<?php echo esc_attr( null === $service->tax_rate ? '' : $service->tax_rate ); ?>"
                                  data-service-duration="<?php echo esc_attr($service->duration_minutes); ?>"
                                  data-service-desc="<?php echo esc_attr( wp_strip_all_tags( $service->description ?? '' ) ); ?>"
-                                 data-service-image="<?php echo esc_url( $service->image_url ?? '' ); ?>"
+                                 data-service-image="<?php echo esc_url( $yatoon_service_image_url ); ?>"
                                  data-square-id="<?php echo esc_attr($service->square_id ?? ''); ?>"
                                  data-require-policy="<?php echo esc_html( !empty($service->require_policy) ? '1' : '0' ); ?>"
                                  data-require-consent="<?php echo esc_html( !empty($service->require_consent) ? '1' : '0' ); ?>"
@@ -760,37 +762,34 @@ $label = trim($label);
                                         </div>
                                         <!-- Right side: image + Add button -->
                                         <div class="sbs-service-right-col">
-                                            <div class="sbs-service-img-wrap">
-                                                <?php if (!empty($service->image_url)) : ?>
+                                            <div class="sbs-service-img-wrap<?php echo !empty($yatoon_service_image_url) ? ' has-image' : ''; ?>"<?php if ( ! empty( $yatoon_service_image_url ) ) : ?> style="<?php echo esc_attr( '--yatoon-service-image: url(\'' . esc_url( $yatoon_service_image_url ) . '\');' . $yatoon_service_image_style ); ?>"<?php endif; ?>>
+                                                <?php if (!empty($yatoon_service_image_url)) : ?>
                                                     <?php
                                                     $yatoon_card_index++;
                                                     $yatoon_img_eager = ( $yatoon_card_index <= $yatoon_eager_cards );
 
                                                     // Only local uploads can have a srcset - see the note above the loop.
                                                     $yatoon_img_srcset = '';
-                                                    if ( $yatoon_uploads_base && 0 === strpos( $service->image_url, $yatoon_uploads_base ) ) {
-                                                        if ( array_key_exists( $service->image_url, $yatoon_srcset_cache ) ) {
-                                                            $yatoon_img_srcset = $yatoon_srcset_cache[ $service->image_url ];
+                                                    if ( $yatoon_uploads_base && 0 === strpos( $yatoon_service_image_url, $yatoon_uploads_base ) ) {
+                                                        if ( array_key_exists( $yatoon_service_image_url, $yatoon_srcset_cache ) ) {
+                                                            $yatoon_img_srcset = $yatoon_srcset_cache[ $yatoon_service_image_url ];
                                                         } else {
-                                                            $yatoon_att_id = attachment_url_to_postid( $service->image_url );
+                                                            $yatoon_att_id = attachment_url_to_postid( $yatoon_service_image_url );
                                                             $yatoon_img_srcset = $yatoon_att_id
                                                                 ? (string) wp_get_attachment_image_srcset( $yatoon_att_id, 'full' )
                                                                 : '';
-                                                            $yatoon_srcset_cache[ $service->image_url ] = $yatoon_img_srcset;
+                                                            $yatoon_srcset_cache[ $yatoon_service_image_url ] = $yatoon_img_srcset;
                                                         }
                                                     }
-                                                    // sizes is written by hand rather than taken from
-                                                    // wp_get_attachment_image_sizes(), which would emit
-                                                    // "(max-width: 640px) 100vw, 640px" - a claim that the
-                                                    // thumbnail fills the viewport, which would undo the
-                                                    // saving. The real slot is .sbs-service-img-wrap:
-                                                    // clamp(78px, 24vw, 112px), 92px on desktop, smaller on
-                                                    // narrow phones. 112px is the widest it ever gets.
+                                                    // Keep the rendered slot small while giving srcset enough
+                                                    // room for high-DPI screens. The image remains a thumbnail,
+                                                    // but should not become soft because the browser selected a
+                                                    // rendition close to the CSS width.
                                                     ?>
-                                                    <img src="<?php echo esc_url($service->image_url); ?>"
+                                                    <img src="<?php echo esc_url($yatoon_service_image_url); ?>"
                                                          alt="<?php echo esc_attr($service->name); ?>"
-                                                         width="640" height="480" decoding="async"
-                                                         <?php if ( $yatoon_img_srcset ) : ?>srcset="<?php echo esc_attr( $yatoon_img_srcset ); ?>" sizes="(max-width: 600px) 96px, 112px"
+                                                         decoding="async"
+                                                         <?php if ( $yatoon_img_srcset ) : ?>srcset="<?php echo esc_attr( $yatoon_img_srcset ); ?>" sizes="(max-width: 600px) 192px, 224px"
                                                          <?php endif; ?>loading="<?php echo $yatoon_img_eager ? 'eager' : 'lazy'; ?>"<?php echo $yatoon_img_eager ? ' fetchpriority="high"' : ''; ?>>
                                                 <?php else : ?>
                                                     <div class="sbs-service-image-fallback" aria-hidden="true">
@@ -838,7 +837,7 @@ $label = trim($label);
 
             <!-- Step 3: Select Staff -->
             <div class="sbs-form-step sbs-step-3" role="group" aria-labelledby="sbs-step-3-label" aria-hidden="true"><span id="sbs-step-3-label" class="screen-reader-text"><?php esc_html_e( 'Choose staff', 'yatoon-booking-system' ); ?></span>
-                <h2><?php esc_html_e( 'Select Staff Member', 'yatoon-booking-system' ); ?></h2>
+                <h2><?php esc_html_e( 'Select a professional', 'yatoon-booking-system' ); ?></h2>
                 <div class="sbs-staff-grid">
                     <div class="sbs-loading"><span class="spinner"></span> <?php esc_html_e( 'Loading staff...', 'yatoon-booking-system' ); ?></div>
                 </div>
@@ -918,7 +917,7 @@ $label = trim($label);
                 </div>
                 
                 <!-- Customer info form -->
-                <h3 class="sbs-step-section-title"><?php esc_html_e('Your Information', 'yatoon-booking-system'); ?></h3>
+                <h3 class="sbs-step-section-title"><?php esc_html_e('Review and confirm', 'yatoon-booking-system'); ?></h3>
                 <form id="sbs-customer-form" class="sbs-customer-form">
                     <div class="sbs-form-group">
                         <?php $yatoon_identity_customer = class_exists( 'YATOON_Customer_Portal' ) && YATOON_Customer_Portal::get_instance() ? (array) YATOON_Customer_Portal::get_instance()->current_customer() : array(); ?>
@@ -1192,9 +1191,7 @@ $label = trim($label);
                             <a href="<?php echo esc_url($biz_website); ?>" target="_blank" style="color: var(--primary-color);"><?php echo esc_html(preg_replace('#^https?://#', '', $biz_website)); ?></a>
                         <?php endif; ?>
                     </p>
-                    <?php if ($biz_address) : ?>
-                        <a class="sbs-success-direction-link" href="https://www.google.com/maps/search/?api=1&query=<?php echo rawurlencode($biz_address); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Get directions', 'yatoon-booking-system' ); ?></a>
-                    <?php endif; ?>
+                    <?php include __DIR__ . '/booking-location.php'; ?>
                     <div id="sbs-success-actions" class="sbs-success-actions" style="display:none;"></div>
                     <div class="sbs-success-cal-row" id="sbs-success-cal-row" style="display:none;">
                         <p class="sbs-success-cal-label"><?php esc_html_e('Add to your calendar', 'yatoon-booking-system'); ?></p>
@@ -1264,7 +1261,7 @@ $label = trim($label);
                 <!-- Staff row -->
                 <div class="sbs-summary-item" id="sbs-summary-row-staff">
                     <div class="sbs-summary-copy">
-                        <div class="sbs-summary-label"><?php esc_html_e( 'Staff', 'yatoon-booking-system' ); ?></div>
+                        <div class="sbs-summary-label"><?php esc_html_e( 'Professional', 'yatoon-booking-system' ); ?></div>
                         <span id="sbs-summary-staff" class="sbs-summary-muted"><?php esc_html_e( 'Not selected', 'yatoon-booking-system' ); ?></span>
                     </div>
                     <div class="sbs-summary-actions">
@@ -1334,7 +1331,7 @@ $label = trim($label);
         <div id="sbs-cart-meta"><?php esc_html_e( 'Tap to view cart', 'yatoon-booking-system' ); ?></div>
     </div>
     <button type="button" id="sbs-cart-expand-btn" aria-label="<?php echo esc_attr__( 'View booking summary', 'yatoon-booking-system' ); ?>">&#8964;</button>
-    <button type="button" id="sbs-cart-next-btn" style="display:none;"><?php esc_html_e( 'Next', 'yatoon-booking-system' ); ?></button>
+    <button type="button" id="sbs-cart-next-btn" data-checkout-action="0" style="display:none;"><?php esc_html_e( 'Next', 'yatoon-booking-system' ); ?></button>
 </div>
 
 <?php if (get_option('yatoon_text_us_enabled', '1') === '1') : ?>
@@ -1360,7 +1357,7 @@ $label = trim($label);
 </button>
 
 <!-- Text Us modal form -->
-<div id="sbs-text-us-modal" class="sbs-text-modal">
+<div id="sbs-text-us-modal" class="sbs-text-modal" role="dialog" aria-modal="true" aria-labelledby="sbs-text-us-title">
     <div class="sbs-text-modal-content">
         <div class="sbs-text-modal-header">
             <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--sbs-surface-mute);">
@@ -1378,7 +1375,7 @@ $label = trim($label);
                 <?php endif; ?>
             </div>
             <div style="flex:1; margin-left:12px;">
-                <h3 style="margin:0; font-size:16px; font-weight:700;"><?php echo esc_html($business_name); ?></h3>
+                <h3 id="sbs-text-us-title" style="margin:0; font-size:16px; font-weight:700;"><?php echo esc_html($business_name); ?></h3>
                 <p style="margin:2px 0 0; font-size:12px; color:var(--sbs-muted);"><?php esc_html_e( 'We\'ll respond as soon as we can', 'yatoon-booking-system' ); ?></p>
             </div>
             <button type="button" class="sbs-text-modal-close" aria-label="<?php echo esc_attr__( 'Close', 'yatoon-booking-system' ); ?>"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
@@ -1401,7 +1398,7 @@ $label = trim($label);
 <?php endif; ?>
 
 <!-- Waitlist modal (Enhanced) -->
-<div id="sbs-waitlist-modal" class="sbs-text-modal" style="display:none;">
+<div id="sbs-waitlist-modal" class="sbs-text-modal" role="dialog" aria-modal="true" aria-labelledby="sbs-waitlist-title" style="display:none;">
     <div class="sbs-text-modal-content" style="max-width:520px; max-height:90vh; overflow-y:auto;">
         <div class="sbs-text-modal-header">
             <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--sbs-surface-mute); flex-shrink:0;">
@@ -1417,7 +1414,7 @@ $label = trim($label);
                 <?php endif; ?>
             </div>
             <div style="flex:1; margin-left:12px;">
-                <h3 style="margin:0; font-size:16px; font-weight:700;"><?php esc_html_e( 'Join the Waitlist', 'yatoon-booking-system' ); ?></h3>
+                <h3 id="sbs-waitlist-title" style="margin:0; font-size:16px; font-weight:700;"><?php esc_html_e( 'Join the Waitlist', 'yatoon-booking-system' ); ?></h3>
                 <p style="margin:2px 0 0; font-size:12px; color:var(--sbs-muted);"><?php esc_html_e( 'We\'ll notify you when a spot opens up', 'yatoon-booking-system' ); ?></p>
             </div>
             <button type="button" class="sbs-text-modal-close" aria-label="<?php echo esc_attr__( 'Close', 'yatoon-booking-system' ); ?>"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
@@ -1428,7 +1425,7 @@ $label = trim($label);
 
             <!-- Contact Info -->
             <div style="margin-bottom:16px;">
-                <p style="font-size:12px; font-weight:600; color:var(--sbs-muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Your Information', 'yatoon-booking-system' ); ?></p>
+                <p style="font-size:12px; font-weight:600; color:var(--sbs-muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Review and confirm', 'yatoon-booking-system' ); ?></p>
                 <input type="text"  name="name"  aria-label="<?php esc_attr_e( 'Full name', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Full name *', 'yatoon-booking-system' ); ?>"    required style="margin-bottom:8px;">
                 <input type="email" name="email" aria-label="<?php esc_attr_e( 'Email address', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Email address *', 'yatoon-booking-system' ); ?>" required style="margin-bottom:8px;">
                 <input type="tel"   name="phone" aria-label="<?php esc_attr_e( 'Phone number', 'yatoon-booking-system' ); ?>" placeholder="<?php echo esc_attr__( 'Phone number *', 'yatoon-booking-system' ); ?>"  required>
@@ -1442,7 +1439,7 @@ $label = trim($label);
                     <?php
                     global $wpdb;
                     // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-                    $wl_services = $wpdb->get_results("SELECT id, name, category, price FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 ORDER BY sort_order, name");
+                    $wl_services = $wpdb->get_results("SELECT id, name, category, price FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_addon_only = 0 ORDER BY sort_order, name");
                     $wl_current_cat = null;
                     foreach ($wl_services as $wl_svc) :
                         if ($wl_svc->category && $wl_svc->category !== $wl_current_cat) :

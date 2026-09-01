@@ -89,7 +89,7 @@ $nonce = wp_create_nonce('yatoon_gift_cards');
             <?php foreach ($cards as $gc):
                 $pct = $gc->initial_amount > 0 ? round(( $gc->balance / $gc->initial_amount ) * 100) : 0;
                 $exp_str = $gc->expires_at ? yatoon_format_local('M j, Y', $gc->expires_at) : '-';
-                $is_expired = $gc->expires_at && strtotime($gc->expires_at) < time();
+                $is_expired = YATOON_Gift_Cards::expired($gc->expires_at);
                 $display_status = $is_expired && $gc->status === 'active' ? 'expired' : $gc->status;
             ?>
             <tr>

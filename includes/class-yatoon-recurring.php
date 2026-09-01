@@ -157,15 +157,7 @@ continue; }
 if (!$day_hours) {
                     $conflict = true;
 } else {
-                    $open  = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . ( $day_hours['start'] ?? '09:00' ), $recur_tz);
-$close = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . ( $day_hours['end'] ?? '17:00' ), $recur_tz);
-if ($recur_start_dt < $open || $recur_end_dt > $close) { $conflict = true;
-                }
-                    if (!empty($day_hours['break_start']) && !empty($day_hours['break_end'])) {
-                        $break_start = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . $day_hours['break_start'], $recur_tz);
-$break_end   = new DateTimeImmutable($recur_start_dt->format('Y-m-d') . ' ' . $day_hours['break_end'], $recur_tz);
-if ($recur_start_dt < $break_end && $recur_end_dt > $break_start) { $conflict = true;
-                }
+                    if ( ! YATOON_Business_Hours::window_fits_day_hours( $day_hours, $recur_start_dt, $recur_end_dt ) ) { $conflict = true;
                     }
                 }
                 if (YATOON_Business_Hours::has_external_busy_conflict($booking->staff_id, $recur_start_dt, $recur_end_dt)) { $conflict = true;

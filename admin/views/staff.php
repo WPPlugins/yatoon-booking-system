@@ -94,7 +94,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
     <?php else : ?>
         <div class="sbs-table-toolbar">
             <div class="sbs-table-search">
-                <input type="search" id="sbs-staff-search" class="regular-text" autocomplete="off" placeholder="<?php echo esc_attr__( 'Search staff, email, specialty, or ID', 'yatoon-booking-system' ); ?>" autocomplete="off">
+                <input type="search" id="sbs-staff-search" class="regular-text" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" placeholder="<?php echo esc_attr__( 'Search staff, email, specialty, or ID', 'yatoon-booking-system' ); ?>">
                 <select id="sbs-staff-status-filter">
                     <option value=""><?php esc_html_e( 'All statuses', 'yatoon-booking-system' ); ?></option>
                     <option value="active"><?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></option>
@@ -461,6 +461,5 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
         </div>
     </div>
 </div>
-
 
 

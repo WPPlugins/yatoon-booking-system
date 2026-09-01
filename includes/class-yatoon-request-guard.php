@@ -218,49 +218,52 @@ class YATOON_Request_Guard {
      * @return int The value AFTER this request is counted (starts at 1).
      */
     public static function consume_counter( $key, $window ) {
-        // Fast path: a real object cache gives us atomic add/incr.
+        $window = max( 1, (int) $window );
+        // A failed cache increment is not a free attempt. Retry an expiry race
+        // briefly, then fail closed if the cache is unavailable.
         if ( wp_using_ext_object_cache() ) {
             $group = 'yatoon_rate_limit';
-            if ( false !== wp_cache_add( $key, 1, $group, $window ) ) {
-                return 1;
+            for ( $attempt = 0; $attempt < 3; ++$attempt ) {
+                if ( wp_cache_add( $key, 1, $group, $window ) ) { return 1; }
+                $count = wp_cache_incr( $key, 1, $group );
+                if ( false !== $count ) { return (int) $count; }
             }
-            $count = wp_cache_incr( $key, 1, $group );
-            // incr returns false if the entry expired between add and incr.
-            if ( false === $count ) {
-                wp_cache_add( $key, 1, $group, $window );
-                return 1;
-            }
-            return (int) $count;
+            return PHP_INT_MAX;
         }
 
-        // Fallback: lean on the UNIQUE index over wp_options.option_name.
-        // add_option() performs an INSERT, so only one concurrent caller can
-        // succeed in creating the row -- the others fall through to the
-        // read-modify-write below, which is still a narrower window than
-        // before and is bounded by a single UPDATE.
+        // Serialize expiry/reset as well as increment. Without this lock, a
+        // request that observed an old expiry could delete a freshly reset
+        // counter, and concurrent first requests could each receive attempt 1.
         global $wpdb;
         $option = '_transient_' . $key;
         $expiry = '_transient_timeout_' . $key;
-
-        if ( (int) get_option( $expiry, 0 ) < time() ) {
-            delete_option( $option );
-            delete_option( $expiry );
+        $lock = 'yatoon_rate_' . md5( home_url() . '|' . $key );
+        if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 3)', $lock ) ) ) {
+            return PHP_INT_MAX;
         }
-
-        if ( add_option( $option, 1, '', false ) ) {
-            add_option( $expiry, time() + $window, '', false );
-            return 1;
+        try {
+            $expires_at = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $expiry ) );
+            if ( ! empty( $wpdb->last_error ) ) { return PHP_INT_MAX; }
+            wp_cache_delete( $option, 'options' );
+            wp_cache_delete( $expiry, 'options' );
+            wp_cache_delete( 'notoptions', 'options' );
+            if ( (int) $expires_at < time() ) {
+                delete_option( $option );
+                delete_option( $expiry );
+            }
+            if ( add_option( $option, 1, '', false ) ) {
+                return add_option( $expiry, time() + $window, '', false ) ? 1 : PHP_INT_MAX;
+            }
+            $updated = $wpdb->query( $wpdb->prepare(
+                "UPDATE {$wpdb->options} SET option_value = option_value + 1 WHERE option_name = %s", $option
+            ) );
+            wp_cache_delete( $option, 'options' );
+            if ( 1 !== $updated ) { return PHP_INT_MAX; }
+            $count = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $option ) );
+            return is_numeric( $count ) && (int) $count > 0 ? (int) $count : PHP_INT_MAX;
+        } finally {
+            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
         }
-
-        // UPDATE ... SET x = x + 1 is atomic at the row level in InnoDB.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-        $wpdb->query( $wpdb->prepare(
-            "UPDATE {$wpdb->options} SET option_value = option_value + 1 WHERE option_name = %s",
-            $option
-        ) );
-        wp_cache_delete( $option, 'options' );
-
-        return (int) get_option( $option, 1 );
     }
 
     public static function counter_value( $key ) {

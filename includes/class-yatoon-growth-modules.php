@@ -169,7 +169,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     }
     public static function handle_save() {
         if ( ! current_user_can( 'manage_options' ) ) {
-            wp_die( __( 'Permission denied', 'yatoon-booking-system' ) );
+            wp_die( esc_html__( 'Permission denied', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_growth_save' );
 
@@ -470,7 +470,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         return array( 'sql' => '(' . implode( ' OR ', $clauses ) . ')', 'values' => $values );
     }
 
-    public static function get_active_customer_package( $email, $phone ) {
+    public static function get_active_customer_package( $email, $phone, $preview_reserved = array() ) {
         if ( ! self::is_enabled( 'packages' ) ) { return null;
         }
         global $wpdb;
@@ -478,12 +478,17 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $phone = sanitize_text_field( $phone );
         $match = self::customer_match_sql( $email, $phone );
         $today = current_time( 'Y-m-d' );
+        $preview_exclusions = '';
+        foreach ( $preview_reserved as $package_id => $visits ) {
+            $preview_exclusions .= $wpdb->prepare( ' AND (cp.id <> %d OR cp.remaining_visits > %d)', absint( $package_id ), absint( $visits ) );
+        }
         $sql = "SELECT cp.*, p.name AS package_name
                 FROM {$wpdb->prefix}yatoon_customer_packages cp
                 LEFT JOIN {$wpdb->prefix}yatoon_packages p ON cp.package_id = p.id
                 WHERE {$match['sql']}
                   AND cp.status = 'active'
                   AND cp.remaining_visits > 0
+                  {$preview_exclusions}
                   AND (cp.starts_at IS NULL OR cp.starts_at <= %s)
                   AND (cp.expires_at IS NULL OR cp.expires_at >= %s)
                 ORDER BY cp.expires_at ASC, cp.id ASC
@@ -551,7 +556,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
                 return array(
                     'total'         => 0,
                     'discount'      => $total,
-                'note'          => sprintf( __( 'Package visit applied: %1$s (%2$d remaining after booking).', 'yatoon-booking-system' ), $package->package_name ?: __( 'Package', 'yatoon-booking-system' ), max( 0, intval( $package->remaining_visits ) - 1 ) ),
+                'note'          => sprintf( /* translators: %1$s is the package name and %2$d is the remaining visit count. */ __( 'Package visit applied: %1$s (%2$d remaining after booking).', 'yatoon-booking-system' ), $package->package_name ?: __( 'Package', 'yatoon-booking-system' ), max( 0, intval( $package->remaining_visits ) - 1 ) ),
                     'package_id'    => intval( $package->id ),
                     'membership_id' => 0,
                     'type'          => 'package',
@@ -566,7 +571,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             return array(
                 'total'      => max( 0, round( $total - $discount, 2 ) ),
                 'discount'   => $discount,
-                'note'       => sprintf( __( 'Membership %1$s applied: -%2$s%%.', 'yatoon-booking-system' ), $membership->membership_name ?: __( 'discount', 'yatoon-booking-system' ), rtrim( rtrim( number_format( $percent, 2 ), '0' ), '.' ) ),
+                'note'       => sprintf( /* translators: %1$s is the membership name and %2$s is the discount percentage. */ __( 'Membership %1$s applied: -%2$s%%.', 'yatoon-booking-system' ), $membership->membership_name ?: __( 'discount', 'yatoon-booking-system' ), rtrim( rtrim( number_format( $percent, 2 ), '0' ), '.' ) ),
                 'package_id' => 0,
                 'membership_id' => intval( $membership->id ),
                 'type'       => 'membership',
@@ -630,10 +635,11 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
      * visits. Used by Stripe to compute a deposit amount that reflects the
      * actual amount the customer will owe at the salon.
      */
-    public static function preview_customer_benefits_for_total( $total, $email, $phone ) {
+    public static function preview_customer_benefits_for_total( $total, $email, $phone, &$preview_reserved = null ) {
         $total   = max( 0, round( floatval( $total ), 2 ) );
-        $package = self::get_active_customer_package( $email, $phone );
+        $package = self::get_active_customer_package( $email, $phone, is_array( $preview_reserved ) ? $preview_reserved : array() );
         if ( $package && intval( $package->remaining_visits ) > 0 ) {
+            if ( is_array( $preview_reserved ) ) { $preview_reserved[ $package->id ] = ( $preview_reserved[ $package->id ] ?? 0 ) + 1; }
             return array( 'total' => 0, 'discount' => $total, 'type' => 'package' );
         }
         $membership = self::get_active_customer_membership( $email, $phone );
@@ -1053,7 +1059,7 @@ $rows[] = $r; }
     }
 
     public static function handle_activate_purchase() {
-        if ( ! current_user_can( 'manage_options' ) ) { wp_die( __( 'Permission denied', 'yatoon-booking-system' ) );
+        if ( ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'Permission denied', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_growth_activate' );
         global $wpdb;

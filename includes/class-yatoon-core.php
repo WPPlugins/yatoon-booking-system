@@ -532,70 +532,22 @@ function yatoon_local_datetime_timestamp( $datetime ) {
     }
 }
 
-/** Return the usable balance for a valid gift card, capped at the amount due. */
+require_once __DIR__ . '/class-yatoon-gift-cards.php';
+YATOON_Gift_Cards::init();
+
+/** Return usable credit; validation/settlement callers must handle errors. */
 function yatoon_gift_card_available_amount( $code, $amount_due ) {
-    global $wpdb;
-    $code       = strtoupper( sanitize_text_field( (string) $code ) );
-    $amount_due = max( 0, round( (float) $amount_due, 2 ) );
-    if ( $code === '' || $amount_due <= 0 ) {
-        return 0.0;
-    }
-    $table = $wpdb->prefix . 'yatoon_gift_cards';
-    $row   = yatoon_db_get_row( $wpdb->prepare(
-        "SELECT balance FROM {$table} WHERE code = %s AND status = 'active' AND balance > 0 AND (expires_at IS NULL OR expires_at >= %s) LIMIT 1",
-        $code,
-        current_time( 'Y-m-d' )
-    ) );
-    return $row ? min( $amount_due, round( (float) $row->balance, 2 ) ) : 0.0;
+    if ( '' === trim( (string) $code ) || $amount_due <= 0 ) { return 0.0; }
+    $card = YATOON_Gift_Cards::card( $code );
+    return is_wp_error( $card ) ? 0.0 : min( round( (float) $amount_due, 2 ), round( (float) $card->balance, 2 ) );
 }
 
-/**
- * Atomically redeem at most the booking amount and record the ledger entry.
- * The row lock prevents two simultaneous checkouts from spending one balance.
- */
-function yatoon_redeem_gift_card( $code, $amount_due, $booking_id ) {
-    global $wpdb;
-    $code       = strtoupper( sanitize_text_field( (string) $code ) );
-    $amount_due = max( 0, round( (float) $amount_due, 2 ) );
-    $booking_id = absint( $booking_id );
-    if ( $code === '' || $amount_due <= 0 || $booking_id <= 0 ) {
-        return 0.0;
-    }
-
-    $cards = $wpdb->prefix . 'yatoon_gift_cards';
-    $tx    = $wpdb->prefix . 'yatoon_gift_card_transactions';
-    $wpdb->query( 'START TRANSACTION' );
-    $card = yatoon_db_get_row( $wpdb->prepare(
-        "SELECT id, balance FROM {$cards} WHERE code = %s AND status = 'active' AND balance > 0 AND (expires_at IS NULL OR expires_at >= %s) LIMIT 1 FOR UPDATE",
-        $code,
-        current_time( 'Y-m-d' )
-    ) );
-    if ( ! $card ) {
-        $wpdb->query( 'ROLLBACK' );
-        return 0.0;
-    }
-
-    $redeem = min( $amount_due, round( (float) $card->balance, 2 ) );
-    $balance = max( 0, round( (float) $card->balance - $redeem, 2 ) );
-    $updated = yatoon_db_update(
-        $cards,
-        array( 'balance' => $balance, 'status' => $balance <= 0 ? 'used' : 'active' ),
-        array( 'id' => (int) $card->id )
-    );
-    $logged = false !== $updated && false !== yatoon_db_insert( $tx, array(
-        'gift_card_id'  => (int) $card->id,
-        'booking_id'    => $booking_id,
-        'type'          => 'redeem',
-        'amount'        => $redeem,
-        'balance_after' => $balance,
-        'note'          => 'Booking #' . $booking_id,
-    ) );
-    if ( ! $logged ) {
-        $wpdb->query( 'ROLLBACK' );
-        return 0.0;
-    }
-    $wpdb->query( 'COMMIT' );
-    return $redeem;
+/** Backward-compatible numeric API; booking creation uses strict settlement. */
+function yatoon_redeem_gift_card( $code, $amount_due, $booking_id, $booking_ids = array() ) {
+    $amount = yatoon_gift_card_available_amount( $code, $amount_due );
+    if ( ! $amount ) { return 0.0; }
+    $result = YATOON_Gift_Cards::settle( $code, $amount, array_merge( array( $booking_id ), $booking_ids ) );
+    return is_wp_error( $result ) ? 0.0 : $result;
 }
 
 /**
@@ -728,7 +680,7 @@ if ( !function_exists( 'yatoon_main_schema_migration_complete' ) ) {
             'yatoon_services'        => array(
                 'require_policy', 'require_consent', 'allow_staff_select',
                 'allow_design_upload', 'buffer_before_min', 'buffer_after_min',
-                'min_lead_time_min', 'image_url', 'estimated_cost',
+                'min_lead_time_min', 'image_url', 'estimated_cost', 'is_addon_only',
             ),
             'yatoon_staff'           => array('calendar_color', 'portal_role'),
             'yatoon_staff_time_off_requests' => array('id', 'staff_id', 'start_at', 'end_at', 'status'),
@@ -769,6 +721,131 @@ if ( !function_exists( 'yatoon_record_onboarding_milestone' ) ) {
         update_option( 'yatoon_onboarding_milestones', $milestones, false );
         do_action( 'yatoon_onboarding_milestone_recorded', $milestone, $recorded_at );
         return true;
+    }
+}
+
+if ( ! function_exists( 'yatoon_booking_price_varies' ) ) {
+    /**
+     * 4.6.3: does this booking's total describe a STARTING price rather than
+     * the price?
+     *
+     * A salon prices nail art and custom design by the design itself, so those
+     * options carry no amount. The booking total then adds zero for them, and a
+     * confirmation email reading "Total: $45.00" tells a customer who chose a
+     * $45 fill-in plus "Standard Nail Art (Price varies by design)" something
+     * that is not true. Detecting it lets the total print as "$45.00+", which
+     * matches what the booking form now shows on screen.
+     *
+     * Three ways in, cheapest first, so a caller that already has the option
+     * names never touches the database:
+     *   1. an option-names string carrying the "price varies" marker,
+     *   2. the same marker on the service name,
+     *   3. the booking's own options, read from yatoon_booking_options.
+     *
+     * Add-ons are stored with absolute_price = price_modifier, so an add-on
+     * with no positive modifier is the same "Price varies" the option card
+     * shows. A MAIN option's price is the service base plus its modifier, so a
+     * zero modifier there means "same price as the service", not "unknown" -
+     * only the name marker counts for those.
+     *
+     * @param mixed $booking Booking row, booking-data array, or booking ID.
+     * @return bool
+     */
+    function yatoon_booking_price_varies( $booking ) {
+        $marker = '/price\s*varies/i';
+
+        $read = function ( $key ) use ( $booking ) {
+            if ( is_object( $booking ) ) {
+                return isset( $booking->$key ) ? $booking->$key : null;
+            }
+            if ( is_array( $booking ) ) {
+                return isset( $booking[ $key ] ) ? $booking[ $key ] : null;
+            }
+            return null;
+        };
+
+        $marker_hint = false;
+        foreach ( array( 'option_names', 'service_name' ) as $field ) {
+            $value = $read( $field );
+            if ( is_string( $value ) && $value !== '' && preg_match( $marker, $value ) ) {
+                $marker_hint = true;
+            }
+        }
+
+        $option_ids = array();
+        $selected = $read( 'selected_options' );
+        if ( is_array( $selected ) ) {
+            $option_ids = array_filter( array_map( 'intval', $selected ) );
+        }
+
+        $booking_id = 0;
+        if ( is_numeric( $booking ) ) {
+            $booking_id = intval( $booking );
+        } else {
+            $booking_id = intval( $read( 'booking_id' ) ?: $read( 'id' ) );
+        }
+
+        static $cache = array();
+        $cache_key = $booking_id . ':' . implode( ',', $option_ids ) . ':' . ( $marker_hint ? 'varies' : 'exact' );
+        if ( isset( $cache[ $cache_key ] ) ) {
+            return $cache[ $cache_key ];
+        }
+
+        global $wpdb;
+        if ( ! $wpdb ) {
+            return $marker_hint;
+        }
+
+        if ( empty( $option_ids ) && $booking_id > 0 ) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+            $rows = $wpdb->get_col( $wpdb->prepare(
+                "SELECT option_id FROM {$wpdb->prefix}yatoon_booking_options WHERE booking_id = %d",
+                $booking_id
+            ) );
+            $option_ids = array_filter( array_map( 'intval', (array) $rows ) );
+        }
+
+        if ( empty( $option_ids ) ) {
+            $cache[ $cache_key ] = $marker_hint;
+            return $marker_hint;
+        }
+
+        $placeholders = implode( ',', array_fill( 0, count( $option_ids ), '%d' ) );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $options = $wpdb->get_results( $wpdb->prepare(
+            "SELECT id, service_id, name, group_name, price_modifier FROM {$wpdb->prefix}yatoon_service_options WHERE id IN ($placeholders)",
+            ...array_values( $option_ids )
+        ) );
+
+        $varies = false;
+        foreach ( (array) $options as $option ) {
+            $mode = function_exists( 'yatoon_option_group_meta' ) ? yatoon_option_group_meta( $option )['price_mode'] : 'auto';
+            if ( 'fixed' === $mode ) { continue; }
+            if ( 'varies' === $mode ) { $varies = true; break; }
+            if ( preg_match( $marker, (string) ( $option->name ?? '' ) ) ) {
+                $varies = true;
+                break;
+            }
+            $is_addon = isset( $option->group_name ) && 'Add-on' === $option->group_name;
+            if ( $is_addon && floatval( $option->price_modifier ) <= 0 ) {
+                $varies = true;
+                break;
+            }
+        }
+
+        if ( empty( $options ) ) { $varies = $marker_hint; }
+        $cache[ $cache_key ] = $varies;
+        return $varies;
+    }
+}
+
+if ( ! function_exists( 'yatoon_price_varies_suffix' ) ) {
+    /**
+     * "+" for a total that is only a starting price, "" otherwise. Kept to one
+     * character so it is safe to append inside an SMS as well as an email.
+     */
+    function yatoon_price_varies_suffix( $booking ) {
+        return yatoon_booking_price_varies( $booking ) ? '+' : '';
     }
 }
 

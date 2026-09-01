@@ -71,25 +71,25 @@ $yatoon_setup_items = array(
     array(
         'done'   => $yatoon_setup_service_count > 0,
         'label'  => __( 'Active services', 'yatoon-booking-system' ),
-        'detail' => $yatoon_setup_service_count > 0 ? sprintf( _n( '%d active service', '%d active services', $yatoon_setup_service_count, 'yatoon-booking-system' ), $yatoon_setup_service_count ) : __( 'Add at least one visible service.', 'yatoon-booking-system' ),
+        'detail' => $yatoon_setup_service_count > 0 ? sprintf( /* translators: %d is the number of active services. */ _n( '%d active service', '%d active services', $yatoon_setup_service_count, 'yatoon-booking-system' ), $yatoon_setup_service_count ) : __( 'Add at least one visible service.', 'yatoon-booking-system' ),
         'url'    => admin_url( 'admin.php?page=sbs-services' ),
     ),
     array(
         'done'   => $yatoon_setup_staff_count > 0,
         'label'  => __( 'Bookable staff', 'yatoon-booking-system' ),
-        'detail' => $yatoon_setup_staff_count > 0 ? sprintf( _n( '%d bookable staff member', '%d bookable staff members', $yatoon_setup_staff_count, 'yatoon-booking-system' ), $yatoon_setup_staff_count ) : __( 'Add at least one active, bookable staff member.', 'yatoon-booking-system' ),
+        'detail' => $yatoon_setup_staff_count > 0 ? sprintf( /* translators: %d is the number of bookable staff members. */ _n( '%d bookable staff member', '%d bookable staff members', $yatoon_setup_staff_count, 'yatoon-booking-system' ), $yatoon_setup_staff_count ) : __( 'Add at least one active, bookable staff member.', 'yatoon-booking-system' ),
         'url'    => admin_url( 'admin.php?page=sbs-staff' ),
     ),
     array(
         'done'   => $yatoon_setup_booking_page_id > 0,
         'label'  => __( 'Booking page', 'yatoon-booking-system' ),
-        'detail' => $yatoon_setup_booking_page_id ? sprintf( __( 'Page found: %s', 'yatoon-booking-system' ), get_the_title( $yatoon_setup_booking_page_id ) ) : __( 'Create a public page with [yatoon_booking].', 'yatoon-booking-system' ),
+        'detail' => $yatoon_setup_booking_page_id ? sprintf( /* translators: %s is the detected WordPress page title. */ __( 'Page found: %s', 'yatoon-booking-system' ), get_the_title( $yatoon_setup_booking_page_id ) ) : __( 'Create a public page with [yatoon_booking].', 'yatoon-booking-system' ),
         'url'    => $yatoon_setup_booking_page_id ? get_permalink( $yatoon_setup_booking_page_id ) : admin_url( 'post-new.php?post_type=page' ),
     ),
     array(
         'done'   => $yatoon_setup_manage_page_id > 0,
         'label'  => __( 'Manage Booking page', 'yatoon-booking-system' ),
-        'detail' => $yatoon_setup_manage_page_id ? sprintf( __( 'Selected: %s', 'yatoon-booking-system' ), get_the_title( $yatoon_setup_manage_page_id ) ) : __( 'Create/select a page with [yatoon_manage_booking].', 'yatoon-booking-system' ),
+        'detail' => $yatoon_setup_manage_page_id ? sprintf( /* translators: %s is the selected WordPress page title. */ __( 'Selected: %s', 'yatoon-booking-system' ), get_the_title( $yatoon_setup_manage_page_id ) ) : __( 'Create/select a page with [yatoon_manage_booking].', 'yatoon-booking-system' ),
         'url'    => admin_url( 'admin.php?page=yatoon-booking-system&tab=email' ),
     ),
     array(
@@ -101,7 +101,7 @@ $yatoon_setup_items = array(
     array(
         'done'   => $yatoon_setup_staff_portal_page_id > 0,
         'label'  => __( 'Staff Portal', 'yatoon-booking-system' ),
-        'detail' => $yatoon_setup_staff_portal_page_id ? sprintf( __( 'Page found: %s', 'yatoon-booking-system' ), get_the_title( $yatoon_setup_staff_portal_page_id ) ) : __( 'Create a staff app page with [yatoon_staff_portal].', 'yatoon-booking-system' ),
+        'detail' => $yatoon_setup_staff_portal_page_id ? sprintf( /* translators: %s is the detected WordPress page title. */ __( 'Page found: %s', 'yatoon-booking-system' ), get_the_title( $yatoon_setup_staff_portal_page_id ) ) : __( 'Create a staff app page with [yatoon_staff_portal].', 'yatoon-booking-system' ),
         'url'    => $yatoon_setup_staff_portal_page_id ? get_permalink( $yatoon_setup_staff_portal_page_id ) : admin_url( 'admin.php?page=yatoon-booking-system&tab=general' ),
     ),
     array(
@@ -618,7 +618,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                                 <?php
                                 $next = wp_next_scheduled('yatoon_sync_square_bookings_only');
                                 if ($next) {
-                                    printf( esc_html__( 'Next sync: %s from now.', 'yatoon-booking-system' ), '<strong>' . esc_html(human_time_diff($next, time())) . '</strong>' );
+                                    printf( /* translators: %s is the next synchronization time. */ esc_html__( 'Next sync: %s from now.', 'yatoon-booking-system' ), '<strong>' . esc_html(human_time_diff($next, time())) . '</strong>' );
                                 } else {
                                     echo '<span style="color:#dc2626;">' . esc_html__( 'Warning: Sync not scheduled. Save settings to activate.', 'yatoon-booking-system' ) . '</span>';
                                 }
@@ -1927,6 +1927,22 @@ if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key
                 <p style="font-size:12px;color:#9ca3af;margin:10px 0 0;"><?php esc_html_e( 'Use 0 to disable guest booking. The first added guest is shown as "Guest"; the second is "Guest 2".', 'yatoon-booking-system' ); ?></p>
             </div>
 
+            <?php $max_advance_days = max(1, min(730, intval(get_option('yatoon_max_advance_days', 90)))); ?>
+            <div style="background:#fff;border:1.5px solid #e5e7eb;border-radius:12px;padding:20px 24px;margin-bottom:20px;">
+                <h3 style="margin:0 0 4px;font-size:15px;font-weight:700;"><?php esc_html_e( 'Maximum Advance Booking', 'yatoon-booking-system' ); ?></h3>
+                <p style="font-size:13px;color:#6b7280;margin:0 0 14px;">
+                    <?php esc_html_e( 'Choose how far into the future customers may book. The limit applies to the calendar, AJAX, and REST booking paths.', 'yatoon-booking-system' ); ?>
+                </p>
+                <label style="font-size:14px;color:#374151;">
+                    <?php esc_html_e( 'Customers may book up to:', 'yatoon-booking-system' ); ?>
+                    <input type="number" name="yatoon_max_advance_days" min="1" max="730" step="1"
+                           value="<?php echo esc_attr($max_advance_days); ?>"
+                           style="width:90px;margin:0 8px;padding:6px 10px;border:1.5px solid #e5e7eb;border-radius:6px;">
+                    <?php esc_html_e( 'days ahead', 'yatoon-booking-system' ); ?>
+                </label>
+                <p style="font-size:12px;color:#9ca3af;margin:10px 0 0;"><?php esc_html_e( 'Default: 90 days. Staff can still enter future bookings directly in the admin calendar.', 'yatoon-booking-system' ); ?></p>
+            </div>
+
             <!-- Latest end time -->
             <div style="background:#fff;border:1.5px solid #e5e7eb;border-radius:12px;padding:20px 24px;margin-bottom:20px;">
                 <h3 style="margin:0 0 16px;font-size:15px;font-weight:700;"><?php esc_html_e( 'Latest Appointment End Time', 'yatoon-booking-system' ); ?></h3>
@@ -2627,6 +2643,13 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
     $yatoon_zoom_services = array_map('absint', (array) get_option('yatoon_zoom_service_ids', array()));
     $yatoon_meet_services = array_map('absint', (array) get_option('yatoon_google_meet_service_ids', array()));
     $yatoon_webhook_events = (array) get_option('yatoon_webhook_events', array('booking.created','booking.cancelled','booking.rescheduled','booking.no_show'));
+    if ( ! class_exists( 'YATOON_Webhooks' ) && file_exists( SBS_PLUGIN_DIR . 'includes/pro/class-yatoon-webhooks.php' ) ) {
+        require_once SBS_PLUGIN_DIR . 'includes/pro/class-yatoon-webhooks.php';
+    }
+    $yatoon_webhook_endpoints = class_exists( 'YATOON_Webhooks' ) ? YATOON_Webhooks::endpoints( false ) : array();
+    if ( ! $yatoon_webhook_endpoints ) {
+        $yatoon_webhook_endpoints[] = array( 'id'=>0, 'name'=>'', 'url'=>'', 'events'=>array('booking.created'), 'include_customer'=>0, 'is_active'=>1, 'secret_plain'=>'' );
+    }
     ?>
     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
         <?php wp_nonce_field('yatoon_save_integrations_settings'); ?>
@@ -2654,11 +2677,25 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
             <p><?php esc_html_e( 'Send signed JSON events asynchronously. The receiving app can verify', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( 'X-Yatoon-Signature', 'yatoon-booking-system' ); ?></code> <?php esc_html_e( 'using HMAC-SHA256 over', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( 'timestamp.body', 'yatoon-booking-system' ); ?></code>.</p>
             <table class="form-table">
                 <tr><th><?php esc_html_e( 'Enable', 'yatoon-booking-system' ); ?></th><td><label><input type="checkbox" name="yatoon_webhooks_enabled" value="1" <?php checked(get_option('yatoon_webhooks_enabled','0'),'1'); ?>> <?php esc_html_e( 'Send outbound webhooks', 'yatoon-booking-system' ); ?></label></td></tr>
-                <tr><th><?php esc_html_e( 'HTTPS endpoint', 'yatoon-booking-system' ); ?></th><td><input type="url" name="yatoon_webhook_url" value="<?php echo esc_attr(get_option('yatoon_webhook_url','')); ?>" class="large-text" placeholder="https://hooks.zapier.com/hooks/catch/..."><p class="description"><?php esc_html_e( 'Redirects and private/local network targets are rejected.', 'yatoon-booking-system' ); ?></p></td></tr>
-                <tr><th><?php esc_html_e( 'Signing secret', 'yatoon-booking-system' ); ?></th><td><input type="password" name="yatoon_webhook_secret" value="" class="regular-text" autocomplete="new-password" placeholder="<?php echo esc_attr(yatoon_secret_placeholder('yatoon_webhook_secret','Generate a long random secret')); ?>"><p class="description"><?php echo esc_html(yatoon_secret_saved_note('yatoon_webhook_secret')); ?></p></td></tr>
-                <tr><th><?php esc_html_e( 'Events', 'yatoon-booking-system' ); ?></th><td><?php foreach (array('booking.created','booking.cancelled','booking.rescheduled','booking.no_show') as $event) : ?><label style="display:block;margin:5px 0;"><input type="checkbox" name="yatoon_webhook_events[]" value="<?php echo esc_attr($event); ?>" <?php checked(in_array($event,$yatoon_webhook_events,true)); ?>> <?php echo esc_html($event); ?></label><?php endforeach; ?></td></tr>
-                <tr><th><?php esc_html_e( 'Customer data', 'yatoon-booking-system' ); ?></th><td><label><input type="checkbox" name="yatoon_webhook_include_customer" value="1" <?php checked(get_option('yatoon_webhook_include_customer','0'),'1'); ?>> <?php esc_html_e( 'Include customer name, email and phone', 'yatoon-booking-system' ); ?></label><p class="description"><?php esc_html_e( 'Off by default. Enable only when your destination and privacy notice permit transferring customer data.', 'yatoon-booking-system' ); ?></p></td></tr>
-                <tr><th><?php esc_html_e( 'Connection test', 'yatoon-booking-system' ); ?></th><td><button type="button" class="button" id="yatoon-webhook-test"><?php esc_html_e( 'Send test webhook', 'yatoon-booking-system' ); ?></button> <span id="yatoon-webhook-test-status" role="status" aria-live="polite"></span><p class="description"><?php esc_html_e( 'Save and enable the integration first. The test uses the latest booking without changing it.', 'yatoon-booking-system' ); ?></p></td></tr>
+                <tr><th><?php esc_html_e( 'Destinations', 'yatoon-booking-system' ); ?></th><td>
+                    <div id="yatoon-webhook-endpoints">
+                    <?php foreach ($yatoon_webhook_endpoints as $index => $endpoint) : ?>
+                        <fieldset class="yatoon-webhook-endpoint" style="border:1px solid #dcdcde;border-radius:8px;padding:14px;margin:0 0 14px;">
+                            <input type="hidden" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][id]" value="<?php echo esc_attr($endpoint['id']); ?>">
+                            <p><label><strong><?php esc_html_e( 'Name', 'yatoon-booking-system' ); ?></strong><br><input type="text" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][name]" value="<?php echo esc_attr($endpoint['name']); ?>" class="regular-text" placeholder="<?php echo esc_attr__( 'Zapier production', 'yatoon-booking-system' ); ?>"></label></p>
+                            <p><label><strong><?php esc_html_e( 'HTTPS endpoint', 'yatoon-booking-system' ); ?></strong><br><input type="url" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][url]" value="<?php echo esc_attr($endpoint['url']); ?>" class="large-text" placeholder="https://hooks.zapier.com/hooks/catch/..."></label></p>
+                            <p><label><strong><?php esc_html_e( 'Signing secret', 'yatoon-booking-system' ); ?></strong><br><input type="password" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][secret]" value="" class="regular-text" autocomplete="new-password" placeholder="<?php echo esc_attr(!empty($endpoint['secret_plain']) ? __('Secret saved - enter to replace', 'yatoon-booking-system') : __('Generate a long random secret', 'yatoon-booking-system')); ?>"></label></p>
+                            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:4px 14px;margin:10px 0;">
+                                <?php foreach (YATOON_Webhooks::event_types() as $event) : ?><label><input type="checkbox" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][events][]" value="<?php echo esc_attr($event); ?>" <?php checked(in_array($event,(array)$endpoint['events'],true)); ?>> <code><?php echo esc_html($event); ?></code></label><?php endforeach; ?>
+                            </div>
+                            <p><label><input type="checkbox" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][is_active]" value="1" <?php checked(!empty($endpoint['is_active'])); ?>> <?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></label> &nbsp; <label><input type="checkbox" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][include_customer]" value="1" <?php checked(!empty($endpoint['include_customer'])); ?>> <?php esc_html_e( 'Include customer name, email and phone', 'yatoon-booking-system' ); ?></label><?php if (!empty($endpoint['id'])) : ?> &nbsp; <label style="color:#b32d2e;"><input type="checkbox" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][delete]" value="1"> <?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></label><?php endif; ?></p>
+                            <?php if (!empty($endpoint['id'])) : ?><p><button type="button" class="button yatoon-webhook-test" data-endpoint-id="<?php echo esc_attr($endpoint['id']); ?>"><?php esc_html_e( 'Send test webhook', 'yatoon-booking-system' ); ?></button> <span class="yatoon-webhook-test-status" role="status" aria-live="polite"></span></p><?php endif; ?>
+                        </fieldset>
+                    <?php endforeach; ?>
+                    </div>
+                    <button type="button" class="button" id="yatoon-add-webhook-endpoint"><?php esc_html_e( 'Add endpoint', 'yatoon-booking-system' ); ?></button>
+                    <p class="description"><?php esc_html_e( 'Each destination has its own secret, event subscription, customer-data setting, retry stream, and connection test. Redirects and private/local network targets are rejected.', 'yatoon-booking-system' ); ?></p>
+                </td></tr>
             </table>
         </div>
 

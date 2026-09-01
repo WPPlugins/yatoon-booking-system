@@ -48,6 +48,7 @@ class YATOON_Crypto {
             'yatoon_vagaro_client_secret',
             'yatoon_deposit_stripe_secret',
             'yatoon_stripe_webhook_secret',
+            'yatoon_paypal_client_secret',
             'yatoon_square_webhook_signature_key',
             'yatoon_twilio_auth_token',
             'yatoon_whatsapp_access_token',

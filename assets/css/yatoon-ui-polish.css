@@ -4457,3 +4457,22 @@ body.sbs-booking-immersive .sbs-mobile-flow-header.is-complete .sbs-mobile-flow-
 .sbs-signin-options .sbs-facebook-signin-mark{display:grid!important;place-items:center!important;width:28px!important;height:28px!important;min-width:28px!important;flex:0 0 28px!important}
 .sbs-signin-options .sbs-facebook-signin-mark svg{display:block!important;width:19px!important;height:19px!important}
 @media(max-width:640px){.sbs-booking-container{padding-top:14px!important}.sbs-portal-banner{padding:17px 18px 20px!important}}
+
+/* 4.7.0: step headings receive programmatic focus for screen readers. They
+   are landmarks, not controls, so do not paint a pink control outline around
+   the heading while retaining focus indicators for interactive elements. */
+.sbs-booking-container :is(.sbs-category-title,.sbs-step-section-title,.sbs-form-step>h1,.sbs-form-step>h2,.sbs-form-step>h3):focus-visible {
+  outline: 0 !important;
+  outline-offset: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Give the staff heading a deliberate breathing space before the cards. */
+.sbs-booking-container .sbs-form-step.sbs-step-3 > h2 {
+  margin-bottom: 24px !important;
+}
+@media (max-width: 782px) {
+  .sbs-booking-container .sbs-form-step.sbs-step-3 > h2 {
+    margin-bottom: 20px !important;
+  }
+}
