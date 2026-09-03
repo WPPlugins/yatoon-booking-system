@@ -3177,10 +3177,11 @@ class YATOON_Customer_Portal {
             }
             $assigned_count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id=%d", $choice['service_id'] ) );
             if ( $assigned_count && ! (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id=%d AND staff_id=%d", $choice['service_id'], $staff_id ) ) ) { wp_send_json_error( array( 'message' => __( 'That employee is not available for the selected service.', 'yatoon-booking-system' ) ) ); }
+            $effective_duration = YATOON_Business_Hours::get_staff_service_duration( $choice['service_id'], $staff_id, $choice['duration'] );
             $start = new DateTime( $new_start, $context['timezone'] );
             $valid = YATOON_Business_Hours::get_available_slots_for_date( $start->format( 'Y-m-d' ), $choice['service_id'], $staff_id, $context['local']->id, $context['timezone'], $choice['duration'] );
             if ( ! in_array( $start->format( 'Y-m-d H:i:s' ), array_column( $valid, 'datetime' ), true ) ) { wp_send_json_error( array( 'message' => __( 'That time is no longer available.', 'yatoon-booking-system' ) ) ); }
-            $end = ( clone $start )->modify( '+' . $choice['duration'] . ' minutes' );
+            $end = ( clone $start )->modify( '+' . $effective_duration . ' minutes' );
             $ok = YATOON_Change_Service_Safety::replace_booking_selection(
                 $context['local']->id,
                 array( 'service_id' => $choice['service_id'], 'staff_id' => $staff_id, 'start_time' => $start->format('Y-m-d H:i:s'), 'end_time' => $end->format('Y-m-d H:i:s'), 'total_price' => $price, 'status' => 'pending' ),
@@ -3196,18 +3197,19 @@ class YATOON_Customer_Portal {
             foreach ( (array) ( is_wp_error( $availability ) ? array() : ( $availability['availabilities'] ?? array() ) ) as $slot ) { if ( ! empty( $slot['start_at'] ) && strtotime( $slot['start_at'] ) === strtotime( $new_start ) ) { $valid = true; break; } }
             if ( ! $valid ) { wp_send_json_error( array( 'message' => __( 'That time is no longer available.', 'yatoon-booking-system' ) ) ); }
             if ( ! $choice['variation_version'] ) { $catalog = $this->square_api->get_catalog_object( $choice['variation_id'] ); $choice['variation_version'] = absint( $catalog['object']['version'] ?? 0 ); }
+            $local_staff = absint( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE square_id=%s AND is_active=1 AND is_bookable=1 LIMIT 1", $staff_id ) ) );
+            if ( ! $local_staff ) wp_send_json_error( array( 'message' => __( 'That employee is not available for the selected service.', 'yatoon-booking-system' ) ) );
+            $effective_duration = YATOON_Business_Hours::get_staff_service_duration( $choice['service_id'], $local_staff, $choice['duration'] );
             $booking = $context['booking'];
-            $segment = array( 'service_variation_id' => $choice['variation_id'], 'team_member_id' => $staff_id, 'duration_minutes' => $choice['duration'] );
+            $segment = array( 'service_variation_id' => $choice['variation_id'], 'team_member_id' => $staff_id, 'duration_minutes' => $effective_duration );
             if ( $choice['variation_version'] ) { $segment['service_variation_version'] = $choice['variation_version']; }
             $payload = array( 'version' => absint( $booking['version'] ?? 0 ), 'start_at' => $new_start, 'location_id' => sanitize_text_field( $booking['location_id'] ?? get_option( 'yatoon_square_location_id' ) ), 'customer_id' => sanitize_text_field( $booking['customer_id'] ?? '' ), 'appointment_segments' => array( $segment ) );
             if ( ! $payload['customer_id'] ) { unset( $payload['customer_id'] ); }
-            $local_staff = absint( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE square_id=%s AND is_active=1 AND is_bookable=1 LIMIT 1", $staff_id ) ) );
-            if ( ! $local_staff ) wp_send_json_error( array( 'message' => __( 'That employee is not available for the selected service.', 'yatoon-booking-system' ) ) );
             $result = $this->square_api->update_booking( $booking_id, $payload );
             if ( is_wp_error( $result ) ) { wp_send_json_error( array( 'message' => $result->get_error_message() ) ); }
             if ( $context['local'] ) {
                 $local_start = new DateTime( $new_start ); $local_start->setTimezone( $context['timezone'] );
-                $local_end = ( clone $local_start )->modify( '+' . $choice['duration'] . ' minutes' );
+                $local_end = ( clone $local_start )->modify( '+' . $effective_duration . ' minutes' );
                 $saved = YATOON_Change_Service_Safety::replace_booking_selection(
                     $context['local']->id,
                     array( 'service_id' => $choice['service_id'], 'staff_id' => $local_staff, 'start_time' => $local_start->format('Y-m-d H:i:s'), 'end_time' => $local_end->format('Y-m-d H:i:s'), 'total_price' => $price, 'status' => 'confirmed' ),

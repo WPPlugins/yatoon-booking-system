@@ -10,6 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class YATOON_Release_Safety {
     const BACKUPS_OPTION = 'yatoon_upgrade_backups_v1';
     const STATUS_OPTION  = 'yatoon_migration_status_v1';
+    const AUTO_BACKUP_HOOK = 'yatoon_create_scheduled_backup';
 
     public static function bootstrap() {
         add_action( 'plugins_loaded', array( __CLASS__, 'prepare_upgrade' ), 4 );
@@ -17,6 +18,52 @@ class YATOON_Release_Safety {
         add_action( 'admin_post_yatoon_create_backup', array( __CLASS__, 'handle_create_backup' ) );
         add_action( 'admin_post_yatoon_restore_backup', array( __CLASS__, 'handle_restore_backup' ) );
         add_action( 'admin_post_yatoon_export_diagnostics', array( __CLASS__, 'export_diagnostics' ) );
+        add_action( 'admin_post_yatoon_save_backup_schedule', array( __CLASS__, 'handle_save_backup_schedule' ) );
+        add_action( self::AUTO_BACKUP_HOOK, array( __CLASS__, 'run_scheduled_backup' ) );
+        add_filter( 'cron_schedules', array( __CLASS__, 'cron_schedules' ) );
+        add_action( 'init', array( __CLASS__, 'ensure_auto_backup_schedule' ), 20 );
+    }
+
+    public static function cron_schedules( $schedules ) {
+        $schedules['yatoon_weekly'] = array(
+            'interval' => WEEK_IN_SECONDS,
+            'display'  => __( 'Once Weekly', 'yatoon-booking-system' ),
+        );
+        return $schedules;
+    }
+
+    public static function ensure_auto_backup_schedule() {
+        $frequency = sanitize_key( get_option( 'yatoon_auto_backup_frequency', 'daily' ) );
+        $wanted = 'weekly' === $frequency ? 'yatoon_weekly' : ( 'daily' === $frequency ? 'daily' : '' );
+        $next = wp_next_scheduled( self::AUTO_BACKUP_HOOK );
+        if ( ! $wanted ) {
+            if ( $next ) wp_clear_scheduled_hook( self::AUTO_BACKUP_HOOK );
+            return;
+        }
+        $current = function_exists( 'wp_get_scheduled_event' ) ? wp_get_scheduled_event( self::AUTO_BACKUP_HOOK ) : null;
+        if ( $current && $current->schedule === $wanted ) return;
+        if ( $next ) wp_clear_scheduled_hook( self::AUTO_BACKUP_HOOK );
+        wp_schedule_event( time() + HOUR_IN_SECONDS, $wanted, self::AUTO_BACKUP_HOOK );
+    }
+
+    public static function run_scheduled_backup() {
+        $result = self::create_backup( 'scheduled' );
+        update_option( 'yatoon_auto_backup_last_result', array(
+            'created' => current_time( 'mysql' ),
+            'success' => ! is_wp_error( $result ),
+            'backup'  => is_wp_error( $result ) ? '' : $result,
+            'error'   => is_wp_error( $result ) ? $result->get_error_message() : '',
+        ), false );
+    }
+
+    public static function handle_save_backup_schedule() {
+        self::require_admin( 'yatoon_save_backup_schedule' );
+        $frequency = sanitize_key( wp_unslash( $_POST['frequency'] ?? 'daily' ) );
+        if ( ! in_array( $frequency, array( 'off', 'daily', 'weekly' ), true ) ) $frequency = 'daily';
+        update_option( 'yatoon_auto_backup_frequency', $frequency, false );
+        wp_clear_scheduled_hook( self::AUTO_BACKUP_HOOK );
+        self::ensure_auto_backup_schedule();
+        self::redirect( 'backup_schedule_saved' );
     }
 
     public static function prepare_upgrade() {
@@ -242,6 +289,11 @@ class YATOON_Release_Safety {
                 'booking_sync' => wp_next_scheduled( 'yatoon_sync_square_bookings_only' ),
                 'reminders'    => wp_next_scheduled( 'yatoon_send_reminders' ),
                 'waitlist'     => wp_next_scheduled( 'yatoon_check_waitlist_availability' ),
+                'auto_backup'  => wp_next_scheduled( self::AUTO_BACKUP_HOOK ),
+            ),
+            'auto_backup'      => array(
+                'frequency' => sanitize_key( get_option( 'yatoon_auto_backup_frequency', 'daily' ) ),
+                'last'      => get_option( 'yatoon_auto_backup_last_result', array() ),
             ),
             'table_counts'     => $counts,
         );

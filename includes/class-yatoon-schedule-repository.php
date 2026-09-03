@@ -25,8 +25,12 @@ final class YATOON_Schedule_Repository {
     const BUSINESS_FALLBACK_OPTION = 'yatoon_business_hours_write_fallback_463';
     const STAFF_MIGRATION_HOOK = 'yatoon_continue_schedule_migration_463';
     const STAFF_BATCH_SIZE = 50;
+    // 4.7.2: one-shot marker for the InnoDB conversion attempt.
+    const ENGINE_OPTION = 'yatoon_schedules_engine_checked_472';
 
     private static $table_exists = array();
+    // 4.7.2: cache the engine probe; begin()/commit()/rollback() ask on every call.
+    private static $transactional = null;
 
     public static function table_name() {
         global $wpdb;
@@ -37,9 +41,11 @@ final class YATOON_Schedule_Repository {
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-        if ( ! self::ensure_legacy_snapshot() ) {
-            return false;
-        }
+        // 4.7.2: taking the snapshot is a courtesy, not a precondition. A site
+        // whose wp_options write failed used to abort the whole schema batch
+        // here, which the versioned migration then reported to the site owner
+        // as "database updates could not be completed".
+        self::ensure_legacy_snapshot();
 
         $table = self::table_name();
         dbDelta(
@@ -67,13 +73,21 @@ final class YATOON_Schedule_Repository {
         );
         unset( self::$table_exists[ $table ] );
 
-        if ( ! self::is_ready() || ! self::is_transactional() ) {
+        // 4.7.2: this function is a step in the versioned schema batch, and the
+        // batch treats a false return as "the schema is broken". Only the
+        // schema may decide that. Everything below is DATA migration: a legacy
+        // option that cannot be parsed, a host without InnoDB, a staff row that
+        // needs another pass -- none of those mean a table is missing, and none
+        // of them should leave the site with a permanent error notice.
+        if ( ! self::is_ready() ) {
             return false;
         }
 
-        $ok = self::migrate_business_hours();
+        if ( ! self::migrate_business_hours() && function_exists( 'yatoon_safe_log' ) ) {
+            yatoon_safe_log( 'Yatoon: weekly hours migration deferred; schedule table is present and usable.' );
+        }
         self::migrate_staff_time_off_options();
-        return $ok;
+        return true;
     }
 
     public static function is_ready() {
@@ -145,18 +159,18 @@ final class YATOON_Schedule_Repository {
     }
 
     public static function save_business_hours( $hours ) {
-        if ( ! self::is_ready() || ! self::is_transactional() || ! is_array( $hours ) ) {
+        if ( ! self::is_ready() || ! is_array( $hours ) ) {
             return false;
         }
         global $wpdb;
         $table = self::table_name();
         $keys  = array( 'mon' => 1, 'tue' => 2, 'wed' => 3, 'thu' => 4, 'fri' => 5, 'sat' => 6, 'sun' => 7 );
-        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+        if ( ! self::begin() ) {
             return false;
         }
         $deleted = $wpdb->delete( $table, array( 'owner_type' => self::OWNER_BUSINESS, 'owner_id' => 0, 'schedule_type' => self::TYPE_WEEKLY ), array( '%s', '%d', '%s' ) );
         if ( false === $deleted ) {
-            $wpdb->query( 'ROLLBACK' );
+            self::rollback();
             return false;
         }
 
@@ -171,7 +185,7 @@ final class YATOON_Schedule_Repository {
             } else {
                 $segments = self::normalize_segments( $day );
                 if ( ! $segments ) {
-                    $wpdb->query( 'ROLLBACK' );
+                    self::rollback();
                     return false;
                 }
             }
@@ -191,16 +205,16 @@ final class YATOON_Schedule_Repository {
                     array( '%s', '%d', '%s', '%d', '%s', '%s', '%d', '%d' )
                 );
                 if ( false === $inserted ) {
-                    $wpdb->query( 'ROLLBACK' );
+                    self::rollback();
                     return false;
                 }
             }
         }
         if ( ! self::weekly_rows_complete() ) {
-            $wpdb->query( 'ROLLBACK' );
+            self::rollback();
             return false;
         }
-        return false !== $wpdb->query( 'COMMIT' );
+        return self::commit();
     }
 
     private static function normalize_segments( $day ) {
@@ -284,15 +298,15 @@ final class YATOON_Schedule_Repository {
 
     public static function save_staff_time_off_rules( $staff_id, $rules ) {
         $staff_id = absint( $staff_id );
-        if ( ! $staff_id || ! self::is_ready() || ! self::is_transactional() ) {
+        if ( ! $staff_id || ! self::is_ready() ) {
             return false;
         }
         global $wpdb;
         $table = self::table_name();
         $rules = YATOON_Business_Hours::normalize_staff_time_off_rules( $rules );
-        $wpdb->query( 'START TRANSACTION' );
+        self::begin();
         if ( false === $wpdb->delete( $table, array( 'owner_type' => self::OWNER_STAFF, 'owner_id' => $staff_id, 'schedule_type' => self::TYPE_TIME_OFF ), array( '%s', '%d', '%s' ) ) ) {
-            $wpdb->query( 'ROLLBACK' );
+            self::rollback();
             return false;
         }
         foreach ( array_filter( explode( "\n", $rules ) ) as $order => $line ) {
@@ -318,11 +332,11 @@ final class YATOON_Schedule_Repository {
                 array( '%s', '%d', '%s', '%s', '%s', '%d', '%d', '%s', '%d' )
             );
             if ( false === $inserted ) {
-                $wpdb->query( 'ROLLBACK' );
+                self::rollback();
                 return false;
             }
         }
-        $wpdb->query( 'COMMIT' );
+        self::commit();
         return true;
     }
 
@@ -340,8 +354,18 @@ final class YATOON_Schedule_Repository {
             return true;
         }
 
+        // 4.7.2: the legacy option is not always the JSON string this migration
+        // was written against. Sites carried over from the sbs_ prefix inherit
+        // whatever sbs_business_hours held -- commonly an empty string, and on
+        // older installs a serialised PHP array. Both used to fail the
+        // json_decode() check and return false forever, which is how a healthy
+        // database ended up showing "database updates could not be completed"
+        // with no failed query anywhere in the log. An unreadable value is
+        // treated as "no usable legacy data": the original bytes are already
+        // preserved in the backup snapshot taken by ensure_legacy_snapshot().
         $legacy = get_option( 'yatoon_business_hours', false );
-        if ( false === $legacy ) {
+        $hours  = self::decode_legacy_hours( $legacy );
+        if ( null === $hours ) {
             if ( self::weekly_rows_complete() ) {
                 update_option( self::MIGRATION_OPTION, '1', false );
                 return true;
@@ -350,11 +374,6 @@ final class YATOON_Schedule_Repository {
                 return false;
             }
             $hours = YATOON_Business_Hours::get_default_hours();
-        } else {
-            $hours = json_decode( (string) $legacy, true );
-            if ( ! is_array( $hours ) ) {
-                return false;
-            }
         }
         if ( ! self::save_business_hours( $hours ) ) {
             return false;
@@ -416,10 +435,105 @@ final class YATOON_Schedule_Repository {
         return false !== get_option( self::BACKUP_OPTION, false );
     }
 
+    /**
+     * Read the legacy weekly-hours option in every shape it has ever had.
+     *
+     * @since 4.7.2
+     * @param mixed $legacy Raw option value.
+     * @return array|null Decoded day map, or null when there is nothing usable.
+     */
+    private static function decode_legacy_hours( $legacy ) {
+        if ( false === $legacy || null === $legacy ) {
+            return null;
+        }
+        if ( is_array( $legacy ) ) {
+            return $legacy ? $legacy : null;
+        }
+        if ( ! is_string( $legacy ) ) {
+            return null;
+        }
+        $legacy = trim( $legacy );
+        if ( '' === $legacy ) {
+            return null;
+        }
+        $decoded = json_decode( $legacy, true );
+        if ( is_array( $decoded ) ) {
+            return $decoded;
+        }
+        $decoded = maybe_unserialize( $legacy );
+        return is_array( $decoded ) ? $decoded : null;
+    }
+
+    /**
+     * Move the schedule table to InnoDB once when the host created it elsewhere.
+     *
+     * @since 4.7.2
+     * @return void
+     */
+    private static function ensure_innodb() {
+        global $wpdb;
+        if ( '1' === (string) get_option( self::ENGINE_OPTION, '' ) ) {
+            return;
+        }
+        update_option( self::ENGINE_OPTION, '1', false );
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal fixed table name.
+        $wpdb->query( 'ALTER TABLE ' . self::table_name() . ' ENGINE=InnoDB' );
+    }
+
+    /**
+     * True when the schedule table can roll a failed write back.
+     *
+     * 4.7.2: a non-InnoDB table is converted once, and a host that still
+     * refuses InnoDB is no longer treated as a fatal schema condition -- the
+     * writes below simply run without a transaction. Losing rollback on a
+     * MyISAM host is a smaller problem than refusing to save schedules at all,
+     * which is what the previous hard failure did.
+     *
+     * @return bool
+     */
     private static function is_transactional() {
         global $wpdb;
+        if ( null !== self::$transactional ) {
+            return self::$transactional;
+        }
         $status = $wpdb->get_row( $wpdb->prepare( 'SHOW TABLE STATUS WHERE Name = %s', self::table_name() ), ARRAY_A );
-        return is_array( $status ) && isset( $status['Engine'] ) && 'INNODB' === strtoupper( (string) $status['Engine'] );
+        $innodb = is_array( $status ) && isset( $status['Engine'] ) && 'INNODB' === strtoupper( (string) $status['Engine'] );
+        if ( ! $innodb ) {
+            self::ensure_innodb();
+            $status = $wpdb->get_row( $wpdb->prepare( 'SHOW TABLE STATUS WHERE Name = %s', self::table_name() ), ARRAY_A );
+            $innodb = is_array( $status ) && isset( $status['Engine'] ) && 'INNODB' === strtoupper( (string) $status['Engine'] );
+            if ( ! $innodb && function_exists( 'yatoon_safe_log' ) ) {
+                yatoon_safe_log( 'Yatoon: ' . self::table_name() . ' is not InnoDB; schedule writes run without a transaction.' );
+            }
+        }
+        self::$transactional = $innodb;
+        return $innodb;
+    }
+
+    /** @since 4.7.2 */
+    private static function begin() {
+        global $wpdb;
+        if ( ! self::is_transactional() ) {
+            return true;
+        }
+        return false !== $wpdb->query( 'START TRANSACTION' );
+    }
+
+    /** @since 4.7.2 */
+    private static function rollback() {
+        global $wpdb;
+        if ( self::is_transactional() ) {
+            $wpdb->query( 'ROLLBACK' );
+        }
+    }
+
+    /** @since 4.7.2 */
+    private static function commit() {
+        global $wpdb;
+        if ( ! self::is_transactional() ) {
+            return true;
+        }
+        return false !== $wpdb->query( 'COMMIT' );
     }
 
     private static function weekly_row_count() {

@@ -252,6 +252,7 @@ class YATOON_Admin {
         if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) ) { add_submenu_page( 'yatoon-booking-system', 'AI Assistant', 'AI Assistant', 'manage_options', 'yatoon-ai-assistant', array($this, 'display_ai_assistant_page') ); }
         add_submenu_page( 'yatoon-booking-system', 'Add-ons', 'Add-ons', 'manage_options', 'yatoon-addons', array($this, 'display_addons_page') );
         add_submenu_page( 'yatoon-booking-system', 'Brand & Colors', 'Brand & Colors' . $lock, 'manage_options', 'sbs-brand', array($this, 'display_brand_page') );
+        add_submenu_page( 'yatoon-booking-system', 'Booking Channels', 'Booking Channels', 'manage_options', 'yatoon-booking-channels', array($this, 'display_booking_channels_page') );
 
         // -- Advanced/growth tools can be shown from Settings when needed.
         add_submenu_page( $advanced_parent, 'Messages', 'Messages', 'manage_options', 'sbs-messages', array($this, 'display_messages_page') );
@@ -3500,6 +3501,7 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
         global $wpdb;
         $services_table = esc_sql( $wpdb->prefix . 'yatoon_services' );
         $staff_services_table = esc_sql( $wpdb->prefix . 'yatoon_staff_services' );
+        $service_options_table = esc_sql( $wpdb->prefix . 'yatoon_service_options' );
         $services_exists = yatoon_db_get_var($wpdb->prepare('SHOW TABLES LIKE %s', $services_table));
         if ($services_exists !== $services_table) {
             wp_send_json_error(array('message' => __( 'Services table is missing. Please reactivate Yatoon once to rebuild tables.', 'yatoon-booking-system' )));
@@ -3508,6 +3510,7 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
         $service_columns = yatoon_db_get_col('SHOW COLUMNS FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $services_table . '', 0); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $select = array('id', 'name');
         $select[] = in_array('price', $service_columns, true) ? 'price' : '0 AS price';
+        $select[] = in_array('duration_minutes', $service_columns, true) ? 'duration_minutes' : '60 AS duration_minutes';
         $where = in_array('is_active', $service_columns, true) ? 'WHERE is_active = 1' : '';
         $order = array();
         if (in_array('category', $service_columns, true)) { $order[] = 'category';
@@ -3523,19 +3526,54 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
             wp_send_json_error(array('message' => sprintf( __( 'Could not load services: %s', 'yatoon-booking-system' ), $wpdb->last_error )));
         }
 
-        $assigned_ids = array();
+        $assigned_ids       = array();
+        $assigned_durations = array();
+        $assigned_prices    = array();
+        $option_duration_overrides = array();
         $staff_services_exists = yatoon_db_get_var($wpdb->prepare('SHOW TABLES LIKE %s', $staff_services_table));
         if ($staff_services_exists === $staff_services_table) {
-            $assigned_ids = yatoon_db_get_col($wpdb->prepare('
-                SELECT service_id
+            $assigned_rows = yatoon_db_get_results($wpdb->prepare('
+                SELECT service_id, duration_minutes, price_override, option_duration_overrides
                 FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $staff_services_table . '
                 WHERE staff_id = %d
             ', $staff_id)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            foreach ( (array) $assigned_rows as $assigned_row ) {
+                $assigned_ids[] = (string) $assigned_row->service_id;
+                $assigned_durations[ (string) $assigned_row->service_id ] = null !== $assigned_row->duration_minutes
+                    ? absint( $assigned_row->duration_minutes )
+                    : null;
+                $assigned_prices[ (string) $assigned_row->service_id ] = null !== $assigned_row->price_override
+                    ? (float) $assigned_row->price_override
+                    : null;
+                $decoded_overrides = json_decode( (string) ( $assigned_row->option_duration_overrides ?? '' ), true );
+                $option_duration_overrides[ (string) $assigned_row->service_id ] = is_array( $decoded_overrides ) ? $decoded_overrides : array();
+            }
+        }
+
+        $options_by_service = array();
+        if ( yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $service_options_table ) ) === $service_options_table ) {
+            $option_rows = yatoon_db_get_results(
+                'SELECT id, service_id, name, duration_minutes, group_name, sort_order FROM ' . $service_options_table . ' ORDER BY service_id, group_name, sort_order, name'
+            ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- fixed prefixed table name.
+            foreach ( (array) $option_rows as $option_row ) {
+                $sid = (string) absint( $option_row->service_id );
+                if ( ! isset( $options_by_service[ $sid ] ) ) {
+                    $options_by_service[ $sid ] = array();
+                }
+                $option_id = (string) absint( $option_row->id );
+                $option_row->staff_duration_minutes = isset( $option_duration_overrides[ $sid ][ $option_id ] )
+                    ? absint( $option_duration_overrides[ $sid ][ $option_id ] )
+                    : null;
+                $options_by_service[ $sid ][] = $option_row;
+            }
         }
 
         // Mark assigned services
         foreach ($services as $service) {
             $service->assigned = in_array((string) $service->id, array_map('strval', (array) $assigned_ids), true);
+            $service->staff_duration_minutes = $assigned_durations[ (string) $service->id ] ?? null;
+            $service->staff_price_override = $assigned_prices[ (string) $service->id ] ?? null;
+            $service->options = $options_by_service[ (string) $service->id ] ?? array();
         }
 
         wp_send_json_success(array('services' => $services));
@@ -3553,6 +3591,15 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
 
         $staff_id = isset($_POST['staff_id']) ? intval($_POST['staff_id']) : 0;
         $service_ids = isset($_POST['service_ids']) ? array_map('intval', $_POST['service_ids']) : array();
+        $duration_input = isset($_POST['service_durations']) && is_array($_POST['service_durations'])
+            ? wp_unslash($_POST['service_durations'])
+            : array();
+        $option_duration_input = isset($_POST['option_durations']) && is_array($_POST['option_durations'])
+            ? wp_unslash($_POST['option_durations'])
+            : array();
+        $price_input = isset($_POST['service_prices']) && is_array($_POST['service_prices'])
+            ? wp_unslash($_POST['service_prices'])
+            : array();
 
         if (!$staff_id) {
             wp_send_json_error(array('message' => __( 'Invalid staff ID', 'yatoon-booking-system' )));
@@ -3560,16 +3607,52 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
 
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_staff_services' );
+        $options_table = esc_sql( $wpdb->prefix . 'yatoon_service_options' );
+
+        $valid_options = array();
+        if ( $service_ids ) {
+            $service_ids = array_values( array_unique( array_filter( array_map( 'absint', $service_ids ) ) ) );
+            $placeholders = implode( ',', array_fill( 0, count( $service_ids ), '%d' ) );
+            $option_rows = yatoon_db_get_results( $wpdb->prepare(
+                "SELECT id, service_id FROM `{$options_table}` WHERE service_id IN ({$placeholders})",
+                ...$service_ids
+            ) );
+            foreach ( (array) $option_rows as $option_row ) {
+                $valid_options[ (string) absint( $option_row->id ) ] = absint( $option_row->service_id );
+            }
+        }
+
+        $overrides_by_service = array();
+        foreach ( (array) $option_duration_input as $option_id => $duration ) {
+            $option_key = (string) absint( $option_id );
+            $custom_duration = absint( $duration );
+            if ( ! isset( $valid_options[ $option_key ] ) || $custom_duration < 5 ) {
+                continue;
+            }
+            $sid = (string) $valid_options[ $option_key ];
+            $overrides_by_service[ $sid ][ $option_key ] = min( 1440, $custom_duration );
+        }
 
         // Delete all old associations
         yatoon_db_delete($table, array('staff_id' => $staff_id)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
         // Insert new associations
         foreach ($service_ids as $service_id) {
-            yatoon_db_insert($table, array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+            $row = array(
                 'staff_id' => $staff_id,
                 'service_id' => $service_id,
-            ));
+            );
+            $custom_duration = isset($duration_input[ $service_id ]) ? absint($duration_input[ $service_id ]) : 0;
+            if ($custom_duration > 0) {
+                $row['duration_minutes'] = min(1440, max(5, $custom_duration));
+            }
+            if ( isset( $price_input[ $service_id ] ) && '' !== trim( (string) $price_input[ $service_id ] ) ) {
+                $row['price_override'] = round( max( 0, (float) $price_input[ $service_id ] ), 2 );
+            }
+            if ( ! empty( $overrides_by_service[ (string) $service_id ] ) ) {
+                $row['option_duration_overrides'] = wp_json_encode( $overrides_by_service[ (string) $service_id ] );
+            }
+            yatoon_db_insert($table, $row); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
         }
 
         wp_send_json_success(array(
@@ -4642,6 +4725,8 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
         $is_featured = isset($_POST['is_featured']) ? intval($_POST['is_featured']) : 0;
         $buffer_before_min = isset($_POST['buffer_before_min']) ? max(0, intval($_POST['buffer_before_min'])) : 0;
         $buffer_after_min = isset($_POST['buffer_after_min']) ? max(0, intval($_POST['buffer_after_min'])) : 0;
+        $processing_time_min = isset($_POST['processing_time_min']) ? max(0, intval($_POST['processing_time_min'])) : 0;
+        $cleanup_time_min = isset($_POST['cleanup_time_min']) ? max(0, intval($_POST['cleanup_time_min'])) : 0;
         $min_lead_time_min = isset($_POST['min_lead_time_min']) ? max(0, intval($_POST['min_lead_time_min'])) : 0;
 
         if (empty($name) || $duration <= 0 || $price < 0) {
@@ -4674,6 +4759,8 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
             'is_featured' => $is_featured ? 1 : 0,
             'buffer_before_min' => $buffer_before_min,
             'buffer_after_min' => $buffer_after_min,
+            'processing_time_min' => $processing_time_min,
+            'cleanup_time_min' => $cleanup_time_min,
             'min_lead_time_min' => $min_lead_time_min,
             'updated_at' => current_time('mysql'),
         );
@@ -4714,6 +4801,40 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
             $db_error = sanitize_text_field((string) $wpdb->last_error);
             wp_send_json_error($db_error ? 'Failed to save service: ' . $db_error : 'Failed to save service');
         }
+    }
+
+    /** Copy-ready, trackable booking links for business and social profiles. */
+    public function display_booking_channels_page() {
+        if ( ! current_user_can( 'manage_options' ) ) return;
+        $booking_url = esc_url_raw( (string) get_option( 'yatoon_book_new_url', '' ) );
+        if ( ! $booking_url ) {
+            $page_id = absint( get_option( 'yatoon_booking_page_id', 0 ) );
+            $booking_url = $page_id ? get_permalink( $page_id ) : '';
+        }
+        if ( ! $booking_url ) {
+            $page = get_page_by_path( 'booking' );
+            $booking_url = $page ? get_permalink( $page->ID ) : home_url( '/booking/' );
+        }
+        $channels = array(
+            'google'    => array( 'Google Business Profile', 'https://business.google.com/' ),
+            'instagram' => array( 'Instagram', 'https://www.instagram.com/accounts/edit/' ),
+            'facebook'  => array( 'Facebook Page', 'https://business.facebook.com/' ),
+        );
+        ?>
+        <div class="wrap sbs-admin-page"><h1><?php esc_html_e( 'Booking Channels', 'yatoon-booking-system' ); ?></h1>
+        <p class="description"><?php esc_html_e( 'Use these trackable links for each profile’s Book Now button. They all open the same live Yatoon booking flow; UTM parameters keep channel reporting separate.', 'yatoon-booking-system' ); ?></p>
+        <div style="display:grid;gap:14px;max-width:900px;margin-top:20px;">
+        <?php foreach ( $channels as $channel => $channel_data ) :
+            $link = add_query_arg( array( 'utm_source' => $channel, 'utm_medium' => 'social', 'utm_campaign' => 'online_booking', 'yatoon_channel' => $channel ), $booking_url ); ?>
+            <section style="padding:18px;border:1px solid #dcdcde;border-radius:12px;background:#fff;">
+                <h2 style="margin:0 0 10px;"><?php echo esc_html( $channel_data[0] ); ?></h2>
+                <div style="display:flex;gap:8px;align-items:center;"><input class="regular-text yatoon-channel-link" style="flex:1;max-width:none;" readonly value="<?php echo esc_attr( $link ); ?>"><button type="button" class="button button-primary yatoon-copy-channel-link"><?php esc_html_e( 'Copy booking link', 'yatoon-booking-system' ); ?></button><a class="button" href="<?php echo esc_url( $channel_data[1] ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open profile settings', 'yatoon-booking-system' ); ?> ↗</a></div>
+            </section>
+        <?php endforeach; ?>
+        </div>
+        <div class="notice notice-info inline" style="margin-top:18px;max-width:860px;"><p><strong><?php esc_html_e( 'Google Reserve note:', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'A direct Book Now link works immediately. Native “Reserve with Google” inventory integration requires Google/partner approval and cannot be enabled by a WordPress plugin alone.', 'yatoon-booking-system' ); ?></p></div>
+        <script>document.addEventListener('click',function(e){var b=e.target.closest('.yatoon-copy-channel-link');if(!b)return;var i=b.parentNode.querySelector('.yatoon-channel-link');i.select();if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(i.value);}else{document.execCommand('copy');}var old=b.textContent;b.textContent='Copied';setTimeout(function(){b.textContent=old;},1200);});</script>
+        </div><?php
     }
 
     /**

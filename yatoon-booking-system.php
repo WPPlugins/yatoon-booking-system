@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
- * Description: Mobile-first salon scheduling with Square and Vagaro workflows, payments, reminders, staff tools, and customer self-service.
- * Version:     4.7.0
+ * Description: Mobile-first salon booking for services, staff schedules, customer self-service, and reminders - with local mode and optional Pro integrations.
+ * Version:     4.7.1
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -33,7 +33,7 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.7.0' );
+define( 'YATOON_VERSION', '4.7.1' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
 // Free/Pro 3.3.20 on any Pro site whose stored yatoon_schema_version option
@@ -41,7 +41,7 @@ define( 'YATOON_VERSION', '4.7.0' );
 // of the yatoon_clients table, the staff time-off table, and the consent/
 // policy/payment/design-upload columns on yatoon_bookings and yatoon_services.
 // Restored to match Free so yatoon_run_migrations() actually runs again.
-define( 'YATOON_DB_VERSION', '4.7.0' );
+define( 'YATOON_DB_VERSION', '4.7.1' );
 define( 'YATOON_PACKAGE_TIER', 'free' );
 define( 'YATOON_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'YATOON_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -672,6 +672,10 @@ add_action( 'init', function () {
     }
 }, 1 );
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-crypto.php';
+// 4.7.1: the one description of the database. Loaded before the activator
+// because both activation and the versioned batch reconcile against it.
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-schema-manifest.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-schema-doctor.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-activator.php';
 add_action( 'admin_init', array( 'YATOON_Activator', 'migrate_large_option_autoload' ), 5 );
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-release-safety.php';
@@ -1457,6 +1461,9 @@ function yatoon_init() {
     YATOON_Builder_Integrations::init();
     if ( is_admin() ) {
         YATOON_Release_Polish::init();
+        // 4.7.1: System Diagnostics + Site Health. Admin-only: the probes read
+        // information_schema and have no business running on a visitor request.
+        YATOON_Schema_Doctor::init();
         if ( class_exists( 'YATOON_Data_Portability' ) && class_exists( 'YATOON_Backup_Migration' ) ) {
             YATOON_Data_Portability::init();
             YATOON_Backup_Migration::init();

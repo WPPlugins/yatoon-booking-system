@@ -49,6 +49,7 @@ class YATOON_App_Shell {
 			'yatoon-form-fields',
 			'yatoon-closed-dates',
 			'yatoon-setup-wizard',
+			'yatoon-booking-channels',
 			'yatoon-ai-assistant',
 			'yatoon-resources',
 			'yatoon-service-menu',
@@ -146,6 +147,7 @@ class YATOON_App_Shell {
 		}
 		$settings_items = array(
 			array( 'slug' => 'yatoon-booking-system', 'label' => 'General', 'icon' => 'dashicons-admin-settings' ),
+			array( 'slug' => 'yatoon-booking-channels', 'label' => 'Booking Channels', 'icon' => 'dashicons-share' ),
 			array( 'slug' => 'yatoon-ai-assistant', 'label' => 'AI Assistant', 'icon' => 'dashicons-superhero-alt' ),
 			array( 'slug' => 'sbs-brand', 'label' => 'Brand & Colors', 'icon' => 'dashicons-admin-customizer' ),
 			array( 'slug' => 'sbs-notifications', 'label' => 'Notifications', 'icon' => 'dashicons-bell' ),

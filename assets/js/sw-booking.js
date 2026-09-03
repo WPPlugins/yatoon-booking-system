@@ -3,7 +3,7 @@
  * Scope: public booking pages only (/yatoon-sw-booking-scope/)
  */
 
-const CACHE_NAME = 'yatoon-booking-v4';
+const CACHE_NAME = 'yatoon-booking-v5';
 const STATIC_ASSETS = [
     // Core assets cached on install - paths are relative to SW scope
     // Actual URLs are rewritten at runtime via cache-first strategy

@@ -12,8 +12,21 @@
 /* global jQuery, ajaxurl, wp, yatoonStaffData */
 jQuery(document).ready(function($) {
     let currentStaffId = null;
+    let staffServicesDirty = false;
     const staffServicesNonce = yatoonStaffData.staffServicesNonce;
     const adminNonce = yatoonStaffData.adminNonce;
+
+    function setStaffServicesDirty(dirty) {
+        staffServicesDirty = !!dirty;
+        $('#sbs-staff-services-dirty').text(staffServicesDirty ? 'Unsaved changes' : '');
+    }
+
+    function closeStaffServicesModal(force) {
+        if (!force && staffServicesDirty && !window.confirm('Discard unsaved service, time, or price changes?')) return false;
+        setStaffServicesDirty(false);
+        $('#sbs-edit-services-modal').fadeOut(200);
+        return true;
+    }
 
     function showStaffServicesNotice(message, isError) {
         const styles = isError
@@ -555,21 +568,29 @@ jQuery(document).ready(function($) {
     $(document).on('change', '#sbs-select-all-services', function() {
         const checked = $(this).is(':checked');
         $('.sbs-service-checkbox').prop('checked', checked);
+        $('.sbs-service-duration, .sbs-option-duration, .sbs-service-price').prop('disabled', !checked);
         $('.sbs-service-checkbox').each(function() {
             updateServiceLabelStyle($(this));
         });
+        setStaffServicesDirty(true);
     });
 
     $(document).on('change', '.sbs-service-checkbox', function() {
         updateServiceLabelStyle($(this));
+        $(this).closest('.sbs-service-duration-card').find('.sbs-service-duration, .sbs-option-duration, .sbs-service-price').prop('disabled', !$(this).is(':checked'));
         const total   = $('.sbs-service-checkbox').length;
         const checked = $('.sbs-service-checkbox:checked').length;
         $('#sbs-select-all-services').prop('indeterminate', checked > 0 && checked < total);
         $('#sbs-select-all-services').prop('checked', checked === total);
+        setStaffServicesDirty(true);
+    });
+
+    $(document).on('input change', '.sbs-service-duration, .sbs-option-duration, .sbs-service-price', function() {
+        setStaffServicesDirty(true);
     });
 
     function updateServiceLabelStyle($cb) {
-        const $label = $cb.closest('label');
+        const $label = $cb.closest('.sbs-service-duration-card');
         if ($cb.is(':checked')) {
             $label.css({ 'border-color': '#ec4899', 'background': '#fdf2f8' });
         } else {
@@ -581,6 +602,10 @@ jQuery(document).ready(function($) {
         currentStaffId = $(this).data('staff-id');
         const staffName = $(this).data('staff-name');
         $('#sbs-select-all-services').prop('checked', false).prop('indeterminate', false);
+        $('#sbs-staff-service-search').val('');
+        $('#sbs-copy-staff-source').val('').find('option').prop('disabled', false);
+        $('#sbs-copy-staff-source option[value="' + currentStaffId + '"]').prop('disabled', true);
+        setStaffServicesDirty(false);
         $('#sbs-modal-staff-name').text(staffName);
         $('#sbs-edit-services-modal').fadeIn(200);
 
@@ -595,22 +620,53 @@ jQuery(document).ready(function($) {
             success: function(response) {
                 if (response.success) {
                     let html = '';
-                    response.data.services.forEach(function(service) {
+                    const esc = value => $('<div>').text(value == null ? '' : String(value)).html();
+                    response.data.services.forEach(function(service, serviceIndex) {
                         const borderColor = service.assigned ? '#ec4899' : '#ddd';
                         const bgColor     = service.assigned ? '#fdf2f8' : '';
+                        const defaultDuration = parseInt(service.duration_minutes, 10) || 60;
+                        const customDuration = parseInt(service.staff_duration_minutes, 10) || '';
+                        const defaultPrice = Number(service.price || 0);
+                        const customPrice = service.staff_price_override === null || typeof service.staff_price_override === 'undefined'
+                            ? '' : Number(service.staff_price_override).toFixed(2);
+                        const options = Array.isArray(service.options) ? service.options : [];
+                        const expanded = serviceIndex === 0;
+                        const optionRows = options.map(function(option) {
+                            const optionDefault = parseInt(option.duration_minutes, 10) || 0;
+                            const optionCustom = parseInt(option.staff_duration_minutes, 10) || '';
+                            const group = option.group_name ? `<span style="font-size:11px;color:#9d174d;background:#fce7f3;border-radius:999px;padding:2px 7px;">${esc(option.group_name)}</span>` : '';
+                            return `<div style="display:grid;grid-template-columns:minmax(180px,1fr) auto;gap:12px;align-items:center;padding:10px 12px;border-top:1px solid #f1f5f9;background:#fff;">
+                                <div><strong style="font-size:13px;">└─ ${esc(option.name)}</strong> ${group}<br><small style="color:#6b7280;">Default: ${optionDefault} min</small></div>
+                                <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:#4b5563;white-space:nowrap;">Employee time
+                                    <input type="number" class="sbs-option-duration" data-option-id="${parseInt(option.id, 10)}" min="5" max="1440" step="5" value="${optionCustom}" placeholder="${optionDefault}" ${service.assigned ? '' : 'disabled'} style="width:72px;padding:5px 6px;"> min
+                                </label>
+                            </div>`;
+                        }).join('');
                         html += `
-                            <label style="display:flex; align-items:center; gap:10px; padding:10px 14px; border:1.5px solid ${borderColor}; margin-bottom:8px; border-radius:8px; cursor:pointer; background:${bgColor}; transition:all .15s;">
+                            <div class="sbs-service-duration-card ${expanded ? 'is-expanded' : ''}" data-search="${esc((service.name + ' ' + options.map(o => o.name + ' ' + (o.group_name || '')).join(' ')).toLowerCase())}" style="border:1.5px solid ${borderColor}; margin-bottom:10px; border-radius:10px; overflow:hidden; background:${bgColor}; transition:all .15s;">
+                            <label style="display:flex; align-items:center; gap:10px; padding:12px 14px; cursor:pointer;">
                                 <input type="checkbox"
                                        class="sbs-service-checkbox"
                                        value="${service.id}"
                                        style="width:16px;height:16px;accent-color:#ec4899;flex-shrink:0;"
                                        ${service.assigned ? 'checked' : ''}>
-                                <span style="flex:1;"><strong>${service.name}</strong></span>
-                                ${service.price > 0 ? '<span style="font-size:12px;color:#6b7280;">$' + service.price + '</span>' : ''}
+                                <span style="flex:1;"><strong>${esc(service.name)}</strong><br><small style="color:#6b7280;">Default: ${defaultDuration} min · $${defaultPrice.toFixed(2)} · blank fields inherit automatically</small></span>
+                                <span style="display:flex;align-items:center;gap:5px;font-size:12px;color:#4b5563;white-space:nowrap;" onclick="event.stopPropagation();">
+                                    Duration
+                                    <input type="number" class="sbs-service-duration" data-service-id="${service.id}" min="5" max="1440" step="5" value="${customDuration}" placeholder="${defaultDuration}" ${service.assigned ? '' : 'disabled'} style="width:72px;padding:5px 6px;">
+                                    min
+                                </span>
+                                <span style="display:flex;align-items:center;gap:4px;font-size:12px;color:#4b5563;white-space:nowrap;" onclick="event.stopPropagation();">Price $
+                                    <input type="number" class="sbs-service-price" data-service-id="${service.id}" min="0" max="999999" step="0.01" value="${customPrice}" placeholder="${defaultPrice.toFixed(2)}" ${service.assigned ? '' : 'disabled'} style="width:82px;padding:5px 6px;">
+                                </span>
+                                ${optionRows ? `<button type="button" class="button sbs-service-fold-toggle" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? 'Collapse choices' : 'Expand choices'}" style="display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:84px;" onclick="event.preventDefault();"><span class="sbs-service-fold-label">${expanded ? 'Hide' : 'Details'}</span><span class="sbs-service-fold-icon" aria-hidden="true">${expanded ? '▾' : '›'}</span></button>` : ''}
                             </label>
+                            ${optionRows ? `<div class="sbs-option-duration-list" style="display:${expanded ? 'block' : 'none'};margin-left:38px;border-left:3px solid #fbcfe8;">${optionRows}</div>` : ''}
+                            </div>
                         `;
                     });
                     $('#sbs-services-list').html(html);
+                    setStaffServicesDirty(false);
                     const total = response.data.services.length;
                     const assigned = response.data.services.filter(s => s.assigned).length;
                     $('#sbs-select-all-services')
@@ -634,17 +690,109 @@ jQuery(document).ready(function($) {
         });
     });
 
-    $('#sbs-modal-cancel, #sbs-edit-services-modal').on('click', function(e) {
-        if (e.target === this) {
-            $('#sbs-edit-services-modal').fadeOut(200);
+    $(document).on('click', '.sbs-service-fold-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const $button = $(this);
+        const $card = $button.closest('.sbs-service-duration-card');
+        const $list = $card.children('.sbs-option-duration-list');
+        const willExpand = !$card.hasClass('is-expanded');
+        $card.toggleClass('is-expanded', willExpand);
+        $button.attr('aria-expanded', willExpand ? 'true' : 'false')
+            .attr('title', willExpand ? 'Collapse choices' : 'Expand choices');
+        $button.find('.sbs-service-fold-label').text(willExpand ? 'Hide' : 'Details');
+        $button.find('.sbs-service-fold-icon').text(willExpand ? '▾' : '›');
+        $list.stop(true, true)[willExpand ? 'slideDown' : 'slideUp'](160);
+    });
+
+    $('#sbs-staff-service-search').on('input', function() {
+        const query = String($(this).val() || '').trim().toLowerCase();
+        $('.sbs-service-duration-card').each(function() {
+            const $card = $(this);
+            const matches = !query || String($card.attr('data-search') || '').indexOf(query) !== -1;
+            $card.toggleClass('sbs-search-hidden', !matches);
+            if (query && matches && $card.children('.sbs-option-duration-list').length && !$card.hasClass('is-expanded')) {
+                $card.find('.sbs-service-fold-toggle').first().trigger('click');
+            }
+        });
+    });
+
+    $('#sbs-copy-staff-settings').on('click', function() {
+        const sourceId = parseInt($('#sbs-copy-staff-source').val(), 10) || 0;
+        if (!sourceId || sourceId === parseInt(currentStaffId, 10)) {
+            window.alert('Choose another employee to copy from.');
+            return;
         }
+        const $button = $(this).prop('disabled', true).text('Copying…');
+        $.post(ajaxurl, {
+            action: 'yatoon_get_staff_services',
+            staff_id: sourceId,
+            nonce: staffServicesNonce
+        }, function(response) {
+            if (!response || !response.success) {
+                showStaffServicesNotice(response?.data?.message || 'Could not copy employee settings.', true);
+                return;
+            }
+            const sourceByService = {};
+            (response.data.services || []).forEach(function(service) { sourceByService[String(service.id)] = service; });
+            $('.sbs-service-duration-card').each(function() {
+                const $card = $(this);
+                const $checkbox = $card.find('.sbs-service-checkbox').first();
+                const source = sourceByService[String($checkbox.val())];
+                if (!source) return;
+                $checkbox.prop('checked', !!source.assigned);
+                $card.find('.sbs-service-duration').val(source.staff_duration_minutes || '').prop('disabled', !source.assigned);
+                $card.find('.sbs-service-price').val(source.staff_price_override === null || typeof source.staff_price_override === 'undefined' ? '' : Number(source.staff_price_override).toFixed(2)).prop('disabled', !source.assigned);
+                const sourceOptions = {};
+                (source.options || []).forEach(function(option) { sourceOptions[String(option.id)] = option; });
+                $card.find('.sbs-option-duration').each(function() {
+                    const option = sourceOptions[String($(this).data('option-id'))];
+                    $(this).val(option && option.staff_duration_minutes ? option.staff_duration_minutes : '').prop('disabled', !source.assigned);
+                });
+                updateServiceLabelStyle($checkbox);
+            });
+            $('.sbs-service-checkbox').first().trigger('change');
+            setStaffServicesDirty(true);
+            showStaffServicesNotice('Employee service, time, and price settings copied. Review them, then click Save.', false);
+        }).fail(function() {
+            showStaffServicesNotice('Could not copy employee settings. Please try again.', true);
+        }).always(function() {
+            $button.prop('disabled', false).text('Copy');
+        });
+    });
+
+    $('#sbs-restore-staff-defaults').on('click', function() {
+        if (!window.confirm('Restore every custom time and price in this window to the Square/service defaults? Service assignments will stay selected.')) return;
+        $('.sbs-service-duration, .sbs-option-duration, .sbs-service-price').val('');
+        setStaffServicesDirty(true);
+    });
+
+    $('#sbs-modal-cancel, #sbs-edit-services-modal').on('click', function(e) {
+        if (e.target === this) closeStaffServicesModal(false);
+    });
+
+    $(window).on('beforeunload.yatoonStaffServices', function() {
+        if (staffServicesDirty) return 'You have unsaved staff service changes.';
     });
 
     $('#sbs-modal-save').on('click', function() {
         const $saveButton = $(this);
         const selectedServices = [];
+        const serviceDurations = {};
+        const servicePrices = {};
+        const optionDurations = {};
         $('.sbs-service-checkbox:checked').each(function() {
-            selectedServices.push($(this).val());
+            const serviceId = $(this).val();
+            selectedServices.push(serviceId);
+            const $card = $(this).closest('.sbs-service-duration-card');
+            const customDuration = parseInt($card.find('.sbs-service-duration').val(), 10);
+            if (customDuration > 0) serviceDurations[serviceId] = customDuration;
+            const customPrice = String($card.find('.sbs-service-price').val() || '').trim();
+            if (customPrice !== '' && !Number.isNaN(Number(customPrice))) servicePrices[serviceId] = Number(customPrice).toFixed(2);
+            $card.find('.sbs-option-duration').each(function() {
+                const duration = parseInt($(this).val(), 10);
+                if (duration > 0) optionDurations[$(this).data('option-id')] = duration;
+            });
         });
 
         $saveButton.prop('disabled', true).text('Saving...');
@@ -656,10 +804,14 @@ jQuery(document).ready(function($) {
                 action: 'yatoon_update_staff_services',
                 staff_id: currentStaffId,
                 service_ids: selectedServices,
+                service_durations: serviceDurations,
+                service_prices: servicePrices,
+                option_durations: optionDurations,
                 nonce: staffServicesNonce
             },
             success: function(response) {
                 if (response.success) {
+                    setStaffServicesDirty(false);
                     showStaffServicesNotice(response?.data?.message || 'Services updated successfully.', false);
                     $('#sbs-edit-services-modal').fadeOut(200);
                     location.reload();

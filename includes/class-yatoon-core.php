@@ -679,7 +679,7 @@ if ( !function_exists( 'yatoon_main_schema_migration_complete' ) ) {
             'yatoon_bookings'        => array_keys( yatoon_booking_required_column_definitions() ),
             'yatoon_services'        => array(
                 'require_policy', 'require_consent', 'allow_staff_select',
-                'allow_design_upload', 'buffer_before_min', 'buffer_after_min',
+                'allow_design_upload', 'buffer_before_min', 'processing_time_min', 'cleanup_time_min', 'buffer_after_min',
                 'min_lead_time_min', 'image_url', 'estimated_cost', 'is_addon_only',
             ),
             'yatoon_staff'           => array('calendar_color', 'portal_role'),

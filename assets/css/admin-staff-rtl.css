@@ -88,16 +88,85 @@
     content: '';
     position: absolute;
     top: 3px;
-    right: 3px;
+    left: 3px;
     width: 18px;
     height: 18px;
     background: #fff;
     border-radius: 50%;
-    transition: right .2s;
+    transition: left .2s;
     box-shadow: 0 1px 3px rgba(0,0,0,.3);
 }
 .sbs-toggle input:checked + .sbs-toggle-slider { background: #10B981; }
-.sbs-toggle input:checked + .sbs-toggle-slider::after { right: 21px; }
+.sbs-toggle input:checked + .sbs-toggle-slider::after { left: 21px; }
 .sbs-toggle-label { font-size: 13px; color: #555; min-width: 42px; }
 .sbs-toggle input:checked ~ .sbs-toggle-label { color: #10B981; font-weight: 600; }
 .sbs-saving { opacity: .5; pointer-events: none; }
+
+/* Keep service assignment and employee duration discoverable in every row. */
+#sbs-staff-table .sbs-staff-services-control {
+    display: grid;
+    gap: 6px;
+    min-width: 188px;
+}
+#sbs-staff-table .sbs-staff-services-count {
+    color: #64748b;
+    font-size: 12px;
+    line-height: 1.3;
+}
+#sbs-staff-table .sbs-staff-services-help { display:flex;align-items:center;gap:4px;color:#64748b;font-size:11px;line-height:1.25; }
+#sbs-staff-table .sbs-staff-services-help .dashicons { width:14px;height:14px;font-size:14px; }
+#sbs-staff-table .sbs-edit-services {
+    display: inline-flex;
+    width: max-content !important;
+    max-width: 100%;
+    min-height: 30px !important;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin: 0;
+    padding: 4px 9px !important;
+    color: #334155 !important;
+    border: 1px solid #dbe3ee !important;
+    border-radius: 8px !important;
+    background: #fff !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .05) !important;
+    font-size: 12px !important;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+#sbs-staff-table .sbs-edit-services:hover,
+#sbs-staff-table .sbs-edit-services:focus-visible {
+    color: #9d174d !important;
+    border-color: #f0a9c8 !important;
+    background: #fff7fb !important;
+    box-shadow: 0 0 0 3px rgba(236, 72, 153, .12) !important;
+}
+.sbs-staff-services-toolbar { display:grid;grid-template-columns:minmax(220px,1fr) minmax(170px,220px) auto auto;gap:8px;align-items:center;margin:0 0 10px; }
+.sbs-staff-service-search-wrap { position:relative;display:block; }
+.sbs-staff-service-search-wrap .dashicons { position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#64748b;pointer-events:none; }
+#sbs-staff-service-search { width:100%;min-height:36px;padding-left:36px; }
+#sbs-restore-staff-defaults { display:inline-flex;align-items:center;gap:5px;white-space:nowrap; }
+.sbs-staff-services-dirty { min-height:18px;margin:0 0 8px;color:#b45309;font-size:12px;font-weight:600; }
+.sbs-service-duration-card.sbs-search-hidden { display:none!important; }
+@media (max-width:900px) { .sbs-staff-services-toolbar { grid-template-columns:1fr 1fr; } }
+#sbs-staff-table .sbs-edit-services .dashicons {
+    width: 15px;
+    height: 15px;
+    color: #ec4899;
+    font-size: 15px;
+}
+@media (max-width: 782px) {
+    #sbs-staff-table .sbs-staff-services-cell::before {
+        display: block !important;
+        margin: 6px 0 4px !important;
+        color: #6b7280 !important;
+        font-size: 10px !important;
+        font-weight: 700 !important;
+        letter-spacing: .06em !important;
+        text-transform: uppercase !important;
+        content: "Services & Duration" !important;
+    }
+    #sbs-staff-table .sbs-staff-services-control { min-width: 0; }
+    #sbs-staff-table .sbs-edit-services { min-height: 28px !important; padding: 4px 8px !important; font-size: 11px !important; }
+}

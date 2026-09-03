@@ -65,7 +65,7 @@
             .sbs-booking-container .yatoon-ai-helper-actions .sbs-btn{width:100%!important;max-width:none!important;white-space:normal!important}
             .sbs-booking-container #yatoon-ai-service-status{display:none!important;width:100%!important;box-sizing:border-box!important;margin:0!important;padding:9px 11px!important;border:1px solid #fed7aa!important;border-radius:9px!important;background:#fff7ed!important;color:#9a3412!important;font-size:13px!important;font-weight:650!important;line-height:1.4!important}
             .sbs-booking-container #yatoon-ai-service-status:not(:empty){display:block!important}
-            @media(max-width:640px){.sbs-booking-container{padding-top:14px!important}.sbs-booking-container .sbs-booking-main{padding-top:14px!important}.sbs-booking-container #sbs-progress-bar{scroll-margin-top:150px!important}.sbs-booking-container .sbs-customer-form .sbs-form-group:first-child>.sbs-signin-menu-wide{margin-bottom:26px!important}.sbs-booking-container .sbs-portal-banner{align-items:stretch!important;flex-direction:column!important;flex-wrap:nowrap!important;gap:18px!important;padding:17px 18px 20px!important}.sbs-booking-container .sbs-portal-banner-copy{flex:0 0 auto!important;width:100%!important;min-height:0!important}.sbs-booking-container .sbs-google-signin{flex:0 0 auto!important;width:100%!important;box-sizing:border-box!important}.sbs-booking-container .sbs-portal-banner-actions{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;width:100%!important}.sbs-booking-container .sbs-portal-manage-link{width:100%!important}.sbs-booking-container .sbs-portal-banner-signout{min-width:78px!important}.sbs-booking-container .sbs-portal-banner .sbs-signin-menu{width:100%!important;min-width:0!important}.sbs-booking-container .sbs-portal-banner .sbs-signin-menu>.sbs-signin-options{position:static!important;width:100%!important;margin-top:8px!important;box-shadow:0 8px 24px rgba(15,23,42,.12)!important}}
+            @media(max-width:640px){.sbs-booking-container{padding-top:14px!important}.sbs-booking-container .sbs-booking-main{padding-top:14px!important}.sbs-booking-container #sbs-progress-bar{scroll-margin-top:150px!important}.sbs-booking-container .sbs-customer-form .sbs-form-group:first-child>.sbs-signin-menu-wide{margin-bottom:26px!important}.sbs-booking-container .sbs-portal-banner{align-items:stretch!important;flex-direction:column!important;flex-wrap:nowrap!important;gap:18px!important;padding:17px 18px 20px!important}.sbs-booking-container .sbs-portal-banner-copy{display:block!important;flex:0 0 auto!important;width:100%!important;min-height:0!important}.sbs-booking-container .sbs-portal-banner-text,.sbs-booking-container .sbs-portal-banner-subtext{display:block!important;height:auto!important}.sbs-booking-container .sbs-portal-banner-text{margin-bottom:8px!important}.sbs-booking-container .sbs-google-signin{flex:0 0 auto!important;width:100%!important;box-sizing:border-box!important}.sbs-booking-container .sbs-portal-banner-actions{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;width:100%!important}.sbs-booking-container .sbs-portal-manage-link{width:100%!important}.sbs-booking-container .sbs-portal-banner-signout{min-width:78px!important}.sbs-booking-container .sbs-portal-banner .sbs-signin-menu{width:100%!important;min-width:0!important}.sbs-booking-container .sbs-portal-banner .sbs-signin-menu>.sbs-signin-options{position:static!important;width:100%!important;margin-top:8px!important;box-shadow:0 8px 24px rgba(15,23,42,.12)!important}}
             /* 4.6.0.1 spacing: on phones the first card (the "Your appointments"
                banner) sat almost flush under the site header while keeping a
                generous gutter on its left and right. Give the top the same
@@ -131,7 +131,9 @@
             /* Safari zooms focused controls below 16px. Cover large phones,
                landscape phones, foldables and small tablets, not only <=480px. */
             @media(max-width:768px){
-                .sbs-booking-container :is(input,select,textarea){font-size:16px!important}
+                .sbs-booking-container :is(input,select,textarea),
+                body.sbs-booking-immersive :is(input,select,textarea),
+                body:has(.sbs-booking-container) :is(input,select,textarea){font-size:16px!important}
             }
 
 /* 4.6.2: calendar day-density states.
@@ -462,6 +464,11 @@
 @media (max-width: 640px) {
     .sbs-booking-container :is(.sbs-pending-edit-btn,.sbs-pending-remove-btn,.sbs-banner-edit-btn,.sbs-banner-remove-btn,.sbs-cart-edit,.sbs-cart-remove) { min-height: 44px !important; }
 }
+/* Keep the AI action visually separated from the category navigation. */
+.sbs-booking-container .yatoon-ai-helper {
+    margin-bottom: 28px !important;
+}
+
 /* Service artwork: fill the uniform frame and use the saved focal point. */
 .sbs-service-img-wrap img,
 .sbs-service-thumb img,
@@ -540,3 +547,31 @@
         margin-bottom: 10px !important;
     }
 }
+/* Keep portal copy compact at the 782px mobile-layout breakpoint used by embedded panes. */
+@media (max-width: 782px) {
+  .sbs-booking-container .sbs-portal-banner-copy { display: block !important; flex: 0 0 auto !important; }
+  .sbs-booking-container .sbs-portal-banner-text,
+  .sbs-booking-container .sbs-portal-banner-subtext { display: block !important; height: auto !important; }
+  .sbs-booking-container .sbs-portal-banner-text { margin-bottom: 8px !important; }
+}
+/* Keep the AI assistant state styles deterministic when themes/page builders add generic button rules. */
+.sbs-booking-container .yatoon-ai-helper { box-sizing: border-box !important; overflow: visible !important; }
+.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-helper-header,
+.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-helper-body,
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-toggle { display: none !important; }
+.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-toggle { display: flex !important; align-items: center !important; justify-content: space-between !important; width: 100% !important; min-height: 44px !important; margin: 0 !important; box-sizing: border-box !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header { display: flex !important; align-items: flex-start !important; gap: 8px !important; position: relative !important; padding: 0 36px 0 0 !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header strong { display: block !important; min-width: 0 !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse { position: absolute !important; top: 0 !important; right: 0 !important; left: auto !important; width: 28px !important; height: 28px !important; min-width: 28px !important; padding: 0 !important; border: 0 !important; border-radius: 999px !important; background: transparent !important; box-shadow: none !important; }
+@media (max-width: 782px) {
+  .sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-toggle { padding: 11px 14px !important; border-radius: 14px !important; }
+  .sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header { align-items: flex-start !important; }
+}
+/* AI assistant: keep the heading, description, and collapse control visually separate. */
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header { display: block !important; position: relative !important; padding: 0 40px 0 0 !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header strong { display: block !important; line-height: 1.3 !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header > span { display: block !important; margin-top: 6px !important; line-height: 1.45 !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse { display: inline-flex !important; align-items: center !important; justify-content: center !important; top: 0 !important; right: 0 !important; left: auto !important; width: 30px !important; height: 30px !important; min-width: 30px !important; padding: 0 !important; border: 1px solid #e2e8f0 !important; border-radius: 10px !important; background: #f8fafc !important; color: #64748b !important; box-shadow: 0 2px 6px rgba(15,23,42,.06) !important; font-size: 0 !important; line-height: 1 !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse::before { content: "⌃"; font-size: 18px !important; font-weight: 700 !important; line-height: 1 !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse:hover { border-color: #cbd5e1 !important; background: #eef2f7 !important; color: #334155 !important; }
+.sbs-booking-container .sbs-services-list { margin-top: 28px !important; }

@@ -579,7 +579,7 @@ $label = trim($label);
                                 <?php echo esc_html(isset($cat_label_map[ $cat ]) ? $cat_label_map[ $cat ] : $cat); ?>
                             </button>
                         <?php endforeach; ?>
-                        <?php if (count($categories) > $visible_limit) : ?>
+                        <?php if (count($categories) > 1) : ?>
                         <!-- More button: sits inside tab row, dropdown rendered outside -->
                         <button type="button" class="sbs-cat-tab sbs-cat-more-btn" id="sbs-cat-more-btn">
                             <?php esc_html_e( 'More &#8964;', 'yatoon-booking-system' ); ?>

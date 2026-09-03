@@ -517,12 +517,14 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                 <p style="margin:8px 0;">
                     <label><input type="checkbox" id="service-is-featured"> <?php esc_html_e( 'Show Popular badge on the booking page', 'yatoon-booking-system' ); ?></label>
                 </p>
-                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px;">
-                    <label><?php esc_html_e( 'Buffer before (min)', 'yatoon-booking-system' ); ?><input type="number" id="service-buffer-before" min="0" step="5" value="0" style="width:100%;"></label>
-                    <label><?php esc_html_e( 'Buffer after (min)', 'yatoon-booking-system' ); ?><input type="number" id="service-buffer-after" min="0" step="5" value="0" style="width:100%;"></label>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:12px;">
+                    <label><?php esc_html_e( 'Preparation buffer (min)', 'yatoon-booking-system' ); ?><input type="number" id="service-buffer-before" min="0" step="5" value="0" style="width:100%;"></label>
+                    <label><?php esc_html_e( 'Processing time (min)', 'yatoon-booking-system' ); ?><input type="number" id="service-processing-time" min="0" step="5" value="0" style="width:100%;"></label>
+                    <label><?php esc_html_e( 'Cleaning / disinfection (min)', 'yatoon-booking-system' ); ?><input type="number" id="service-cleanup-time" min="0" step="5" value="0" style="width:100%;"></label>
+                    <label><?php esc_html_e( 'Additional buffer after (min)', 'yatoon-booking-system' ); ?><input type="number" id="service-buffer-after" min="0" step="5" value="0" style="width:100%;"></label>
                     <label><?php esc_html_e( 'Lead time (min)', 'yatoon-booking-system' ); ?><input type="number" id="service-lead-time" min="0" step="15" value="0" style="width:100%;"></label>
                 </div>
-                <p class="description" style="margin:10px 0 0;"><?php esc_html_e( 'Buffers and lead time are stored now for scheduling/reporting; Square availability remains the final source when Square mode is active.', 'yatoon-booking-system' ); ?></p>
+                <p class="description" style="margin:10px 0 0;"><?php esc_html_e( 'Preparation blocks time before the service. Processing, cleaning/disinfection, and the additional buffer block time after it. These periods affect available slots but are not shown to customers as service time.', 'yatoon-booking-system' ); ?></p>
             </div>
             
             <p>

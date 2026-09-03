@@ -6202,7 +6202,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .ybs-svc-hero {
     position: relative;
     width: 100%;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 1 / 1;
     overflow: hidden;
     background: linear-gradient(135deg, #f3e8ff, #ddd6fe);
 }
@@ -8009,6 +8009,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 /* AI assistant: compact whole-panel collapse and mobile input stability. */
 .yatoon-ai-helper {
     position: relative !important;
+    margin-bottom: 28px !important;
 }
 
 .yatoon-ai-helper-header {

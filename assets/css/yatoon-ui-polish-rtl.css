@@ -3798,6 +3798,14 @@ body.sbs-booking-immersive .sbs-category-tabs-wrap + .sbs-category-title {
   }
 }
 
+/* Keep the customer portal banner compact in narrow embeds and split panes. */
+@media (max-width: 640px) {
+  .sbs-portal-banner-copy { display: block !important; flex: 0 0 auto !important; }
+  .sbs-portal-banner-text,
+  .sbs-portal-banner-subtext { display: block !important; height: auto !important; }
+  .sbs-portal-banner-text { margin-bottom: 8px !important; }
+}
+
 /* 4.3.1 market-grade admin polish: make every Yatoon screen feel like one product. */
 body.yatoon-app-shell-on {
   --ym-ink: #111827;

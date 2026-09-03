@@ -1,0 +1,46 @@
+/* 4.7.1 visual consistency: all service surfaces use one square frame. */
+.sbs-booking-container .sbs-service-img-wrap,
+.sbs-booking-container .sbs-service-thumb,
+.sbs-booking-container .ybs-svc-hero,
+.sbs-booking-container .sbs-service-detail-image,
+.yatoon-catalog .ycat-img-wrap {
+    aspect-ratio: 1 / 1 !important;
+    overflow: hidden !important;
+}
+
+.sbs-booking-container .sbs-service-img-wrap img,
+.sbs-booking-container .sbs-service-thumb img,
+.sbs-booking-container .ybs-svc-hero img,
+.sbs-booking-container .sbs-service-detail-image img,
+.yatoon-catalog .ycat-img-wrap img {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    object-position: var(--yatoon-service-image-position-x, 50%) var(--yatoon-service-image-position-y, 50%) !important;
+    transform: scale(var(--yatoon-service-image-zoom, 1)) !important;
+}
+
+@media (min-width: 641px) {
+    .sbs-booking-container .sbs-service-item.ybs-svc-card .ybs-svc-hero {
+        width: 100% !important;
+        height: 196px !important;
+        min-height: 196px !important;
+        align-self: center;
+    }
+
+    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) .sbs-service-img-wrap {
+        width: 132px !important;
+        height: 132px !important;
+    }
+}
+
+@media (max-width: 640px) {
+    .sbs-booking-container .sbs-service-item.ybs-svc-card .ybs-svc-hero {
+        min-height: 148px !important;
+    }
+
+    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) .sbs-service-img-wrap {
+        width: 104px !important;
+        height: 104px !important;
+    }
+}

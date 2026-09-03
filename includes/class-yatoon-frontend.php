@@ -227,7 +227,13 @@ class YATOON_Frontend {
         $assignments_by_service = array();
         $staff_services_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $staff_services_table ) );
         if ( $staff_services_exists === $staff_services_table ) {
-            $assignments = $wpdb->get_results( "SELECT staff_id, service_id FROM {$staff_services_table}" );
+            $has_duration = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$staff_services_table}` LIKE %s", 'duration_minutes' ) );
+            $has_option_overrides = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$staff_services_table}` LIKE %s", 'option_duration_overrides' ) );
+            $has_price_override = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$staff_services_table}` LIKE %s", 'price_override' ) );
+            $assignment_columns = ( $has_duration ? 'staff_id, service_id, duration_minutes' : 'staff_id, service_id, NULL AS duration_minutes' )
+                . ( $has_price_override ? ', price_override' : ', NULL AS price_override' )
+                . ( $has_option_overrides ? ', option_duration_overrides' : ', NULL AS option_duration_overrides' );
+            $assignments = $wpdb->get_results( "SELECT {$assignment_columns} FROM {$staff_services_table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- column list is one of two fixed literals.
             foreach ( (array) $assignments as $assignment ) {
                 $service_id = intval( $assignment->service_id );
                 $staff_id   = intval( $assignment->staff_id );
@@ -235,17 +241,53 @@ class YATOON_Frontend {
                     $assignments_by_service[ $service_id ] = array();
                 }
                 if ( isset( $staff_by_id[ $staff_id ] ) ) {
-                    $assignments_by_service[ $service_id ][] = $staff_by_id[ $staff_id ];
+                    $staff_row = $staff_by_id[ $staff_id ];
+                    $staff_row['staff_duration_override'] = null !== $assignment->duration_minutes ? absint( $assignment->duration_minutes ) : null;
+                    $staff_row['price_override'] = null !== $assignment->price_override ? (float) $assignment->price_override : null;
+                    $decoded_option_durations = json_decode( (string) $assignment->option_duration_overrides, true );
+                    $staff_row['option_durations'] = is_array( $decoded_option_durations ) ? $decoded_option_durations : array();
+                    $assignments_by_service[ $service_id ][] = $staff_row;
                 }
             }
         }
 
-        $service_ids = $wpdb->get_col( "SELECT id FROM {$services_table}" );
-        foreach ( (array) $service_ids as $service_id_raw ) {
-            $service_id = intval( $service_id_raw );
+        $option_defaults_by_service = array();
+        $options_table = $wpdb->prefix . 'yatoon_service_options';
+        if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $options_table ) ) === $options_table ) {
+            foreach ( (array) $wpdb->get_results( "SELECT id, service_id, duration_minutes, group_name FROM {$options_table}" ) as $option_row ) {
+                $option_defaults_by_service[ intval( $option_row->service_id ) ][ (string) intval( $option_row->id ) ] = array(
+                    'duration' => max( 0, intval( $option_row->duration_minutes ) ),
+                    'is_addon' => 'add-on' === strtolower( trim( (string) $option_row->group_name ) ),
+                );
+            }
+        }
+
+        $service_rows = $wpdb->get_results( "SELECT id, duration_minutes FROM {$services_table}" );
+        foreach ( (array) $service_rows as $service_row ) {
+            $service_id = intval( $service_row->id );
+            $default_duration = max( 1, intval( $service_row->duration_minutes ?: 60 ) );
             $staff_list = ! empty( $assignments_by_service[ $service_id ] )
                 ? array_values( $assignments_by_service[ $service_id ] )
                 : $all_staff;
+
+            $longest_duration = 0;
+            $any_option_durations = array();
+            foreach ( $staff_list as &$staff_item ) {
+                $custom_duration = isset( $staff_item['staff_duration_override'] ) ? absint( $staff_item['staff_duration_override'] ) : 0;
+                $staff_item['default_duration_minutes'] = $default_duration;
+                $staff_item['duration_minutes'] = $custom_duration > 0 ? $custom_duration : $default_duration;
+                $longest_duration = max( $longest_duration, $staff_item['duration_minutes'] );
+                foreach ( (array) ( $option_defaults_by_service[ $service_id ] ?? array() ) as $option_id => $option_meta ) {
+                    $specific = absint( $staff_item['option_durations'][ $option_id ] ?? 0 );
+                    $effective = $specific ?: ( $option_meta['is_addon']
+                        ? $option_meta['duration']
+                        : max( 1, $option_meta['duration'] + $staff_item['duration_minutes'] - $default_duration ) );
+                    $any_option_durations[ $option_id ] = max( absint( $any_option_durations[ $option_id ] ?? 0 ), $effective );
+                }
+                unset( $staff_item['staff_duration_override'] );
+            }
+            unset( $staff_item );
+            $longest_duration = $longest_duration ?: $default_duration;
 
             if ( count( $staff_list ) >= 2 ) {
                 array_unshift( $staff_list, array(
@@ -257,6 +299,9 @@ class YATOON_Frontend {
                     'is_any_staff' => true,
                     'is_active'    => 1,
                     'is_bookable'  => 1,
+                    'default_duration_minutes' => $default_duration,
+                    'duration_minutes' => $longest_duration,
+                    'option_durations' => $any_option_durations,
                 ) );
             }
 
@@ -331,9 +376,13 @@ class YATOON_Frontend {
         $category_bar_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-category-bar-423-path16' . $category_min_css . '.css';
         $apple_polish_file = SBS_PLUGIN_DIR . 'assets/css/apple-polish' . YATOON_ASSET_SUFFIX . '.css';
         $ui_polish_file    = SBS_PLUGIN_DIR . 'assets/css/yatoon-ui-polish' . YATOON_ASSET_SUFFIX . '.css';
-        $frontend_css_ver  = file_exists($frontend_css_file) ? SBS_VERSION . '.' . filemtime($frontend_css_file) : SBS_VERSION;
-        $core_css_ver      = file_exists($core_css_file) ? SBS_VERSION . '.' . filemtime($core_css_file) : SBS_VERSION;
-        $frontend_js_ver   = file_exists($frontend_js_file) ? SBS_VERSION . '.' . filemtime($frontend_js_file) : SBS_VERSION;
+        // A build identifier is intentionally separate from the public plugin
+        // version. Some ZIP installers preserve file mtimes, which previously
+        // let mobile Chrome reuse incompatible 4.7.1 CSS/JS after an update.
+        $asset_build       = SBS_VERSION . '.mobile-portal-20260902-6';
+        $frontend_css_ver  = file_exists($frontend_css_file) ? $asset_build . '.' . filemtime($frontend_css_file) : $asset_build;
+        $core_css_ver      = file_exists($core_css_file) ? $asset_build . '.' . filemtime($core_css_file) : $asset_build;
+        $frontend_js_ver   = file_exists($frontend_js_file) ? $asset_build . '.' . filemtime($frontend_js_file) : $asset_build;
         $payment_js_ver    = file_exists($payment_js_file) ? SBS_VERSION . '.' . filemtime($payment_js_file) : SBS_VERSION;
         $availability_js_ver = file_exists($availability_js_file) ? SBS_VERSION . '.' . filemtime($availability_js_file) : SBS_VERSION;
         $category_bar_js_ver  = file_exists($category_bar_js_file) ? SBS_VERSION . '.423.' . filemtime($category_bar_js_file) : SBS_VERSION . '.423';
@@ -384,6 +433,28 @@ class YATOON_Frontend {
         );
         $final_style_handle = 'yatoon-booking-final';
 
+        // 4.7.1: one final, separately cached image layer prevents older
+        // theme/builder 16:9 and 4:3 rules from making service artwork look
+        // inconsistent. The saved per-service crop point remains respected.
+        $service_image_frame_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-service-image-frame.css';
+        wp_enqueue_style(
+            'yatoon-service-image-frame',
+            SBS_PLUGIN_URL . 'assets/css/yatoon-service-image-frame.css',
+            array( $final_style_handle ),
+            SBS_VERSION . '.' . ( file_exists( $service_image_frame_file ) ? filemtime( $service_image_frame_file ) : '0' )
+        );
+        $final_style_handle = 'yatoon-service-image-frame';
+
+        // Keep the AI helper hierarchy and result-card spacing consistent in
+        // wide layouts too; this is intentionally inline so minified assets
+        // and theme/page-builder styles cannot restore the old flex layout.
+        wp_add_inline_style( $final_style_handle, '.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header{display:block!important;position:relative!important;padding:0 40px 0 0!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header strong{display:block!important;line-height:1.3!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header>span{display:block!important;margin-top:6px!important;line-height:1.45!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse{display:inline-flex!important;align-items:center!important;justify-content:center!important;top:0!important;right:0!important;left:auto!important;width:30px!important;height:30px!important;min-width:30px!important;padding:0!important;border:1px solid #e2e8f0!important;border-radius:10px!important;background:#f8fafc!important;color:#64748b!important;box-shadow:0 2px 6px rgba(15,23,42,.06)!important;font-size:0!important;line-height:1!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse::before{content:"⌃";font-size:18px!important;font-weight:700!important;line-height:1!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse:hover{border-color:#cbd5e1!important;background:#eef2f7!important;color:#334155!important}.sbs-booking-container .sbs-services-list{margin-top:28px!important}' );
+
+        // Apply the collapsed state globally as well; the original state rules
+        // were scoped to mobile and allowed the blue close button to leak into
+        // wide layouts when the helper started collapsed.
+        wp_add_inline_style( $final_style_handle, '.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-helper-header,.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-helper-body,.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-toggle{display:none!important}.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-collapse{display:none!important}.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-toggle{display:flex!important;align-items:center!important;justify-content:space-between!important;width:100%!important;min-height:44px!important;margin:0!important;padding:11px 14px!important;box-sizing:border-box!important;border:1px solid #e2e8f0!important;border-radius:14px!important;background:#f8fafc!important;color:#334155!important;box-shadow:0 2px 8px rgba(15,23,42,.05)!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse{position:absolute!important}' );
+
         // 4.6.1: card on file. Stripe.js has to come from Stripe's own domain --
         // PCI rules forbid self-hosting it, and a stale local copy would be a
         // security problem rather than a performance win. Both files load only
@@ -411,6 +482,12 @@ class YATOON_Frontend {
         // Payment-provider code is a third, lazy chunk localized below.
         wp_enqueue_script('yatoon-category-bar-423', SBS_PLUGIN_URL . 'assets/js/yatoon-category-bar-423-path16' . $category_min_js . '.js', array('jquery'), $category_bar_js_ver, true);
         wp_enqueue_script('sbs-frontend-js', SBS_PLUGIN_URL . 'assets/js/frontend' . $min_js . '.js', array('jquery', 'yatoon-category-bar-423'), $frontend_js_ver, true);
+        // If a browser has a corrupt/stale stylesheet cached, the booking HTML
+        // is still present but every step becomes visible as plain checkboxes.
+        // Detect that unmistakable state and load a fresh full stylesheet once,
+        // without asking the customer to clear Chrome data or use Incognito.
+        $recovery_css_url = SBS_PLUGIN_URL . 'assets/css/frontend' . $min_css . '.css?ver=' . rawurlencode( $asset_build ) . '&yatoon_recover=1';
+        wp_add_inline_script( 'sbs-frontend-js', '(function(){window.addEventListener("load",function(){setTimeout(function(){var c=document.querySelector(".sbs-booking-container"),inactive=document.querySelector(".sbs-form-step:not(.active)"),option=document.querySelector(".sbs-option-item");if(!c)return;var broken=(inactive&&getComputedStyle(inactive).display!=="none")||(option&&getComputedStyle(option).display!=="flex")||!getComputedStyle(c).getPropertyValue("--apple-ink").trim();if(!broken||document.getElementById("yatoon-css-recovery"))return;var l=document.createElement("link");l.id="yatoon-css-recovery";l.rel="stylesheet";l.href=' . wp_json_encode( $recovery_css_url ) . ';document.head.appendChild(l);},350);});})();', 'after' );
         // Without this the booking flow -- which draws essentially all of its
         // copy from JS -- stays English in every locale.
         yatoon_set_script_i18n( 'sbs-frontend-js' );
@@ -1021,7 +1098,7 @@ class YATOON_Frontend {
             ),
             'featureStyles'      => array(
                 'bookingFlow' => ( ! $is_debug && file_exists( SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-flow.min' . $core_css_suffix . '.css' ) )
-                    ? esc_url_raw( SBS_PLUGIN_URL . 'assets/css/yatoon-booking-flow.min' . $core_css_suffix . '.css?ver=' . rawurlencode( SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-flow.min' . $core_css_suffix . '.css' ) ) )
+                    ? esc_url_raw( SBS_PLUGIN_URL . 'assets/css/yatoon-booking-flow.min' . $core_css_suffix . '.css?ver=' . rawurlencode( $asset_build . '.' . filemtime( SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-flow.min' . $core_css_suffix . '.css' ) ) )
                     : '',
             ),
             'virtualServiceIds'  => array_values( array_unique( array_merge(

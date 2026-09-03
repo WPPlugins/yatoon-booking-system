@@ -575,27 +575,28 @@ class YATOON_Activator {
         }
     }
 
-    public static function activate( $network_wide = false ) {
-        if ( $network_wide && is_multisite() ) {
-            $site_ids = get_sites( array( 'fields' => 'ids', 'number' => 0 ) );
-            foreach ( $site_ids as $site_id ) {
-                switch_to_blog( (int) $site_id );
-                try {
-                    self::activate( false );
-                } finally {
-                    restore_current_blog();
-                }
-            }
-            return;
-        }
-
+    /**
+     * Create and repair every base table this plugin owns.
+     *
+     * 4.7.1: split out of activate(). WordPress only fires the activation
+     * hook when a plugin is switched on, never when an existing plugin is
+     * replaced in place (auto-update, or Plugins > Add New > Upload over a
+     * live copy). Every base-table column added since the site first
+     * activated therefore used to arrive only if the owner happened to
+     * deactivate and reactivate. The versioned schema batch now calls this
+     * first, so an in-place update repairs the base tables as well.
+     *
+     * Idempotent: dbDelta creates what is missing and every ALTER is guarded
+     * by its own SHOW COLUMNS probe.
+     *
+     * @since 4.7.1
+     * @return void
+     */
+    public static function install_schema() {
         global $wpdb;
 
-        yatoon_record_onboarding_milestone( 'activated' );
-        add_filter('cron_schedules', array(__CLASS__, 'cron_schedules'));
-        self::ensure_default_capabilities();
-
-        // Activation runs before the normal plugins_loaded callbacks. Load
+        // 4.7.1: also reached from the versioned batch, so an in-place Pro
+        // update creates its tables too. Load
         // the Pro-only schema provider explicitly so a fresh Pro install, or
         // a Free -> Pro package upgrade, creates its tables in this request.
         if ( function_exists( 'ybs_is_pro' ) && ybs_is_pro() && defined( 'YATOON_PLUGIN_DIR' ) ) {
@@ -607,6 +608,7 @@ class YATOON_Activator {
                 YATOON_Automations::maybe_create_tables( true );
             }
         }
+
 
         $charset_collate = $wpdb->get_charset_collate(); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 
@@ -630,6 +632,8 @@ class YATOON_Activator {
             allow_design_upload tinyint(1) DEFAULT 0,
             buffer_before_min int(11) DEFAULT 0,
             buffer_after_min int(11) DEFAULT 0,
+            processing_time_min int(11) DEFAULT 0,
+            cleanup_time_min int(11) DEFAULT 0,
             min_lead_time_min int(11) DEFAULT 0,
             sort_order int(11) DEFAULT 0,
             is_featured tinyint(1) DEFAULT 0,
@@ -692,6 +696,9 @@ class YATOON_Activator {
             id bigint(20) NOT NULL AUTO_INCREMENT,
             staff_id bigint(20) NOT NULL,
             service_id bigint(20) NOT NULL,
+            duration_minutes int(11) DEFAULT NULL,
+            price_override decimal(10,2) DEFAULT NULL,
+            option_duration_overrides longtext DEFAULT NULL,
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
             KEY staff_id (staff_id),
@@ -936,7 +943,9 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
             'allow_design_upload'  => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN allow_design_upload tinyint(1) DEFAULT 0 AFTER allow_staff_select",
             'buffer_before_min'    => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN buffer_before_min int(11) DEFAULT 0 AFTER allow_design_upload",
             'buffer_after_min'     => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN buffer_after_min int(11) DEFAULT 0 AFTER buffer_before_min",
-            'min_lead_time_min'    => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN min_lead_time_min int(11) DEFAULT 0 AFTER buffer_after_min",
+            'processing_time_min'  => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN processing_time_min int(11) DEFAULT 0 AFTER buffer_after_min",
+            'cleanup_time_min'     => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN cleanup_time_min int(11) DEFAULT 0 AFTER processing_time_min",
+            'min_lead_time_min'    => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN min_lead_time_min int(11) DEFAULT 0 AFTER cleanup_time_min",
             'image_url'            => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN image_url varchar(500) DEFAULT '' AFTER min_lead_time_min",
 			'is_featured'          => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN is_featured tinyint(1) DEFAULT 0",
 			'estimated_cost'       => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN estimated_cost decimal(10,2) NOT NULL DEFAULT 0 AFTER price",
@@ -971,6 +980,31 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $wpdb->query("ALTER TABLE {$wpdb->prefix}yatoon_service_options ADD COLUMN badge_label varchar(50) DEFAULT '' AFTER group_name");
         }
+    }
+
+    public static function activate( $network_wide = false ) {
+        if ( $network_wide && is_multisite() ) {
+            $site_ids = get_sites( array( 'fields' => 'ids', 'number' => 0 ) );
+            foreach ( $site_ids as $site_id ) {
+                switch_to_blog( (int) $site_id );
+                try {
+                    self::activate( false );
+                } finally {
+                    restore_current_blog();
+                }
+            }
+            return;
+        }
+
+        global $wpdb;
+
+        yatoon_record_onboarding_milestone( 'activated' );
+        add_filter('cron_schedules', array(__CLASS__, 'cron_schedules'));
+        self::ensure_default_capabilities();
+
+        // 4.7.1: the base-table schema lives in install_schema() so the
+        // versioned batch can repair it on in-place updates too.
+        self::install_schema();
 
         // Set default options
         add_option('yatoon_square_access_token', '');
@@ -2254,6 +2288,78 @@ function yatoon_booking_attempt_reference_migration() {
     }
 }
 
+/**
+ * Add an optional employee-specific duration to each staff/service assignment.
+ * NULL deliberately means "inherit the service duration" so existing rows keep
+ * their previous behaviour after the migration.
+ */
+function yatoon_staff_service_duration_migration() {
+    global $wpdb;
+    $table = $wpdb->prefix . 'yatoon_staff_services';
+    if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+        return false;
+    }
+    if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'duration_minutes' ) ) ) {
+        $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN duration_minutes int(11) DEFAULT NULL AFTER service_id" );
+    }
+    if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'option_duration_overrides' ) ) ) {
+        $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN option_duration_overrides longtext DEFAULT NULL AFTER duration_minutes" );
+    }
+    if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'price_override' ) ) ) {
+        $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN price_override decimal(10,2) DEFAULT NULL AFTER duration_minutes" );
+    }
+    return (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'duration_minutes' ) )
+        && (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'price_override' ) )
+        && (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'option_duration_overrides' ) );
+}
+
+
+/**
+ * One-shot markers written by the individual repair steps below.
+ *
+ * 4.7.2 -- why this list exists
+ * ----------------------------
+ * Each repair step used to skip itself for good once it had written its own
+ * marker, while the completion gate at the end of the batch kept checking the
+ * FULL manifest. Those two facts contradict each other the moment a release
+ * adds a column to a table an older step already "finished": the step refuses
+ * to run because its marker is current, the gate refuses to pass because the
+ * column is missing, and the batch fails on every request until the retry
+ * budget runs out and the site owner gets an admin notice blaming database
+ * privileges. A regression sweep that removed one required column at a time
+ * from an otherwise healthy 4.7.1 database found 43 columns and indexes in
+ * exactly that state -- none of them recoverable without editing wp_options
+ * by hand.
+ *
+ * The markers are not load-bearing inside the batch: the batch itself only
+ * runs when the manifest marker is stale (once per plugin version), and every
+ * step re-probes with SHOW COLUMNS / SHOW INDEX before it alters anything. So
+ * the markers are cleared here and left for the steps to rewrite, which makes
+ * every repair genuinely self-healing while keeping the steady-state cost of a
+ * normal request at one autoloaded option read.
+ *
+ * yatoon_bookings_index_hygiene is deliberately NOT in this list: that step
+ * only drops indexes, so re-running it buys nothing.
+ *
+ * @since 4.7.1
+ * @return string[]
+ */
+function yatoon_schema_repair_markers() {
+    return array(
+        'yatoon_booking_notification_schema',
+        'yatoon_booking_index_schema',
+        'yatoon_booking_slot_guard_schema',
+        'yatoon_payment_reference_schema',
+        'yatoon_tax_schema',
+        'yatoon_booking_required_columns_schema',
+        'yatoon_booking_created_gmt_schema',
+        'yatoon_booking_timezone_schema',
+        'yatoon_services_featured_schema',
+        'yatoon_services_addon_only_schema',
+        'yatoon_clients_loyalty_schema',
+        'yatoon_staff_pin_lookup_schema',
+    );
+}
 
 function yatoon_run_versioned_schema_migrations( $force = false ) {
 
@@ -2262,10 +2368,14 @@ $marker_option = 'yatoon_versioned_schema_manifest';
 // 4.6.2: bumped 6 -> 7 so already-migrated sites re-run the batch once for the
 // new yatoon_cleanup_deprecated_options step and the re-armed index hygiene.
 // 4.7.0: bumped 8 -> 9 for services.is_addon_only, then 9 -> 10 for
-// durable staff sessions. The manifest revision is deliberately independent
+// durable staff sessions. Revision 11 adds employee-specific service duration;
+// revision 12 adds per-option duration overrides for every service choice.
+// The manifest revision is deliberately independent
 // of the public plugin version so an unpublished 4.7.0 test build upgrades
 // correctly without incrementing the unpublished public release.
-$manifest_revision = '10';
+// 4.7.1: the revision now lives on the manifest class, so adding a column
+// there and forgetting to bump the number here is no longer possible.
+$manifest_revision = YATOON_Schema_Manifest::REVISION;
 if ( ! $force && YATOON_DB_VERSION === (string) get_option( $marker_option, '' ) && $manifest_revision === (string) get_option( 'yatoon_schema_manifest_revision', '' ) ) {
         return true;
 }
@@ -2310,7 +2420,17 @@ if ( $lock_time && ( $now - $lock_time ) < 10 * MINUTE_IN_SECONDS ) {
         return false;
 }
 
+    // 4.7.1: clear the one-shot repair markers so every step below really
+    // runs. See yatoon_schema_repair_markers() for why.
+    foreach ( yatoon_schema_repair_markers() as $repair_marker ) {
+        delete_option( $repair_marker );
+    }
+
     $steps = array(
+        // 4.7.1: base tables first. An in-place plugin update never fires the
+        // activation hook, so without this the batch demanded columns that
+        // only activate() could create.
+        array( 'YATOON_Activator', 'install_schema' ),
         'yatoon_create_waitlist_table',
         'yatoon_create_customer_favorites_table',
         'yatoon_booking_notification_schema_repair',
@@ -2336,6 +2456,7 @@ if ( $lock_time && ( $now - $lock_time ) < 10 * MINUTE_IN_SECONDS ) {
         'yatoon_create_calendar_event_map_table',
         array( 'YATOON_Schedule_Repository', 'install_and_migrate' ),
         'yatoon_booking_attempt_reference_migration',
+        'yatoon_staff_service_duration_migration',
         'yatoon_services_featured_migration',
         'yatoon_services_addon_only_migration',
         'yatoon_clients_loyalty_points_migration',
@@ -2348,69 +2469,47 @@ if ( $lock_time && ( $now - $lock_time ) < 10 * MINUTE_IN_SECONDS ) {
         'yatoon_cleanup_deprecated_options',
     );
 $steps_complete = true;
+$failed_steps  = array();
 foreach ( $steps as $step ) {
+        // 4.7.1: a step that is not loaded in this request (an optional module,
+        // a partially copied update) used to raise a fatal error inside
+        // plugins_loaded and take the whole site down. Record it and carry on.
+        if ( ! is_callable( $step ) ) {
+            $steps_complete = false;
+            $failed_steps[] = is_array( $step ) ? implode( '::', $step ) : (string) $step;
+            continue;
+        }
         if ( false === call_user_func( $step ) ) {
             $steps_complete = false;
+            $failed_steps[] = is_array( $step ) ? implode( '::', $step ) : (string) $step;
         }
 }
     if ( class_exists( 'YATOON_Locations' ) ) {
         YATOON_Locations::maybe_upgrade_table();
 }
 
-    $required_tables = array(
-        'yatoon_waitlist',
-        'yatoon_customer_favorites',
-        'yatoon_reviews',
-        'yatoon_recurring',
-        'yatoon_service_images',
-        'yatoon_form_fields',
-        'yatoon_packages',
-        'yatoon_package_redemptions',
-        'yatoon_gift_cards',
-        'yatoon_gift_card_transactions',
-        'yatoon_change_requests',
-        'yatoon_calendar_event_map',
-        'yatoon_schedules',
-        'yatoon_staff_sessions',
-    );
+    // 4.7.1: the declarative pass. Everything above is history -- one function
+    // per column, each with its own marker. YATOON_Schema_Manifest describes
+    // the database once and repairs anything the steps above did not produce,
+    // with no version gate and no marker of its own, so a column can never
+    // again be simultaneously required and unrepairable.
+    $reconcile = YATOON_Schema_Manifest::reconcile();
+    if ( ! empty( $reconcile['failed'] ) && function_exists( 'yatoon_safe_log' ) ) {
+        yatoon_safe_log( 'Yatoon schema reconcile could not apply: ' . implode( ', ', $reconcile['failed'] ) );
+    }
+
+    // The audit below reads the same manifest the reconcile just applied, so
+    // "what we create" and "what we demand" cannot drift apart again.
+    $audit = YATOON_Schema_Manifest::audit();
+
 $complete = $steps_complete;
-foreach ( $required_tables as $table ) {
-        $full_table = $wpdb->prefix . $table;
-if ( $full_table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full_table ) ) ) {
-            $complete = false;
-break;
+$missing  = array();
+foreach ( $failed_steps as $failed_step ) {
+        $missing[] = 'step: ' . $failed_step;
 }
-    }
-
-    $required_columns = array(
-        'yatoon_bookings' => array_merge(
-            array_keys( yatoon_booking_required_column_definitions() ),
-            array( 'reminder_sent', 'review_requested', 'deposit_intent_id', 'tax_rate', 'tax_amount', 'net_amount', 'tax_inclusive', 'invoice_number', 'invoice_issued_at', 'booking_timezone', 'created_at_gmt', 'tip_amount', 'custom_field_values', 'package_redemption_id' )
-        ),
-        'yatoon_waitlist' => array( 'notified_at', 'matched_date', 'matched_time', 'matched_start_at', 'claim_token', 'claim_expires_at', 'claim_status' ),
-        'yatoon_services' => array( 'is_featured', 'is_addon_only', 'tax_rate' ),
-        'yatoon_clients'  => array( 'loyalty_points' ),
-        'yatoon_staff'    => array( 'portal_pin', 'portal_pin_lookup', 'portal_permissions', 'portal_role' ),
-        'yatoon_locations'=> array( 'slug', 'email', 'description', 'color_accent', 'is_default' ),
-    );
-foreach ( $required_columns as $table => $columns ) {
-        $full_table = $wpdb->prefix . $table;
-foreach ( $columns as $column ) {
-            if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$full_table}` LIKE %s", $column ) ) ) {
-                $complete = false;
-break 2;
-}
-        }
-    }
-
-    // Duplicate-safe retries depend on this lookup remaining indexed. Do not
-    // publish the manifest marker when a restricted database account allowed
-    // the column but rejected the index migration.
-    $bookings_table = $wpdb->prefix . 'yatoon_bookings';
-    foreach ( array( 'client_reference', 'customer_email', 'customer_phone' ) as $required_index ) {
-        if ( $complete && ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$bookings_table}` WHERE Key_name = %s", $required_index ) ) ) {
-            $complete = false;
-        }
+    $missing = array_merge( $missing, YATOON_Schema_Manifest::flatten( $audit ) );
+    if ( $audit['tables'] || $audit['columns'] || $audit['indexes'] ) {
+        $complete = false;
     }
 
     if ( $complete ) {
@@ -2421,20 +2520,24 @@ break 2;
         delete_option( $failure_option );
         delete_option( $failure_version_option );
         delete_option( 'yatoon_schema_migration_blocked' );
+        delete_option( 'yatoon_schema_migration_missing' );
 } else {
         // 4.6.2: record the failure so the retry budget can run out.
         ++$failures;
         update_option( $failure_option, $failures, false );
         update_option( $failure_version_option, YATOON_DB_VERSION, false );
+        // 4.7.1: keep the evidence so the notice can name what is wrong.
+        update_option( 'yatoon_schema_migration_missing', array_slice( array_values( array_unique( $missing ) ), 0, 40 ), false );
         if ( $failures >= $max_failures ) {
             update_option( 'yatoon_schema_migration_blocked', YATOON_DB_VERSION, false );
         }
         if ( function_exists( 'yatoon_safe_log' ) ) {
             yatoon_safe_log( sprintf(
-                'Schema manifest %s remains incomplete (attempt %d of %d).%s',
+                'Schema manifest %s remains incomplete (attempt %d of %d). Missing: %s.%s',
                 YATOON_DB_VERSION,
                 $failures,
                 $max_failures,
+                $missing ? implode( '; ', $missing ) : 'nothing reported',
                 $failures >= $max_failures ? ' Automatic retries stopped; see the admin notice.' : ''
             ) );
         }
@@ -2444,7 +2547,46 @@ break 2;
 return $complete;
 }
 
-add_action( 'plugins_loaded', 'yatoon_run_versioned_schema_migrations', 11 );
+/**
+ * When the schema batch is allowed to run.
+ *
+ * 4.7.1: it used to run on `plugins_loaded` for every request, front end
+ * included. In the steady state that is one autoloaded option read, which is
+ * cheap -- but the first request after an update is not the steady state: it is
+ * a full batch of CREATE and ALTER statements. Landing that on a customer who
+ * is halfway through booking an appointment is the wrong trade, and on a busy
+ * site several visitors can arrive during the same window.
+ *
+ * Schema changes now belong to the people and processes that expect them:
+ *
+ *   - wp-admin  -- an administrator loading any admin page,
+ *   - WP-CLI    -- `wp` commands, including deploy scripts,
+ *   - WP-Cron   -- the safety net for a site nobody logs into for a while,
+ *   - activation and the manual repair button, which force it directly.
+ *
+ * The front end never issues DDL. If a visitor request arrives before any of
+ * the above has run, the plugin serves them with the schema it has; every
+ * write path already guards its own columns.
+ */
+function yatoon_maybe_run_schema_migrations() {
+    if ( is_admin() || ( defined( 'WP_CLI' ) && WP_CLI ) || wp_doing_cron() ) {
+        yatoon_run_versioned_schema_migrations();
+    }
+}
+add_action( 'plugins_loaded', 'yatoon_maybe_run_schema_migrations', 11 );
+
+/**
+ * 4.7.1: cron safety net for sites whose admin is rarely opened.
+ *
+ * Scheduled from `init` rather than activation so it also arrives on sites
+ * updated in place, which never fire the activation hook.
+ */
+add_action( 'init', function () {
+    if ( ! wp_next_scheduled( 'yatoon_schema_maintenance' ) ) {
+        wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'yatoon_schema_maintenance' );
+    }
+}, 20 );
+add_action( 'yatoon_schema_maintenance', 'yatoon_run_versioned_schema_migrations' );
 
 /**
  * 4.6.2: drop options whose settings UI no longer exists.
@@ -2491,12 +2633,31 @@ add_action( 'admin_notices', function () {
         'yatoon_retry_schema'
     );
 
+    // 4.7.1: say what is actually missing. The old notice asserted a cause it
+    // had never checked -- most of the failures this notice reported were not
+    // privilege problems at all, and the site owner had nothing to act on.
+    $missing = (array) get_option( 'yatoon_schema_migration_missing', array() );
+
     echo '<div class="notice notice-error"><p><strong>' .
         esc_html__( 'Yatoon: database updates could not be completed.', 'yatoon-booking-system' ) .
         '</strong> ' .
-        esc_html__( 'Several attempts to create or alter Yatoon tables failed, so automatic retries have been stopped to keep them from hammering the database every few minutes. This usually means the WordPress database user is missing CREATE or ALTER privileges, or the database is out of disk space. Ask your host to grant those privileges, then retry.', 'yatoon-booking-system' ) .
+        esc_html__( 'Automatic retries have been paused. Use Retry now after fixing the cause below; if it keeps failing, send this list to Yatoon support.', 'yatoon-booking-system' ) .
         ' <a href="' . esc_url( $retry_url ) . '">' .
         esc_html__( 'Retry now', 'yatoon-booking-system' ) .
+        '</a></p>';
+
+    if ( $missing ) {
+        echo '<p>' . esc_html__( 'Missing database objects:', 'yatoon-booking-system' ) . '</p><ul style="margin-left:1.5em;list-style:disc;">';
+        foreach ( $missing as $item ) {
+            echo '<li><code>' . esc_html( (string) $item ) . '</code></li>';
+        }
+        echo '</ul>';
+    }
+
+    echo '<p>' .
+        esc_html__( 'Common causes: the WordPress database user lacks CREATE, ALTER or INDEX rights; the database is out of disk space; or a Yatoon table is not using the InnoDB storage engine.', 'yatoon-booking-system' ) .
+        ' <a href="' . esc_url( admin_url( 'admin.php?page=yatoon-schema-doctor' ) ) . '">' .
+        esc_html__( 'Open System Diagnostics', 'yatoon-booking-system' ) .
         '</a></p></div>';
 } );
 

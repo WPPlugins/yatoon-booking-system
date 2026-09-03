@@ -392,6 +392,11 @@
         }
 
         function getColumnDefaultWidth($table, colIndex) {
+            if ($table.attr('id') === 'sbs-staff-table') {
+                // Services & Duration is a primary staff action. Keep its
+                // label visible even when another visit saved narrow columns.
+                return colIndex === 8 ? 220 : 0;
+            }
             if ($table.attr('id') === 'sbs-services-table') {
                 const defaults = [44, 34, 76, 0, 520, 90, 88, 0, 0, 86, 0];
                 return defaults[colIndex] || 0;
@@ -400,6 +405,9 @@
         }
 
         function getColumnMinWidth($table, colIndex) {
+            if ($table.attr('id') === 'sbs-staff-table') {
+                return colIndex === 8 ? 220 : 56;
+            }
             if ($table.attr('id') === 'sbs-services-table') {
                 const mins = [44, 30, 64, 0, 240, 72, 70, 0, 0, 70, 0];
                 return mins[colIndex] || 56;

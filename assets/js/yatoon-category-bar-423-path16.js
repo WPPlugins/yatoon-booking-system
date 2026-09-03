@@ -42,8 +42,48 @@
         var wasOpen = isOpen;
 
         var tabs = Array.prototype.slice.call(parts.wrap.querySelectorAll('.sbs-cat-tab[data-cat]:not(.sbs-cat-more-btn)'));
-        var visibleCount = window.innerWidth >= 769 ? 4 : (window.innerWidth >= 390 ? 3 : 2);
-        visibleCount = Math.max(1, Math.min(visibleCount, tabs.length));
+        var wrapStyle = window.getComputedStyle(parts.wrap);
+        var gap = parseFloat(wrapStyle.columnGap || wrapStyle.gap) || 0;
+        var padLeft = parseFloat(wrapStyle.paddingLeft) || 0;
+        var padRight = parseFloat(wrapStyle.paddingRight) || 0;
+        var availableWidth = Math.max(0, parts.wrap.clientWidth - padLeft - padRight);
+
+        // Reset first so measurements reflect the current viewport, not the
+        // previous breakpoint. More is measured separately and is never
+        // allowed to compete for space until we know it is needed.
+        tabs.forEach(function (tab) {
+            tab.classList.remove('sbs-cat-overflow');
+            tab.style.setProperty('display', 'inline-flex', 'important');
+            tab.style.fontSize = '';
+            tab.style.padding = '';
+        });
+        parts.more.classList.remove('sbs-more-needed');
+        parts.more.style.setProperty('display', 'none', 'important');
+        parts.more.style.whiteSpace = 'nowrap';
+        parts.more.textContent = 'More \u2304';
+
+        var totalTabsWidth = tabs.reduce(function (total, tab) {
+            return total + tab.getBoundingClientRect().width;
+        }, 0) + Math.max(0, tabs.length - 1) * gap;
+        var visibleCount = tabs.length;
+
+        if (totalTabsWidth > availableWidth && tabs.length > 1) {
+            parts.more.style.setProperty('display', 'inline-flex', 'important');
+            var moreWidth = parts.more.getBoundingClientRect().width;
+            visibleCount = 0;
+            for (var candidate = tabs.length - 1; candidate >= 1; candidate--) {
+                var candidateWidth = tabs.slice(0, candidate).reduce(function (total, tab) {
+                    return total + tab.getBoundingClientRect().width;
+                }, 0) + candidate * gap + moreWidth;
+                if (candidateWidth <= availableWidth + 0.5) {
+                    visibleCount = candidate;
+                    break;
+                }
+            }
+            // If a single translated label is wider than the row, retain it
+            // and keep More immediately after it rather than hiding content.
+            if (!visibleCount) visibleCount = 1;
+        }
 
         tabs.forEach(function (tab, index) {
             var hidden = index >= visibleCount;

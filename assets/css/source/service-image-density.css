@@ -1,20 +1,18 @@
-/* Service artwork: preserve the full composition while retaining high-DPI detail. */
+/* Service artwork: one predictable square frame, with the saved crop point. */
 .sbs-service-img-wrap img,
 .sbs-service-thumb img,
 .ybs-svc-hero img,
 .ycat-img-wrap img {
     width: 100%;
     height: 100%;
-    object-fit: contain !important;
-    object-position: center;
-    transform: none !important;
-    background: #f8fafc;
+    object-fit: cover !important;
+    object-position: var(--yatoon-service-image-position-x, 50%) var(--yatoon-service-image-position-y, 50%);
+    transform: scale(var(--yatoon-service-image-zoom, 1)) !important;
+    background: transparent;
 }
 
-/* Thumbnail cards: keep every card the same height while preserving the full
- * artwork. The foreground image uses contain; a soft version of that same
- * image fills any unused ratio space so portrait/landscape files do not leave
- * harsh blank bars. The no-image placeholder keeps its existing size. */
+/* Thumbnail cards: keep every card the same square size. Portrait and
+ * landscape artwork is cropped using the service editor's focal point/zoom. */
 .sbs-service-img-wrap.has-image {
     width: 100% !important;
     height: auto !important;
@@ -28,29 +26,16 @@
     background: #f8fafc;
 }
 
-.sbs-service-img-wrap.has-image::before {
-    position: absolute;
-    z-index: -1;
-    content: "";
-    inset: -12px;
-    background-image: var(--yatoon-service-image);
-    background-position: center;
-    background-size: cover;
-    filter: blur(12px);
-    opacity: .22;
-    transform: scale(1.08);
-}
-
 .sbs-service-img-wrap.has-image img,
 .sbs-service-thumb img {
     width: 100% !important;
     height: 100% !important;
     max-width: 100%;
-    object-fit: contain !important;
-    object-position: center;
+    object-fit: cover !important;
+    object-position: var(--yatoon-service-image-position-x, 50%) var(--yatoon-service-image-position-y, 50%);
     position: relative;
     z-index: 1;
-    background: rgba(248, 250, 252, .82);
+    background: transparent;
 }
 
 /* Mobile density: reduce the marked empty gutters by roughly 40%. */

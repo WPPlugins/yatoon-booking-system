@@ -37,12 +37,20 @@ class YATOON_Release_Polish {
         if ( ! empty( $state['never'] ) || ( ! empty( $state['next_at'] ) && time() < (int) $state['next_at'] ) ) {
             return false;
         }
-        if ( time() - (int) get_option( self::FIRST_SEEN_OPTION, time() ) < 30 * DAY_IN_SECONDS ) {
+        // 4.7.1: 30 days plus 50 completed bookings was set for a mature store.
+        // For a salon doing a handful of appointments a week that milestone
+        // arrives months after the owner has already formed an opinion, which
+        // is the wrong moment to ask -- and it is why a plugin with real users
+        // still has almost no reviews. 14 days and 20 completed bookings is
+        // still a genuine achievement (nobody reaches it during evaluation) and
+        // it is reachable while the experience is fresh. The prompt itself is
+        // unchanged: no incentive, no reward, dismissible for good.
+        if ( time() - (int) get_option( self::FIRST_SEEN_OPTION, time() ) < 14 * DAY_IN_SECONDS ) {
             return false;
         }
         global $wpdb;
         $completed = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE status='completed'" );
-        return $completed >= 50;
+        return $completed >= 20;
     }
 
     private static function is_yatoon_screen() {

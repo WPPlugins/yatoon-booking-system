@@ -1,3 +1,28 @@
+= 4.7.1 =
+Staff-specific service timing is now visible, configurable, and enforced from
+the booking form through availability and connected calendar submission.
+
+* Added optional per-employee duration overrides for every assigned service. Staff selection now updates displayed length, availability, conflict checks, local booking end times, and Square appointment segment duration while preserving add-on minutes.
+* Replaced the clipped Staff-table Edit link with a dedicated, always-visible Services & Duration control and a clearly labelled duration editor.
+* Updated the appointment summary immediately when a customer selects or removes a service variation or add-on, including its price and duration.
+* Fixed Square rejecting employee-duration overrides during final availability verification because SearchAvailability reports the fixed catalog duration. Exact start, service and employee matching remains enforced, the override is submitted to Square, and displayed times must have continuous Square availability for the full employee duration.
+* Expanded employee timing to every concrete variation and add-on under every service. A specific choice inherits its employee parent-service duration unless it has its own override.
+* Kept employee speed private on the customer-facing staff cards while retaining exact internal duration and availability checks.
+* Added a distinct frontend asset build identifier plus automatic stylesheet recovery for mobile browsers holding an incompatible cached 4.7.1 asset.
+* Made the employee Services & Duration list collapsible: the first service opens by default and every other parent service starts folded.
+* Unified service artwork across booking cards and catalog cards with a fixed square frame, crop positioning, and zoom-aware cover rendering. Existing service image crop settings continue to control the visible area.
+* Fixed choosing a specific staff member returning no available times at all. Picking any named technician made admin-ajax return HTTP 500 instead of JSON, which the booking form renders as "no available times": the staff/location filter at the end of local mode dereferenced `$wpdb` at a point where `global $wpdb` had only been declared inside two other branches, so PHP 8 raised "Call to a member function prepare() on null". It fired only for staff_id > 0 and only when the request carried no total_duration -- the exact request the form makes right after a customer picks a technician. `get_available_times()` now takes `$wpdb` into scope at function level, and the filter is skipped entirely when no location was requested.
+* Fixed the "database updates could not be completed" notice appearing on healthy databases and never clearing. Each schema repair step stored a one-shot marker and skipped itself for good, while the completion check kept verifying the full manifest; once a later release extended that manifest, 43 required columns and indexes became simultaneously required and unrepairable. Schema now comes from one declarative manifest (`YATOON_Schema_Manifest`) that both creates and verifies, with no per-step markers.
+* Fixed base-table columns never arriving through an in-place update. WordPress only fires the activation hook when a plugin is switched on, so `activate()`-only schema work never ran for sites updated by upload or auto-update. That work is now `YATOON_Activator::install_schema()` and runs as the first step of the versioned batch, Pro automation tables included.
+* Fixed an empty, serialised or otherwise non-JSON `yatoon_business_hours` option (inherited by any site migrated from the `sbs_` prefix) failing the schedule migration permanently, with no failing query anywhere in the log. Unreadable values now fall back to the default week; the original bytes stay in the legacy backup option.
+* Fixed a non-InnoDB schedules table being treated as a fatal schema error. The table is converted once, and schedule writes fall back to running without a transaction rather than blocking every update.
+* Separated schedule data migration from schema verification, so a deferred staff time-off batch no longer reports the database as broken.
+* Added **Yatoon Booking > System Diagnostics**: what the schema should contain, what this database actually has, a one-click repair, and a copyable support report that carries no customer data. The same checks appear in Tools > Site Health and Site Health > Info.
+* The failure notice now lists the exact missing tables, columns and indexes instead of asserting a cause it had never checked, and a step whose function is not loaded is recorded instead of raising a fatal error inside `plugins_loaded`.
+* Schema changes no longer run on front-end requests. The batch runs in wp-admin, WP-CLI and WP-Cron only, so a customer mid-booking never triggers a CREATE or ALTER.
+* Added `GET yatoon/v1/availability` and a written REST API reference (`docs/rest-api.md`).
+* The honest-review prompt now appears after a realistic milestone (14 days and 20 completed bookings, previously 30 days and 50).
+
 = 4.7.0 =
 Correctness and load. Three settings that had never done anything now work, the
 slot generator stopped re-querying the database once per candidate time, and the

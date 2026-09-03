@@ -46,6 +46,31 @@ class YATOON_REST_API {
                 'permission_callback' => array( __CLASS__, 'can_manage_bookings' ),
             ),
         ) );
+        // 4.7.1: the endpoint every integrator asked for first. Without it a
+        // caller could create a booking through this API but had no supported
+        // way to find out which times were actually free, and ended up either
+        // scraping the booking form or duplicating the availability rules.
+        register_rest_route( self::NAMESPACE, '/availability', array(
+            array(
+                'methods'             => WP_REST_Server::READABLE,
+                'callback'            => array( __CLASS__, 'get_availability' ),
+                'permission_callback' => array( __CLASS__, 'can_read_directory' ),
+                'args'                => array(
+                    'date'       => array(
+                        'required'          => true,
+                        'description'       => 'Local calendar date, Y-m-d.',
+                        'validate_callback' => function ( $value ) {
+                            return (bool) preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $value );
+                        },
+                    ),
+                    'service_id' => array( 'required' => true, 'type' => 'integer' ),
+                    'staff_id'   => array( 'required' => false, 'type' => 'integer', 'description' => 'Omit or 0 for any qualified staff member.' ),
+                    'days'       => array( 'required' => false, 'type' => 'integer', 'description' => 'Number of consecutive days to return, 1-31. Defaults to 1.' ),
+                    'duration'   => array( 'required' => false, 'type' => 'integer', 'description' => 'Override the service duration in minutes.' ),
+                ),
+            ),
+        ) );
+
         register_rest_route( self::NAMESPACE, '/orders/(?P<id>\d+)/refunds', array(
             'methods' => WP_REST_Server::CREATABLE,
             'callback' => array( __CLASS__, 'create_refund' ),
@@ -93,6 +118,82 @@ class YATOON_REST_API {
                 ),
             ) );
         }
+    }
+
+    /**
+     * Free start times for one service, on one day or a short range.
+     *
+     * Deliberately reuses YATOON_Business_Hours::get_available_slots_for_date()
+     * rather than reimplementing anything: an API that answered a different
+     * question from the booking form would be worse than no API at all. Staff
+     * qualification, working hours, breaks, closed dates, per-service buffers,
+     * lead time, the booking horizon, employee-specific durations and existing
+     * appointments are all applied by that call.
+     *
+     * @since 4.7.1
+     * @param WP_REST_Request $request
+     * @return WP_REST_Response|WP_Error
+     */
+    public static function get_availability( WP_REST_Request $request ) {
+        if ( ! class_exists( 'YATOON_Business_Hours' ) ) {
+            return new WP_Error( 'yatoon_unavailable', __( 'Availability is not loaded on this site.', 'yatoon-booking-system' ), array( 'status' => 503 ) );
+        }
+
+        $service_id = absint( $request->get_param( 'service_id' ) );
+        $staff_id   = absint( $request->get_param( 'staff_id' ) );
+        $duration   = absint( $request->get_param( 'duration' ) );
+        $days       = max( 1, min( 31, absint( $request->get_param( 'days' ) ?: 1 ) ) );
+        $date       = (string) $request->get_param( 'date' );
+
+        global $wpdb;
+        $service = $wpdb->get_row( $wpdb->prepare(
+            "SELECT id, name, duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d",
+            $service_id
+        ) );
+        if ( ! $service ) {
+            return new WP_Error( 'yatoon_service_not_found', __( 'No service with that id.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
+        }
+
+        try {
+            $cursor = new DateTimeImmutable( $date . ' 00:00:00', function_exists( 'yatoon_timezone' ) ? yatoon_timezone() : wp_timezone() );
+        } catch ( Exception $exception ) {
+            return new WP_Error( 'yatoon_bad_date', __( 'date must be a calendar date in Y-m-d form.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
+        }
+
+        $out = array();
+        for ( $offset = 0; $offset < $days; $offset++ ) {
+            $day   = $cursor->modify( '+' . $offset . ' day' )->format( 'Y-m-d' );
+            $slots = (array) YATOON_Business_Hours::get_available_slots_for_date(
+                $day,
+                $service_id,
+                $staff_id ?: null,
+                null,
+                null,
+                $duration ?: null
+            );
+            $times = array();
+            foreach ( $slots as $slot ) {
+                $times[] = array(
+                    'start'   => isset( $slot['datetime'] ) ? $slot['datetime'] : '',
+                    'display' => isset( $slot['display'] ) ? $slot['display'] : '',
+                );
+            }
+            $out[] = array(
+                'date'  => $day,
+                'slots' => $times,
+            );
+        }
+
+        return rest_ensure_response( array(
+            'service'  => array(
+                'id'       => (int) $service->id,
+                'name'     => (string) $service->name,
+                'duration' => $duration ?: (int) $service->duration_minutes,
+            ),
+            'staff_id' => $staff_id,
+            'timezone' => wp_timezone_string(),
+            'days'     => $out,
+        ) );
     }
 
     public static function can_manage_bookings() {
@@ -248,7 +349,7 @@ class YATOON_REST_API {
         $customer_email = sanitize_email( $request->get_param( 'customer_email' ) );
         if ( ! $customer_name || ! is_email( $customer_email ) ) { return new WP_Error( 'yatoon_customer_required', __( 'Customer name and a valid email address are required.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
         }
-        $base_price = class_exists( 'YATOON_Staff_Locations' ) ? YATOON_Staff_Locations::price_for( $staff_id, $service_id, absint( $request->get_param( 'location_id' ) ), $service->price ) : (float) $service->price;
+        $base_price = YATOON_Business_Hours::get_staff_service_price( $service_id, $staff_id, $service->price, absint( $request->get_param( 'location_id' ) ) );
         $payable_total = class_exists( 'YATOON_Tax' ) ? YATOON_Tax::payable_total( $base_price, $service_id ) : $base_price;
         $client_timezone = sanitize_text_field( $request->get_param( 'client_timezone' ) );
         if ( $client_timezone && ! in_array( $client_timezone, timezone_identifiers_list(), true ) ) {
@@ -365,7 +466,7 @@ class YATOON_REST_API {
                 if ( $has_options || $has_credit || ! empty( $existing->deposit_paid ) || ! in_array( (string) $existing->payment_status, array( '', 'unpaid' ), true ) ) {
                     return new WP_Error( 'yatoon_priced_service_change', __( 'Use the service-change workflow for bookings with options, credit or recorded payments.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
                 }
-                $base_price = class_exists( 'YATOON_Staff_Locations' ) ? YATOON_Staff_Locations::price_for( $staff_id, $service_id, $location_id, $service->price ) : (float) $service->price;
+                $base_price = YATOON_Business_Hours::get_staff_service_price( $service_id, $staff_id, $service->price, $location_id );
                 $changes['total_price'] = ( class_exists( 'YATOON_Tax' ) ? YATOON_Tax::payable_total( $base_price, $service_id ) : $base_price ) + (float) ( $existing->tip_amount ?? 0 );
                 if ( class_exists( 'YATOON_Tax' ) && YATOON_Tax::columns_exist() ) { $changes = array_merge( $changes, YATOON_Tax::booking_fields( $base_price, $service_id ) ); }
             }
@@ -421,7 +522,7 @@ class YATOON_REST_API {
 
     private static function entity_config( $entity ) {
         $map = array(
-            'services' => array( 'table' => 'yatoon_services', 'search' => array( 'name', 'description', 'category' ), 'fields' => array( 'square_id','name','description','duration_minutes','price','estimated_cost','category','image_url','is_active','is_addon_only','require_policy','require_consent','allow_staff_select','allow_design_upload','buffer_before_min','buffer_after_min','min_lead_time_min','sort_order','is_featured' ) ),
+            'services' => array( 'table' => 'yatoon_services', 'search' => array( 'name', 'description', 'category' ), 'fields' => array( 'square_id','name','description','duration_minutes','price','estimated_cost','category','image_url','is_active','is_addon_only','require_policy','require_consent','allow_staff_select','allow_design_upload','buffer_before_min','processing_time_min','cleanup_time_min','buffer_after_min','min_lead_time_min','sort_order','is_featured' ) ),
             'staff' => array( 'table' => 'yatoon_staff', 'search' => array( 'name', 'email', 'phone' ), 'fields' => array( 'square_id','name','email','phone','bio','image_url','calendar_color','is_bookable','is_active','sort_order','portal_role','portal_permissions' ) ),
             'locations' => array( 'table' => 'yatoon_locations', 'search' => array( 'name', 'address', 'phone' ), 'fields' => array( 'square_id','name','address','phone','timezone','is_active' ) ),
             'customers' => array( 'table' => 'yatoon_clients', 'search' => array( 'customer_name', 'customer_email', 'customer_phone' ), 'fields' => array( 'customer_name','customer_email','customer_phone','notes','allergies','preferences','preferred_staff','tags' ) ),
@@ -476,7 +577,7 @@ $data = array();
             $value = $request->get_param( $field );
             if ( false !== strpos( $field, 'email' ) ) { $value = sanitize_email( $value );
             } elseif ( in_array( $field, array( 'description','bio','address','notes','allergies','preferences' ), true ) ) { $value = sanitize_textarea_field( $value );
-            } elseif ( in_array( $field, array( 'duration_minutes','sort_order','buffer_before_min','buffer_after_min','min_lead_time_min','is_active','is_addon_only','is_bookable','require_policy','require_consent','allow_staff_select','allow_design_upload','is_featured' ), true ) ) { $value = absint( $value );
+            } elseif ( in_array( $field, array( 'duration_minutes','sort_order','buffer_before_min','processing_time_min','cleanup_time_min','buffer_after_min','min_lead_time_min','is_active','is_addon_only','is_bookable','require_policy','require_consent','allow_staff_select','allow_design_upload','is_featured' ), true ) ) { $value = absint( $value );
             } elseif ( in_array( $field, array( 'price','estimated_cost' ), true ) ) { $value = max( 0, (float) $value );
             } else { $value = sanitize_text_field( $value );
             }

@@ -11,6 +11,47 @@ if ( ! defined( 'ABSPATH' ) ) {
 class YATOON_Business_Hours {
 
     /**
+     * Resolve the trusted price for one employee performing one service.
+     * A location-specific rule is most specific, followed by the employee's
+     * normal service price, then the Square/service default.
+     */
+    public static function get_staff_service_price( $service_id, $staff_id, $default_price, $location_id = 0 ) {
+        global $wpdb;
+
+        $service_id    = absint( $service_id );
+        $staff_id      = absint( $staff_id );
+        $location_id   = absint( $location_id );
+        $default_price = max( 0, (float) $default_price );
+
+        if ( $staff_id && class_exists( 'YATOON_Staff_Locations' ) ) {
+            $location_rule = YATOON_Staff_Locations::rule_for( $staff_id, $service_id, $location_id );
+            if ( $location_rule && null !== $location_rule->price_override && '' !== $location_rule->price_override ) {
+                return max( 0, (float) $location_rule->price_override );
+            }
+        }
+
+        if ( ! $staff_id || ! $service_id ) {
+            return $default_price;
+        }
+
+        $table = $wpdb->prefix . 'yatoon_staff_services';
+        static $has_price_column = null;
+        if ( null === $has_price_column ) {
+            $has_price_column = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'price_override' ) );
+        }
+        if ( ! $has_price_column ) {
+            return $default_price;
+        }
+
+        $override = $wpdb->get_var( $wpdb->prepare(
+            "SELECT price_override FROM `{$table}` WHERE staff_id = %d AND service_id = %d LIMIT 1",
+            $staff_id,
+            $service_id
+        ) );
+        return null !== $override && '' !== $override ? max( 0, (float) $override ) : $default_price;
+    }
+
+    /**
      * Per-request memos. Neither a staff member's time off nor a connected
      * calendar's busy list can change while a single request is running, and
      * both are consulted once per candidate slot by several checkers.
@@ -411,10 +452,7 @@ class YATOON_Business_Hours {
             $cursor = clone $seg['start'];
 
             while (true) {
-                $slot_end = clone $cursor;
-                $slot_end->modify("+{$duration} minutes");
-
-                if ($slot_end > $seg['end']) { break;
+                if ( $cursor >= $seg['end'] ) { break;
                 }
 
                 // 4.7.0: the cutoff applies on every day, not only today.
@@ -422,6 +460,11 @@ class YATOON_Business_Hours {
                     // Slot is available if AT LEAST ONE eligible staff member is free
                     $someone_free = false;
                     foreach ($eligible_staff_ids as $sid) {
+                        $staff_duration = self::get_staff_service_duration( $service_id, $sid, $duration );
+                        $slot_end = ( clone $cursor )->modify( "+{$staff_duration} minutes" );
+                        if ( $slot_end > $seg['end'] ) {
+                            continue;
+                        }
                         if (
                             !self::has_conflict($cursor, $slot_end, $bookings_by_staff[ $sid ], $pad_before, $pad_after) &&
                             !self::has_staff_time_off_conflict( $sid, $cursor, $slot_end, $tz )
@@ -503,9 +546,7 @@ class YATOON_Business_Hours {
         $from = ( new DateTime( $date . ' 00:00:00', $tz ) )->modify( '-1 day' )->format( 'Y-m-d H:i:s' );
         $to   = ( new DateTime( $date . ' 23:59:59', $tz ) )->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
 
-        $pad_select = self::schema_has_service_scheduling_columns()
-            ? 's.buffer_before_min AS pad_before, s.buffer_after_min AS pad_after'
-            : '0 AS pad_before, 0 AS pad_after';
+        $pad_select = self::occupied_padding_select();
 
         $sql  = "SELECT b.start_time, b.end_time, {$pad_select}
                  FROM {$wpdb->prefix}yatoon_bookings b
@@ -735,6 +776,28 @@ class YATOON_Business_Hours {
         return $has;
     }
 
+    /** Whether processing and cleaning/disinfection padding is available. */
+    private static function schema_has_extended_service_scheduling_columns() {
+        static $has = null;
+        if ( null !== $has ) return $has;
+        global $wpdb;
+        $table = $wpdb->prefix . 'yatoon_services';
+        $processing = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'processing_time_min' ) );
+        $cleanup = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'cleanup_time_min' ) );
+        $has = ! empty( $processing ) && ! empty( $cleanup );
+        return $has;
+    }
+
+    /** SQL fragment that gives every existing appointment its full occupied padding. */
+    private static function occupied_padding_select() {
+        if ( self::schema_has_extended_service_scheduling_columns() ) {
+            return 's.buffer_before_min AS pad_before, (COALESCE(s.buffer_after_min,0) + COALESCE(s.processing_time_min,0) + COALESCE(s.cleanup_time_min,0)) AS pad_after';
+        }
+        return self::schema_has_service_scheduling_columns()
+            ? 's.buffer_before_min AS pad_before, s.buffer_after_min AS pad_after'
+            : '0 AS pad_before, 0 AS pad_after';
+    }
+
     /**
      * Per-service scheduling rules: duration plus the buffers and lead time.
      *
@@ -758,11 +821,13 @@ class YATOON_Business_Hours {
             return $cache[ $service_id ];
         }
 
-        $rules = array( 'duration' => 0, 'buffer_before' => 0, 'buffer_after' => 0, 'lead_minutes' => 0 );
+        $rules = array( 'duration' => 0, 'buffer_before' => 0, 'buffer_after' => 0, 'processing_time' => 0, 'cleanup_time' => 0, 'lead_minutes' => 0 );
         if ( $service_id ) {
-            $columns = self::schema_has_service_scheduling_columns()
-                ? 'duration_minutes, buffer_before_min, buffer_after_min, min_lead_time_min'
-                : 'duration_minutes';
+            $columns = self::schema_has_extended_service_scheduling_columns()
+                ? 'duration_minutes, buffer_before_min, buffer_after_min, processing_time_min, cleanup_time_min, min_lead_time_min'
+                : ( self::schema_has_service_scheduling_columns()
+                    ? 'duration_minutes, buffer_before_min, buffer_after_min, min_lead_time_min'
+                    : 'duration_minutes' );
             $row = $wpdb->get_row( $wpdb->prepare(
                 "SELECT {$columns} FROM {$wpdb->prefix}yatoon_services WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- column list is one of two literals chosen above.
                 $service_id
@@ -770,7 +835,9 @@ class YATOON_Business_Hours {
             if ( $row ) {
                 $rules['duration']      = max( 0, (int) $row->duration_minutes );
                 $rules['buffer_before'] = isset( $row->buffer_before_min ) ? max( 0, (int) $row->buffer_before_min ) : 0;
-                $rules['buffer_after']  = isset( $row->buffer_after_min ) ? max( 0, (int) $row->buffer_after_min ) : 0;
+                $rules['processing_time'] = isset( $row->processing_time_min ) ? max( 0, (int) $row->processing_time_min ) : 0;
+                $rules['cleanup_time'] = isset( $row->cleanup_time_min ) ? max( 0, (int) $row->cleanup_time_min ) : 0;
+                $rules['buffer_after']  = ( isset( $row->buffer_after_min ) ? max( 0, (int) $row->buffer_after_min ) : 0 ) + $rules['processing_time'] + $rules['cleanup_time'];
                 $rules['lead_minutes']  = isset( $row->min_lead_time_min ) ? max( 0, (int) $row->min_lead_time_min ) : 0;
             }
         }
@@ -785,6 +852,111 @@ class YATOON_Business_Hours {
         $rules = (array) apply_filters( 'yatoon_service_scheduling_rules', $rules, $service_id );
         $cache[ $service_id ] = $rules;
         return $rules;
+    }
+
+    /**
+     * Resolve the occupied time for a service and employee. The override
+     * replaces the base duration while preserving variation and add-on time.
+     * Any staff uses the longest eligible duration to avoid overbooking.
+     */
+    public static function get_staff_service_duration( $service_id, $staff_id = 0, $requested_duration = null, $option_ids = array() ) {
+        global $wpdb;
+        static $cache = array();
+        static $duration_column_exists = null;
+
+        $service_id = absint( $service_id );
+        $staff_id   = absint( $staff_id );
+        $rules      = self::get_service_scheduling_rules( $service_id );
+        $base       = max( 1, (int) ( $rules['duration'] ?: 60 ) );
+        $requested  = null === $requested_duration || (int) $requested_duration < 1 ? $base : max( 1, (int) $requested_duration );
+        $option_ids = array_values( array_unique( array_filter( array_map( 'absint', (array) $option_ids ) ) ) );
+        sort( $option_ids, SORT_NUMERIC );
+        $cache_key  = $service_id . ':' . $staff_id . ':' . $requested . ':' . implode( ',', $option_ids );
+        if ( isset( $cache[ $cache_key ] ) ) {
+            return $cache[ $cache_key ];
+        }
+
+        // "Any available" must reserve enough time for whichever eligible
+        // employee receives the booking, including the selected variation.
+        if ( ! $staff_id && $option_ids ) {
+            $staff_ids = $wpdb->get_col( $wpdb->prepare(
+                "SELECT staff_id FROM `{$wpdb->prefix}yatoon_staff_services` WHERE service_id = %d",
+                $service_id
+            ) );
+            if ( ! $staff_ids ) {
+                $staff_ids = $wpdb->get_col( "SELECT id FROM `{$wpdb->prefix}yatoon_staff` WHERE is_active = 1 AND is_bookable = 1" );
+            }
+            $longest = 0;
+            foreach ( (array) $staff_ids as $eligible_staff_id ) {
+                $longest = max( $longest, self::get_staff_service_duration( $service_id, absint( $eligible_staff_id ), $requested, $option_ids ) );
+            }
+            $cache[ $cache_key ] = $longest ?: $requested;
+            return $cache[ $cache_key ];
+        }
+
+        $effective_base = $base;
+        $option_overrides = array();
+        $table = $wpdb->prefix . 'yatoon_staff_services';
+        if ( null === $duration_column_exists ) {
+            $duration_column_exists = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'duration_minutes' ) );
+        }
+        if ( $service_id && $duration_column_exists ) {
+            if ( $staff_id ) {
+                $assignment = $wpdb->get_row( $wpdb->prepare(
+                    "SELECT duration_minutes, option_duration_overrides FROM `{$table}` WHERE staff_id = %d AND service_id = %d LIMIT 1",
+                    $staff_id,
+                    $service_id
+                ) );
+                if ( $assignment && null !== $assignment->duration_minutes && (int) $assignment->duration_minutes > 0 ) {
+                    $effective_base = (int) $assignment->duration_minutes;
+                }
+                if ( $assignment ) {
+                    $decoded = json_decode( (string) $assignment->option_duration_overrides, true );
+                    $option_overrides = is_array( $decoded ) ? $decoded : array();
+                }
+            } else {
+                $longest = $wpdb->get_var( $wpdb->prepare(
+                    "SELECT MAX(COALESCE(NULLIF(duration_minutes, 0), %d)) FROM `{$table}` WHERE service_id = %d",
+                    $base,
+                    $service_id
+                ) );
+                if ( null !== $longest && (int) $longest > 0 ) {
+                    $effective_base = (int) $longest;
+                }
+            }
+        }
+
+        $duration = max( 1, $requested + $effective_base - $base );
+        if ( $staff_id && $option_ids && $option_overrides ) {
+            $placeholders = implode( ',', array_fill( 0, count( $option_ids ), '%d' ) );
+            $query_args = array_merge( array( $service_id ), $option_ids );
+            $option_rows = $wpdb->get_results( $wpdb->prepare(
+                "SELECT id, duration_minutes, group_name FROM `{$wpdb->prefix}yatoon_service_options` WHERE service_id = %d AND id IN ({$placeholders})",
+                ...$query_args
+            ) );
+            $has_main_specific = false;
+            $specific_delta = 0;
+            foreach ( (array) $option_rows as $option_row ) {
+                $key = (string) absint( $option_row->id );
+                if ( ! isset( $option_overrides[ $key ] ) || absint( $option_overrides[ $key ] ) < 1 ) {
+                    continue;
+                }
+                $is_addon = 'add-on' === strtolower( trim( (string) $option_row->group_name ) );
+                $specific_delta += absint( $option_overrides[ $key ] ) - absint( $option_row->duration_minutes );
+                if ( ! $is_addon ) {
+                    $has_main_specific = true;
+                }
+            }
+            if ( $has_main_specific ) {
+                // A specific main-choice value is absolute and therefore wins
+                // over the broader parent-service fallback.
+                $duration -= ( $effective_base - $base );
+            }
+            $duration = max( 1, $duration + $specific_delta );
+        }
+        $duration = max( 1, (int) apply_filters( 'yatoon_staff_service_duration', $duration, $service_id, $staff_id, $requested, $base, $option_ids ) );
+        $cache[ $cache_key ] = $duration;
+        return $duration;
     }
 
     /**
@@ -946,8 +1118,11 @@ class YATOON_Business_Hours {
         $exclude_sql = $exclude_ids ? ' AND b.id NOT IN (' . implode( ',', $exclude_ids ) . ')' : '';
 
         if ( self::schema_has_service_scheduling_columns() ) {
+            $row_after_sql = self::schema_has_extended_service_scheduling_columns()
+                ? '(COALESCE(s.buffer_after_min,0) + COALESCE(s.processing_time_min,0) + COALESCE(s.cleanup_time_min,0))'
+                : 'COALESCE(s.buffer_after_min,0)';
             $exact_sql = "AND DATE_SUB( b.start_time, INTERVAL COALESCE( s.buffer_before_min, 0 ) MINUTE ) < %s
-                          AND DATE_ADD( b.end_time,   INTERVAL COALESCE( s.buffer_after_min,  0 ) MINUTE ) > %s";
+                          AND DATE_ADD( b.end_time,   INTERVAL {$row_after_sql} MINUTE ) > %s";
         } else {
             $exact_sql = 'AND b.start_time < %s AND b.end_time > %s';
         }
@@ -1009,7 +1184,7 @@ class YATOON_Business_Hours {
         // Service duration plus its own buffers and lead time.
         $rules        = self::get_service_scheduling_rules( $service_id );
         $duration_min = $duration_override ? absint( $duration_override ) : $rules['duration'];
-        $duration_min = $duration_min ?: 60;
+        $duration_min = self::get_staff_service_duration( $service_id, $staff_id, $duration_min ?: 60 );
         $pad_before   = (int) $rules['buffer_before'];
         $pad_after    = (int) $rules['buffer_after'];
 
@@ -1030,9 +1205,7 @@ class YATOON_Business_Hours {
         $exclude_sql = $exclude_ids
             ? ' AND b.id NOT IN (' . implode( ',', $exclude_ids ) . ')'
             : '';
-        $buffer_select = self::schema_has_service_scheduling_columns()
-            ? 's.buffer_before_min AS pad_before, s.buffer_after_min AS pad_after'
-            : '0 AS pad_before, 0 AS pad_after';
+        $buffer_select = self::occupied_padding_select();
         $existing = $wpdb->get_results( $wpdb->prepare(
             "SELECT b.start_time, b.end_time, {$buffer_select}
              FROM {$wpdb->prefix}yatoon_bookings b

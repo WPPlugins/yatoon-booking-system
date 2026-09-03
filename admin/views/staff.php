@@ -123,7 +123,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                     <th><?php esc_html_e( 'Email', 'yatoon-booking-system' ); ?></th>
                     <th style="width:90px;"><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th>
                     <th style="width:130px;"><?php esc_html_e( 'Show Online', 'yatoon-booking-system' ); ?></th>
-                    <th style="width:150px;"><?php esc_html_e( 'Services', 'yatoon-booking-system' ); ?></th>
+                    <th class="sbs-staff-services-heading" style="width:240px;"><?php esc_html_e( 'Services & Staff Duration', 'yatoon-booking-system' ); ?></th>
                     <th style="width:180px;"><?php esc_html_e( 'Time Off', 'yatoon-booking-system' ); ?></th>
                     <th style="width:160px;"><?php esc_html_e( 'Portal Access', 'yatoon-booking-system' ); ?></th>
                     <th style="width:110px;"><?php esc_html_e( 'Portal PIN', 'yatoon-booking-system' ); ?></th>
@@ -192,7 +192,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                             <span class="sbs-toggle-label"><?php echo esc_html( $member->is_bookable ? 'Visible' : 'Hidden' ); ?></span>
                         </label>
                     </td>
-                    <td>
+                    <td class="sbs-staff-services-cell">
                         <?php
                         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         $service_count = $wpdb->get_var( $wpdb->prepare(
@@ -200,10 +200,14 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                             $member->id
                         ) );
                         ?>
-                        <span style="color:#666;"><?php echo esc_html( $service_count ); ?> assigned</span>
-                        <button type="button" class="button button-small sbs-edit-services" data-staff-id="<?php echo esc_html( $member->id ); ?>" data-staff-name="<?php echo esc_attr($member->name); ?>" style="margin-left:8px;">
-                            <?php esc_html_e( 'Edit', 'yatoon-booking-system' ); ?>
-                        </button>
+                        <div class="sbs-staff-services-control">
+                            <span class="sbs-staff-services-count"><?php echo esc_html( $service_count ); ?> <?php esc_html_e( 'services assigned', 'yatoon-booking-system' ); ?></span>
+                            <button type="button" class="button button-primary sbs-edit-services" data-staff-id="<?php echo esc_html( $member->id ); ?>" data-staff-name="<?php echo esc_attr($member->name); ?>" aria-label="<?php echo esc_attr( sprintf( __( 'Set services, time, and price for %s', 'yatoon-booking-system' ), $member->name ) ); ?>">
+                                <span class="dashicons dashicons-clock" aria-hidden="true"></span>
+                                <?php esc_html_e( 'Set Services', 'yatoon-booking-system' ); ?>
+                            </button>
+                            <span class="sbs-staff-services-help"><span class="dashicons dashicons-admin-settings" aria-hidden="true"></span><?php esc_html_e( 'Set services, time, and price', 'yatoon-booking-system' ); ?></span>
+                        </div>
                     </td>
                     <td>
                         <?php if (!empty($time_off_blocks)) : ?>
@@ -441,18 +445,33 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
 </div>
 
 <div id="sbs-edit-services-modal" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:100000; padding:40px;">
-    <div style="max-width:600px; margin:0 auto; background:#fff; border-radius:8px; max-height:90vh; overflow:auto;">
+    <div style="max-width:760px; margin:0 auto; background:#fff; border-radius:8px; max-height:90vh; overflow:auto;">
         <div style="padding:20px; border-bottom:1px solid #ddd;">
-            <h2 style="margin:0;"><?php esc_html_e( 'Edit Services for', 'yatoon-booking-system' ); ?> <span id="sbs-modal-staff-name"></span></h2>
+            <h2 style="margin:0;"><?php esc_html_e( 'Services, Staff Duration & Price for', 'yatoon-booking-system' ); ?> <span id="sbs-modal-staff-name"></span></h2>
         </div>
         <div style="padding:20px;">
             <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
-                <p style="color:#666; margin:0;"><?php esc_html_e( 'Select which services this staff member can perform:', 'yatoon-booking-system' ); ?></p>
+                <p style="color:#666; margin:0;"><?php esc_html_e( 'Select services and optionally set this employee\'s time or price. Blank fields inherit the Square/service default.', 'yatoon-booking-system' ); ?></p>
                 <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:13px; font-weight:600; color:#374151; white-space:nowrap; user-select:none;">
                     <input type="checkbox" id="sbs-select-all-services" style="width:16px;height:16px;accent-color:#ec4899;cursor:pointer;">
                     <?php esc_html_e( 'Select All', 'yatoon-booking-system' ); ?>
                 </label>
             </div>
+            <div class="sbs-staff-services-toolbar">
+                <label class="sbs-staff-service-search-wrap">
+                    <span class="dashicons dashicons-search" aria-hidden="true"></span>
+                    <input type="search" id="sbs-staff-service-search" placeholder="<?php echo esc_attr__( 'Search services or specific options…', 'yatoon-booking-system' ); ?>" autocomplete="off">
+                </label>
+                <select id="sbs-copy-staff-source" aria-label="<?php echo esc_attr__( 'Employee whose settings should be copied', 'yatoon-booking-system' ); ?>">
+                    <option value=""><?php esc_html_e( 'Copy settings from…', 'yatoon-booking-system' ); ?></option>
+                    <?php foreach ( (array) $staff as $copy_staff ) : ?>
+                        <option value="<?php echo esc_attr( $copy_staff->id ); ?>"><?php echo esc_html( $copy_staff->name ); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <button type="button" class="button" id="sbs-copy-staff-settings"><?php esc_html_e( 'Copy', 'yatoon-booking-system' ); ?></button>
+                <button type="button" class="button" id="sbs-restore-staff-defaults"><span class="dashicons dashicons-image-rotate" aria-hidden="true"></span><?php esc_html_e( 'Restore Square defaults', 'yatoon-booking-system' ); ?></button>
+            </div>
+            <p id="sbs-staff-services-dirty" class="sbs-staff-services-dirty" aria-live="polite"></p>
             <div id="sbs-services-list"></div>
         </div>
         <div style="padding:20px; border-top:1px solid #ddd; text-align:right;">

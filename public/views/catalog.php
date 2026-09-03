@@ -184,7 +184,8 @@ $categories = $wpdb->get_col("SELECT DISTINCT category FROM $services_table WHER
 
 .ycat-img-wrap {
     width: 100%;
-    aspect-ratio: 4/3;
+    /* Keep every service artwork in the same square frame. */
+    aspect-ratio: 1/1;
     overflow: hidden;
     background: #f9fafb;
     display: flex;

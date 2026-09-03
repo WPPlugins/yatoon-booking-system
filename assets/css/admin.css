@@ -1691,7 +1691,17 @@
         padding: 6px 0;
     }
     .yatoon-settings-staff-modal-dialog input.regular-text,
-    .yatoon-settings-staff-modal-dialog textarea.large-text {
-        width: 100%;
+.yatoon-settings-staff-modal-dialog textarea.large-text {
+    width: 100%;
+}
+
+/* Safari zooms focused controls below 16px on iPhone. Keep all plugin admin
+ * forms stable on narrow screens, including modal forms. */
+@media (max-width: 782px) {
+    .sbs-admin-page :is(input, select, textarea),
+    .sbs-card :is(input, select, textarea),
+    .yatoon-settings-page :is(input, select, textarea) {
+        font-size: 16px !important;
     }
+}
 }

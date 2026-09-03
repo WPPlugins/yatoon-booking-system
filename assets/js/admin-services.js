@@ -24,6 +24,96 @@ jQuery(function($){
     const serviceCategories = yatoonServicesData.categories;
     const categoryNonce = yatoonServicesData.categoryNonce;
 
+    function escapeCategoryText(value) {
+        return $('<div>').text(String(value || '')).html();
+    }
+
+    function categoryResponseMessage(resp, fallback) {
+        if (resp && resp.data && resp.data.message) return resp.data.message;
+        if (resp && typeof resp.data === 'string') return resp.data;
+        return fallback;
+    }
+
+    function showCategoryMessage(message, color) {
+        $('#sbs-category-msg').text(message || '').css('color', color || '');
+    }
+
+    function addCategorySelectOption(category) {
+        const $select = $('#service-category-select');
+        if ($select.length && !$select.find('option').filter(function() {
+            return String($(this).val()).toLowerCase() === String(category).toLowerCase();
+        }).length) {
+            $('<option>', { value: category, text: category }).insertBefore($select.find('option[value="__new"]'));
+        }
+    }
+
+    function updateCategorySelectOption(oldName, newName) {
+        $('#service-category-select option').each(function() {
+            if (String($(this).val()).toLowerCase() === String(oldName).toLowerCase()) {
+                $(this).val(newName).text(newName);
+            }
+        });
+    }
+
+    function removeCategorySelectOption(category) {
+        $('#service-category-select option').filter(function() {
+            return String($(this).val()).toLowerCase() === String(category).toLowerCase();
+        }).remove();
+    }
+
+    function updateServiceTableCategory(oldName, newName) {
+        const oldKey = String(oldName || '').toLowerCase();
+        $('.sbs-main-service-row').each(function() {
+            const $row = $(this);
+            if (String($row.attr('data-category') || '').toLowerCase() !== oldKey) return;
+            $row.attr('data-category', String(newName || '').toLowerCase());
+            $row.find('td:nth-child(8)').text(newName || '-');
+            const search = String($row.attr('data-search') || '');
+            $row.attr('data-search', search.split(oldKey).join(String(newName || '').toLowerCase()));
+        });
+    }
+
+    function updateServiceTableMembership(category, serviceIds) {
+        const categoryKey = String(category || '').toLowerCase();
+        const selected = {};
+        (serviceIds || []).forEach(function(id) { selected[String(id)] = true; });
+        $('.sbs-main-service-row').each(function() {
+            const $row = $(this);
+            const id = String($row.data('id') || '');
+            const current = String($row.attr('data-category') || '').toLowerCase();
+            if (selected[id]) {
+                $row.attr('data-category', categoryKey);
+                $row.find('td:nth-child(8)').text(category);
+            } else if (current === categoryKey) {
+                $row.attr('data-category', '');
+                $row.find('td:nth-child(8)').text('-');
+            } else {
+                return;
+            }
+            const search = String($row.attr('data-search') || '');
+            if (current && current !== categoryKey) {
+                $row.attr('data-search', search.split(current).join(categoryKey));
+            } else if (!selected[id] && current === categoryKey) {
+                $row.attr('data-search', search.split(categoryKey).join(''));
+            }
+        });
+    }
+
+    function appendCategoryManagerRow(category, count) {
+        const $list = $('#sbs-category-list');
+        $list.find('p').remove();
+        const safeCategory = escapeCategoryText(category);
+        const $row = $(`<div class="sbs-category-manager-row" data-category="${safeCategory}">
+            <input type="text" class="regular-text sbs-category-name-input" value="${safeCategory}">
+            <span class="sbs-category-count">${parseInt(count, 10) || 0} services</span>
+            <button type="button" class="button button-small sbs-manage-category-services">Manage Services</button>
+            <button type="button" class="button button-small sbs-save-category">Save</button>
+            <button type="button" class="button button-small sbs-delete-category">Delete</button>
+        </div>`);
+        $list.append($row);
+        return $row;
+    }
+
     function setCategoryField(category) {
         category = category || '';
         if (category && serviceCategories.indexOf(category) === -1) {
@@ -78,12 +168,20 @@ jQuery(function($){
             category: category
         }, function(resp) {
             if (resp.success) {
-                location.reload();
+                serviceCategories.push(category);
+                addCategorySelectOption(category);
+                appendCategoryManagerRow(category, 0);
+                $('#sbs-new-category-name').val('').trigger('focus');
+                $btn.prop('disabled', false).text('Add Category');
+                showCategoryMessage('Category added.', '#008a20');
             } else {
-                const message = resp && resp.data && resp.data.message ? resp.data.message : resp.data;
+                const message = categoryResponseMessage(resp, 'Failed to add category.');
                 $('#sbs-category-msg').text(message || 'Failed to add category.').css('color', '#c00');
                 $btn.prop('disabled', false).text('Add Category');
             }
+        }).fail(function() {
+            $btn.prop('disabled', false).text('Add Category');
+            showCategoryMessage('Failed to add category.', '#c00');
         });
     });
 
@@ -162,9 +260,16 @@ jQuery(function($){
             service_ids: serviceIds
         }, function(resp) {
             if (resp.success) {
-                location.reload();
+                const savedCategory = managedServiceCategory;
+                updateServiceTableMembership(savedCategory, serviceIds);
+                const $row = $('.sbs-category-manager-row').filter(function() {
+                    return String($(this).data('category') || '') === savedCategory;
+                }).first();
+                $row.find('.sbs-category-count').text(serviceIds.length + ' services');
+                closeCategoryServicesModal();
+                showCategoryMessage('Category services saved.', '#008a20');
             } else {
-                const message = resp && resp.data && resp.data.message ? resp.data.message : resp.data;
+                const message = categoryResponseMessage(resp, 'Failed to update category services.');
                 $('#sbs-category-services-msg').text(message || 'Failed to update category services.').css('color', '#c00');
                 $btn.prop('disabled', false).text('Save Services');
             }
@@ -190,11 +295,28 @@ jQuery(function($){
             new_category: newName
         }, function(resp) {
             if (resp.success) {
-                location.reload();
+                const savedName = resp.data && resp.data.category ? resp.data.category : newName;
+                const categoryIndex = serviceCategories.findIndex(function(name) {
+                    return String(name).toLowerCase() === oldName.toLowerCase();
+                });
+                if (categoryIndex !== -1) serviceCategories[categoryIndex] = savedName;
+                $row.attr('data-category', savedName).data('category', savedName)
+                    .find('.sbs-category-name-input').val(savedName);
+                updateCategorySelectOption(oldName, savedName);
+                updateServiceTableCategory(oldName, savedName);
+                if (managedServiceCategory.toLowerCase() === oldName.toLowerCase()) {
+                    managedServiceCategory = savedName;
+                    $('#sbs-category-services-name').text(savedName);
+                }
+                $btn.prop('disabled', false).text('Save');
+                showCategoryMessage('Category saved.', '#008a20');
             } else {
-                $('#sbs-category-msg').text(resp.data || 'Failed to rename category.').css('color', '#c00');
+                $('#sbs-category-msg').text(categoryResponseMessage(resp, 'Failed to rename category.')).css('color', '#c00');
                 $btn.prop('disabled', false).text('Save');
             }
+        }).fail(function() {
+            $('#sbs-category-msg').text('Failed to rename category.').css('color', '#c00');
+            $btn.prop('disabled', false).text('Save');
         });
     });
 
@@ -211,11 +333,25 @@ jQuery(function($){
             category: category
         }, function(resp) {
             if (resp.success) {
-                location.reload();
+                const categoryIndex = serviceCategories.findIndex(function(name) {
+                    return String(name).toLowerCase() === category.toLowerCase();
+                });
+                if (categoryIndex !== -1) serviceCategories.splice(categoryIndex, 1);
+                $row.remove();
+                removeCategorySelectOption(category);
+                updateServiceTableCategory(category, '');
+                if (!$('#sbs-category-list .sbs-category-manager-row').length) {
+                    $('#sbs-category-list').html('<p style="color:#666;">No categories yet. Add the first category above.</p>');
+                }
+                $btn.prop('disabled', false).text('Delete');
+                showCategoryMessage('Category deleted.', '#008a20');
             } else {
-                $('#sbs-category-msg').text(resp.data || 'Failed to delete category.').css('color', '#c00');
+                $('#sbs-category-msg').text(categoryResponseMessage(resp, 'Failed to delete category.')).css('color', '#c00');
                 $btn.prop('disabled', false).text('Delete');
             }
+        }).fail(function() {
+            $('#sbs-category-msg').text('Failed to delete category.').css('color', '#c00');
+            $btn.prop('disabled', false).text('Delete');
         });
     });
 
@@ -856,6 +992,8 @@ jQuery(function($){
         $('#service-is-featured').prop('checked', false);
         $('#service-buffer-before').val(0);
         $('#service-buffer-after').val(0);
+        $('#service-processing-time').val(0);
+        $('#service-cleanup-time').val(0);
         $('#service-lead-time').val(0);
         $('#service-estimated-cost').val(0);
         setCategoryField('');
@@ -934,6 +1072,8 @@ jQuery(function($){
                 $('#service-is-featured').prop('checked', s.is_featured == 1);
                 $('#service-buffer-before').val(s.buffer_before_min || 0);
                 $('#service-buffer-after').val(s.buffer_after_min || 0);
+                $('#service-processing-time').val(s.processing_time_min || 0);
+                $('#service-cleanup-time').val(s.cleanup_time_min || 0);
                 $('#service-lead-time').val(s.min_lead_time_min || 0);
                 setServiceImageCrop(s.image_crop || defaultServiceCrop);
                 setServiceImage(s.image_url || '', false);
@@ -974,6 +1114,8 @@ jQuery(function($){
             is_featured: $('#service-is-featured').is(':checked') ? 1 : 0,
             buffer_before_min: $('#service-buffer-before').val(),
             buffer_after_min: $('#service-buffer-after').val(),
+            processing_time_min: $('#service-processing-time').val(),
+            cleanup_time_min: $('#service-cleanup-time').val(),
             min_lead_time_min: $('#service-lead-time').val(),
             image_url: $('#service-image-url').val(),
             image_crop_x: serviceCrop.x,

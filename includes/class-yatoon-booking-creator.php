@@ -1050,7 +1050,7 @@ break;
             }
 
             // Build query window: [start_at, start_at + dur + 61min] in UTC ISO format
-            $sg_svc_dur = intval($service->duration_minutes ?: 60);
+            $sg_svc_dur = YATOON_Business_Hours::get_staff_service_duration( $service_id, 0, intval($service->duration_minutes ?: 60), $selected_options );
             $sg_start_dt = new DateTime($start_at);
             $sg_start_ts = $sg_start_dt->getTimestamp();
             $sg_win_s = clone $sg_start_dt;
@@ -1159,9 +1159,8 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
 
         // Service option price/duration
         $booking_location_id = absint( $_POST['yatoon_location_id'] ?? 0 );
-        $total_price    = $requested_staff_id > 0 && class_exists( 'YATOON_Staff_Locations' )
-            ? YATOON_Staff_Locations::price_for( $staff->id, $service_id, $booking_location_id, $service->price )
-            : floatval($service->price);
+        $price_staff_id = $requested_staff_id > 0 ? $staff->id : 0;
+        $total_price    = YATOON_Business_Hours::get_staff_service_price( $service_id, $price_staff_id, $service->price, $booking_location_id );
         $total_duration = intval($service->duration_minutes);
 
         if (!empty($selected_options)) {
@@ -1175,6 +1174,8 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                 $total_duration = $option_totals['duration'];
             }
         }
+
+        $total_duration = YATOON_Business_Hours::get_staff_service_duration( $service_id, $staff->id, $total_duration, $selected_options );
 
         $site_tz = yatoon_timezone();
         $start_time = new DateTime($start_at, $site_tz);
@@ -1517,9 +1518,10 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
 	                            $ids_pl = implode(',', array_map('intval', $opts));
 	                            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	                            $opt_rows = yatoon_db_get_results("SELECT * FROM $table_options_local WHERE id IN ($ids_pl) ORDER BY sort_order ASC, id ASC");
-                                $dur = yatoon_option_totals( 0, $dur, $opt_rows )['duration'];
+	                            $dur = yatoon_option_totals( 0, $dur, $opt_rows )['duration'];
 	                        }
-	                        $dur = max(1, $dur);
+	                        $requested_staff_for_duration = intval( $svc_data['staff_id'] ?? 0 );
+	                        $dur = YATOON_Business_Hours::get_staff_service_duration( $sid, $requested_staff_for_duration, max(1, $dur), $opts );
                         $off = $guest_off_tmp[ $gl ] ?? 0;
                         $pos_dur_local[ $idx ] = array('offset' => $off, 'duration' => $dur, 'guest_label' => $gl);
 	                        $guest_off_tmp[ $gl ] = $off + $dur;
@@ -1662,9 +1664,8 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
 
                     // Duration from options
                     $svc_dur   = intval($svc_row->duration_minutes);
-                    $svc_price = ! empty( $svc_data['staff_id'] ) && class_exists( 'YATOON_Staff_Locations' )
-                        ? YATOON_Staff_Locations::price_for( $stf_row->id, $svc_id, $booking_location_id, $svc_row->price )
-                        : floatval($svc_row->price);
+                    $price_staff_id = ! empty( $svc_data['staff_id'] ) ? $stf_row->id : 0;
+                    $svc_price = YATOON_Business_Hours::get_staff_service_price( $svc_id, $price_staff_id, $svc_row->price, $booking_location_id );
                     if (!empty($svc_opts)) {
                         $ids_pl = implode(',', array_map('intval', $svc_opts));
                         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -1673,6 +1674,7 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                         $svc_price = $option_totals['price'];
                         $svc_dur = $option_totals['duration'];
                     }
+                    $svc_dur = YATOON_Business_Hours::get_staff_service_duration( $svc_id, $stf_row->id, $svc_dur, $svc_opts );
 
                     // Timing: services within the same guest run sequentially;
                     // services for different guests run in parallel from the same start time.
@@ -2394,6 +2396,8 @@ break;
                         if ($d) { $p_dur = intval($d);
                         }
                     }
+                    $p_requested_staff = intval( $svc_data['staff_id'] ?? 0 );
+                    $p_dur = YATOON_Business_Hours::get_staff_service_duration( $p_svc_id, $p_requested_staff, $p_dur ?: 60, $p_opts );
                     if (!isset($guest_offsets_p2[ $p_guest_label ])) {
                         $guest_offsets_p2[ $p_guest_label ] = 0;
                     }
@@ -2644,8 +2648,10 @@ break; // overlapping window - can't use same staff
                     }
                 }
                 // Local/custom add-ons without a Square segment still reserve time.
-                $var_dur_sq = $var_dur + $addon_extra - array_sum( array_column( $addon_segments, 'duration_minutes' ) );
-                $var_dur   += $addon_extra;            // local total = main + addons
+                $catalog_total = $var_dur + $addon_extra;
+                $var_dur = YATOON_Business_Hours::get_staff_service_duration( $svc_id, $stf_row->id, $catalog_total, $svc_opts );
+                $staff_duration_delta = $var_dur - $catalog_total;
+                $var_dur_sq = $catalog_total - array_sum( array_column( $addon_segments, 'duration_minutes' ) ) + $staff_duration_delta;
                 if (!$var_id) {
                     $opt = yatoon_db_get_row($wpdb->prepare(
                         "SELECT square_id, square_version FROM $table_options_tb WHERE service_id=%d AND square_id!='' LIMIT 1", $svc_id
@@ -2701,9 +2707,8 @@ $var_ver = $opt->square_version ?? null; }
                 $square_segments = array_merge(array($seg), $addon_segments);
 
                 // Resolve price: sum main option modifier + all addon modifiers
-                $svc_price = ! empty( $svc_data['staff_id'] ) && class_exists( 'YATOON_Staff_Locations' )
-                    ? YATOON_Staff_Locations::price_for( $stf_row->id, $svc_id, $booking_location_id, $svc_row->price )
-                    : floatval($svc_row->price);
+                $price_staff_id = ! empty( $svc_data['staff_id'] ) ? $stf_row->id : 0;
+                $svc_price = YATOON_Business_Hours::get_staff_service_price( $svc_id, $price_staff_id, $svc_row->price, $booking_location_id );
                 if (!empty($svc_opts)) {
                     $ids_pl = implode(',', array_map('intval', $svc_opts));
                     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared

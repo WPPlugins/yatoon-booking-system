@@ -977,7 +977,7 @@ var _x = (function () {
             const issue = this._optionSelectionIssue();
             const canContinue = !issue;
             const price = this._optionsPrice(this.selectedService, selected);
-            const duration = this.getItemDuration({ service: this.selectedService, options: selected });
+            const duration = this._serviceDuration({ service: this.selectedService, options: selected, staff: this.selectedStaff });
             const addonText = addonSelected.length
                 ? ` + ${addonSelected.length} add-on${addonSelected.length > 1 ? 's' : ''}`
                 : '';
@@ -1915,7 +1915,7 @@ var _x = (function () {
                     <h3 id="sbs-guest-name-title" style="margin:0 0 6px;font-size:20px;line-height:1.2;color:#111827;font-weight:800;">${safeLabel} ${__('name')}</h3>
                     <p id="sbs-guest-name-description" style="margin:0 0 14px;font-size:13px;line-height:1.45;color:#6b7280;">${__('Name is optional. You can keep')} ${safeLabel}.</p>
                     <input type="text" id="sbs-guest-name-input" maxlength="40" autocomplete="off" placeholder="${__('Name (optional)')}"
-                        style="width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:10px;padding:12px 13px;font-size:15px;color:#111827;outline:none;">
+                        style="width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:10px;padding:12px 13px;font-size:16px;color:#111827;outline:none;">
                     <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap;">
                         <button type="button" id="sbs-guest-use-default"
                             style="background:#fff;color:#374151;border:1px solid #d1d5db;border-radius:999px;padding:11px 16px;font-size:13px;font-weight:700;cursor:pointer;">
@@ -1974,9 +1974,10 @@ var _x = (function () {
             });
         }
 
-        _serviceDuration(s) {
+        _serviceCatalogDuration(s) {
             if (!s) return 0;
             const opts = s.options || [];
+            if (!s.service && opts.length === 0) return 0;
             const baseDur = parseInt(s.service && s.service.duration) || 0;
             const mainOpts = opts.filter(o => !o.is_addon);
             const addonDur = opts.filter(o => o.is_addon)
@@ -1985,6 +1986,29 @@ var _x = (function () {
                 ? Math.max(...mainOpts.map(o => parseInt(o.duration) || 0))
                 : baseDur;
             return Math.max(1, mainDur + addonDur);
+        }
+
+        _serviceDuration(s) {
+            if (!s) return 0;
+            const baseDur = parseInt(s.service && s.service.duration) || 0;
+            const catalogDuration = this._serviceCatalogDuration(s);
+            if (catalogDuration < 1) return 0;
+            const staffDur = parseInt(s.staff && s.staff.duration_minutes) || 0;
+            const staffDefault = parseInt(s.staff && s.staff.default_duration_minutes) || baseDur;
+            const staffDelta = staffDur > 0 ? staffDur - staffDefault : 0;
+            const optionDurations = (s.staff && s.staff.option_durations && typeof s.staff.option_durations === 'object')
+                ? s.staff.option_durations
+                : {};
+            let specificDelta = 0;
+            let hasSpecificMain = false;
+            (s.options || []).forEach(option => {
+                const optionId = String(option.id);
+                const specific = parseInt(optionDurations[optionId] || optionDurations[option.id], 10) || 0;
+                if (specific < 1) return;
+                specificDelta += specific - (parseInt(option.duration, 10) || 0);
+                if (!option.is_addon) hasSpecificMain = true;
+            });
+            return Math.max(1, catalogDuration + (hasSpecificMain ? 0 : staffDelta) + specificDelta);
         }
 
         _durationByGuest(services) {
@@ -2411,16 +2435,11 @@ var _x = (function () {
         }
 
         _getCurrentDuration() {
-            if (this.selectedOptions.length > 0) {
-                const mainOpts  = this.selectedOptions.filter(o => !o.is_addon);
-                const addonOpts = this.selectedOptions.filter(o => o.is_addon);
-                const mainDur   = mainOpts.length > 0
-                    ? Math.max(...mainOpts.map(o => o.duration || 0))
-                    : (this.selectedService ? (this.selectedService.duration || 0) : 0);
-                const addonDur  = addonOpts.reduce((s, o) => s + (o.duration || 0), 0);
-                return mainDur + addonDur;
-            }
-            return this.selectedService ? (this.selectedService.duration || 0) : 0;
+            return this._serviceDuration({
+                service: this.selectedService,
+                options: this.selectedOptions || [],
+                staff: this.selectedStaff
+            });
         }
         
         getItemPrice(item) {
@@ -2495,17 +2514,9 @@ var _x = (function () {
 
         getItemDuration(item) {
             // Multi-service appointment: sum all durations
-            const services = item.services || [{ service: item.service, options: item.options || [] }];
+            const services = item.services || [{ service: item.service, options: item.options || [], staff: item.staff || null }];
             return services.reduce((total, s) => {
-                const opts = s.options || [];
-                if (opts.length === 0) return total + (parseInt(s.service && s.service.duration) || 0);
-                const mainOpts  = opts.filter(o => !o.is_addon);
-                const addonOpts = opts.filter(o => o.is_addon);
-                const mainDur   = mainOpts.length > 0
-                    ? Math.max(...mainOpts.map(o => parseInt(o.duration) || 0))
-                    : (parseInt(s.service && s.service.duration) || 0);
-                const addonDur  = addonOpts.reduce((d, o) => d + (parseInt(o.duration) || 0), 0);
-                return total + mainDur + addonDur;
+                return total + this._serviceDuration(s);
             }, 0);
         }
 
@@ -2694,7 +2705,7 @@ var _x = (function () {
                 const dis     = isBusy ? ' disabled' : '';
                 const sty     = isBusy ? ' style="color:#d1d5db;"' : '';
                 const sfx     = isBusy ? ' (busy)' : '';
-                return `<option value="${st.id}" data-name="${self._esc(st.name)}"${sel}${dis}${sty}>${self._esc(self.getFirstName(st.name))}${sfx}</option>`;
+                return `<option value="${st.id}" data-name="${self._esc(st.name)}" data-duration-minutes="${parseInt(st.duration_minutes) || 0}" data-default-duration-minutes="${parseInt(st.default_duration_minutes) || 0}" data-option-durations="${encodeURIComponent(JSON.stringify(st.option_durations || {}))}" data-price-override="${st.price_override === null || typeof st.price_override === 'undefined' ? '' : Number(st.price_override)}"${sel}${dis}${sty}>${self._esc(self.getFirstName(st.name))}${sfx}</option>`;
             }).join('');
 
             return `<select class="sbs-inline-staff-sel"
@@ -2745,7 +2756,7 @@ var _x = (function () {
                     ? Math.max(..._mainOpts.map(o => o.duration || 0))
                     : (s.service.duration || 0);
                 const _addonDur  = _addonOpts.reduce((d, o) => d + (o.duration || 0), 0);
-                const dur        = _mainDur + _addonDur;
+                const dur        = this._serviceDuration(s);
                 const price     = this._optionsPrice(s.service, s.options);
 
                 // Order buttons only shown when this person has 2+ services.
@@ -2836,8 +2847,21 @@ var _x = (function () {
                 const idx     = parseInt($(this).data('pending-idx'));
                 const newId   = parseInt($(this).val());
                 const newName = $(this).find('option:selected').data('name');
+                const newDuration = parseInt($(this).find('option:selected').attr('data-duration-minutes'), 10) || 0;
+                const newDefaultDuration = parseInt($(this).find('option:selected').attr('data-default-duration-minutes'), 10) || 0;
+                let newOptionDurations = {};
+                try { newOptionDurations = JSON.parse(decodeURIComponent($(this).find('option:selected').attr('data-option-durations') || '%7B%7D')); }
+                catch (e) { newOptionDurations = {}; }
+                const newPriceOverride = $(this).find('option:selected').attr('data-price-override');
                 if (!Number.isNaN(idx) && self.pendingServices[idx]) {
-                    self.pendingServices[idx].staff = { id: newId, name: newName };
+                    self.pendingServices[idx].staff = {
+                        id: newId,
+                        name: newName,
+                        duration_minutes: newDuration,
+                        default_duration_minutes: newDefaultDuration,
+                        option_durations: newOptionDurations,
+                        price_override: newPriceOverride === '' || typeof newPriceOverride === 'undefined' ? null : Number(newPriceOverride)
+                    };
                     self.selectedDateTime = null;
                     $('#sbs-selected-start-at').val('');
                     $('.sbs-time-slot').removeClass('selected');
@@ -3474,9 +3498,9 @@ var _x = (function () {
 
                 const available = trueW - moreBtnW - 8;
 
-                let visibleTarget = w >= 414 ? 3 : 2;
+                let visibleTarget = 2;
                 visibleTarget = Math.min(visibleTarget, allTabs.length - 1);
-                const minVisibleTarget = w >= 414 ? Math.min(3, allTabs.length - 1) : 1;
+                const minVisibleTarget = Math.min(2, allTabs.length - 1);
                 while (visibleTarget > minVisibleTarget) {
                     const testTabs = allTabs.slice(0, visibleTarget);
                     _scaleFontToFit(testTabs, available, MIN_FONT, MAX_FONT);
@@ -3866,7 +3890,13 @@ var _x = (function () {
                         parseInt(ps.service.id) === _newSvcId &&
                         (ps.guestLabel || 'Me') === _currentPerson
                     );
-                    // Check options: by linked_service_id, square_id match, OR name similarity - same person only
+                    // Check selected options by their explicit service identity.
+                    //
+                    // The name fallback must be an exact normalized match. A
+                    // previous substring check treated a generic option such as
+                    // "Regular" as though it were both "Regular Manicure" and
+                    // "Regular Pedicure", even though neither service was in
+                    // the cart.
                     const _dupInOpts = self.pendingServices.find(ps =>
                         (ps.guestLabel || 'Me') === _currentPerson &&
                         ps.options && ps.options.find(o => {
@@ -3874,7 +3904,7 @@ var _x = (function () {
                             // Match by square_id if available on both sides
                             if (_newSquareId && o.square_id && _newSquareId === o.square_id) return true;
                             const oName = (o.name || '').toLowerCase().trim();
-                            return !!(oName && _newSvcName && (oName.includes(_newSvcName) || _newSvcName.includes(oName)));
+                            return !!(oName && _newSvcName && oName === _newSvcName);
                         })
                     );
                     if (_dupInMain || _dupInOpts) {
@@ -4020,6 +4050,9 @@ var _x = (function () {
                     self._clearMainOptionRequired();
                 }
                 self._updateOptionActionSummary();
+                // Keep the desktop appointment summary in sync with every
+                // variation/add-on choice instead of waiting for Continue.
+                self.updateSummary();
                 self._updateMobileCartBar();
                 self._syncDesignUploadCard(true, optionItem);
                 optionItem.closest('.sbs-option-section').removeClass('sbs-option-group-invalid').find('.sbs-option-group-error').remove();
@@ -4727,6 +4760,12 @@ var _x = (function () {
             this.selectedStaff = {
                 id:   $card.data('staff-id'),
                 name: $card.data('staff-name'),
+                duration_minutes: parseInt($card.attr('data-duration-minutes'), 10) || 0,
+                default_duration_minutes: parseInt($card.attr('data-default-duration-minutes'), 10) || 0,
+                option_durations: (() => {
+                    try { return JSON.parse(decodeURIComponent($card.attr('data-option-durations') || '%7B%7D')); }
+                    catch (e) { return {}; }
+                })(),
                 price_override: $card.attr('data-price-override') === '' || typeof $card.attr('data-price-override') === 'undefined'
                     ? null
                     : Number($card.attr('data-price-override'))
@@ -5650,6 +5689,21 @@ var _x = (function () {
                 return false;
             }
 
+            // "Any available" uses the longest duration among the actual
+            // eligible employees for the currently selected variation/add-ons.
+            // The value stays internal; staff cards deliberately do not expose
+            // speed differences to customers.
+            const namedStaff = staffList.filter(staff => parseInt(staff.id, 10) !== 0);
+            const anyStaff = staffList.find(staff => parseInt(staff.id, 10) === 0);
+            if (anyStaff && namedStaff.length) {
+                const catalogDuration = self._serviceCatalogDuration({ service: self.selectedService, options: self.selectedOptions });
+                const longestSelectedDuration = Math.max.apply(null, namedStaff.map(staff => self._serviceDuration({ service: self.selectedService, options: self.selectedOptions, staff: staff })));
+                const baseDuration = parseInt(self.selectedService && self.selectedService.duration, 10) || catalogDuration;
+                anyStaff.default_duration_minutes = baseDuration;
+                anyStaff.duration_minutes = Math.max(1, baseDuration + longestSelectedDuration - catalogDuration);
+                anyStaff.option_durations = {};
+            }
+
             const eligibleIds = staffList.filter(s => parseInt(s.id) !== 0).map(s => Number(s.id));
             if (self.selectedService) self.selectedService._eligibleStaffIds = eligibleIds;
             if (self.selectedService) self._staffCache[self.selectedService.id] = staffList;
@@ -5672,7 +5726,8 @@ var _x = (function () {
             const namedVisible = visibleStaffList.filter(s => parseInt(s.id) !== 0);
 
             if (self.selectedService && self.selectedService.allowStaffSelect === false) {
-                self.selectedStaff = { id: 0, name: __('Any staff') };
+                const automatic = staffList.find(s => parseInt(s.id) === 0) || staffList[0];
+                self.selectedStaff = { id: 0, name: __('Any staff'), duration_minutes: automatic.duration_minutes, default_duration_minutes: automatic.default_duration_minutes };
                 self._commitSelectedStaff();
                 return true;
             }
@@ -5696,7 +5751,7 @@ var _x = (function () {
             // skip still happens where it helps.
             if (visibleStaffList.length === 1 && Date.now() >= self._autoAdvanceBlockedUntil) {
                 const staff = visibleStaffList[0];
-                self.selectedStaff = { id: staff.id, name: staff.name, image_url: staff.image_url, price_override: staff.price_override };
+                self.selectedStaff = { id: staff.id, name: staff.name, image_url: staff.image_url, price_override: staff.price_override, duration_minutes: staff.duration_minutes, default_duration_minutes: staff.default_duration_minutes, option_durations: staff.option_durations || {} };
                 self._applyStaffPrice();
                 self._commitSelectedStaff();
                 return true;
@@ -5707,7 +5762,7 @@ var _x = (function () {
                 const displayName = self.getFirstName(staff.name);
                 const isAny = parseInt(staff.id) === 0 || String(staff.name || '').toLowerCase().indexOf('any') !== -1;
                 html += `
-                    <div class="sbs-staff-card ${isAny ? 'sbs-staff-card-any' : ''}" role="button" tabindex="0" aria-pressed="false" aria-label="Choose ${self._esc(displayName)}" data-staff-id="${staff.id}" data-staff-name="${self._esc(staff.name)}" data-price-override="${staff.price_override === null || typeof staff.price_override === 'undefined' ? '' : Number(staff.price_override)}">
+                    <div class="sbs-staff-card ${isAny ? 'sbs-staff-card-any' : ''}" role="button" tabindex="0" aria-pressed="false" aria-label="Choose ${self._esc(displayName)}" data-staff-id="${staff.id}" data-staff-name="${self._esc(staff.name)}" data-duration-minutes="${parseInt(staff.duration_minutes) || 0}" data-default-duration-minutes="${parseInt(staff.default_duration_minutes) || 0}" data-option-durations="${encodeURIComponent(JSON.stringify(staff.option_durations || {}))}" data-price-override="${staff.price_override === null || typeof staff.price_override === 'undefined' ? '' : Number(staff.price_override)}">
                         ${staff.image_url ? `<div class="sbs-staff-image"><img src="${self._esc(staff.image_url)}" alt="${self._esc(displayName)}" loading="lazy"></div>` : `<div class="sbs-staff-image sbs-staff-initial">${isAny ? 'Any' : self._esc(displayName.charAt(0))}</div>`}
                         <div class="sbs-staff-name">${self._esc(displayName)}</div>
                         ${isAny ? `<div class="sbs-staff-bio">Fastest available for an opening</div>` : (staff.bio ? `<div class="sbs-staff-bio">${self._esc(staff.bio)}</div>` : '') }
@@ -5766,7 +5821,8 @@ var _x = (function () {
                 data: {
                     action:     'yatoon_get_available_staff',
                     nonce:      yatoonData.nonce,
-                    service_id: requestServiceId
+                    service_id: requestServiceId,
+                    option_ids: JSON.stringify(self.selectedOptions.map(option => parseInt(option.id, 10)).filter(Boolean))
                 },
                 success: function(response) {
                     if (requestSeq !== self._staffSeq || !self.selectedService || String(self.selectedService.id) !== String(requestServiceId)) return;
@@ -5927,7 +5983,7 @@ var _x = (function () {
                     // Per-staff service IDs - used by backend as fallback when option variation lookup fails
 	                    all_service_ids:  allStaffIds.length > 1 ? JSON.stringify(self.pendingServices.map(s => s.service ? s.service.id : 0)) : '',
 	                    all_guest_labels: allStaffIds.length > 1 ? JSON.stringify(self.pendingServices.map(s => s.guestLabel || 'Me')) : '',
-	                    all_durations:    allStaffIds.length > 1 ? JSON.stringify(self.pendingServices.map(s => self._serviceDuration(s))) : '',
+	                    all_durations:    allStaffIds.length > 1 ? JSON.stringify(self.pendingServices.map(s => self._serviceCatalogDuration(s))) : '',
                     // KEY FIX: Pass confirmed cart appointments' staff busy windows to backend.
                     // This lets the backend exclude already-occupied named staff when assigning
                     // "Any staff" slots - prevents booking unavailable staff when they're already booked.
@@ -5940,10 +5996,7 @@ var _x = (function () {
                                 || [{ staff: ci.staff, options: ci.options || [], service: ci.service }];
                             const offsets = self._serviceOffsetsByGuest(ciSvcs);
                             ciSvcs.forEach(function(sv) {
-                                const opts    = sv.options || [];
-                                const optsDur = opts.reduce(function(d, o) { return d + (parseInt(o.duration) || 0); }, 0);
-                                const baseDur = parseInt(sv.service && sv.service.duration) || 0;
-                                const dur     = Math.max(1, optsDur > 0 ? optsDur : baseDur);
+                                const dur = self._serviceDuration(sv);
                                 // Compute actual start_at for this service segment
                                 const segStartMs = new Date(ci.dateTime.start_at).getTime() + offsets.shift() * 60000;
                                 const segStartAt = new Date(segStartMs).toISOString();
@@ -5979,10 +6032,7 @@ var _x = (function () {
                         if (self.pendingServices.length > 0) {
                             return self._durationByGuest(self.pendingServices).totalDuration;
                         }
-                        // Single service
-                        const mainDur = activeOptions.filter(o => !o.is_addon).reduce((s, o) => s + (parseInt(o.duration) || 0), 0);
-                        const addDur  = activeOptions.filter(o =>  o.is_addon).reduce((s, o) => s + (parseInt(o.duration) || 0), 0);
-                        return (mainDur || parseInt(activeSvc.duration) || 0) + addDur;
+                        return self._serviceDuration({ service: activeSvc, options: activeOptions, staff: activeStaff });
                     })()
                 },
                 success: function(response) {
@@ -6030,10 +6080,7 @@ var _x = (function () {
                                 || [{ staff: ci.staff, options: ci.options || [], service: ci.service }];
                             const offsets = self._serviceOffsetsByGuest(ciSvcs);
                             ciSvcs.forEach(function(sv) {
-                                const opts    = sv.options || [];
-                                const optsDur = opts.reduce(function(d,o){ return d+(parseInt(o.duration)||0); }, 0);
-                                const baseDur = parseInt(sv.service && sv.service.duration) || 0;
-                                const dur     = Math.max(1, optsDur > 0 ? optsDur : baseDur);
+                                const dur = self._serviceDuration(sv);
                                 const sMs     = ciStartMs + offsets.shift() * 60000;
                                 const eMs     = sMs + dur * 60000;
                                 if (!sv.staff || sv.staff.id === 0) {
@@ -6070,10 +6117,7 @@ var _x = (function () {
                         if (self.pendingServices.length > 0) {
                             const offsets = self._serviceOffsetsByGuest(self.pendingServices);
                             self.pendingServices.forEach(function(ps) {
-                                const opts    = ps.options || [];
-                                const optsDur = opts.reduce(function(d,o){ return d+(parseInt(o.duration)||0); }, 0);
-                                const baseDur = parseInt(ps.service && ps.service.duration) || 0;
-                                const dur     = Math.max(1, optsDur > 0 ? optsDur : baseDur);
+                                const dur = self._serviceDuration(ps);
                                 const staffId = (ps.staff && ps.staff.id) ? Number(ps.staff.id) : 0;
                                 newSvcWindows.push({
                                     staffId:          staffId,
@@ -6085,10 +6129,7 @@ var _x = (function () {
                             });
                         } else if (self.selectedService) {
                             // Single-service (no pendingServices yet)
-                            const opts    = self.selectedOptions || [];
-                            const optsDur = opts.reduce(function(d,o){ return d+(parseInt(o.duration)||0); }, 0);
-                            const baseDur = parseInt((self.selectedService||{}).duration) || 0;
-                            const dur     = Math.max(1, optsDur > 0 ? optsDur : baseDur);
+                            const dur = self._serviceDuration({ service: self.selectedService, options: self.selectedOptions || [], staff: self.selectedStaff });
                             const staffId = (self.selectedStaff && self.selectedStaff.id) ? Number(self.selectedStaff.id) : 0;
                             newSvcWindows.push({
                                 staffId:          staffId,
@@ -6108,9 +6149,7 @@ var _x = (function () {
                             if (self.pendingServices.length > 0) {
                                 return self._durationByGuest(self.pendingServices).totalDuration;
                             }
-                            const opts = self.selectedOptions || [];
-                            return opts.reduce(function(s,o){return s+(parseInt(o.duration)||0);}, 0)
-                                || parseInt((self.selectedService||{}).duration||0);
+                            return self._serviceDuration({ service: self.selectedService, options: self.selectedOptions || [], staff: self.selectedStaff });
                         })());
 
                         let html = '<div class="sbs-time-groups">';
@@ -6729,8 +6768,7 @@ var _x = (function () {
                         if (self.pendingServices && self.pendingServices.length > 0) {
                             return self._durationByGuest(self.pendingServices).totalDuration;
                         }
-                        const opts = self.selectedOptions || [];
-                        return opts.reduce((s,o)=>s+(parseInt(o.duration)||0), 0) || parseInt((self.selectedService||{}).duration||0);
+                        return self._serviceDuration({ service: self.selectedService, options: self.selectedOptions || [], staff: self.selectedStaff });
                     })()
                 },
                 success: function(response) {
@@ -6866,7 +6904,7 @@ var _x = (function () {
         _calcDurationPrice() {
             const hasMain = (this.selectedOptions || []).some(o => !o.is_addon);
             return {
-                duration: this.getItemDuration({ service: this.selectedService, options: this.selectedOptions }),
+                duration: this._serviceDuration({ service: this.selectedService, options: this.selectedOptions, staff: this.selectedStaff }),
                 price: this._optionsPrice(this.selectedService, this.selectedOptions),
                 hasExact: !!this.selectedService && (!this._optionHasMainGroup || hasMain)
             };
@@ -7024,13 +7062,26 @@ var _x = (function () {
                     const svcId   = $(this).data('svc-id');
                     const newId   = parseInt($(this).val());
                     const newName = $(this).find('option:selected').data('name');
+                    const newDuration = parseInt($(this).find('option:selected').attr('data-duration-minutes'), 10) || 0;
+                    const newDefaultDuration = parseInt($(this).find('option:selected').attr('data-default-duration-minutes'), 10) || 0;
+                    let newOptionDurations = {};
+                    try { newOptionDurations = JSON.parse(decodeURIComponent($(this).find('option:selected').attr('data-option-durations') || '%7B%7D')); }
+                    catch (e) { newOptionDurations = {}; }
+                    const newPriceOverride = $(this).find('option:selected').attr('data-price-override');
                     const idx = parseInt($(this).data('pending-idx'));
                     // Prefer the exact pending-service index so duplicate services can each choose different staff.
                     const ps = (!Number.isNaN(idx) && self.pendingServices[idx])
                         ? self.pendingServices[idx]
                         : self.pendingServices.find(function(s) { return String(s.service.id) === String(svcId); });
                     if (ps) {
-                        ps.staff = { id: newId, name: newName };
+                        ps.staff = {
+                            id: newId,
+                            name: newName,
+                            duration_minutes: newDuration,
+                            default_duration_minutes: newDefaultDuration,
+                            option_durations: newOptionDurations,
+                            price_override: newPriceOverride === '' || typeof newPriceOverride === 'undefined' ? null : Number(newPriceOverride)
+                        };
                         self.selectedDateTime = null;
                         $('#sbs-selected-start-at').val('');
                         $('.sbs-time-slot').removeClass('selected');
