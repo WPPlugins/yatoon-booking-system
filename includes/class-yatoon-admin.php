@@ -249,7 +249,7 @@ class YATOON_Admin {
         add_submenu_page( 'yatoon-booking-system', 'Services', 'Services', 'yatoon_manage_services', 'sbs-services', array($this, 'display_services_page') );
         add_submenu_page( 'yatoon-booking-system', 'Staff', 'Staff', 'manage_options', 'sbs-staff', array($this, 'display_staff_page') );
         if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'insights' ) ) { add_submenu_page( 'yatoon-booking-system', 'Reports', 'Reports', 'manage_options', 'yatoon-reports', array($this, 'display_reports_page') ); }
-        if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) ) { add_submenu_page( 'yatoon-booking-system', 'AI Assistant', 'AI Assistant', 'manage_options', 'yatoon-ai-assistant', array($this, 'display_ai_assistant_page') ); }
+        if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) || ( defined( 'YATOON_PACKAGE_TIER' ) && 'free' === YATOON_PACKAGE_TIER ) ) { add_submenu_page( 'yatoon-booking-system', 'AI Assistant', 'AI Assistant', 'manage_options', 'yatoon-ai-assistant', array($this, 'display_ai_assistant_page') ); }
         add_submenu_page( 'yatoon-booking-system', 'Add-ons', 'Add-ons', 'manage_options', 'yatoon-addons', array($this, 'display_addons_page') );
         add_submenu_page( 'yatoon-booking-system', 'Brand & Colors', 'Brand & Colors' . $lock, 'manage_options', 'sbs-brand', array($this, 'display_brand_page') );
         add_submenu_page( 'yatoon-booking-system', 'Booking Channels', 'Booking Channels', 'manage_options', 'yatoon-booking-channels', array($this, 'display_booking_channels_page') );
@@ -447,6 +447,60 @@ class YATOON_Admin {
         update_option( 'yatoon_ai_service_helper_enabled', ! empty( $_POST['yatoon_ai_service_helper_enabled'] ) ? '1' : '0' );
         update_option( 'yatoon_ai_reply_drafts_enabled', ! empty( $_POST['yatoon_ai_reply_drafts_enabled'] ) ? '1' : '0' );
         update_option( 'yatoon_ai_reschedule_assistant_enabled', ! empty( $_POST['yatoon_ai_reschedule_assistant_enabled'] ) ? '1' : '0' );
+
+        // Chat concierge. These live on this page rather than in General
+        // Settings because every other AI switch is here, and this is the page
+        // an owner opens when they go looking for one.
+        update_option( 'yatoon_concierge_enabled', ! empty( $_POST['yatoon_concierge_enabled'] ) ? '1' : '0' );
+        update_option( 'yatoon_concierge_manage_enabled', ! empty( $_POST['yatoon_concierge_manage_enabled'] ) ? '1' : '0' );
+        update_option( 'yatoon_concierge_waitlist_enabled', ! empty( $_POST['yatoon_concierge_waitlist_enabled'] ) ? '1' : '0' );
+        update_option( 'yatoon_concierge_replace_textus', ! empty( $_POST['yatoon_concierge_replace_textus'] ) ? '1' : '0' );
+        update_option( 'yatoon_concierge_voice', ! empty( $_POST['yatoon_concierge_voice'] ) ? '1' : '0' );
+        update_option( 'yatoon_concierge_site_knowledge', ! empty( $_POST['yatoon_concierge_site_knowledge'] ) ? '1' : '0' );
+        $concierge_display_scope = isset( $_POST['yatoon_concierge_display_scope'] )
+            ? sanitize_key( wp_unslash( $_POST['yatoon_concierge_display_scope'] ) )
+            : 'sitewide';
+        update_option( 'yatoon_concierge_display_scope', in_array( $concierge_display_scope, array( 'sitewide', 'pages' ), true ) ? $concierge_display_scope : 'sitewide' );
+
+        $concierge_display_pages = array();
+        if ( isset( $_POST['yatoon_concierge_display_pages'] ) && is_array( $_POST['yatoon_concierge_display_pages'] ) ) {
+            $requested_page_ids = array_values( array_unique( array_filter( array_map( 'absint', wp_unslash( $_POST['yatoon_concierge_display_pages'] ) ) ) ) );
+            if ( ! empty( $requested_page_ids ) ) {
+                $published_pages = get_posts( array(
+                    'post_type'      => 'page',
+                    'post_status'    => 'publish',
+                    'post__in'       => $requested_page_ids,
+                    'posts_per_page' => -1,
+                    'fields'         => 'ids',
+                    'orderby'        => 'post__in',
+                ) );
+                $concierge_display_pages = array_map( 'absint', $published_pages );
+            }
+        }
+        update_option( 'yatoon_concierge_display_pages', $concierge_display_pages );
+        update_option( 'yatoon_concierge_exclude_staff_portal', ! empty( $_POST['yatoon_concierge_exclude_staff_portal'] ) ? '1' : '0' );
+        update_option( 'yatoon_concierge_title', isset( $_POST['yatoon_concierge_title'] ) ? sanitize_text_field( wp_unslash( $_POST['yatoon_concierge_title'] ) ) : '' );
+        update_option( 'yatoon_concierge_greeting', isset( $_POST['yatoon_concierge_greeting'] ) ? sanitize_textarea_field( wp_unslash( $_POST['yatoon_concierge_greeting'] ) ) : '' );
+        update_option( 'yatoon_concierge_facts', isset( $_POST['yatoon_concierge_facts'] ) ? sanitize_textarea_field( wp_unslash( $_POST['yatoon_concierge_facts'] ) ) : '' );
+        $concierge_accent = isset( $_POST['yatoon_concierge_accent_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['yatoon_concierge_accent_color'] ) ) : '';
+        update_option( 'yatoon_concierge_accent_color', $concierge_accent ? $concierge_accent : '#111827' );
+        // The chat renders from a cached catalogue snapshot; drop it so a
+        // settings change is visible on the next page load rather than in five
+        // minutes.
+        // The cache key is scoped per audience and locale, so deleting a fixed
+        // key here would miss every live entry. Let the feature retire its own.
+        if ( method_exists( 'YATOON_AI_Concierge', 'purge_catalog_cache' ) ) {
+            YATOON_AI_Concierge::purge_catalog_cache();
+        } else {
+            delete_transient( 'yatoon_concierge_catalog' );
+            delete_transient( 'yatoon_concierge_catalog_v2' );
+        }
+        // The widget markup is emitted in wp_footer. Purge full-page caches as
+        // well as the AI catalogue so a scope change takes effect immediately;
+        // otherwise a cached site-wide page can keep showing the old widget.
+        if ( function_exists( 'yatoon_purge_frontend_caches' ) ) {
+            yatoon_purge_frontend_caches();
+        }
         $frontend_title = isset( $_POST['yatoon_ai_frontend_title'] ) ? sanitize_text_field( wp_unslash( $_POST['yatoon_ai_frontend_title'] ) ) : '';
         update_option( 'yatoon_ai_frontend_title', $frontend_title !== '' ? $frontend_title : __( 'Not sure what to book?', 'yatoon-booking-system' ) );
         $privacy_note = isset( $_POST['yatoon_ai_privacy_note'] ) ? sanitize_text_field( wp_unslash( $_POST['yatoon_ai_privacy_note'] ) ) : '';
@@ -2445,6 +2499,7 @@ exit;
                         <td>
                             <textarea name="yatoon_blacklist_phones" rows="6" style="width:400px;font-family:monospace;"><?php echo esc_textarea($phones); ?></textarea>
                             <p class="description"><?php echo wp_kses_post( __( 'One number per line. Any format: <code>3105550000</code>, <code>(310) 555-0000</code>, <code>+1-310-555-0000</code>', 'yatoon-booking-system' ) ); ?></p>
+                            <p class="description"><?php esc_html_e( 'For international numbers, include the full country code. Existing entries with only a local number need updating.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -2547,7 +2602,7 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
             <table style="border-collapse:collapse;max-width:680px;font-size:13px;">
                 <tr style="background:#f6f7f7;">
                     <td style="padding:10px 14px;border:1px solid #ddd;font-weight:600;white-space:nowrap;"><?php esc_html_e( 'Phone format', 'yatoon-booking-system' ); ?></td>
-                    <td style="padding:10px 14px;border:1px solid #ddd;"><?php esc_html_e( 'Must be a valid 10-digit US number. Rejects obviously fake inputs immediately.', 'yatoon-booking-system' ); ?></td>
+                    <td style="padding:10px 14px;border:1px solid #ddd;"><?php esc_html_e( 'US mode accepts valid 10-digit numbers. International mode requires the country code, starting with +.', 'yatoon-booking-system' ); ?></td>
                 </tr>
                 <tr>
                     <td style="padding:10px 14px;border:1px solid #ddd;font-weight:600;white-space:nowrap;"><?php esc_html_e( 'Blacklist', 'yatoon-booking-system' ); ?></td>
@@ -3162,8 +3217,6 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
             'yatoon_deposit_enabled',
             // WhatsApp / Text Us (general tab)
             'yatoon_whatsapp_enabled', 'yatoon_text_us_enabled',
-            // AI assistant (general tab)
-            'yatoon_ai_service_helper_enabled', 'yatoon_ai_reply_drafts_enabled', 'yatoon_ai_reschedule_assistant_enabled',
         );
         foreach ( $checkboxes as $opt ) {
             // Full-form saves explicitly submit unchecked boxes as an empty

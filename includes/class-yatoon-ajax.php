@@ -141,16 +141,26 @@ class YATOON_Ajax {
 
         $client_ip = $this->get_client_ip();
 
-        // Save to database
+        // Save to database. An in-place upgrade can encounter a legacy site
+        // whose contact table was never created; repair the idempotent schema
+        // once and retry instead of returning a blank/HTML response that the
+        // chat cannot explain to the visitor.
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_contact_messages';
-        yatoon_db_insert($table, array(
+        $contact_data = array(
             'name'       => $name,
             'phone'      => $phone,
             'message'    => $message,
             'ip_address' => $client_ip,
             'created_at' => current_time('mysql'),
-        ));
+        );
+        $saved = yatoon_db_insert($table, $contact_data);
+        if ( false === $saved && $this->repair_missing_table( $table ) ) {
+            $saved = yatoon_db_insert($table, $contact_data);
+        }
+        if ( false === $saved ) {
+            wp_send_json_error(array('message' => __( 'The message could not be saved. Please try again in a moment.', 'yatoon-booking-system' )));
+        }
 
         // Send email notification
         $to      = get_option('yatoon_contact_email', '');
@@ -163,11 +173,78 @@ class YATOON_Ajax {
         $body   .= 'Sent from: ' . home_url() . "\n";
         $body   .= 'IP: ' . $client_ip;
 
-        if (is_email($to)) {
-            wp_mail($to, $subject, $body);
-        }
+        // The message is already saved, so the visitor is done. Handing the mail
+        // to shutdown means a slow or misconfigured SMTP host cannot hold the
+        // chat window on "Sending..." - which is exactly what it used to do.
+        $this->send_mail_after_response( $to, $subject, $body );
 
         wp_send_json_success(array('message' => __( 'Message sent', 'yatoon-booking-system' )));
+    }
+
+    /**
+     * Recreate the schema only when a table is genuinely absent, at most once an
+     * hour for the whole site.
+     *
+     * This path is reachable by anonymous visitors, and install_schema() runs a
+     * dozen dbDelta() calls, so it must never be the generic answer to "the
+     * insert returned false" - a deadlock or an over-long field would otherwise
+     * let a visitor trigger a full schema rebuild on demand.
+     *
+     * @param string $table Fully prefixed table name.
+     * @return bool True when a repair actually ran.
+     */
+    private function repair_missing_table( $table ) {
+        global $wpdb;
+
+        if ( ! class_exists( 'YATOON_Activator' ) || ! method_exists( 'YATOON_Activator', 'install_schema' ) ) {
+            return false;
+        }
+        // Only a missing table justifies the rebuild.
+        if ( $table === yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+            return false;
+        }
+        if ( get_transient( 'yatoon_schema_repair_lock' ) ) {
+            return false;
+        }
+        set_transient( 'yatoon_schema_repair_lock', 1, HOUR_IN_SECONDS );
+
+        YATOON_Activator::install_schema();
+        return true;
+    }
+
+    /**
+     * Queue an email to go out once the response has already been returned.
+     *
+     * @param string $to      Recipient.
+     * @param string $subject Subject line.
+     * @param string $body    Message body.
+     */
+    private function send_mail_after_response( $to, $subject, $body ) {
+        if ( ! is_email( $to ) ) {
+            return;
+        }
+
+        // Belt and braces for servers without PHP-FPM: never let PHPMailer sit
+        // on a dead SMTP socket for the default 300 seconds.
+        add_action(
+            'phpmailer_init',
+            static function ( $phpmailer ) {
+                $phpmailer->Timeout = 15;
+            }
+        );
+
+        add_action(
+            'shutdown',
+            static function () use ( $to, $subject, $body ) {
+                // Flush the JSON we already wrote and close the connection, so
+                // the browser is free while the mail is handed to the MTA.
+                if ( function_exists( 'fastcgi_finish_request' ) ) {
+                    fastcgi_finish_request();
+                }
+                wp_mail( $to, $subject, $body );
+            },
+            0
+        );
     }
 
     /**

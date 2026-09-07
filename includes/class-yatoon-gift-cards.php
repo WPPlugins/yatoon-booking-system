@@ -24,7 +24,15 @@ final class YATOON_Gift_Cards {
         check_ajax_referer( 'yatoon_frontend_nonce', 'nonce' );
         yatoon_public_rate_limit( 'gift_card_quote', 30, 10 );
         if ( ! self::entitled() ) { wp_send_json_error( array( 'message' => __( 'Gift cards require Pro.', 'yatoon-booking-system' ) ), 403 ); }
-        if ( ! class_exists( 'Yatoon_Stripe' ) ) { require_once __DIR__ . '/pro/class-yatoon-stripe.php'; }
+        // require_once on a missing file is fatal, and the Free build ships no
+        // includes/pro/. entitled() should already have returned, but a Freemius
+        // state where ybs_is_pro() is true on a Free package must not white-screen.
+        if ( ! class_exists( 'Yatoon_Stripe' ) ) {
+            if ( ! file_exists( __DIR__ . '/pro/class-yatoon-stripe.php' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Gift cards require Pro.', 'yatoon-booking-system' ) ), 403 );
+            }
+            require_once __DIR__ . '/pro/class-yatoon-stripe.php';
+        }
         $card = self::card( sanitize_text_field( wp_unslash( $_POST['gift_card_code'] ?? '' ) ) );
         if ( is_wp_error( $card ) ) { wp_send_json_error( array( 'message' => $card->get_error_message() ), 400 ); }
         $cart = json_decode( wp_unslash( $_POST['cart_json'] ?? '' ), true );

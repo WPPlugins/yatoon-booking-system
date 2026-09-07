@@ -1,14 +1,14 @@
 {
-  "version": "4.7.1",
-  "builder": "terser-5.51.2 + postcss-8.5.6/cssnano-7.1.2/rtlcss-4.3.0",
+  "version": "4.7.2",
+  "builder": "terser-5.50.0 + postcss-8.5.6/cssnano-7.1.2/rtlcss-4.3.0",
   "inputs": {
     "yatoon-category-bar-423-path16.js": {
       "sha256": "d9d21e398c540a08d8e07c291b54a5f670616e5c5da35fbff9f3b579b7424cc7",
       "bytes": 11121
     },
     "frontend.js": {
-      "sha256": "96261ce0873975f2ee9e0ef98dcbbad8b58d005dcb04a18dd5f5d4c9b9c460d6",
-      "bytes": 559044
+      "sha256": "37b7801b738713a1c806cefe76d047b0d05fa41461643d1552183998888a19ae",
+      "bytes": 563776
     },
     "manage-booking.js": {
       "sha256": "a77a4f4e3d4e78f3127a0ebbecb1d3ef177d357fbbf31a34e64a1cab3dd82758",
@@ -19,8 +19,8 @@
       "bytes": 66663
     },
     "admin-services.js": {
-      "sha256": "66c1b937ff293b9de6919ee93813c4b696cdc83af7c1f35e02b22ab2e608c80c",
-      "bytes": 73253
+      "sha256": "77c65567817b8a64cefa1da281b8e78eda14302e5fc4b876fa1e652de11fcc2f",
+      "bytes": 73358
     },
     "admin.js": {
       "sha256": "01d6d35491f65058ae4fe5ca8ba0c62545dc8b3b35926315cbe7d3a0943b6508",
@@ -41,8 +41,8 @@
   },
   "outputs": {
     "frontend.min.js": {
-      "sha256": "0b9e3310f41efdc636a31e089f344bf550d63522083ec1a2764f0113c25e634c",
-      "bytes": 261614
+      "sha256": "bbbe4c4952ba89f107cad20b58633b3fd24b94f6ce87ac7128e8c2f37d07e500",
+      "bytes": 237564
     },
     "manage-booking.min.js": {
       "sha256": "a594d2278713676a40162b586356d416d9f2d851e8cba54877aa64afb9ef93f8",
@@ -53,7 +53,7 @@
       "bytes": 47518
     },
     "admin-services.min.js": {
-      "sha256": "499db9390ae4c8c42480f48f5b30a54053bfa849e1c8e4f7bc24471bc6f35666",
+      "sha256": "17580d9be5164f7e7f5613c060f9e1328bec6243eed3aa5774267cb119bc8f53",
       "bytes": 42485
     },
     "admin.min.js": {
@@ -73,8 +73,8 @@
       "bytes": 18045
     },
     "frontend-availability.min.js": {
-      "sha256": "140e799840bc48df76b25699ba2a1ad934fdc8cafdd26ffb47953dfe559510be",
-      "bytes": 27717
+      "sha256": "9fc69e86635afca6c5001792753d85751542b058326f460a1b1a8b9a1309b6b5",
+      "bytes": 27396
     },
     "yatoon-category-bar-423-path16.min.js": {
       "sha256": "a5608fd4415c1dbf4e851a4f207e60c8dd48e96f8ff9e7da3b396f6c71673b7d",
@@ -83,28 +83,28 @@
   },
   "css_inputs": {
     "frontend.css": {
-      "sha256": "21024b4b012f674c0b1fd290fa9e1526e71456998b672b8a4ece1ccd197be3bc",
-      "bytes": 244551
+      "sha256": "91ad8f9107404e1a18c5563f25a4499a40c14080bd2b1d7703b63a16c5476084",
+      "bytes": 244334
     },
     "yatoon-booking-bundle.css": {
       "sha256": "2b9f874ee912d2a42e2fedb93d045eb82c813e8713301f0a757b0f18cf144473",
       "bytes": 416
     },
     "yatoon-booking-final.css": {
-      "sha256": "cecd1721cb7f6f70fb01ba11662d6a25ab4b37cc03ba164707fae0baf6b3cd59",
-      "bytes": 45339
+      "sha256": "ac6a609f5cc2a0bfdd4b21971801ba04338a64dac0bc845029f026e0af93aea5",
+      "bytes": 56476
     },
     "apple-polish.css": {
       "sha256": "66aefa6e5e9daa980fac6f33ffe95b878f26a2cb50c791222fc368007c6afdb5",
       "bytes": 10131
     },
     "yatoon-ui-polish.css": {
-      "sha256": "bede0361f6af3aab568fd8daedcdd8f3b45ae310caa06b46d71e16c2235b1eb2",
-      "bytes": 112662
+      "sha256": "c0dd9a87d479def7a6a9b7bc20dd7e12d940aba63ca9c96954aff557d82ce414",
+      "bytes": 113024
     },
     "yatoon-design-system.css": {
-      "sha256": "34737d2bc04825a290abdeb3f2dbc05f1eaaa8cd7d5da675a945726995b4e908",
-      "bytes": 40887
+      "sha256": "e056c9c2f47d9afeb36c900032d204dc6f5d7c61df2cfc6edaf0cb36477fb2d5",
+      "bytes": 41900
     },
     "yatoon-motion-polish.css": {
       "sha256": "c7a758608be1b9272933ef4e9cbf0f5d23a4348e5e09731bbc5e51732e14ede7",
@@ -117,44 +117,57 @@
   },
   "css_outputs": {
     "frontend-rtl.css": {
-      "sha256": "104616b4bb736b5de287b9ee637e87243b41acc243dcd8926051297db0495711",
-      "bytes": 246415
+      "sha256": "acbc7a4675d0c6274eae6fd5ae18fe3fbd8b8954cca3c6be70b3827c881660e4",
+      "bytes": 244370
     },
     "frontend.min.css": {
-      "sha256": "66521b349a771973be0795b240cc5582a15d729a731405794a9ebf8e6c6638b0",
-      "bytes": 157092
+      "sha256": "699e6255081a004fd2240ab4f7a00a226e2a6df07bfb40e5f045e72808b787da",
+      "bytes": 162320
     },
     "frontend.min-rtl.css": {
-      "sha256": "8dece36e76ba826af61558a11a2c28b34c73e6689c89f64b598d1dd1ea3bbb5d",
-      "bytes": 157593
+      "sha256": "f1be254c38dd061579e5d7916f2da9d69742a747b9c5e848acd5036d9c08c79d",
+      "bytes": 162354
     },
     "yatoon-booking-final-rtl.css": {
-      "sha256": "a9396d755fe7ec5ea214eb22322245e0df237276611422e576474192069b5b3e",
-      "bytes": 41563
+      "sha256": "2189f0db6c849f8ff819f3352f001006db3fd329a413b4e39cca81d5224598b7",
+      "bytes": 56486
     },
     "yatoon-booking-final.min.css": {
-      "sha256": "539ee2104bff294fc8410cf65de546b42adec1d5d500b8b75ff8901b10b4f65d",
-      "bytes": 34181
+      "sha256": "90b6179134eedacd9edef814363b3c2154bae37fd7e10a8bf045fb170fa9db40",
+      "bytes": 42852
     },
     "yatoon-booking-final.min-rtl.css": {
-      "sha256": "0771230bc911c37d757c9e8189c33e6a29e774fcdc70d8111eaa9110a20463d4",
-      "bytes": 34190
+      "sha256": "7514c8d3d6cb6dfb5cdeb45a36c0d8b84cb32bff03fc77bb90881f578a9f9aa3",
+      "bytes": 42862
     },
     "yatoon-booking-core.min.css": {
-      "sha256": "9e9fdd649ffd6fef23d11e9a07f36cd5c2f1d9f0932992d960e4c8bb6167f1b0",
-      "bytes": 181449
+      "sha256": "8f458ed0eb7d22a6f1cffcf13ff72a79721f934ff6dae8eb2dda91a4a7aff034",
+      "bytes": 182022
     },
     "yatoon-booking-core.min-rtl.css": {
-      "sha256": "b864c9cdeb82c66529cde5bfe2675d38ed87259b681af12fc2fb9d8e65ce6233",
-      "bytes": 181497
+      "sha256": "b48c3e279d87b687d2bb818075953128f0c897e6db3748eb74bb0d199b40d16b",
+      "bytes": 182070
     },
     "yatoon-booking-flow.min.css": {
-      "sha256": "e66bbeca55a032271e83411454aeb6f96bb054d4a6f9b7c25e442acd8d9d751c",
-      "bytes": 102931
+      "sha256": "decab13f3208beeab23709f14454992f094bcaa66eed1eeec1ad83d96f58076c",
+      "bytes": 103026
     },
     "yatoon-booking-flow.min-rtl.css": {
-      "sha256": "68f48da732d83641d6f9b756d5451d6013d570fe2eb271325dab16c1f52ca369",
-      "bytes": 102942
+      "sha256": "8643b20e440b10eb5e5f7c1cb1c98f324eea9a72bf712a7c2a064b56461b1dfe",
+      "bytes": 103037
+    },
+    "yatoon-design-system.min.css": {
+      "sha256": "638ba6c59e4bd7cc4a81cdbf3444f11bc48ed6a31626ac170c1e5bb4f71e3914",
+      "bytes": 35666
+    },
+    "yatoon-design-system.min-rtl.css": {
+      "sha256": "51657323af2cb3be1050ed47e82f5d6436e8603024761c2592318c01d5b0dc3c",
+      "bytes": 35672
+    },
+    "yatoon-design-system-rtl.css": {
+      "sha256": "51163327d52ab9911293b7e0105f1731c1508ba56e8ed03b761f0962bfbb9ca4",
+      "bytes": 41906
     }
-  }
+  },
+  "frontend_builder": "terser-5.50.0"
 }

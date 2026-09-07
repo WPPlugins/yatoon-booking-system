@@ -7138,12 +7138,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
         border-radius: 13px !important;
     }
 
-    body.sbs-booking-immersive .sbs-service-detail-image img {
-        width: 100% !important;
-        height: auto !important;
-        object-fit: contain !important;
-        object-position: center !important;
-    }
+
 
     body.sbs-booking-immersive .sbs-service-detail-title {
         margin: 0 0 8px !important;

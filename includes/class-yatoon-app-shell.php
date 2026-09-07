@@ -159,7 +159,7 @@ class YATOON_App_Shell {
 		};
 		if ( ! $module_enabled( 'resources' ) ) { $catalog_items = array_values( array_filter( $catalog_items, static function ( $item ) { return 'yatoon-resources' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'insights' ) ) { $growth_items = array_values( array_filter( $growth_items, static function ( $item ) { return 'yatoon-reports' !== $item['slug']; } ) ); $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-performance' !== $item['slug']; } ) ); }
-		if ( ! $module_enabled( 'ai' ) ) { $settings_items = array_values( array_filter( $settings_items, static function ( $item ) { return 'yatoon-ai-assistant' !== $item['slug']; } ) ); }
+		if ( ! $module_enabled( 'ai' ) && ! ( defined( 'YATOON_PACKAGE_TIER' ) && 'free' === YATOON_PACKAGE_TIER ) ) { $settings_items = array_values( array_filter( $settings_items, static function ( $item ) { return 'yatoon-ai-assistant' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'data_tools' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-import' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'commerce' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-orders' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'operations' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-operations' !== $item['slug']; } ) ); }
@@ -518,6 +518,36 @@ class YATOON_App_Shell {
 			} ) );
 		}
 
-		return array_merge( $index, $feature_index );
+		/**
+		 * Let a feature register its own search terms.
+		 *
+		 * The static list above has to be edited by hand, which is exactly how a
+		 * setting ends up unfindable: the feature ships, the keywords do not. A
+		 * class that adds a switch can now add the words a merchant would search
+		 * for from its own file, next to the code it describes, and it drops out
+		 * of the index automatically when the feature is not loaded.
+		 *
+		 * Each entry: array( 'label', 'url', 'icon', 'keywords' ). Keywords are
+		 * matched lowercased, and by convention carry the English terms plus the
+		 * Chinese ones merchants actually type.
+		 *
+		 * @param array $feature_index Searchable feature shortcuts.
+		 */
+		$feature_index = apply_filters( 'yatoon_admin_search_index', $feature_index );
+
+		$clean = array();
+		foreach ( (array) $feature_index as $feature ) {
+			if ( ! is_array( $feature ) || empty( $feature['label'] ) || empty( $feature['url'] ) ) {
+				continue;
+			}
+			$clean[] = array(
+				'label'    => wp_strip_all_tags( (string) $feature['label'] ),
+				'url'      => esc_url_raw( (string) $feature['url'] ),
+				'icon'     => ! empty( $feature['icon'] ) ? sanitize_html_class( (string) $feature['icon'] ) : 'dashicons-admin-generic',
+				'keywords' => strtolower( wp_strip_all_tags( (string) ( $feature['keywords'] ?? $feature['label'] ) ) ),
+			);
+		}
+
+		return array_merge( $index, $clean );
 	}
 }

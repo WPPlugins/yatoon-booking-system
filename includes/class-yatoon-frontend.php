@@ -22,6 +22,27 @@ class YATOON_Frontend {
         return self::$instance;
     }
 
+    /** Payment UI requires both entitlement and the gateway code in this package. */
+    public static function payment_gateways() {
+        $gateways = array( 'stripe' => false, 'paypal' => false, 'square' => false );
+        if ( ! yatoon_is_pro() ) {
+            return $gateways;
+        }
+
+        $gateways['square'] = class_exists( 'Yatoon_Square_Payments' ) && Yatoon_Square_Payments::is_enabled();
+        $stripe_available  = class_exists( 'Yatoon_Stripe' );
+        $gateways['stripe'] = ! $gateways['square'] && $stripe_available
+            && '1' === get_option( 'yatoon_deposit_enabled', '0' )
+            && 'stripe' === get_option( 'yatoon_deposit_gateway', 'stripe' )
+            && ! empty( get_option( 'yatoon_deposit_stripe_key', '' ) )
+            && ! empty( YATOON_Crypto::get_option( 'yatoon_deposit_stripe_secret', '' ) );
+        // PayPal uses Stripe's shared amount calculation helpers on submission.
+        $gateways['paypal'] = ! $gateways['square'] && $stripe_available
+            && class_exists( 'Yatoon_PayPal' ) && Yatoon_PayPal::is_enabled();
+
+        return $gateways;
+    }
+
     /** Keep verified customer HTML private and start its session before output. */
     public function protect_personalized_customer_pages() {
         if ( is_admin() || wp_doing_ajax() || is_feed() || ! is_singular() ) {
@@ -59,7 +80,13 @@ class YATOON_Frontend {
         if ( ! defined( 'DONOTCACHEPAGE' ) ) {
             define( 'DONOTCACHEPAGE', true );
         }
-        add_filter( 'litespeed_control_set_nocache', '__return_true' );
+        // These exclusions apply only after this response is identified as a
+        // customer page. Keep script/config ordering and dynamic CSS intact.
+        do_action( 'litespeed_control_set_nocache', 'Yatoon customer page' );
+        add_filter( 'litespeed_can_optm', '__return_false' );
+        add_filter( 'autoptimize_filter_noptimize', '__return_true' );
+        add_filter( 'script_loader_tag', array( $this, 'protect_booking_script_tag' ), 20, 2 );
+        add_filter( 'wp_inline_script_attributes', array( $this, 'protect_booking_inline_script' ) );
         if ( ! headers_sent() ) {
             nocache_headers();
             header( 'Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0', true );
@@ -67,6 +94,29 @@ class YATOON_Frontend {
             header( 'Cloudflare-CDN-Cache-Control: no-store', true );
             header( 'X-LiteSpeed-Cache-Control: no-cache', true );
         }
+    }
+
+    /** Preserve booking dependencies when a page optimizer delays scripts. */
+    public function protect_booking_inline_script( $attributes ) {
+        $id = $attributes['id'] ?? '';
+        if ( 0 === strpos( $id, 'sbs-' ) || 0 === strpos( $id, 'yatoon-' ) ) {
+            $attributes['nowprocket'] = true;
+            $attributes['data-cfasync'] = 'false';
+            $attributes['data-no-optimize'] = '1';
+        }
+        return $attributes;
+    }
+
+    /** Preserve booking dependencies when a page optimizer delays scripts. */
+    public function protect_booking_script_tag( $tag, $handle ) {
+        if ( strpos( $handle, 'sbs-' ) !== 0 && strpos( $handle, 'yatoon-' ) !== 0
+            && ! in_array( $handle, array( 'jquery-core', 'jquery-migrate', 'wp-i18n', 'wp-hooks' ), true ) ) {
+            return $tag;
+        }
+        if ( false === strpos( $tag, 'nowprocket' ) ) {
+            $tag = preg_replace( '/<script\b/', '<script nowprocket data-cfasync="false" data-no-optimize="1"', $tag, 1 );
+        }
+        return $tag;
     }
 
     /**
@@ -363,7 +413,15 @@ class YATOON_Frontend {
         $min_css = file_exists( SBS_PLUGIN_DIR . 'assets/css/frontend.min.css' ) ? $min : '';
         $min_js  = file_exists( SBS_PLUGIN_DIR . 'assets/js/frontend.min.js' ) ? $min : '';
         $payment_min_js = file_exists( SBS_PLUGIN_DIR . 'assets/js/frontend-payments.min.js' ) ? $min : '';
-        $category_min_js  = file_exists( SBS_PLUGIN_DIR . 'assets/js/yatoon-category-bar-423-path16.min.js' ) ? $min : '';
+        // 4.7.2 build 4721: the category bar ships under a new file name. Hosts
+        // running LiteSpeed Cache with "Remove Query Strings" enabled strip the
+        // ?ver= buster from every asset URL, so a browser that cached the
+        // previous -423-path16 file kept the old fitting logic after an update.
+        // A new name is the only buster such a site cannot remove.
+        $category_slug    = file_exists( SBS_PLUGIN_DIR . 'assets/js/yatoon-category-bar-4721.js' )
+            ? 'yatoon-category-bar-4721'
+            : 'yatoon-category-bar-423-path16';
+        $category_min_js  = file_exists( SBS_PLUGIN_DIR . 'assets/js/' . $category_slug . '.min.js' ) ? $min : '';
         $category_min_css = file_exists( SBS_PLUGIN_DIR . 'assets/css/yatoon-category-bar-423-path16.min.css' ) ? $min : '';
 
         $frontend_css_file = SBS_PLUGIN_DIR . 'assets/css/frontend' . $min_css . '.css';
@@ -372,14 +430,14 @@ class YATOON_Frontend {
         $availability_js_file = SBS_PLUGIN_DIR . 'assets/js/frontend-availability.min.js';
         $core_css_suffix = is_rtl() ? '-rtl' : '';
         $core_css_file   = SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-core.min' . $core_css_suffix . '.css';
-        $category_bar_js_file  = SBS_PLUGIN_DIR . 'assets/js/yatoon-category-bar-423-path16' . $category_min_js . '.js';
+        $category_bar_js_file  = SBS_PLUGIN_DIR . 'assets/js/' . $category_slug . $category_min_js . '.js';
         $category_bar_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-category-bar-423-path16' . $category_min_css . '.css';
         $apple_polish_file = SBS_PLUGIN_DIR . 'assets/css/apple-polish' . YATOON_ASSET_SUFFIX . '.css';
         $ui_polish_file    = SBS_PLUGIN_DIR . 'assets/css/yatoon-ui-polish' . YATOON_ASSET_SUFFIX . '.css';
         // A build identifier is intentionally separate from the public plugin
         // version. Some ZIP installers preserve file mtimes, which previously
         // let mobile Chrome reuse incompatible 4.7.1 CSS/JS after an update.
-        $asset_build       = SBS_VERSION . '.mobile-portal-20260902-6';
+        $asset_build       = SBS_VERSION . '.build4727-ai-reliability-20260904-8';
         $frontend_css_ver  = file_exists($frontend_css_file) ? $asset_build . '.' . filemtime($frontend_css_file) : $asset_build;
         $core_css_ver      = file_exists($core_css_file) ? $asset_build . '.' . filemtime($core_css_file) : $asset_build;
         $frontend_js_ver   = file_exists($frontend_js_file) ? $asset_build . '.' . filemtime($frontend_js_file) : $asset_build;
@@ -445,6 +503,33 @@ class YATOON_Frontend {
         );
         $final_style_handle = 'yatoon-service-image-frame';
 
+        // 4.7.2 build 4721: theme armor. Two problems are answered by one file
+        // whose name carries the build number.
+        //
+        // Themes that skin the bare `button` element globally (Astra and most
+        // page builders set background-color, border-radius, padding and
+        // text-transform on it) repainted the mobile cart bar's controls,
+        // because those are plain buttons the flow deliberately leaves
+        // unstyled. Rules that neutralise that already existed in
+        // yatoon-booking-final.css -- but on a site that strips ?ver= from
+        // asset URLs the browser never fetches the updated file, so they never
+        // arrive. This layer is self-sufficient for that reason: it repeats
+        // what it needs rather than assuming the other stylesheets on the page
+        // are the versions that shipped with this release.
+        $armor_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-theme-armor-4723' . YATOON_ASSET_SUFFIX . '.css';
+        if ( ! file_exists( $armor_css_file ) ) {
+            $armor_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-theme-armor-4723.css';
+        }
+        if ( file_exists( $armor_css_file ) ) {
+            wp_enqueue_style(
+                'yatoon-theme-armor',
+                SBS_PLUGIN_URL . str_replace( SBS_PLUGIN_DIR, '', $armor_css_file ),
+                array( $final_style_handle ),
+                SBS_VERSION . '.' . filemtime( $armor_css_file )
+            );
+            $final_style_handle = 'yatoon-theme-armor';
+        }
+
         // Keep the AI helper hierarchy and result-card spacing consistent in
         // wide layouts too; this is intentionally inline so minified assets
         // and theme/page-builder styles cannot restore the old flex layout.
@@ -480,8 +565,9 @@ class YATOON_Frontend {
         // previous production bundle duplicated the category component inside
         // a 270+ KiB monolith and forced a full redownload when either changed.
         // Payment-provider code is a third, lazy chunk localized below.
-        wp_enqueue_script('yatoon-category-bar-423', SBS_PLUGIN_URL . 'assets/js/yatoon-category-bar-423-path16' . $category_min_js . '.js', array('jquery'), $category_bar_js_ver, true);
-        wp_enqueue_script('sbs-frontend-js', SBS_PLUGIN_URL . 'assets/js/frontend' . $min_js . '.js', array('jquery', 'yatoon-category-bar-423'), $frontend_js_ver, true);
+        YATOON_Share_Booking::enqueue_assets( $final_style_handle );
+        wp_enqueue_script('yatoon-category-bar-423', SBS_PLUGIN_URL . 'assets/js/' . $category_slug . $category_min_js . '.js', array('jquery'), $category_bar_js_ver, true);
+        wp_enqueue_script('sbs-frontend-js', SBS_PLUGIN_URL . 'assets/js/frontend' . $min_js . '.js', array('jquery', 'yatoon-category-bar-423', 'yatoon-share-booking'), $frontend_js_ver, true);
         // If a browser has a corrupt/stale stylesheet cached, the booking HTML
         // is still present but every step becomes visible as plain checkboxes.
         // Detect that unmistakable state and load a fresh full stylesheet once,
@@ -1011,12 +1097,8 @@ class YATOON_Frontend {
         $client_initial    = $client_name ? strtoupper( substr( $client_name, 0, 1 ) ) : 'Y';
 
         $booking_timezone = yatoon_timezone();
-        $deposit_active = yatoon_is_pro()
-                          && get_option('yatoon_deposit_enabled', '0') === '1'
-                          && get_option('yatoon_deposit_gateway', 'stripe') === 'stripe'
-                          && !( class_exists( 'Yatoon_Square_Payments' ) && Yatoon_Square_Payments::is_enabled() )
-                          && !empty(get_option('yatoon_deposit_stripe_key', ''))
-                          && !empty(YATOON_Crypto::get_option('yatoon_deposit_stripe_secret', ''));
+        $payment_gateways = self::payment_gateways();
+        $deposit_active   = $payment_gateways['stripe'];
 
         // 4.6.2: Stripe's floor is 50 minor units, which is 0.50 in a decimal
         // currency but a whole 50 in a zero-decimal one (JPY, KRW, VND...).
@@ -1030,13 +1112,8 @@ class YATOON_Frontend {
                 ? (float) Yatoon_Stripe::minimum_amount()
                 : (float) Yatoon_Stripe::minimum_amount() / 100;
         }
-        $paypal_active = yatoon_is_pro()
-                         && class_exists('Yatoon_PayPal')
-                         && !( class_exists('Yatoon_Square_Payments') && Yatoon_Square_Payments::is_enabled() )
-                         && Yatoon_PayPal::is_enabled();
-        $square_payments_active = yatoon_is_pro()
-                                  && class_exists('Yatoon_Square_Payments')
-                                  && Yatoon_Square_Payments::is_enabled();
+        $paypal_active          = $payment_gateways['paypal'];
+        $square_payments_active = $payment_gateways['square'];
         $paypal_sdk = $paypal_active ? add_query_arg(array(
             'client-id'  => get_option('yatoon_paypal_client_id', ''),
             'currency'   => strtoupper(sanitize_key(get_option('yatoon_currency', 'USD'))),
@@ -1168,9 +1245,9 @@ class YATOON_Frontend {
             'isPro'             => yatoon_is_pro(),
             'rebookingNudgeText'=> sanitize_text_field(get_option('yatoon_rebooking_nudge_text', __( 'Most clients rebook every 2-3 weeks. Want us to remind you?', 'yatoon-booking-system' ))),
             'rebookingNudgeBtn' => sanitize_text_field(get_option('yatoon_rebooking_nudge_btn', 'Book next visit')),
-            'availabilityHelp'  => sanitize_text_field(get_option('yatoon_availability_help_text', __( 'Try another date, choose another staff member, or text us and we can help.', 'yatoon-booking-system' ))),
+            'availabilityHelp'  => sanitize_text_field(get_option('yatoon_availability_help_text', __( 'Try another date or choose a different professional.', 'yatoon-booking-system' ))),
             'ai'                => array(
-                'serviceHelperEnabled' => get_option('yatoon_ai_service_helper_enabled', '1') === '1',
+                'serviceHelperEnabled' => ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) ) && get_option('yatoon_ai_service_helper_enabled', '0') === '1',
                 'available'             => class_exists('YATOON_AI') && YATOON_AI::is_text_available(),
                 'status'                => class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system'),
                 'isPro'                 => yatoon_is_pro(),
@@ -1196,17 +1273,52 @@ class YATOON_Frontend {
         // phone, IP-derived identifiers, or free-form field values.
         wp_add_inline_script( 'sbs-frontend-js', <<<'YATOON_FUNNEL_JS'
 (function(){
-    if(!window.yatoonData||!yatoonData.ajaxUrl||!yatoonData.nonce)return;
-    var sessionKey='yatoon_funnel_session_v1',sentKey='yatoon_funnel_sent_v1';
+    if(window._yatoonFunnelActive)return;
+    function read(key){try{return sessionStorage.getItem(key);}catch(e){return null;}}
+    function save(key,value){try{sessionStorage.setItem(key,value);}catch(e){}}
     function randomHex(){var bytes=new Uint8Array(24);if(window.crypto&&crypto.getRandomValues){crypto.getRandomValues(bytes);return Array.from(bytes,function(v){return v.toString(16).padStart(2,'0');}).join('');}return(String(Date.now())+Math.random().toString(16).slice(2)).replace(/[^a-f0-9]/g,'').padEnd(32,'0');}
-    var session=sessionStorage.getItem(sessionKey)||randomHex();sessionStorage.setItem(sessionKey,session);
-    var sent={};try{sent=JSON.parse(sessionStorage.getItem(sentKey)||'{}');}catch(e){}
-    function track(event,extra){var marker=event+(extra&&extra.error_code?':'+extra.error_code:'');if(sent[marker])return;sent[marker]=true;sessionStorage.setItem(sentKey,JSON.stringify(sent));var body=new URLSearchParams({action:'yatoon_track_funnel',nonce:yatoonData.nonce,event:event,session_hash:session,client_timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||''});Object.keys(extra||{}).forEach(function(key){if(extra[key])body.set(key,String(extra[key]));});fetch(yatoonData.ajaxUrl,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:body.toString(),keepalive:true}).catch(function(){});}
-    function serviceId(target){var row=target&&target.closest?target.closest('[data-service-id]'):null;return row?row.getAttribute('data-service-id'):'';}
-    document.addEventListener('click',function(e){if(e.target.closest('.sbs-service-item,.sbs-book-btn'))track('select_service',{service_id:serviceId(e.target)});if(e.target.closest('.sbs-time-slot'))track('select_time',{});if(e.target.closest('.sbs-btn-submit,#sbs-confirm-booking,#sbs-square-pay-button,[data-payment-provider]'))track('payment_started',{});},true);
-    function visible(selector){var el=document.querySelector(selector);return !!(el&&getComputedStyle(el).display!=='none'&&el.getClientRects().length);}
-    function scan(){if(visible('.sbs-step-5,.sbs-customer-form'))track('enter_details',{});if(visible('.sbs-step-success'))track('booking_success',{});var error=document.querySelector('.sbs-error:not([hidden]),.sbs-booking-error:not([hidden])');if(error&&visible('.sbs-error:not([hidden]),.sbs-booking-error:not([hidden])'))track('booking_error',{error_code:error.getAttribute('data-error-code')||'booking_error'});}
-    document.addEventListener('DOMContentLoaded',function(){track('view_services',{});scan();var preset=document.querySelector('.sbs-booking-container[data-preselect-service]');var id=preset&&preset.getAttribute('data-preselect-service');if(id&&/^\d+$/.test(id)){var card=document.querySelector('.sbs-service-item[data-service-id="'+id+'"]');if(card)setTimeout(function(){card.click();},80);}new MutationObserver(scan).observe(document.body,{subtree:true,attributes:true,attributeFilter:['style','class']});});
+    var sessionKey='yatoon_funnel_session_v1',sentKey='yatoon_funnel_sent_v1';
+    var session=read(sessionKey)||randomHex(),sent={},pending={},tries={},completed=false;
+    save(sessionKey,session);
+    try{var stored=JSON.parse(read(sentKey)||'{}');if(stored&&typeof stored==='object'&&!Array.isArray(stored))sent=stored;}catch(e){}
+    function track(event,extra){
+        if(!window.yatoonData||!(yatoonData.ajaxUrl||yatoonData.ajax_url)||!yatoonData.nonce)return;
+        var marker=event+(extra&&extra.error_code?':'+extra.error_code:'');
+        if(sent[marker]||pending[marker]||(tries[marker]||0)>=3)return;
+        pending[marker]=true;tries[marker]=(tries[marker]||0)+1;
+        var currentSession=session,body=new URLSearchParams({action:'yatoon_track_funnel',nonce:yatoonData.nonce,event:event,session_hash:session});
+        try{body.set('client_timezone',Intl.DateTimeFormat().resolvedOptions().timeZone||'');}catch(e){}
+        Object.keys(extra||{}).forEach(function(key){if(extra[key])body.set(key,String(extra[key]));});
+        fetch(yatoonData.ajaxUrl||yatoonData.ajax_url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:body.toString(),keepalive:true})
+        .then(function(response){if(!response.ok)throw new Error('event_request_failed');return response.json();})
+        .then(function(result){if(!result||!result.success)throw new Error('event_not_saved');if(currentSession!==session)return;sent[marker]=true;save(sentKey,JSON.stringify(sent));})
+        .catch(function(){if(currentSession===session&&tries[marker]<3)setTimeout(function(){track(event,extra);},1000*tries[marker]);})
+        .finally(function(){if(currentSession===session)delete pending[marker];});
+    }
+    function visible(selector){return Array.from(document.querySelectorAll(selector)).some(function(el){return !el.hidden&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none'&&el.getClientRects().length;});}
+    function scan(){
+        var f=window._sbsFormInstance,success=visible('.sbs-step-success');
+        if(completed&&!success&&f&&f.currentStep<=2){session=randomHex();sent={};pending={};tries={};completed=false;save(sessionKey,session);save(sentKey,'{}');track('view_services',{});}
+        var cart=f&&Array.isArray(f.bookingCart)?f.bookingCart:[],services=f&&Array.isArray(f.pendingServices)?f.pendingServices:[];
+        var selected=f&&(f.selectedService||(services[0]&&services[0].service)||(cart[0]&&cart[0].service));
+        if(selected)track('select_service',{service_id:selected.id});
+        if(f&&(f.selectedDateTime||cart.some(function(item){return !!item.dateTime;})))track('select_time',{});
+        if(visible('.sbs-step-5,.sbs-customer-form'))track('enter_details',{});
+        if(success){track('booking_success',{});completed=true;}
+        var error=Array.from(document.querySelectorAll('.sbs-error:not([hidden]),.sbs-booking-error:not([hidden])')).find(function(el){return el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'&&el.textContent.trim();});
+        if(error)track('booking_error',{error_code:error.getAttribute('data-error-code')||'booking_error'});
+    }
+    function init(){
+        if(!window.yatoonData||!document.querySelector('.sbs-booking-container'))return;
+        window._yatoonFunnelActive=true;track('view_services',{});scan();
+        document.addEventListener('click',function(e){if(!e.target.closest)return;
+            if(e.target.closest('#sbs-square-pay-button,[data-payment-provider]'))track('payment_started',{});
+            setTimeout(scan,0);
+        },true);
+        var scheduled=false;new MutationObserver(function(){if(scheduled)return;scheduled=true;requestAnimationFrame(function(){scheduled=false;scan();});}).observe(document.querySelector('.sbs-booking-container'),{subtree:true,childList:true,attributes:true,attributeFilter:['style','class','hidden']});
+        var preset=document.querySelector('.sbs-booking-container[data-preselect-service]');var id=preset&&preset.getAttribute('data-preselect-service');if(id&&/^\d+$/.test(id)){var card=document.querySelector('.sbs-service-item[data-service-id="'+id+'"]');if(card)setTimeout(function(){card.click();},80);}
+    }
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
 YATOON_FUNNEL_JS
         );

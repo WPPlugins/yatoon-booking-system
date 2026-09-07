@@ -79,10 +79,10 @@ class YATOON_PWA {
                     registrations.forEach(function(registration) {
                         var worker = registration.active || registration.waiting || registration.installing;
                         if (registration.scope === window.location.origin + '/' && worker && worker.scriptURL.indexOf('yatoon-') !== -1) {
-                            registration.unregister();
+                            registration.unregister().catch(function() {});
                         }
                     });
-                });
+                }).catch(function() {});
                 navigator.serviceWorker.register('" . $sw_url . "', { scope: '" . $scope . "' })
                     .then(function() {})
                     .catch(function() {});

@@ -4,61 +4,49 @@ Tags: booking, appointments, salon, spa, beauty
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.7.1
+Stable tag: 4.7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Salon booking for WordPress: services, staff schedules, appointments, and customer self-service. Free local mode with optional Pro integrations.
+Salon booking for WordPress with unlimited staff, Square synchronization, online payments, reminders, and customer self-service.
 
 == Description ==
 
-**Put your salon's booking desk on your own WordPress website.**
+**Run your salon's bookings, schedules, payments, and customer relationships from WordPress.**
 
-Yatoon lets clients choose a service, add-ons, preferred professional, date, and time in a clean mobile booking flow. Your team manages availability, appointments, customers, and follow-up from WordPress.
+Yatoon gives salons a polished booking experience for clients and a practical local booking toolkit for the team. Clients choose services, add-ons, professionals, dates, and times on mobile; staff manage the day from WordPress.
 
 **[Try the live booking demo](https://yatoon.com/bookingdemo/)** - no account or installation required.
 
 **Watch the complete mobile booking demo:**
 
-https://youtu.be/RCE9AIg9Yig
+https://youtu.be/QFeTBgVERaE
 
-Yatoon is built for nail salons, hair salons, barbershops, spas, beauty studios, and other appointment-based businesses. It has also been used for daily bookings at a real nail salon for more than a year.
+Built for nail salons, hair salons, barbershops, spas, beauty studios, and other appointment-based businesses. Yatoon has also been used for daily bookings at a real nail salon for more than a year.
 
-= Start free - no Square account required =
+**Production-proven Square workflow (Pro):** A live nail salon has used Yatoon in Square-connected mode for more than a year. Customers book on the WordPress site, appointments and changes synchronize with Square, and staff continue to take payment in Square POS when the customer arrives.
 
-Free Local mode runs inside WordPress. You can launch a useful booking workflow without connecting a payment provider, marketplace, or external scheduling account.
+= What Free includes =
 
-* Mobile-first booking for services, variations, add-ons, staff, date, time, customer details, and confirmation
-* Service catalog with pricing, durations, categories, images, qualified staff, and custom fields
-* Business hours, staff schedules, breaks, time off, closed dates, and conflict-aware availability
-* Any Staff assignment or a customer's preferred professional, with a final server-side availability check
-* Multiple services and guests in one booking journey, including reference photos where enabled
-* Appointment calendar, client records, notes, reports, email confirmations, and configurable notifications
-* Customer self-service for viewing, rescheduling, cancelling, rebooking, and adding appointments to a calendar
-* Mobile Staff Portal for the day's schedule
-* Visual service menu, waitlist, brand basics, privacy tools, and guided migration from Bookly or Amelia
-* Discovery storefront, portfolio, favorites, quick rebooking, booking-funnel reporting, and a lightweight installable customer app
-* Gutenberg blocks, Elementor widgets, shortcodes, responsive layouts, RTL styles, and translation-ready catalogs
-* Free plan supports up to two staff members
+* Mobile booking for services, options, professionals, dates, times, customer details, and confirmation
+* Local WordPress scheduling, staff records, customer records, notifications, and self-service
+* Optional booking-form AI Style Assistant when WordPress AI Client and a provider are connected and the administrator enables it
+* Booking blocks, Elementor, and shortcodes for adding booking to public pages
 
-= Upgrade when your salon is ready =
+= What customers experience =
 
-Pro includes everything in Free, then adds the tools growing teams usually need:
+* A mobile booking flow for services, variations, add-ons, professionals, date, time, customer details, and confirmation
+* Several services or guests in one booking journey, with separate staff choices and reference photos where enabled
+* Clear service durations, prices, appointment summaries, directions, and calendar actions
+* Secure self-service for viewing, rescheduling, cancelling, rebooking, and eligible service changes
+* A branded service menu, discovery storefront, portfolio, favorites, quick rebooking, and lightweight installable customer app
 
-* Unlimited staff and broader salon operations
-* Two-way Square Appointments sync, Square online payments, deposits, refunds, webhooks, monitoring, and recovery tools
-* Stripe and PayPal payments, prepayment, invoices, taxes, refunds, and cards on file where configured
-* Vagaro service/staff/availability import with new booking creation
-* Google Calendar and Microsoft Outlook workflows, plus Twilio SMS and Meta WhatsApp messaging
-* Packages, memberships, gift cards, coupons, loyalty, recurring appointments, waitlist automation, broadcasts, and review requests
-* Group classes, multi-location rules, shared resources, inventory, commissions, dynamic pricing, reports, and automations
-* No-show tracking, advanced customer self-service, brand controls, operations diagnostics, REST endpoints, and priority support
+= What your team manages =
 
-Third-party integrations are optional and require their own accounts, credentials, supported regions, and provider terms. Local mode continues to work inside WordPress when an external provider is unavailable.
-
-= Designed for real salon workflows =
-
-Yatoon understands that a salon appointment is more than a time slot. Services can have variations, add-ons, different durations by professional, and qualification rules. Customers can book several services or guests in one journey, while staff see a practical daily schedule.
+* Services, categories, images, variations, add-ons, pricing, employee-specific durations, and staff qualifications
+* Business hours, staff schedules, breaks, time off, closed dates, and local availability rules
+* Appointment calendar, client records, notes, notifications, and customer self-service
+* Upgrade-safe database diagnostics and privacy-safe support information; Pro adds Square operations and recovery tools
 
 Before a booking or sensitive change is saved, Yatoon rechecks staff qualification, schedules, breaks, closed dates, existing appointments, shared resources, and relevant external availability. If a time is taken during checkout, the customer keeps their details and gets a clear recovery path.
 
@@ -71,17 +59,18 @@ Use the native block, Elementor widget, or one of these shortcodes:
 * `[yatoon_customer_portal]` - customer self-service portal
 * `[yatoon_staff_portal]` - mobile staff schedule portal
 * `[yatoon_discovery]` - discovery storefront and booking entry points
-* `[yatoon_growth_storefront]` - Pro packages and memberships
-* `[yatoon_group_appointments]` - Pro classes and group reservations
+* `[yatoon_growth_storefront]` - packages and memberships
+* `[yatoon_group_appointments]` - classes and group reservations
 
 == Installation ==
 
 1. Install and activate **Yatoon Salon Booking & Appointments**.
 2. Complete **Yatoon Booking > Setup Wizard**.
 3. Add your services, prices, durations, staff, schedules, business hours, breaks, and closed dates.
-4. Add the booking block, Elementor widget, or `[yatoon_booking]` shortcode to a public page.
-5. Run a test booking before launch. Connect only the payment, calendar, messaging, or platform integrations your workflow needs.
-6. Exclude booking and portal pages from full-page caching and delayed JavaScript optimization.
+4. Connect only the payment, calendar, messaging, or platform integrations your workflow needs.
+5. Add the booking block, Elementor widget, builder element, or `[yatoon_booking]` shortcode to a public page.
+6. Run a test booking, payment, refund, synchronization, customer self-service, and staff workflow before launch.
+7. Exclude booking and portal pages from full-page caching and delayed JavaScript optimization.
 
 == Screenshots ==
 
@@ -93,34 +82,26 @@ Use the native block, Elementor widget, or one of these shortcodes:
 6. Customer self-service for reviewing, rescheduling, cancelling, and rebooking.
 7. Mobile Staff Portal with a practical day schedule.
 8. Admin calendar, service catalog, customer records, and appointment management.
-9. Pro payments, Square connection, and operational status screens.
-10. Pro brand controls, packages, memberships, and growth tools.
+9. Booking confirmation with services, times, prices, directions, and calendar actions.
+10. Customer self-service and mobile booking screens.
 
 == Frequently Asked Questions ==
 
-= What can I do with the free version? =
-
-Free Local mode includes the complete core booking workflow, service catalog, staff schedules, appointment management, customer self-service, email notifications, Staff Portal, service menu, waitlist, migration tools, blocks, Elementor support, and more. The Free plan supports up to two staff members.
-
-= Does Yatoon require Square or another external service? =
-
-No. Yatoon can run in Local mode inside WordPress. Square, Vagaro, Stripe, PayPal, Twilio, Google Calendar, and Outlook Calendar are optional integrations.
-
-= Who is Yatoon for? =
-
-Yatoon is built for nail salons, hair salons, barbershops, spas, beauty studios, and other service businesses that need services, staff qualifications, schedules, add-ons, repeat bookings, and customer self-service.
-
-= What makes Yatoon different from a generic appointment plugin? =
-
-Yatoon focuses on salon workflows: service variations, multi-service visits, reference photos, qualified technicians, Any Staff assignment, customer self-service, and practical staff and client tools. Pro extends those workflows with Square and other advanced operations.
-
 = What does Pro add? =
 
-Pro adds unlimited staff, two-way Square Appointments synchronization, one-way Vagaro import with booking creation, online payments and deposits, no-show tracking with automatic deposits, SMS and calendar integrations, advanced customer self-service, growth tools, multi-location operations, and priority support. Features that use third-party providers require separately configured provider accounts.
+Pro adds unlimited staff, two-way Square Appointments synchronization, one-way Vagaro import with booking creation, online payments and deposits, no-show tracking, SMS and calendar integrations, advanced customer self-service, growth tools, multi-location operations, and priority support.
+
+= Does Yatoon require Square? =
+
+No. Yatoon Free runs in Local mode inside WordPress. Square, Vagaro, Stripe, PayPal, Twilio, Google Calendar, and Outlook Calendar are optional integrations.
+
+= Are AI features enabled automatically? =
+
+No. New installations keep customer-facing AI off until an administrator connects a provider and deliberately enables the booking-form Style Assistant. Connecting a provider or entering an API key does not publish an AI feature by itself. Existing sites keep their saved settings when updating.
 
 = What does the Square integration cover? =
 
-Square is optional. Yatoon Pro supports two-way Square Appointments synchronization - creating, updating and cancelling Square bookings and receiving Square webhooks - plus Square online payment, deposit, and refund options. Point of sale is limited to recording that an appointment was paid in Square POS or Tap to Pay so it settles correctly in Yatoon's own reports and invoices; Yatoon has no cart, retail checkout, cash drawer, or Terminal API and does not replace the Square point-of-sale application.
+Yatoon Pro supports two-way Square Appointments synchronization - creating, updating, and cancelling Square bookings and receiving Square webhooks - plus Square online payment, deposit, and refund options. Point of sale is limited to recording that an appointment was paid in Square POS or Tap to Pay so it settles correctly in Yatoon's own reports and invoices; Yatoon does not replace the Square point-of-sale application.
 
 = What exactly does the Vagaro integration do? =
 
@@ -129,6 +110,10 @@ It reads services, staff, and availability from Vagaro and creates new appointme
 = Can customers book more than one service or guest? =
 
 Yes. Each guest can have separate services, staff assignments, timing, and reference photos while remaining part of one booking journey.
+
+= Does Pro support deposits and online payments? =
+
+Yes. Configure the provider and deposit rules required by your business, then test the complete payment and refund workflow in the provider's test environment before going live.
 
 = Does the no-show rule charge the customer automatically? =
 
@@ -140,15 +125,11 @@ It checks staff qualification, working hours, breaks, closed dates, existing app
 
 = Can customers and staff manage appointments from a phone? =
 
-Yes. Customers can install the lightweight booking app from a supported browser for fast access to booking, discovery, and My Appointments. The Customer Portal provides secure self-service, and the Staff Portal is designed for mobile daily operations.
-
-= Does it support deposits and online payments? =
-
-Yes, in Pro with a configured payment provider. Configure only the provider and deposit rules required by your business, then test the full payment and refund workflow in the provider's test environment before going live.
+Yes. Customers can use the lightweight booking app and Customer Portal, while the Staff Portal is designed for mobile daily operations.
 
 = Does Yatoon work with page builders? =
 
-Yes. Major booking surfaces are available through Gutenberg blocks, Elementor widgets, shortcodes, and Pro adapters for Bricks, Beaver Builder, Divi, and Brizy.
+Yes. Major booking surfaces are available through Gutenberg blocks, Elementor widgets, shortcodes, and adapters for Bricks, Beaver Builder, Divi, and Brizy.
 
 = Is Yatoon multilingual? =
 
@@ -189,21 +170,26 @@ Every external service Yatoon can contact is listed below with what is sent, whe
 * Cloudflare Turnstile - `challenges.cloudflare.com` (optional booking-form bot check). [Privacy](https://www.cloudflare.com/privacypolicy/) - [Terms](https://www.cloudflare.com/website-terms/)
 * Zoom - `api.zoom.us`, `zoom.us` (optional virtual appointments). [Privacy](https://www.zoom.com/en/trust/privacy/) - [Terms](https://www.zoom.com/en/trust/terms/)
 
-Before any customer text can reach an AI provider, Yatoon requires explicit one-time consent and screens the message for sensitive data. The AI assistant is off unless an administrator supplies a provider API key.
+Before any customer text can reach an AI provider, an administrator must enable the relevant AI feature, and Yatoon requires explicit one-time customer consent and screens the message for sensitive data. Customer-facing AI is off by default on new installations; connecting a provider alone does not publish it.
 
 Site owners are responsible for obtaining required consent, publishing an accurate privacy notice, configuring retention, and complying with the rules of their region and chosen providers.
 
 == Changelog ==
 
+= 4.7.2 =
+* Made customer-facing AI opt-in for new installations while preserving upgraded-site settings, and consolidated all AI choices on one page.
+* Clarified synchronization status, recovery links, Free/Pro feature boundaries, and production Square workflow documentation.
+* Improved booking, availability, payment, refund, notification, and cache reliability.
+* Added a customer-facing AI chat concierge that uses real services and openings and never books without confirmation.
+* Refined the mobile booking experience, accessibility, translations, and frontend performance.
+* Improved Free/Pro compatibility and release package validation.
+
 = 4.7.1 =
-* Added employee-specific service and add-on durations with availability, conflict checks, and clear Staff editing controls.
-* Improved appointment summaries so price and duration update immediately when a variation or add-on changes.
-* Fixed named-staff availability, database migration repair, cached frontend assets, and Square time filtering.
-* Added System Diagnostics with schema checks, repair tools, Site Health entries, and a copyable support report.
+* Added employee-specific service durations and stronger availability checks.
+* Improved booking summaries, database upgrades, frontend caching, and diagnostics.
 
 = 4.7.0 =
-* Added booking-horizon controls, stored client time zones, accessible booking-flow focus handling, signed webhooks, and Pro automation triggers.
-* Improved booking reliability, availability checks, payments, Square/Vagaro handling, responsive layouts, and staff mobile sessions.
-* Added category management, service artwork improvements, and stronger validation, permissions, and rate limiting.
+* Added booking horizon, client time zones, signed webhooks, and automation foundations.
+* Improved booking reliability, integrations, responsive layouts, validation, permissions, and rate limiting.
 
 Older release notes are preserved in the project release archive.

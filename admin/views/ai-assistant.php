@@ -74,6 +74,17 @@ $model_defaults = array(
     'openai'    => 'gpt-5.6-luna',
     'anthropic' => 'claude-haiku-4-5',
 );
+$concierge_display_scope = sanitize_key( (string) get_option( 'yatoon_concierge_display_scope', 'sitewide' ) );
+$concierge_display_pages = get_option( 'yatoon_concierge_display_pages', array() );
+if ( ! is_array( $concierge_display_pages ) ) {
+    $concierge_display_pages = array_filter( array_map( 'absint', explode( ',', (string) $concierge_display_pages ) ) );
+}
+$concierge_display_pages = array_map( 'absint', $concierge_display_pages );
+$concierge_pages = get_pages( array(
+    'post_status' => 'publish',
+    'sort_column' => 'post_title',
+    'sort_order'  => 'asc',
+) );
 ?>
 <div class="wrap sbs-admin-page yatoon-settings-page yatoon-ai-admin-page">
     <style>
@@ -156,6 +167,10 @@ $model_defaults = array(
         <span class="yatoon-ai-status"><span class="yatoon-ai-dot"></span><?php echo esc_html( $ai_status ); ?></span>
     </div>
 
+    <div class="notice notice-info inline" style="margin:0 0 20px;padding:10px 14px;">
+        <p><strong><?php esc_html_e( 'AI is opt-in.', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'New installations keep every customer-facing AI feature off. Connecting a provider does not publish anything by itself. Turn on only the feature you want below; customer-facing tools remain separate from admin writing helpers.', 'yatoon-booking-system' ); ?></p>
+    </div>
+
     <div class="yatoon-ai-grid">
         <div class="yatoon-ai-panel">
             <h2><?php esc_html_e( 'AI Feature Switches', 'yatoon-booking-system' ); ?></h2>
@@ -165,20 +180,20 @@ $model_defaults = array(
 
                 <table class="form-table" role="presentation">
                     <tr>
-                        <th scope="row"><?php esc_html_e( 'Customer Service Helper', 'yatoon-booking-system' ); ?></th>
+                        <th scope="row"><?php esc_html_e( 'Booking-form Style Assistant', 'yatoon-booking-system' ); ?></th>
                         <td>
                             <label>
-                                <input type="checkbox" name="yatoon_ai_service_helper_enabled" value="1" <?php checked( get_option( 'yatoon_ai_service_helper_enabled', '1' ), '1' ); ?>>
+                                <input type="checkbox" name="yatoon_ai_service_helper_enabled" value="1" <?php checked( get_option( 'yatoon_ai_service_helper_enabled', '0' ), '1' ); ?>>
                                 <?php esc_html_e( 'Show the AI Style Assistant on the booking form.', 'yatoon-booking-system' ); ?>
                             </label>
-                            <p class="description"><?php esc_html_e( 'Customers describe their desired look, length, occasion, budget, or concerns; AI suggests matching services from your real service list.', 'yatoon-booking-system' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'Optional. Customers describe their desired look, length, occasion, or budget; AI suggests matching services from your real service list.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>
                         <th scope="row"><?php esc_html_e( 'AI Reschedule Assistant', 'yatoon-booking-system' ); ?></th>
                         <td>
                             <label>
-                                <input type="checkbox" name="yatoon_ai_reschedule_assistant_enabled" value="1" <?php checked( get_option( 'yatoon_ai_reschedule_assistant_enabled', '1' ), '1' ); ?>>
+                                <input type="checkbox" name="yatoon_ai_reschedule_assistant_enabled" value="1" <?php checked( get_option( 'yatoon_ai_reschedule_assistant_enabled', '0' ), '1' ); ?>>
                                 <?php esc_html_e( 'Let customers describe a new time in their own words when rescheduling.', 'yatoon-booking-system' ); ?>
                             </label>
                             <p class="description"><?php esc_html_e( 'In "My Appointments", customers can type something like "next Thursday afternoon" instead of using the date picker. AI only reads off your real open time slots and never invents availability — the customer still confirms the exact time before anything changes.', 'yatoon-booking-system' ); ?></p>
@@ -287,10 +302,126 @@ $model_defaults = array(
                         </td>
                     </tr>
                     <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat Concierge', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="yatoon_concierge_enabled" value="1" <?php checked( get_option( 'yatoon_concierge_enabled', '0' ), '1' ); ?>>
+                                <?php esc_html_e( 'Show the chat window that books appointments on its own.', 'yatoon-booking-system' ); ?>
+                            </label>
+                            <p class="description">
+                                <?php esc_html_e( 'A floating button in the corner that tucks into a small circle. The customer describes what they want, the assistant works out the service, offers the real open times, collects name, phone and email, and shows a summary card. Nothing is booked until the customer confirms; the booking then runs through the same checks and confirmation messages as the booking form.', 'yatoon-booking-system' ); ?>
+                            </p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: Where to show', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <select name="yatoon_concierge_display_scope">
+                                <option value="sitewide" <?php selected( $concierge_display_scope, 'sitewide' ); ?>><?php esc_html_e( 'Entire public site', 'yatoon-booking-system' ); ?></option>
+                                <option value="pages" <?php selected( $concierge_display_scope, 'pages' ); ?>><?php esc_html_e( 'Selected WordPress pages only', 'yatoon-booking-system' ); ?></option>
+                            </select>
+                            <p class="description"><?php esc_html_e( 'Use the first option for a general customer-facing assistant. Use selected pages when this WordPress site also contains staff tools, dashboards, or unrelated plugins.', 'yatoon-booking-system' ); ?></p>
+                            <div style="max-width:620px;max-height:230px;overflow:auto;margin-top:10px;padding:10px 12px;border:1px solid #dcdcde;border-radius:6px;background:#f6f7f7;">
+                                <?php if ( empty( $concierge_pages ) ) : ?>
+                                    <p class="description" style="margin:0;"><?php esc_html_e( 'No published WordPress pages were found yet.', 'yatoon-booking-system' ); ?></p>
+                                <?php else : ?>
+                                    <?php foreach ( $concierge_pages as $concierge_page ) : ?>
+                                        <label style="display:block;margin:6px 0;">
+                                            <input type="checkbox" name="yatoon_concierge_display_pages[]" value="<?php echo esc_attr( $concierge_page->ID ); ?>" <?php checked( in_array( (int) $concierge_page->ID, $concierge_display_pages, true ) ); ?>>
+                                            <?php echo esc_html( $concierge_page->post_title ?: __( '(no title)', 'yatoon-booking-system' ) ); ?>
+                                            <span class="description"> — <?php echo esc_html( wp_make_link_relative( (string) get_permalink( $concierge_page->ID ) ) ); ?></span>
+                                        </label>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </div>
+                            <label style="display:block;margin-top:12px;">
+                                <input type="checkbox" name="yatoon_concierge_exclude_staff_portal" value="1" <?php checked( get_option( 'yatoon_concierge_exclude_staff_portal', '1' ), '1' ); ?>>
+                                <?php esc_html_e( 'Always hide on the Staff Portal page', 'yatoon-booking-system' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'Recommended. This prevents the customer chat from appearing inside the employee/staff workspace, even when the assistant is set to show across the site.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: Website Knowledge', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="yatoon_concierge_site_knowledge" value="1" <?php checked( get_option( 'yatoon_concierge_site_knowledge', '1' ), '1' ); ?>>
+                                <?php esc_html_e( 'Answer from this site\'s published public pages and posts.', 'yatoon-booking-system' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'Recommended for a site-wide chat window. The index is built separately inside each WordPress installation. Drafts, private or password-protected pages, admin screens, bookings, customer records and payment data are excluded. Only a few pages relevant to each question are sent with that request.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: Move &amp; Cancel', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="yatoon_concierge_manage_enabled" value="1" <?php checked( get_option( 'yatoon_concierge_manage_enabled', '1' ), '1' ); ?>>
+                                <?php esc_html_e( 'Let returning customers reschedule or cancel from the chat.', 'yatoon-booking-system' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'The customer verifies a one-time code sent to their email or phone first, exactly as in the customer portal. Requires the Customer Portal module.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: Waitlist', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="yatoon_concierge_waitlist_enabled" value="1" <?php checked( get_option( 'yatoon_concierge_waitlist_enabled', '1' ), '1' ); ?>>
+                                <?php esc_html_e( 'Offer the waitlist when the requested day is fully booked.', 'yatoon-booking-system' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: Replace Text Us', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="yatoon_concierge_replace_textus" value="1" <?php checked( get_option( 'yatoon_concierge_replace_textus', '1' ), '1' ); ?>>
+                                <?php esc_html_e( 'Let the chat window take over the Text Us button.', 'yatoon-booking-system' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'Recommended - one floating button in the corner instead of two. Leaving a message for a human moves inside the chat and still arrives on the Messages page. Untick to keep both buttons. Your Text Us setting itself is never changed, so turning the chat off brings it straight back.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: Voice Input', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="yatoon_concierge_voice" value="1" <?php checked( get_option( 'yatoon_concierge_voice', '0' ), '1' ); ?>>
+                                <?php esc_html_e( 'Show the microphone and read-aloud buttons in the chat.', 'yatoon-booking-system' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'Off, on purpose. Safari has a standing bug where a second dictation opens the microphone - the phone even shows the recording indicator - and then returns no words and no error, and reading a reply aloud is one of the things that provokes it. The chat handles that gracefully when it happens, but a microphone button that does nothing is worse than no button, so it stays hidden until browsers can be relied on. Tick it to try voice on your own device.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: Button Label', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <input type="text" class="regular-text" name="yatoon_concierge_title" value="<?php echo esc_attr( get_option( 'yatoon_concierge_title', '' ) ); ?>" placeholder="<?php esc_attr_e( 'Book with us', 'yatoon-booking-system' ); ?>">
+                            <p class="description"><?php esc_html_e( 'Shown on the floating button and under your business name in the chat header.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: Accent Colour', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <input type="color" name="yatoon_concierge_accent_color" value="<?php echo esc_attr( get_option( 'yatoon_concierge_accent_color', '#111827' ) ); ?>">
+                            <p class="description"><?php esc_html_e( 'Used for the button, the customer bubbles and the Confirm action.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: Opening Line', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <textarea name="yatoon_concierge_greeting" rows="2" class="large-text" placeholder="<?php echo esc_attr__( "Hi! Tell me what you'd like done and roughly when, and I'll get you booked.", 'yatoon-booking-system' ); ?>"><?php echo esc_textarea( get_option( 'yatoon_concierge_greeting', '' ) ); ?></textarea>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Chat: House Facts', 'yatoon-booking-system' ); ?></th>
+                        <td>
+                            <textarea name="yatoon_concierge_facts" rows="5" class="large-text" placeholder="<?php echo esc_attr__( "Parking is free behind the building.\nWe take walk-ins until 4pm.", 'yatoon-booking-system' ); ?>"><?php echo esc_textarea( get_option( 'yatoon_concierge_facts', '' ) ); ?></textarea>
+                            <p class="description"><?php esc_html_e( 'One fact per line for details that are not already on the website. The assistant uses your booking data, published website content and these facts, and asks the team to follow up when an answer is not covered rather than guessing.', 'yatoon-booking-system' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
                         <th scope="row"><?php esc_html_e( 'Text Us Reply Drafts', 'yatoon-booking-system' ); ?></th>
                         <td>
                             <label>
-                                <input type="checkbox" name="yatoon_ai_reply_drafts_enabled" value="1" <?php checked( get_option( 'yatoon_ai_reply_drafts_enabled', '1' ), '1' ); ?> <?php disabled( ! $is_pro ); ?>>
+                                <input type="checkbox" name="yatoon_ai_reply_drafts_enabled" value="1" <?php checked( get_option( 'yatoon_ai_reply_drafts_enabled', '0' ), '1' ); ?> <?php disabled( ! $is_pro ); ?>>
                                 <?php esc_html_e( 'Generate AI reply drafts for customer messages.', 'yatoon-booking-system' ); ?>
                             </label>
                             <p class="description"><?php echo esc_html( $is_pro ? __( 'Drafts are shown to staff for review before sending.', 'yatoon-booking-system' ) : __( 'Requires an active Pro license. Customer service helper stays available.', 'yatoon-booking-system' ) ); ?></p>

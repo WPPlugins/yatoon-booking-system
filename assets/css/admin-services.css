@@ -266,7 +266,7 @@
 }
 .sbs-service-image-preview-frame {
     width: 180px;
-    height: 180px;
+    height: 120px;
     overflow: hidden;
     flex: 0 0 180px;
     border: 1px solid #dcdcde;
@@ -277,9 +277,10 @@
     display: block;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     object-position: center;
-    transform-origin: center;
+    transform: none;
+    background: #f8f1f5;
 }
 .sbs-service-image-preview-copy {
     display: grid;

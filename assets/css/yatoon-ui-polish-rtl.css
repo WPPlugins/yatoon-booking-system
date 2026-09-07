@@ -3462,10 +3462,10 @@ body.sbs-booking-immersive .sbs-category-tabs-wrap + .sbs-category-title {
   }
 
   .sbs-category-tabs {
-    width: max-content !important;
+    width: auto !important;
     max-width: 100% !important;
-    margin-right: auto !important;
-    margin-left: auto !important;
+    margin-right: 0 !important;
+    margin-left: 0 !important;
     justify-content: flex-start !important;
   }
 

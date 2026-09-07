@@ -50,7 +50,7 @@ class YATOON_Performance {
         $asset_paths = array(
             YATOON_PLUGIN_DIR . 'assets/css/yatoon-booking-core.min.css',
             YATOON_PLUGIN_DIR . 'assets/js/frontend.min.js',
-            YATOON_PLUGIN_DIR . 'assets/js/yatoon-category-bar-423-path16.min.js',
+            YATOON_PLUGIN_DIR . 'assets/js/yatoon-category-bar-4721.min.js',
         );
         $asset_bytes = 0;
         foreach ( $asset_paths as $asset_path ) {

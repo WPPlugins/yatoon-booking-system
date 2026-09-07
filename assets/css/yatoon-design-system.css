@@ -396,6 +396,33 @@ body.yatoon-app-shell-on :is(button, a, input, select, textarea):focus-visible {
   color: var(--y4-muted);
 }
 
+/* Loading placeholders describe shape only; the live label carries the status. */
+.sbs-booking-container .sbs-loading.sbs-loading-skeleton {
+  display: block;
+  width: 100%;
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  padding: 18px;
+  min-height: 168px;
+  background: var(--yatoon-skin-card-bg, var(--y4-surface));
+  color: var(--yatoon-apple-muted, var(--y4-muted));
+  text-align: start;
+}
+.sbs-loading-label { display: block; margin-bottom: 14px; font-size: 14px; font-weight: 600; }
+.sbs-skeleton-grid { display: grid; gap: 10px; }
+.sbs-skeleton-times { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sbs-skeleton-item {
+  display: block;
+  height: 46px;
+  border-radius: var(--y4-radius-sm);
+  background: color-mix(in srgb, var(--y4-muted) 12%, var(--yatoon-skin-card-bg, #fff));
+  animation: yatoonSkeletonPulse 1.4s ease-in-out infinite alternate;
+}
+@keyframes yatoonSkeletonPulse { to { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) {
+  .sbs-skeleton-item { animation: none; }
+}
+
 .sbs-staff-card,
 .sbs-option-item,
 .sbs-time-slot,

@@ -3,6 +3,11 @@
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
+$yatoon_sync_health = (array) get_option( 'yatoon_square_sync_health', array() );
+$yatoon_webhook_health = (array) get_option( 'yatoon_square_webhook_health', array() );
+$yatoon_recovery_url = class_exists( 'YATOON_Operations' )
+    ? admin_url( 'admin.php?page=yatoon-operations&tab=reliability' )
+    : admin_url( 'admin.php?page=yatoon-booking-system&tab=integrations' );
 ?>
 <div class="wrap">
     <style>
@@ -16,6 +21,12 @@ if ( ! defined( 'ABSPATH' ) ) {
         }
     </style>
     <h1><?php echo esc_html(get_admin_page_title()); ?></h1>
+    <div class="sbs-sync-health-summary">
+        <div><strong><?php echo esc_html( strtoupper( (string) ( $yatoon_sync_health['status'] ?? __( 'Not recorded', 'yatoon-booking-system' ) ) ) ); ?></strong><span><?php esc_html_e( 'Latest Square sync', 'yatoon-booking-system' ); ?></span><small><?php echo esc_html( $yatoon_sync_health['checked_at'] ?? '-' ); ?></small></div>
+        <div><strong><?php echo esc_html( strtoupper( (string) ( $yatoon_webhook_health['status'] ?? __( 'Not recorded', 'yatoon-booking-system' ) ) ) ); ?></strong><span><?php esc_html_e( 'Latest Square webhook', 'yatoon-booking-system' ); ?></span><small><?php echo esc_html( $yatoon_webhook_health['checked_at'] ?? '-' ); ?></small></div>
+        <div><strong><?php echo esc_html( sprintf( '%d / %d / %d', absint( $yatoon_sync_health['inserted'] ?? 0 ), absint( $yatoon_sync_health['updated'] ?? 0 ), absint( $yatoon_sync_health['cancelled'] ?? 0 ) ) ); ?></strong><span><?php esc_html_e( 'Inserted / updated / cancelled', 'yatoon-booking-system' ); ?></span><small><?php echo isset( $yatoon_sync_health['duration_ms'] ) ? esc_html( absint( $yatoon_sync_health['duration_ms'] ) . ' ms' ) : '-'; ?></small></div>
+    </div>
+    <p><a class="button button-primary" href="<?php echo esc_url( $yatoon_recovery_url ); ?>"><?php echo esc_html( class_exists( 'YATOON_Operations' ) ? __( 'Open Square recovery center', 'yatoon-booking-system' ) : __( 'Open integration settings', 'yatoon-booking-system' ) ); ?></a></p>
     
     <?php if (empty($logs)) : ?>
         <div class="notice notice-info">
@@ -113,4 +124,22 @@ if ( ! defined( 'ABSPATH' ) ) {
     color: #F59E0B;
     font-weight: 600;
 }
+.sbs-sync-health-summary {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:12px;
+    margin:16px 0;
+}
+.sbs-sync-health-summary > div {
+    padding:14px;
+    background:#fff;
+    border:1px solid #dcdcde;
+    border-radius:8px;
+}
+.sbs-sync-health-summary strong,
+.sbs-sync-health-summary span,
+.sbs-sync-health-summary small { display:block; }
+.sbs-sync-health-summary span { margin-top:4px;color:#50575e; }
+.sbs-sync-health-summary small { margin-top:3px;color:#646970; }
+@media (max-width:782px) { .sbs-sync-health-summary { grid-template-columns:1fr; } }
 </style>

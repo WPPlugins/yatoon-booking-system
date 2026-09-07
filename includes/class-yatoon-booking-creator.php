@@ -369,13 +369,23 @@ final class YATOON_Booking_Creator {
         $deposit_fields    = array();
         $square_payments_enabled = class_exists('Yatoon_Square_Payments') && Yatoon_Square_Payments::is_enabled();
         $deposit_gateway = sanitize_key( get_option( 'yatoon_deposit_gateway', 'stripe' ) );
+        // 4.7.2: the Stripe deposit branch below calls Yatoon_Stripe:: directly, and
+        // the Free build ships no Stripe class. Without this class_exists() a site
+        // that downgrades from Pro to Free (expired trial, or swapping in the
+        // WordPress.org build) keeps yatoon_deposit_enabled + the stored secret in
+        // the database, and the next booking submission fatals on a missing class --
+        // silently, in the money path.
         $deposit_enabled_opt = !$square_payments_enabled
+                               && class_exists( 'Yatoon_Stripe' )
                                && get_option('yatoon_deposit_enabled', '0') === '1'
                                && 'stripe' === $deposit_gateway
                                && !empty(YATOON_Crypto::get_option('yatoon_deposit_stripe_secret', ''));
+        // The PayPal branch borrows Yatoon_Stripe::calculate_deposit_cents(), so it
+        // needs both classes present, not just Yatoon_PayPal.
         $paypal_enabled_opt = !$square_payments_enabled
                               && 'paypal' === $deposit_gateway
                               && class_exists( 'Yatoon_PayPal' )
+                              && class_exists( 'Yatoon_Stripe' )
                               && Yatoon_PayPal::is_enabled();
 
         // 4.6.2: split "is a deposit required for THIS booking" (policy) from
@@ -392,6 +402,7 @@ final class YATOON_Booking_Creator {
         //   - paypal deposits on      -> required true, paypal ready  -> on
         //   - stripe on but no secret -> required false             -> off
         $deposit_stripe_ready = !$square_payments_enabled
+                                && class_exists( 'Yatoon_Stripe' )
                                 && 'stripe' === $deposit_gateway
                                 && !empty(YATOON_Crypto::get_option('yatoon_deposit_stripe_secret', ''));
         $deposit_paypal_ready = $paypal_enabled_opt;
@@ -635,55 +646,12 @@ final class YATOON_Booking_Creator {
         // -- Layer 1: Phone number format validation -----------------------
         $ybs_phone_required = get_option('yatoon_phone_required','1') === '1';
         $ybs_phone_mode     = get_option('yatoon_phone_mode','us_only');
-        $phone_digits = preg_replace('/\D/', '', $customer_phone);
-
-        if ($ybs_phone_mode === 'us_only') {
-            // US-only: accept 10-digit or 11-digit starting with 1
-            if (strlen($phone_digits) === 11 && substr($phone_digits, 0, 1) === '1') {
-                $phone_digits = substr($phone_digits, 1);
-            }
-            if ($ybs_phone_required && strlen($phone_digits) !== 10) {
-                wp_send_json_error(array('message' => __('Please enter a valid 10-digit US phone number.', 'yatoon-booking-system')));
-            }
-            // -- US number quality checks ----------------------------------
-            if ( strlen($phone_digits) === 10 ) {
-                $area_code = substr($phone_digits, 0, 3);
-                $exchange  = substr($phone_digits, 3, 3);
-                // Area code cannot start with 0 or 1
-                if ( in_array($area_code[0], array('0','1'), true) ) {
-                    wp_send_json_error(array('message' => __('Please enter a valid US phone number.', 'yatoon-booking-system')));
-                }
-                // Exchange cannot start with 0 or 1
-                if ( in_array($exchange[0], array('0','1'), true) ) {
-                    wp_send_json_error(array('message' => __('Please enter a valid US phone number.', 'yatoon-booking-system')));
-                }
-                // Reject all-same digits (e.g. 1111111111, 0000000000)
-                if ( strlen(count_chars($phone_digits, 3)) === 1 ) {
-                    wp_send_json_error(array('message' => __('Please enter a valid US phone number.', 'yatoon-booking-system')));
-                }
-                // Reject known fake/sequential numbers
-                $fake_numbers = array('1234567890','0123456789','9876543210','5555555555','1231231234','0000000000','1111111111','2222222222','3333333333','4444444444','6666666666','7777777777','8888888888','9999999999');
-                if ( in_array($phone_digits, $fake_numbers, true) ) {
-                    wp_send_json_error(array('message' => __('Please enter a valid US phone number.', 'yatoon-booking-system')));
-                }
-            }
-            $customer_phone_normalized = $phone_digits;
-        } else {
-            // International mode: accept E.164 (+countrycode + digits) or any digit string >= 6 digits
-            // If submitted as E.164 (starts with +), keep as-is; otherwise accept raw digits
-            if (strlen($customer_phone) > 0 && $customer_phone[0] === '+') {
-                // E.164 format from intl-tel-input - store full value, normalize last 10 digits for blacklist checks
-                if ($ybs_phone_required && strlen($phone_digits) < 6) {
-                    wp_send_json_error(array('message' => __('Please enter a valid phone number.', 'yatoon-booking-system')));
-                }
-                $customer_phone_normalized = strlen($phone_digits) >= 10 ? substr($phone_digits, -10) : $phone_digits;
-            } else {
-                if ($ybs_phone_required && strlen($phone_digits) < 6) {
-                    wp_send_json_error(array('message' => __('Please enter a valid phone number.', 'yatoon-booking-system')));
-                }
-                $customer_phone_normalized = strlen($phone_digits) >= 10 ? substr($phone_digits, -10) : $phone_digits;
-            }
+        $phone_error = YATOON_Phone::error( $customer_phone, $ybs_phone_mode, $ybs_phone_required );
+        if ( $phone_error ) {
+            wp_send_json_error( array( 'message' => $phone_error ) );
         }
+        $customer_phone = YATOON_Phone::normalize( $customer_phone, $ybs_phone_mode );
+        $customer_phone_normalized = preg_replace( '/\D/', '', $customer_phone );
 
         // -- Layer 1.5: Phone authenticity check (Twilio Lookup, optional) --
         // Confirms the number is a real, dialable number (and optionally that
@@ -705,7 +673,7 @@ final class YATOON_Booking_Creator {
         $blacklist_emails = array_filter(array_map('trim', explode("\n", get_option('yatoon_blacklist_emails', ''))));
         $blacklist_ips    = array_filter(array_map('trim', explode("\n", get_option('yatoon_blacklist_ips', ''))));
 
-        if (in_array($customer_phone_normalized, array_map(fn( $p ) => preg_replace('/\D/', '', $p), $blacklist_phones), true)) {
+        if (YATOON_Phone::is_blocked( $customer_phone, $blacklist_phones, $ybs_phone_mode )) {
             wp_send_json_error(array('message' => __('Unable to complete this booking. Please call us directly.', 'yatoon-booking-system')));
         }
         if (in_array(strtolower($customer_email), array_map('strtolower', $blacklist_emails), true)) {
@@ -740,7 +708,7 @@ final class YATOON_Booking_Creator {
             $tbl_bk_chk  = $wpdb->prefix . 'yatoon_bookings';
             $max_future  = intval(get_option('yatoon_max_future_bookings_per_phone', 0));
 
-            if ($max_future > 0) {
+            if ($max_future > 0 && '' !== $customer_phone_normalized) {
                 // DB stores start_time in UTC - compare against UTC now
                 $now_str_chk = gmdate('Y-m-d H:i:s');
 
@@ -753,15 +721,15 @@ final class YATOON_Booking_Creator {
                     $now_str_chk
                 ));
 
-                // Count future confirmed/pending bookings for this phone.
-                // BUG FIX (v4.4.3): the previous query used REGEXP_REPLACE (only
-                // available on MySQL 8+ / MariaDB 10.0.5+) and LIKE %digits%
-                // which falsely matched any phone whose last digits happened to
-                // contain the same substring. We now strip the common formatting
-                // chars in pure SQL and compare the last 10 digits exactly.
+                // Keep country codes in international mode; US legacy rows may
+                // contain either ten digits or an explicit +1 prefix.
+                $phone_sql_digits = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(customer_phone,'-',''),' ',''),'(',''),')',''),'+',''),'.',''),'\t','')";
+                $phone_match_sql = 'us_only' === $ybs_phone_mode
+                    ? "RIGHT($phone_sql_digits, 10)"
+                    : "CASE WHEN LEFT($phone_sql_digits, 2) = '00' THEN SUBSTRING($phone_sql_digits, 3) ELSE $phone_sql_digits END";
                 $future_count = yatoon_db_get_var($wpdb->prepare(
                     "SELECT COUNT(*) FROM $tbl_bk_chk
-                      WHERE RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(customer_phone,'-',''),' ',''),'(',''),')',''),'+',''),'.',''),'\t',''), 10) = %s
+                      WHERE {$phone_match_sql} = %s
                         AND start_time > %s
                         AND status NOT IN ('cancelled','no_show','completed')",
                     $customer_phone_normalized,
@@ -2252,7 +2220,7 @@ break;
         if (!$customer_id) {
             $name_parts     = explode(' ', $customer_name, 2);
             $phone_digits   = preg_replace('/[^0-9]/', '', $customer_phone);
-            $formatted_phone = strlen($phone_digits) === 10 ? '+1' . $phone_digits : '+' . $phone_digits;
+            $formatted_phone = YATOON_Phone::to_e164( $customer_phone, $ybs_phone_mode );
             $customer_resp  = $this->square_api->create_customer(array(
                 'given_name'  => $name_parts[0],
                 'family_name' => $name_parts[1] ?? '',

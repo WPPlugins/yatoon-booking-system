@@ -84,7 +84,7 @@ function sbs_btn_row( $label, $prefix, $defaults ) {
     echo '<div class="sbs-ctrl"><label class="sbs-ctrl-label">Live Preview</label>';
     echo '<button type="button" class="sbs-preview-btn" data-prefix="' . $prefix . '" style="' . $btn_style . '">' . esc_html($text ?: $defaults['label']) . '</button></div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 
-    echo '</div></td></tr>';
+    echo '</div><p class="sbs-contrast-feedback description" role="status" aria-live="polite"></p></td></tr>';
 }
 ?>
 
@@ -561,6 +561,25 @@ jQuery(document).ready(function($) {
         $('#sbs-logo-preview').html(''); $('#sbs-upload-logo').text('Upload Logo'); $(this).remove();
     });
 
+    // Relative luminance for the opaque colors provided by the color inputs.
+    function luminance(hex) {
+        var rgb = hex.replace('#', '').match(/.{2}/g).map(function(part) {
+            var channel = parseInt(part, 16) / 255;
+            return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+        });
+        return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    }
+    function updateContrast($feedback, textColor, background) {
+        if (!/^#[0-9a-f]{6}$/i.test(textColor) || !/^#[0-9a-f]{6}$/i.test(background)) return;
+        var a = luminance(textColor), b = luminance(background);
+        var ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        var label = <?php /* translators: %s: calculated text contrast ratio. */ echo wp_json_encode( __( 'Text contrast: %s:1.', 'yatoon-booking-system' ) ); ?>;
+        var help = ratio < 4.5
+            ? <?php echo wp_json_encode( __( 'This color combination may be hard to read. Aim for at least 4.5:1.', 'yatoon-booking-system' ) ); ?>
+            : <?php echo wp_json_encode( __( 'Meets the 4.5:1 text contrast target.', 'yatoon-booking-system' ) ); ?>;
+        $feedback.text(label.replace('%s', ratio.toFixed(2)) + ' ' + help);
+    }
+
     // Live preview
     function updatePreview($row) {
         var prefix  = $row.find('.sbs-preview-btn').data('prefix');
@@ -578,13 +597,21 @@ jQuery(document).ready(function($) {
         }
         if (fontSel) css['font-family'] = fontSel;
         $row.find('.sbs-preview-btn').text(label).css(css);
+        updateContrast($row.find('.sbs-contrast-feedback'), textCol, bgCol);
     }
     $('.sbs-btn-row').each(function() {
         var $row = $(this);
+        updatePreview($row);
         $row.find('input, select').on('input change', function() { updatePreview($row); });
     });
 
     function updateSkinPreview() {
+        var $contrast = $('#yatoon-primary-contrast-feedback');
+        if (!$contrast.length) {
+            $contrast = $('<p id="yatoon-primary-contrast-feedback" class="description" role="status" aria-live="polite"></p>');
+            $('#yatoon-primary-action-preview').after($contrast);
+        }
+        updateContrast($contrast, $('#yatoon_primary_button_text_color').val() || '#ffffff', $('#yatoon_primary_button_bg_color').val() || '#008a00');
         var cardRadius = $('#sbs_card_radius').val() || '14';
         $('#yatoon-primary-action-preview').css({
             background: $('#yatoon_primary_button_bg_color').val() || '#008a00',

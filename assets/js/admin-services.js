@@ -464,10 +464,13 @@ jQuery(function($){
         $('#service-image-crop-y').val(serviceCrop.y);
         $('#service-image-crop-zoom').val(serviceCrop.zoom);
         $img.css({
-            objectPosition: serviceCrop.x + '% ' + serviceCrop.y + '%',
-            transform: 'scale(' + serviceCrop.zoom + ')'
+            objectFit: 'contain',
+            objectPosition: 'center',
+            transform: 'none'
         });
-        $editor.show();
+        // Keep legacy crop values readable for older records, but do not show
+        // controls that imply the image is cropped.
+        $editor.hide();
     }
 
     function setServiceImageCrop(crop) {

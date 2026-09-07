@@ -1022,6 +1022,14 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         add_option('yatoon_booking_template', 'beauty');
         add_option('yatoon_show_advanced_menu', '0');
         add_option('yatoon_test_booking_mode', '0');
+        // Customer-facing AI is opt-in on new installations. Connecting a
+        // provider alone must not publish a widget or consume provider credit.
+        add_option('yatoon_ai_service_helper_enabled', '0');
+        add_option('yatoon_ai_reschedule_assistant_enabled', '0');
+        add_option('yatoon_ai_reply_drafts_enabled', '0');
+        add_option('yatoon_concierge_enabled', '0');
+        add_option('yatoon_ai_provider_hourly_cap', 60);
+        add_option('yatoon_ai_opt_in_defaults_4748', '1');
         add_option('yatoon_consent_enabled', '0');
         add_option('yatoon_consent_title', 'Consent & Release');
         add_option('yatoon_consent_text', 'I understand the nature of the selected service(s), have disclosed any relevant allergies, sensitivities, medical conditions, or concerns, and agree to receive the service(s).');

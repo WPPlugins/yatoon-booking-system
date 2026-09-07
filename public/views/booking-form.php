@@ -125,7 +125,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
         <!-- Step 1: Select Service -->
         <div class="sbs-form-step sbs-step-1 active">
             <h3><?php esc_html_e('Select a Service', 'yatoon-booking-system'); ?></h3>
-            <?php if (get_option('yatoon_ai_service_helper_enabled', '1') === '1') : ?>
+            <?php if ((!class_exists('YATOON_Feature_Modules') || YATOON_Feature_Modules::enabled('ai')) && get_option('yatoon_ai_service_helper_enabled', '0') === '1') : ?>
                 <?php
                 $yatoon_ai_available = class_exists('YATOON_AI') && YATOON_AI::is_text_available();
                 $yatoon_ai_status    = class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system');
@@ -484,49 +484,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 $yatoon_verify_sms     = get_option('yatoon_verify_sms_otp','0') === '1';
                 ?>
                 <div class="sbs-form-group">
-                    <label for="sbs-customer-phone"><?php esc_html_e('Phone', 'yatoon-booking-system'); ?><?php if($yatoon_phone_required): ?> *<?php endif; ?></label>
-                    <?php if ($yatoon_phone_mode === 'us_only'): ?>
-                        <input type="tel" id="sbs-customer-phone" name="customer_phone" value="<?php echo esc_attr( $yatoon_identity_customer['phone'] ?? '' ); ?>"
-                               placeholder="(555) 000-0000"
-                               <?php if($yatoon_phone_required) { echo 'required';} ?>>
-                    <?php else: ?>
-                        <div id="sbs-phone-intl-wrap" style="display:flex;align-items:stretch;gap:0;">
-                            <input type="hidden" id="sbs-customer-phone" name="customer_phone" value="<?php echo esc_attr( $yatoon_identity_customer['phone'] ?? '' ); ?>">
-                            <input type="tel" id="sbs-phone-display"
-                                   autocomplete="tel"
-                                   placeholder="<?php echo $yatoon_phone_mode==='intl_picker' ? esc_attr__('Phone number','yatoon-booking-system') : ''; ?>"
-                                   style="flex:1;"
-                                   <?php if($yatoon_phone_required) { echo 'required';} ?>>
-                        </div>
-                        <script>
-                        document.addEventListener('DOMContentLoaded',function(){
-                            var display = document.getElementById('sbs-phone-display');
-                            var hidden  = document.getElementById('sbs-customer-phone');
-                            var mode    = '<?php echo esc_js($yatoon_phone_mode); ?>';
-                            var preset  = '<?php echo esc_js($yatoon_phone_country); ?>';
-                            if(typeof intlTelInput === 'undefined'){ return; }
-                            var useIpGeo = !!(window.yatoonData && window.yatoonData.useIpGeo);
-                            var iti = intlTelInput(display, {
-                                initialCountry: mode==='intl_preset' ? preset : (useIpGeo ? 'auto' : 'us'),
-                                onlyCountries: [],
-                                separateDialCode: true,
-                                allowDropdown: mode !== 'intl_preset'
-                            });
-                            function syncHidden(){
-                                if(iti.isValidNumber()){
-                                    hidden.value = iti.getNumber(); // E.164 e.g. +8613800138000
-                                } else {
-                                    hidden.value = iti.getNumber() || display.value;
-                                }
-                            }
-                            display.addEventListener('input', syncHidden);
-                            display.addEventListener('countrychange', syncHidden);
-                            // Hook form submit to sync
-                            var form = display.closest('form');
-                            if(form){ form.addEventListener('submit', syncHidden, true); }
-                        });
-                        </script>
-                    <?php endif; ?>
+                    <?php require __DIR__ . '/phone-field.php'; ?>
                     <?php if($yatoon_verify_email || $yatoon_verify_sms): ?>
                     <?php
                     // 4.6.2: the OTP block below hard-coded #374151 (prompt text) and #d1d5db

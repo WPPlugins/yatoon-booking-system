@@ -443,7 +443,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
 
             <div class="sbs-service-image-field">
                 <label><strong><?php esc_html_e( 'Cover Image', 'yatoon-booking-system' ); ?></strong></label>
-                <p class="description" style="margin:3px 0 10px;"><?php esc_html_e( 'Use a clear service photo, ideally at least 900px wide. Yatoon fills the uniform thumbnail frame and lets you adjust the visible area below.', 'yatoon-booking-system' ); ?></p>
+                <p class="description" style="margin:3px 0 10px;"><?php esc_html_e( 'Use a clear 3:2 service photo, ideally 1536 × 1024px or larger. The complete image remains visible in both thumbnails and the Option detail view.', 'yatoon-booking-system' ); ?></p>
                 <input type="hidden" id="service-image-url" value="">
                 <div id="service-image-preview" class="sbs-service-image-preview" style="display:none;">
                     <div class="sbs-service-image-preview-frame">
@@ -451,7 +451,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                     </div>
                     <div class="sbs-service-image-preview-copy">
                         <strong><?php esc_html_e( 'Thumbnail preview', 'yatoon-booking-system' ); ?></strong>
-                        <span><?php esc_html_e( 'The frame is filled; edges outside it will be cropped.', 'yatoon-booking-system' ); ?></span>
+                        <span><?php esc_html_e( 'The complete image is shown inside the uniform 3:2 frame; no important edges are cropped.', 'yatoon-booking-system' ); ?></span>
                     </div>
                 </div>
                 <div id="service-image-crop-editor" class="sbs-service-image-crop-editor" style="display:none;">
@@ -512,7 +512,12 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                 </p>
                 <p style="margin:8px 0;">
                     <label><input type="checkbox" id="service-allow-design-upload"> <?php esc_html_e( 'Allow customer design image upload', 'yatoon-booking-system' ); ?></label>
-                    <span class="description" style="display:block;margin:4px 0 0 24px;"><?php esc_html_e( 'Use for Custom Design / Nail Art services. The General upload switch must also be enabled.', 'yatoon-booking-system' ); ?></span>
+                    <span class="description" style="display:block;margin:4px 0 0 24px;">
+                        <?php esc_html_e( 'Use for Custom Design / Nail Art services. The General upload switch must also be enabled.', 'yatoon-booking-system' ); ?>
+                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=rules#yatoon-design-reference-upload' ) ); ?>">
+                            <?php esc_html_e( 'Open General upload switch', 'yatoon-booking-system' ); ?>
+                        </a>
+                    </span>
                 </p>
                 <p style="margin:8px 0;">
                     <label><input type="checkbox" id="service-is-featured"> <?php esc_html_e( 'Show Popular badge on the booking page', 'yatoon-booking-system' ); ?></label>

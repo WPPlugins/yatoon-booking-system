@@ -1,22 +1,3 @@
-/* 4.6.2: RTL vertical-gradient angles.
-   This sheet is produced by mechanically mirroring the LTR sheet, and that
-   transform negates every gradient angle it sees. For a diagonal that is
-   correct (135deg -> -135deg mirrors the sweep across the vertical axis) and
-   for a horizontal one it is correct too (90deg -> -90deg genuinely swaps
-   left-to-right for right-to-left). For a VERTICAL gradient it is meaningless:
-   a top-to-bottom sweep has no horizontal component to mirror, so every
-   180deg gradient in the LTR sheet arrived here with a negated angle. All of
-   those are restored to 180deg (14 in this file).
-   Being precise about the impact: CSS normalises gradient angles modulo
-   360deg, so the negated form and 180deg resolve to the same direction and
-   nothing was rendering wrong. This corrects a bogus transform, not a visual
-   bug -- the value is that the next reader no longer has to work out whether
-   the angle or the colour stops are the thing that is off.
-   Angles deliberately left negative: -90deg (progress-bar fills, a real
-   horizontal mirror) and -135deg (diagonals, real diagonal mirrors). The
-   `transform: rotate(-180deg)` on the cart chevron is also left alone: it is
-   not a gradient, and spinning the other way in RTL is defensible. */
-
 /* Square Booking Sync - Square-Style Frontend */
 
 /* FIX: prevents the mobile rubber-band/overscroll bounce (seen mainly in
@@ -188,7 +169,7 @@ html, body { overscroll-behavior-y: contain; }
     margin: 0 auto;
     padding: 28px 18px;
     font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
-    background: linear-gradient(180deg, #f4f6fb 0%, #ffffff 60%, #f4f6fb 100%);
+    background: linear-gradient(-180deg, #f4f6fb 0%, #ffffff 60%, #f4f6fb 100%);
     border-radius: 0;
     color: var(--apple-ink);
     -webkit-font-smoothing: antialiased;
@@ -4061,7 +4042,7 @@ details summary {
     margin-bottom: 18px;
     border: 1px solid #e5e7eb;
     border-radius: 16px;
-    background: linear-gradient(180deg, #fff, #f8fafc);
+    background: linear-gradient(-180deg, #fff, #f8fafc);
     box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
 }
 
@@ -4327,7 +4308,7 @@ details summary {
 
 .sbs-staff-card-any {
     border-color: #16a34a;
-    background: linear-gradient(180deg, #fff, #f0fdf4);
+    background: linear-gradient(-180deg, #fff, #f0fdf4);
 }
 
 .sbs-staff-card-any.selected {
@@ -4770,7 +4751,7 @@ details summary {
 
     .sbs-checkout-card {
         border-color: #dbeafe;
-        background: linear-gradient(180deg, #fff, #f8fafc);
+        background: linear-gradient(-180deg, #fff, #f8fafc);
     }
 
     .sbs-checkout-card .sbs-cart-line,
@@ -4956,7 +4937,7 @@ details summary {
     min-height: 138px;
     border: 1px dashed #e5e7eb;
     border-radius: 16px;
-    background: linear-gradient(180deg, #fff, #f8fafc);
+    background: linear-gradient(-180deg, #fff, #f8fafc);
     color: #6b7280;
     font-size: 14px;
     font-weight: 700;
@@ -4978,7 +4959,7 @@ details summary {
     padding: 34px 18px;
     border: 1px solid #e5e7eb;
     border-radius: 18px;
-    background: linear-gradient(180deg, #fff, #f8fafc);
+    background: linear-gradient(-180deg, #fff, #f8fafc);
     text-align: center;
 }
 
@@ -5134,7 +5115,7 @@ details summary {
         z-index: 4;
         margin: 20px -4px 0;
         padding: 10px 0 0;
-        background: linear-gradient(180deg, rgba(255,255,255,0), #fff 28%);
+        background: linear-gradient(-180deg, rgba(255,255,255,0), #fff 28%);
     }
 
     .sbs-customer-form .sbs-btn {
@@ -6221,7 +6202,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .ybs-svc-hero {
     position: relative;
     width: 100%;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 1 / 1;
     overflow: hidden;
     background: linear-gradient(-135deg, #f3e8ff, #ddd6fe);
 }
@@ -7157,12 +7138,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
         border-radius: 13px !important;
     }
 
-    body.sbs-booking-immersive .sbs-service-detail-image img {
-        width: 100% !important;
-        height: auto !important;
-        object-fit: contain !important;
-        object-position: center !important;
-    }
+
 
     body.sbs-booking-immersive .sbs-service-detail-title {
         margin: 0 0 8px !important;
@@ -7311,7 +7287,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     --primary-hover:  #be185d;
     --primary-light:  #fce7f3;
     --border-color:   #f9a8d4;
-    background: linear-gradient(180deg, #fff7fb 0%, #ffffff 40%);
+    background: linear-gradient(-180deg, #fff7fb 0%, #ffffff 40%);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
@@ -8028,6 +8004,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 /* AI assistant: compact whole-panel collapse and mobile input stability. */
 .yatoon-ai-helper {
     position: relative !important;
+    margin-bottom: 28px !important;
 }
 
 .yatoon-ai-helper-header {
@@ -8691,7 +8668,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
 .sbs-booking-container .sbs-progress-container,
 .sbs-booking-container .sbs-mobile-flow-header {
-    background: linear-gradient(180deg, #fff, #fafbfc) !important;
+    background: linear-gradient(-180deg, #fff, #fafbfc) !important;
     border-bottom: 1px solid var(--ybs-line) !important;
 }
 
@@ -8886,7 +8863,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     min-height: 92px;
     border: 1px dashed #d8dee8;
     border-radius: 16px;
-    background: linear-gradient(180deg, #fff, #fafbfc);
+    background: linear-gradient(-180deg, #fff, #fafbfc);
     color: #647084 !important;
     font-weight: 700;
 }
@@ -8904,7 +8881,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .sbs-booking-container #sbs-recurring-result {
     border: 1px solid #e5e9f0 !important;
     border-radius: 16px !important;
-    background: linear-gradient(180deg, #fff, #fafbfc) !important;
+    background: linear-gradient(-180deg, #fff, #fafbfc) !important;
     box-shadow: 0 8px 24px rgba(15, 23, 42, .045) !important;
 }
 
@@ -8912,13 +8889,13 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .sbs-booking-container #sbs-text-success,
 .sbs-booking-container #sbs-recurring-result:not(.error) {
     border-color: #bbf7d0 !important;
-    background: linear-gradient(180deg, #f0fdf4, #fff) !important;
+    background: linear-gradient(-180deg, #f0fdf4, #fff) !important;
     color: #166534 !important;
 }
 
 .sbs-booking-container #sbs-recurring-result.error {
     border-color: #fecaca !important;
-    background: linear-gradient(180deg, #fff5f5, #fff) !important;
+    background: linear-gradient(-180deg, #fff5f5, #fff) !important;
     color: #991b1b !important;
 }
 
@@ -8929,7 +8906,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     border-radius: 24px !important;
     background:
         radial-gradient(circle at 50% 0, rgba(16, 185, 129, .12), transparent 42%),
-        linear-gradient(180deg, #fff, #fbfcfe) !important;
+        linear-gradient(-180deg, #fff, #fbfcfe) !important;
     box-shadow: 0 24px 72px rgba(15, 23, 42, .10) !important;
 }
 
@@ -9262,15 +9239,15 @@ body:has(.yatoon-booking-dialog[open]){overflow:hidden}
 
 /* Unified booking-page sign-in dropdown. */
 .sbs-signin-menu{position:relative;z-index:140;min-width:272px;flex:0 0 auto;color:#172033;font-family:inherit}
-.sbs-signin-menu>summary{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important;min-height:44px!important;padding:7px 11px!important;box-sizing:border-box!important;border:1px solid #cfd6df!important;border-radius:11px!important;background:#111827!important;color:#fff!important;box-shadow:0 5px 14px rgba(15,23,42,.16)!important;font-size:13px!important;font-weight:800!important;line-height:1.2!important;cursor:pointer!important;list-style:none!important;user-select:none}
+.sbs-signin-menu>summary{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important;min-height:44px!important;padding:7px 11px!important;box-sizing:border-box!important;border:1px solid #d7dee8!important;border-radius:11px!important;background:var(--sbs-signin-trigger-bg,#f8fafc)!important;color:var(--sbs-signin-trigger-text,#1f2937)!important;box-shadow:0 4px 12px rgba(15,23,42,.07)!important;font-size:13px!important;font-weight:800!important;line-height:1.2!important;cursor:pointer!important;list-style:none!important;user-select:none}
 .sbs-signin-menu>summary::-webkit-details-marker{display:none}.sbs-signin-menu>summary::marker{display:none;content:""}
-.sbs-signin-menu>summary .sbs-signin-trigger-icon{display:grid!important;place-items:center!important;width:30px!important;height:30px!important;min-width:30px!important;max-width:30px!important;flex:0 0 30px!important;margin:0!important;border-radius:8px!important;background:rgba(255,255,255,.12)!important;color:#fff!important}
+.sbs-signin-menu>summary .sbs-signin-trigger-icon{display:grid!important;place-items:center!important;width:30px!important;height:30px!important;min-width:30px!important;max-width:30px!important;flex:0 0 30px!important;margin:0!important;border:1px solid #e2e8f0!important;border-radius:8px!important;background:#fff!important;color:inherit!important}
 .sbs-signin-menu>summary .sbs-signin-trigger-icon svg{display:block!important;width:20px!important;height:20px!important;max-width:20px!important;max-height:20px!important}
 .sbs-signin-menu>summary .sbs-signin-trigger-label{margin:0!important;white-space:nowrap!important;text-align:right!important}
 .sbs-signin-menu>summary .sbs-signin-chevron{display:grid!important;place-items:center!important;width:18px!important;height:18px!important;flex:0 0 18px!important;margin:0 auto 0 0!important;transition:transform .16s ease}
 .sbs-signin-menu>summary .sbs-signin-chevron svg{display:block!important;width:18px!important;height:18px!important;max-width:18px!important;max-height:18px!important}
-.sbs-signin-menu[open]>summary{background:#0b1220!important;box-shadow:0 0 0 3px rgba(17,24,39,.13),0 8px 20px rgba(15,23,42,.18)!important}.sbs-signin-menu[open] .sbs-signin-chevron{transform:rotate(180deg)}
-.sbs-signin-options{position:absolute;z-index:999;top:calc(100% + 8px);left:0;right:auto;display:grid!important;gap:8px!important;width:min(318px,calc(100vw - 36px))!important;padding:11px!important;box-sizing:border-box!important;border:1px solid #dce2ea!important;border-radius:14px!important;background:#fff!important;box-shadow:0 18px 48px rgba(15,23,42,.2)!important;color:#172033!important}
+.sbs-signin-menu[open]>summary,.sbs-signin-menu>summary:hover{background:var(--sbs-signin-trigger-bg,#f8fafc)!important;border-color:#b9c4d2!important;box-shadow:0 0 0 3px rgba(100,116,139,.10),0 8px 20px rgba(15,23,42,.10)!important}.sbs-signin-menu[open] .sbs-signin-chevron{transform:rotate(-180deg)}
+.sbs-signin-options{position:absolute;z-index:999;top:calc(100% + 8px);left:0;display:grid!important;gap:8px!important;width:min(318px,calc(100vw - 36px))!important;padding:11px!important;box-sizing:border-box!important;border:1px solid #dce2ea!important;border-radius:14px!important;background:var(--sbs-signin-panel-bg,#fff)!important;box-shadow:0 18px 48px rgba(15,23,42,.16)!important;color:#172033!important}
 .sbs-signin-menu:not([open])>.sbs-signin-options{display:none!important}
 .sbs-signin-options-title{padding:2px 3px 4px;color:#647084;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
 .sbs-signin-options>a{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important;width:100%!important;min-height:44px!important;margin:0!important;padding:7px 12px!important;box-sizing:border-box!important;border:1px solid #d9dfe7!important;border-radius:10px!important;background:#fff!important;color:#1f2937!important;font-size:14px!important;font-weight:700!important;line-height:1.2!important;text-decoration:none!important;box-shadow:none!important;transform:none!important}
@@ -9281,9 +9258,3 @@ body:has(.yatoon-booking-dialog[open]){overflow:hidden}
 .sbs-signin-options .sbs-code-signin-icon{border-radius:8px;background:#f1f5f9;color:#475569;font-size:16px}.sbs-signin-return-note{padding:2px 3px;color:#7b8494;font-size:11px;line-height:1.35}
 .sbs-signin-menu-wide{width:100%;margin:0 0 14px}.sbs-signin-menu-wide>summary{width:100%}.sbs-signin-menu-wide .sbs-signin-options{position:static;width:100%!important;margin-top:8px;box-shadow:0 8px 24px rgba(15,23,42,.1)!important}
 @media(max-width:640px){.sbs-portal-banner .sbs-signin-menu,.sbs-signin-menu{width:100%;min-width:0;flex-basis:100%}.sbs-signin-menu>summary{width:100%}.sbs-signin-menu>summary .sbs-signin-trigger-label{white-space:normal!important}.sbs-signin-options{position:static;width:100%!important;margin-top:8px;box-shadow:0 8px 24px rgba(15,23,42,.12)!important}}
-
-/* 4.6.0 light, brand-configurable appointment sign-in trigger. */
-.sbs-signin-menu>summary{border-color:#d7dee8!important;background:var(--sbs-signin-trigger-bg,#f8fafc)!important;color:var(--sbs-signin-trigger-text,#1f2937)!important;box-shadow:0 4px 12px rgba(15,23,42,.07)!important}
-.sbs-signin-menu>summary .sbs-signin-trigger-icon{border:1px solid #e2e8f0!important;background:#fff!important;color:inherit!important}
-.sbs-signin-menu[open]>summary,.sbs-signin-menu>summary:hover{background:var(--sbs-signin-trigger-bg,#f8fafc)!important;border-color:#b9c4d2!important;box-shadow:0 0 0 3px rgba(100,116,139,.10),0 8px 20px rgba(15,23,42,.10)!important}
-.sbs-signin-options{background:var(--sbs-signin-panel-bg,#fff)!important;box-shadow:0 18px 48px rgba(15,23,42,.16)!important}

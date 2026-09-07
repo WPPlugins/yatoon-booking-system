@@ -406,7 +406,7 @@ return false === $saved ? 0 : (int) $wpdb->insert_id;
             $order_id
         ) );
         $refunds = abs( (float) $wpdb->get_var( $wpdb->prepare(
-            "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund'",
+            "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund' AND COALESCE(provider_status,'') IN ('','succeeded','completed','approved')",
             $order_id
         ) ) );
         $net_paid = max( 0, $paid - $refunds );
@@ -494,12 +494,16 @@ exit;
 
         global $wpdb;
 $order = $wpdb->get_row( $wpdb->prepare( "SELECT paid_total,refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
-return $order ? max( 0, (float) $order->paid_total - (float) $order->refunded_total ) : 0.0;
+$pending = abs( (float) $wpdb->get_var( $wpdb->prepare(
+    "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund' AND COALESCE(provider_status,'') NOT IN ('','succeeded','completed','approved','failed','canceled','cancelled','rejected')", $order_id
+) ) );
+return $order ? max( 0, (float) $order->paid_total - (float) $order->refunded_total - $pending ) : 0.0;
 }
 
     private static function sync_booking_refund_status( $order_id, $reason = '' ) {
 
         global $wpdb;
+if ( (float) $wpdb->get_var( $wpdb->prepare( "SELECT refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) ) <= 0 ) { return; }
 $order_status = (string) $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
 $booking_payment_status = 'refunded' === $order_status ? 'refunded' : 'partially_refunded';
 $booking_ids = array_map( 'absint', (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT booking_id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND booking_id IS NOT NULL", $order_id ) ) );
@@ -526,19 +530,41 @@ $placeholders = implode( ',', array_fill( 0, count( $references ), '%s' ) );
 $source = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_payments WHERE payment_type='payment' AND provider_reference IN ({$placeholders}) ORDER BY id DESC LIMIT 1", $references ) );
 if ( ! $source ) { return new WP_Error( 'refund_source_missing', __( 'Refund payment could not be matched to a Yatoon order.', 'yatoon-booking-system' ) );
         }
-        $existing = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_payments WHERE payment_type='refund' AND provider=%s AND provider_reference=%s LIMIT 1", $provider, $refund_reference ) );
-if ( $existing ) { return array( 'status' => 'duplicate', 'payment_id' => (int) $existing );
+        $lock_name = 'yatoon_refund_' . absint( $source->order_id );
+        if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock_name ) ) ) {
+            return new WP_Error( 'refund_busy', 'Refund reconciliation is busy; retry this event.' );
         }
-        self::recalculate( $source->order_id );
-$amount = min( $amount, self::refundable_amount( $source->order_id ) );
-if ( $amount <= 0 ) { return array( 'status' => 'already_reconciled' );
+        try {
+            $provider_status = sanitize_key( $provider_status );
+            $terminal = array( '', 'succeeded', 'completed', 'approved' );
+            $failed = array( 'failed', 'canceled', 'cancelled', 'rejected' );
+            $existing = $wpdb->get_row( $wpdb->prepare( "SELECT id,provider_status FROM {$wpdb->prefix}yatoon_payments WHERE payment_type='refund' AND provider=%s AND provider_reference=%s LIMIT 1", $provider, $refund_reference ) );
+            if ( $existing ) {
+                // Completed refunds cannot be rolled back by an older pending event.
+                if ( ! in_array( $existing->provider_status, array_merge( $terminal, $failed ), true ) && $existing->provider_status !== $provider_status ) {
+                    if ( false === $wpdb->update( $wpdb->prefix . 'yatoon_payments', array( 'provider_status' => $provider_status ), array( 'id' => $existing->id ) ) ) {
+                        return new WP_Error( 'refund_save_failed', 'Unable to update refund status.' );
+                    }
+                }
+                if ( false === self::recalculate( $source->order_id ) ) { return new WP_Error( 'refund_save_failed', 'Unable to update refund totals.' ); }
+                self::sync_booking_refund_status( $source->order_id );
+                return array( 'status' => 'duplicate', 'payment_id' => (int) $existing->id );
+            }
+            if ( false === self::recalculate( $source->order_id ) ) { return new WP_Error( 'refund_save_failed', 'Unable to update refund totals.' ); }
+            // Retain terminal failures too, so an older pending event cannot
+            // recreate a reservation after the provider has rejected it.
+            $amount = min( $amount, in_array( $provider_status, $failed, true ) ? (float) $source->amount : self::refundable_amount( $source->order_id ) );
+            if ( $amount <= 0 ) { return array( 'status' => 'already_reconciled' ); }
+            $idempotency = 'webhook-' . substr( hash( 'sha256', $provider . '|' . $refund_reference ), 0, 60 );
+            $payment_id = self::insert_payment( $source->order_id, 0, 'refund', -$amount, $provider, $provider, $refund_reference, __( 'Reconciled from signed provider webhook.', 'yatoon-booking-system' ), $source->id, $provider_status, $idempotency );
+            if ( ! $payment_id ) { return new WP_Error( 'refund_save_failed', 'Unable to save refund.' ); }
+            if ( false === self::recalculate( $source->order_id ) ) { return new WP_Error( 'refund_save_failed', 'Unable to update refund totals.' ); }
+            self::sync_booking_refund_status( $source->order_id, __( 'Provider webhook refund reconciliation.', 'yatoon-booking-system' ) );
+            YATOON_Activity_Log::record( 'refund_reconciled', __( 'Provider refund reconciled from webhook.', 'yatoon-booking-system' ), array( 'order_id' => $source->order_id, 'provider' => $provider, 'refund_id' => $refund_reference, 'amount' => $amount ) );
+            return array( 'status' => in_array( $provider_status, $terminal, true ) ? 'reconciled' : 'pending', 'payment_id' => $payment_id );
+        } finally {
+            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
         }
-        $idempotency = 'webhook-' . substr( hash( 'sha256', $provider . '|' . $refund_reference ), 0, 60 );
-$payment_id = self::insert_payment( $source->order_id, 0, 'refund', -$amount, $provider, $provider, $refund_reference, __( 'Reconciled from signed provider webhook.', 'yatoon-booking-system' ), $source->id, $provider_status, $idempotency );
-self::recalculate( $source->order_id );
-self::sync_booking_refund_status( $source->order_id, __( 'Provider webhook refund reconciliation.', 'yatoon-booking-system' ) );
-YATOON_Activity_Log::record( 'refund_reconciled', __( 'Provider refund reconciled from webhook.', 'yatoon-booking-system' ), array( 'order_id' => $source->order_id, 'provider' => $provider, 'refund_id' => $refund_reference, 'amount' => $amount ) );
-return array( 'status' => 'reconciled', 'payment_id' => $payment_id );
 }
 
     /**
@@ -639,7 +665,9 @@ if ( ! is_wp_error( $response ) && ! $refund_id ) {
                 YATOON_Activity_Log::record( 'refund_failed', $response->get_error_message(), array( 'order_id' => $order_id, 'provider' => $provider ) );
 return $response;
 }
-            self::insert_payment( $order_id, 0, 'refund', -$amount, $provider, $provider, $refund_id, $reason, $source->id, $status, $idempotency );
+            if ( in_array( $status, array( 'failed', 'canceled', 'cancelled', 'rejected' ), true ) ) { return new WP_Error( 'refund_failed', 'The provider did not complete the refund.' ); }
+            $saved_refund = self::insert_payment( $order_id, 0, 'refund', -$amount, $provider, $provider, $refund_id, $reason, $source->id, $status, $idempotency );
+            if ( ! $saved_refund ) { return new WP_Error( 'refund_save_failed', 'Provider accepted the refund but local recording failed. Retry with the same request.' ); }
 self::recalculate( $order_id );
 self::sync_booking_refund_status( $order_id, $reason );
 YATOON_Activity_Log::record( 'refund_created', __( 'Provider refund created.', 'yatoon-booking-system' ), array( 'order_id' => $order_id, 'provider' => $provider, 'refund_id' => $refund_id, 'amount' => $amount ) );
@@ -675,7 +703,7 @@ return array( 'id' => $refund_id, 'status' => $status, 'provider' => $provider )
             <table class="widefat striped"><tbody><?php foreach ( $items as $item ) : ?><tr><td><?php echo esc_html( $item->name ); ?></td><td class="num"><?php echo esc_html( number_format_i18n( $item->line_total, 2 ) ); ?></td></tr><?php endforeach; ?></tbody><tfoot><tr><th>Total</th><th class="num"><?php echo esc_html( $order->currency . ' ' . number_format_i18n( $order->total, 2 ) ); ?></th></tr><tr><th>Paid</th><th class="num"><?php echo esc_html( number_format_i18n( $order->paid_total, 2 ) ); ?></th></tr><tr><th>Refunded</th><th class="num"><?php echo esc_html( number_format_i18n( $order->refunded_total, 2 ) ); ?></th></tr><tr><th>Balance due</th><th class="num"><?php echo esc_html( number_format_i18n( $order->balance_due, 2 ) ); ?></th></tr></tfoot></table>
             <p><a class="button" target="_blank" href="<?php echo esc_url( $invoice_url ); ?>">View invoice <?php echo esc_html( $order->invoice_number ); ?></a></p></section>
             <div class="yc-grid"><?php foreach ( array( 'payment' => 'Record payment', 'refund' => 'Record refund' ) as $type => $label ) : ?><section class="yc-panel"><h2><?php echo esc_html( $label ); ?></h2><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_order_money' ); ?><input type="hidden" name="action" value="yatoon_record_order_<?php echo esc_attr( $type ); ?>"><input type="hidden" name="order_id" value="<?php echo esc_attr( $order_id ); ?>"><label>Amount<input type="number" name="amount" min="0.01" step="0.01" required></label><label>Method<select name="method"><option value="cash">Cash</option><option value="card">Card</option><option value="square">Square</option><option value="stripe">Stripe</option><option value="paypal">PayPal</option><option value="other">Other</option></select></label><label>Reference<input name="reference"></label><label>Note<textarea name="note"></textarea></label><button class="button button-primary"><?php echo esc_html( $label ); ?></button></form></section><?php endforeach; ?></div>
-            <section class="yc-panel"><h2>Payment history</h2><table class="widefat striped"><thead><tr><th>Date</th><th>Type</th><th>Method</th><th>Reference</th><th class="num">Amount</th></tr></thead><tbody><?php foreach ( $payments as $payment ) : ?><tr><td><?php echo esc_html( $payment->created_at ); ?></td><td><?php echo esc_html( ucfirst( $payment->payment_type ) ); ?></td><td><?php echo esc_html( $payment->method ); ?></td><td><?php echo esc_html( $payment->provider_reference ); ?></td><td class="num"><?php echo esc_html( number_format_i18n( $payment->amount, 2 ) ); ?></td></tr><?php endforeach; ?></tbody></table></section>
+            <section class="yc-panel"><h2>Payment history</h2><table class="widefat striped"><thead><tr><th>Date</th><th>Type</th><th>Method</th><th>Reference</th><th><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th><th class="num">Amount</th></tr></thead><tbody><?php foreach ( $payments as $payment ) : ?><tr><td><?php echo esc_html( $payment->created_at ); ?></td><td><?php echo esc_html( ucfirst( $payment->payment_type ) ); ?></td><td><?php echo esc_html( $payment->method ); ?></td><td><?php echo esc_html( $payment->provider_reference ); ?></td><td><?php echo esc_html( $payment->provider_status ?: '—' ); ?></td><td class="num"><?php echo esc_html( number_format_i18n( $payment->amount, 2 ) ); ?></td></tr><?php endforeach; ?></tbody></table></section>
             <?php
         } else {
             $search = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );

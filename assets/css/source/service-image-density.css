@@ -1,23 +1,22 @@
-/* Service artwork: one predictable square frame, with the saved crop point. */
+/* Service artwork: one predictable 3:2 frame that preserves the complete image. */
 .sbs-service-img-wrap img,
 .sbs-service-thumb img,
 .ybs-svc-hero img,
 .ycat-img-wrap img {
     width: 100%;
     height: 100%;
-    object-fit: cover !important;
-    object-position: var(--yatoon-service-image-position-x, 50%) var(--yatoon-service-image-position-y, 50%);
-    transform: scale(var(--yatoon-service-image-zoom, 1)) !important;
-    background: transparent;
+    object-fit: contain !important;
+    object-position: center;
+    transform: none !important;
+    background: #f8f1f5;
 }
 
-/* Thumbnail cards: keep every card the same square size. Portrait and
- * landscape artwork is cropped using the service editor's focal point/zoom. */
+/* Thumbnail cards: keep every card in the same 3:2 frame without cropping. */
 .sbs-service-img-wrap.has-image {
     width: 100% !important;
     height: auto !important;
     min-height: 0 !important;
-    aspect-ratio: 1 / 1 !important;
+    aspect-ratio: 3 / 2 !important;
     position: relative;
     display: flex;
     align-items: center;
@@ -31,11 +30,11 @@
     width: 100% !important;
     height: 100% !important;
     max-width: 100%;
-    object-fit: cover !important;
-    object-position: var(--yatoon-service-image-position-x, 50%) var(--yatoon-service-image-position-y, 50%);
+    object-fit: contain !important;
+    object-position: center;
     position: relative;
     z-index: 1;
-    background: transparent;
+    background: #f8f1f5;
 }
 
 /* Mobile density: reduce the marked empty gutters by roughly 40%. */
@@ -62,6 +61,8 @@
     }
 
     .sbs-booking-container .sbs-step-2 > .sbs-step-section-title {
+        font-size: 22px !important;
+        line-height: 1.3 !important;
         margin-top: 0 !important;
         margin-bottom: 8px !important;
     }
@@ -72,8 +73,151 @@
     }
 
     .sbs-booking-container .sbs-step-2 .sbs-service-detail-panel {
-        gap: 10px !important;
-        padding: 10px !important;
-        margin-bottom: 10px !important;
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) !important;
+        gap: 0 !important;
+        padding: 0 !important;
+        margin-bottom: 18px !important;
+        overflow: hidden;
     }
+    .sbs-booking-container .sbs-step-2 .sbs-service-detail-image {
+        width: 100% !important;
+        height: auto !important;
+        aspect-ratio: 3 / 2 !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        border-radius: 0 !important;
+        margin: 0 !important;
+        align-self: start;
+        grid-column: 1 !important;
+        grid-row: 1 !important;
+    }
+    .sbs-booking-container .sbs-step-2 .sbs-service-detail-copy { min-width: 0; padding: 14px; grid-column: 1 !important; grid-row: 2 !important; overflow: visible; }
+    .sbs-booking-container .sbs-step-2 .sbs-service-detail-copy:only-child { grid-row: 1 !important; }
+    .sbs-booking-container .sbs-step-2 .sbs-service-detail-title {
+        font-size: 20px !important;
+        line-height: 1.3 !important;
+        margin: 0 0 8px !important;
+        overflow-wrap: anywhere;
+    }
+    .sbs-booking-container .sbs-step-2 .sbs-related-options-head { margin: 12px 0 8px !important; }
+    .sbs-booking-container .sbs-step-2 .sbs-related-options-head h4 { font-size: 15px !important; line-height: 1.4 !important; }
+}
+/* One image rule owns frame filling, including themes with aggressive image resets. */
+body .sbs-booking-container .sbs-service-detail-image { position: relative; }
+body .sbs-booking-container .sbs-service-detail-image img {
+    position: absolute !important;
+    inset: 0 !important;
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    object-fit: contain !important;
+    object-position: center !important;
+    transform: none !important;
+    background: #f8f1f5 !important;
+}
+.sbs-booking-container .sbs-related-options-head.is-default-copy { display: none !important; }
+/* Appointment summary: a stable two-row layout, including theme overrides. */
+body #sbs-pending-services-banner {
+    padding: 14px 16px !important;
+    border-radius: 16px !important;
+    box-shadow: none !important;
+}
+body #sbs-pending-services-banner .sbs-banner-heading {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    align-items: center !important;
+    gap: 6px 12px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    list-style: none !important;
+    cursor: pointer;
+}
+body #sbs-pending-services-banner .sbs-banner-heading::-webkit-details-marker { display: none !important; }
+body #sbs-pending-services-banner #sbs-pending-services-title {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    color: #172033 !important;
+    font-size: 14px !important;
+    line-height: 1.45 !important;
+    font-weight: 700 !important;
+}
+body #sbs-pending-services-banner .sbs-banner-service-count {
+    grid-column: 2;
+    grid-row: 1;
+    color: #64748b !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    font-weight: 500 !important;
+    text-align: end;
+    white-space: nowrap;
+}
+body #sbs-pending-services-banner .sbs-banner-preview {
+    grid-column: 1;
+    grid-row: 2;
+    display: block !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: #475569 !important;
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+    font-weight: 400 !important;
+}
+body #sbs-pending-services-banner .sbs-banner-disclosure-label {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin: 0 !important;
+    color: #475569 !important;
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    font-weight: 500 !important;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+body #sbs-pending-services-banner .sbs-banner-chevron {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    margin-top: -3px;
+}
+body #sbs-pending-services-banner .sbs-banner-details[open] .sbs-banner-chevron { transform: rotate(225deg); margin-top: 3px; }
+body #sbs-pending-services-banner .sbs-banner-details[open] > .sbs-banner-heading { margin-bottom: 14px !important; }
+body #sbs-pending-services-banner .sbs-banner-heading:focus-visible { outline: 2px solid #172033; outline-offset: 4px; border-radius: 4px; }
+.sbs-booking-container .sbs-phone-format-hint { color: var(--yatoon-apple-muted, #667085); font-size: 13px; margin: 8px 0 0; line-height: 1.5; }
+.sbs-booking-container .sbs-service-detail-description { margin-top: 8px; }
+.sbs-booking-container .sbs-service-detail-description[open] .sbs-service-detail-desc {
+    display: block !important;
+    max-height: none !important;
+    overflow: visible !important;
+    -webkit-line-clamp: unset !important;
+}
+.sbs-booking-container .sbs-service-detail-description summary {
+    cursor: pointer;
+    color: var(--yatoon-apple-text, #172033);
+    font-size: 13px;
+    line-height: 1.5;
+    padding-block: 8px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.sbs-booking-container .sbs-service-detail-description summary:focus-visible {
+    outline: 2px solid var(--primary-color, #172033);
+    outline-offset: 2px;
+    border-radius: 4px;
 }

@@ -882,7 +882,7 @@ class YATOON_Customer_Portal {
             'emailLoginEnabled' => '1' === (string) get_option( 'yatoon_portal_email_login_enabled', '1' ),
             'smsLoginEnabled' => '1' === (string) get_option( 'yatoon_portal_sms_login_enabled', '1' ) && class_exists( 'YATOON_Twilio' ) && YATOON_Twilio::is_enabled(),
             'changeServiceEnabled' => '1' === (string) get_option( 'yatoon_portal_change_service_enabled', '1' ),
-            'aiRescheduleEnabled' => '1' === (string) get_option( 'yatoon_ai_reschedule_assistant_enabled', '1' ) && class_exists( 'YATOON_AI' ) && YATOON_AI::is_text_available(),
+            'aiRescheduleEnabled' => '1' === (string) get_option( 'yatoon_ai_reschedule_assistant_enabled', '0' ) && class_exists( 'YATOON_AI' ) && YATOON_AI::is_text_available(),
             'aiConsentText' => class_exists( 'YATOON_AI' ) ? wp_strip_all_tags( YATOON_AI::consent_text() ) : '',
             'strings'      => array(
                 'sendCode'        => $portal_text( 'yatoon_portal_btn_label', 'Request Sign In Code' ),
@@ -2563,7 +2563,7 @@ class YATOON_Customer_Portal {
         if (!$customer) { wp_send_json_error(array('code' => 'not_logged_in'));
         }
 
-        if ( get_option( 'yatoon_ai_reschedule_assistant_enabled', '1' ) !== '1' ) {
+        if ( get_option( 'yatoon_ai_reschedule_assistant_enabled', '0' ) !== '1' ) {
             wp_send_json_error( array( 'message' => __( 'The AI assistant is turned off.', 'yatoon-booking-system' ) ) );
         }
         if ( ! class_exists( 'YATOON_AI' ) || ! YATOON_AI::is_text_available() ) {

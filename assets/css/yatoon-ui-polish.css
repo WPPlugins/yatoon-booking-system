@@ -3530,11 +3530,16 @@ body.sbs-booking-immersive .sbs-category-tabs-wrap + .sbs-category-title {
     padding: 0 2px 10px !important;
   }
 
+  /* 4.7.2: width:max-content made the row shrink to the chips that happened to
+   * be visible, and the fitting script measured that same element -- so hiding
+   * one chip narrowed the row, which hid the next. On a 430px phone the bar
+   * settled at two chips with ~100px of unused space beside them. Full width
+   * with a flex-start row keeps the measurement stable. */
   .sbs-category-tabs {
-    width: max-content !important;
+    width: auto !important;
     max-width: 100% !important;
-    margin-left: auto !important;
-    margin-right: auto !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
     justify-content: flex-start !important;
   }
 

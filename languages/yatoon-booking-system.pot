@@ -2,7 +2,7 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Yatoon Booking System 4.7.1\n"
+"Project-Id-Version: Yatoon Booking System 4.7.2\n"
 "Report-Msgid-Bugs-To: https://yatoon.com\n"
 "POT-Creation-Date: 2026-08-14 00:00+0000\n"
 "PO-Revision-Date: 2026-08-12 00:00+0000\n"
@@ -16639,4 +16639,124 @@ msgstr ""
 
 #: assets/js/frontend.js
 msgid "July"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "About this service"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "No available times for %s."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Try another date or choose a different professional."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Unable to load times"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Please try again in a moment."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "%1$s has no availability %2$s."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "No available times for %1$s %2$s."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Text contrast: %s:1."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "This color combination may be hard to read. Aim for at least 4.5:1."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Meets the 4.5:1 text contrast target."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Choose %s"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Any"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "No professionals are available at that time. Try another time or change the service order."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "View or edit services"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Your appointment"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "%s service"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "%s services"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "%s people · Tap cart"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Busy"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Please enter your phone number."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Include the country code, starting with +, and 6 to 15 digits."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Include your country code, for example +44 20 7946 0958."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "10-digit US phone number"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "US mode accepts valid 10-digit numbers. International mode requires the country code, starting with +."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "For international numbers, include the full country code. Existing entries with only a local number need updating."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Unable to save event."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Recent email attempts"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Accepted by mailer"
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Mailer acceptance does not confirm inbox delivery. Check your email provider for bounces and delivery failures."
+msgstr ""
+
+#: assets/js/frontend.js admin/views/brand-settings.php
+msgid "Online payment starts: %d. Optional payments are excluded from the required booking stages."
 msgstr ""

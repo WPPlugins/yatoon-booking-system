@@ -879,7 +879,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                         <p class="description"><?php esc_html_e( 'Searches forward 14 days. Cached 5 min per service. Local mode only - Square/Vagaro return empty for performance reasons.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
-                <tr>
+                <tr id="yatoon-design-reference-upload">
                     <th><?php esc_html_e( 'Design reference upload', 'yatoon-booking-system' ); ?></th>
                     <td>
                         <label><input type="checkbox" name="yatoon_allow_design_upload" value="1" <?php checked(get_option('yatoon_allow_design_upload','1'),'1'); ?>>
@@ -1372,7 +1372,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                     <td>
                         <p><?php echo esc_html(class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system')); ?></p>
                         <p class="description"><?php esc_html_e( 'WordPress 7.0 uses Settings &gt; Connectors for the AI provider/API key. WordPress 6.9 and older keep all booking features working, but AI stays hidden.', 'yatoon-booking-system' ); ?></p>
-                        <?php if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) ) : ?>
+                        <?php if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) || ( defined( 'YATOON_PACKAGE_TIER' ) && 'free' === YATOON_PACKAGE_TIER ) ) : ?>
                             <p><a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-ai-assistant' ) ); ?>"><?php esc_html_e( 'Open AI Assistant Settings', 'yatoon-booking-system' ); ?></a></p>
                         <?php else : ?>
                             <p><a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-feature-modules' ) ); ?>"><?php esc_html_e( 'Enable AI in Feature Modules', 'yatoon-booking-system' ); ?></a></p>
@@ -1381,15 +1381,11 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                     </td>
                 </tr>
                 <tr>
-                    <th><label for="yatoon_ai_service_helper_enabled"><?php esc_html_e( 'Service Helper', 'yatoon-booking-system' ); ?></label></th>
+                    <th><?php esc_html_e( 'Customer-facing AI', 'yatoon-booking-system' ); ?></th>
                     <td>
-                        <label><input type="checkbox" id="yatoon_ai_service_helper_enabled" name="yatoon_ai_service_helper_enabled" value="1" <?php checked(get_option('yatoon_ai_service_helper_enabled', '1'), '1'); ?>> <?php esc_html_e( 'Let customers ask AI which service fits their needs', 'yatoon-booking-system' ); ?></label>
-                    </td>
-                </tr>
-                <tr>
-                    <th><label for="yatoon_ai_reply_drafts_enabled"><?php esc_html_e( 'Reply Drafts', 'yatoon-booking-system' ); ?></label></th>
-                    <td>
-                        <label><input type="checkbox" id="yatoon_ai_reply_drafts_enabled" name="yatoon_ai_reply_drafts_enabled" value="1" <?php checked(get_option('yatoon_ai_reply_drafts_enabled', '1'), '1'); ?>> <?php esc_html_e( 'Generate staff-reviewed AI reply drafts for Text Us messages', 'yatoon-booking-system' ); ?></label>
+                        <p><strong><?php esc_html_e( 'Managed in one place.', 'yatoon-booking-system' ); ?></strong></p>
+                        <p class="description"><?php esc_html_e( 'Customer-facing AI and staff writing helpers have separate opt-in switches. Connecting an AI provider does not publish any AI feature automatically.', 'yatoon-booking-system' ); ?></p>
+                        <p><a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-ai-assistant' ) ); ?>"><?php esc_html_e( 'Choose AI features', 'yatoon-booking-system' ); ?></a></p>
                     </td>
                 </tr>
             </table>

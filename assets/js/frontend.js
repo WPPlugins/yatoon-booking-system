@@ -223,8 +223,20 @@ var _x = (function () {
     }
 
     // -- US Phone number validation (hoisted to IIFE scope so class methods can access) --
+    function validateBookingPhone(raw) {
+        const mode = (window.yatoonData && yatoonData.phoneMode) || 'us_only';
+        const value = String(raw || '').trim();
+        if (!value) return '';
+        if (!/^\+?[0-9\s().-]+$/.test(value)) return __('Please enter a valid phone number.');
+        if (mode === 'us_only') return validateUSPhone(value);
+        let number = value.replace(/[\s().-]/g, '');
+        if (number.startsWith('00')) number = '+' + number.slice(2);
+        return /^\+[1-9][0-9]{5,14}$/.test(number) ? '' : __('Include the country code, starting with +, and 6 to 15 digits.');
+    }
+
     function validateUSPhone(raw) {
         const digits = (raw || '').replace(/\D/g, '');
+        if (String(raw || '').trim().startsWith('+') && !/^1[0-9]{10}$/.test(digits)) return __('Please enter a valid 10-digit US phone number.');
         const d = (digits.length === 11 && digits[0] === '1') ? digits.slice(1) : digits;
         if (d.length !== 10) return __('Please enter a 10-digit US phone number.');
         const area     = d.slice(0, 3);
@@ -278,11 +290,10 @@ var _x = (function () {
         $input
             .css('border-color', msg ? '#dc2626' : '')
             .attr('aria-invalid', msg ? 'true' : 'false');
-        if (msg) {
-            $input.attr('aria-describedby', errId);
-        } else {
-            $input.removeAttr('aria-describedby');
-        }
+        const describedBy = String($input.attr('aria-describedby') || '').split(/\s+/).filter(id => id && id !== errId);
+        if (msg) describedBy.push(errId);
+        if (describedBy.length) $input.attr('aria-describedby', describedBy.join(' '));
+        else $input.removeAttr('aria-describedby');
     }
 
     function showPhoneError(msg) {
@@ -290,7 +301,7 @@ var _x = (function () {
         // showFieldError() derives "sbs-customer-phone-error" from the input id
         // instead. Nothing else in the plugin referenced the old id, and the
         // styling hook is now the shared .sbs-field-error class.
-        showFieldError('sbs-customer-phone', msg);
+        showFieldError(document.getElementById('sbs-phone-display') ? 'sbs-phone-display' : 'sbs-customer-phone', msg);
     }
 
     /**
@@ -2704,7 +2715,7 @@ var _x = (function () {
                 const isBusy  = st.id > 0 && busyIds.has(String(st.id));
                 const dis     = isBusy ? ' disabled' : '';
                 const sty     = isBusy ? ' style="color:#d1d5db;"' : '';
-                const sfx     = isBusy ? ' (busy)' : '';
+                const sfx     = isBusy ? ' (' + self._esc(__('Busy')) + ')' : '';
                 return `<option value="${st.id}" data-name="${self._esc(st.name)}" data-duration-minutes="${parseInt(st.duration_minutes) || 0}" data-default-duration-minutes="${parseInt(st.default_duration_minutes) || 0}" data-option-durations="${encodeURIComponent(JSON.stringify(st.option_durations || {}))}" data-price-override="${st.price_override === null || typeof st.price_override === 'undefined' ? '' : Number(st.price_override)}"${sel}${dis}${sty}>${self._esc(self.getFirstName(st.name))}${sfx}</option>`;
             }).join('');
 
@@ -2810,27 +2821,31 @@ var _x = (function () {
                 if (!personGroups[lbl]) { personGroups[lbl] = []; personOrder.push(lbl); }
                 personGroups[lbl].push(s);
             });
-            const isGroupMode = personOrder.length > 1 || (personOrder.length === 1 && personOrder[0] !== 'Me');
-            const durationCopy = isGroupMode
-                ? ''
-                : '';
+            const existing = $('#sbs-pending-services-banner');
+            const expanded = existing.find('.sbs-banner-details').length
+                ? existing.find('.sbs-banner-details').prop('open')
+                : !window.matchMedia('(max-width: 782px)').matches;
+            const serviceCountText = (totalServices === 1 ? __('%s service') : __('%s services')).replace('%s', totalServices);
+            const previewNames = this.pendingServices.map(s => (s.service && s.service.name) || __('Service')).join(', ');
 
             const html = `<section id="sbs-pending-services-banner" aria-labelledby="sbs-pending-services-title">
-                <div class="sbs-banner-heading">
-                    <div><span class="sbs-banner-check" aria-hidden="true">&#10003;</span><strong id="sbs-pending-services-title">Your appointment</strong><span>${totalServices} service${totalServices === 1 ? '' : 's'}</span></div>
-                </div>
+                <details class="sbs-banner-details"${expanded ? ' open' : ''}>
+                <summary class="sbs-banner-heading" aria-label="${this._esc(__('View or edit services'))}">
+                    <strong id="sbs-pending-services-title">${this._esc(__('Your appointment'))}</strong>
+                    <span class="sbs-banner-service-count">${this._esc(serviceCountText)}</span>
+                    <span class="sbs-banner-preview">${this._esc(previewNames)}</span>
+                    <span class="sbs-banner-disclosure-label">${this._esc(__('Edit'))}<span class="sbs-banner-chevron" aria-hidden="true"></span></span>
+                </summary>
                 <div id="sbs-banner-rows">${lines}</div>
                 <div class="sbs-banner-add-actions">
                     ${personOrder.map(lbl => `<button type="button" class="sbs-add-service-for-person sbs-btn sbs-btn-add-more-banner sbs-add-service-to-appt" data-person-label="${this._esc(lbl)}"
-                        >${(yatoonData.btnLabels && yatoonData.btnLabels.add_for_person) || __('Add service for')} ${this._esc(this._displayGuestLabel(lbl))}</button>`).join('')}
+                        >${this._esc((yatoonData.btnLabels && yatoonData.btnLabels.add_for_person) || __('Add service for'))} ${this._esc(this._displayGuestLabel(lbl))}</button>`).join('')}
                     <button type="button" id="sbs-banner-add-guest" class="sbs-btn"
-                        >${(yatoonData.btnLabels && yatoonData.btnLabels.add_guest) || __('Add guest together')}
+                        >${this._esc((yatoonData.btnLabels && yatoonData.btnLabels.add_guest) || __('Add guest together'))}
                     </button>
                 </div>
-                ${durationCopy ? `<div style="font-size:12px;color:#6b7280;margin-top:8px;">${durationCopy}</div>` : ''}
+                </details>
             </section>`;
-
-            const existing = $('#sbs-pending-services-banner');
             if (existing.length) existing.replaceWith(html);
             else $('.sbs-step-4 h2').after(html);
 
@@ -4013,8 +4028,12 @@ var _x = (function () {
             });
 
             $(document).on('click', '.sbs-retry-load', function() {
-                if ($(this).attr('data-load') === 'options') self.loadServiceOptions();
-                else self.loadAvailableStaff();
+                const kind = $(this).attr('data-load');
+                if (kind === 'options') self.loadServiceOptions();
+                else if (kind === 'times') {
+                    const date = String($(this).attr('data-date') || '');
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) self.loadAvailableTimes(date, true);
+                } else self.loadAvailableStaff();
             });
 
             // Step 2: Options selection
@@ -4336,7 +4355,7 @@ var _x = (function () {
                         self.selectedDateTime = null;
                         self._saveSession();
                         const $slots = $('.sbs-time-slots');
-                        $slots.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
+                        $slots.html(self._loadingHtml(__('Loading available times...'), 'times'));
                         const $selectedBtn = $('.sbs-day-button.selected:not(.disabled)');
                         if ($selectedBtn.length) {
                             const date = $selectedBtn.data('date');
@@ -4353,7 +4372,7 @@ var _x = (function () {
                         self._saveSession();
                         self._showPendingServicesSummary();
                         const $slots = $('.sbs-time-slots');
-                        $slots.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
+                        $slots.html(self._loadingHtml(__('Loading available times...'), 'times'));
                         const $selectedBtn = $('.sbs-day-button.selected:not(.disabled)');
                         if ($selectedBtn.length) {
                             const date = $selectedBtn.data('date');
@@ -5272,7 +5291,7 @@ var _x = (function () {
                 // This prevents clients from booking a time that was loaded for
                 // a different staff/service combination.
                 $('.sbs-time-slots').html(
-                    '<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>'
+                    self._loadingHtml(__('Loading available times...'), 'times')
                 );
                 setTimeout(function() {
                     // Re-select the currently highlighted date (or default to today/first available)
@@ -5454,10 +5473,10 @@ var _x = (function () {
                                         <span>${durationText}</span>
                                         <span>${priceText}</span>
                                     </div>
-                                    ${serviceDesc ? `<p class="sbs-service-detail-desc">${serviceDesc}</p>` : ''}
+                                    ${serviceDesc ? `<details class="sbs-service-detail-description"><summary>${self._esc(__('About this service'))}</summary><p class="sbs-service-detail-desc">${serviceDesc}</p></details>` : ''}
                                 </div>
                             </div>
-                            <div class="sbs-related-options-head">
+                            <div class="sbs-related-options-head ${(!labels.relatedTitle || labels.relatedTitle === 'Choose what fits your visit') && (!labels.relatedHint || labels.relatedHint === 'Tap to select') && (!labels.relatedEyebrow || labels.relatedEyebrow === 'Related choices') ? 'is-default-copy' : ''}">
                                 <div>
                                     <div class="sbs-related-eyebrow">${labelText('relatedEyebrow', __('Related choices'))}</div>
                                     <h4>${labelText('relatedTitle', __('Choose what fits your visit'))}</h4>
@@ -5591,6 +5610,15 @@ var _x = (function () {
             return true;
         }
 
+        _loadingHtml(message, kind) {
+            const shape = kind === 'times' ? 'times' : 'cards';
+            const count = shape === 'times' ? 6 : 3;
+            const placeholders = Array.from({ length: count }, () => '<span class="sbs-skeleton-item"></span>').join('');
+            return '<div class="sbs-loading sbs-loading-skeleton" role="status" aria-live="polite">'
+                + '<span class="sbs-loading-label">' + this._esc(message) + '</span>'
+                + '<div class="sbs-skeleton-grid sbs-skeleton-' + shape + '" aria-hidden="true">' + placeholders + '</div></div>';
+        }
+
         _renderLoadError($container, kind) {
             const message = kind === 'options' ? __('Could not load service options.') : __('Could not load professionals.');
             $container.html('<div class="sbs-load-error" role="alert"><strong>' + this._esc(message) + '</strong><p>' + this._esc(__('Check your connection and try again.')) + '</p><button type="button" class="sbs-retry-load" data-load="' + kind + '">' + this._esc(__('Try again')) + '</button></div>');
@@ -5607,7 +5635,7 @@ var _x = (function () {
                 try { self._optionsRequest.abort(); } catch(e) {}
             }
             self._parkDesignUploadCard();
-            container.html('<div class="sbs-loading"><span class="spinner"></span> ' + self._esc(__('Loading options...')) + '</div>');
+            container.html(self._loadingHtml(__('Loading options...'), 'cards'));
             container.removeAttr('data-service-id');
             self.goToStep(2);
 
@@ -5735,7 +5763,7 @@ var _x = (function () {
             // Every named staff member is busy during this window - don't silently fall
             // back to "Any staff" (that could double-book someone); let the customer know.
             if (busyIds.size > 0 && namedVisible.length === 0) {
-                container.html('<p>No staff are free for this service at that time. Please choose a different service order, or pick another time.</p>');
+                container.html('<p role="status">' + self._esc(__('No professionals are available at that time. Try another time or change the service order.')) + '</p>');
                 return false;
             }
 
@@ -5760,12 +5788,12 @@ var _x = (function () {
             let html = '';
             visibleStaffList.forEach(function(staff) {
                 const displayName = self.getFirstName(staff.name);
-                const isAny = parseInt(staff.id) === 0 || String(staff.name || '').toLowerCase().indexOf('any') !== -1;
+                const isAny = parseInt(staff.id, 10) === 0;
                 html += `
-                    <div class="sbs-staff-card ${isAny ? 'sbs-staff-card-any' : ''}" role="button" tabindex="0" aria-pressed="false" aria-label="Choose ${self._esc(displayName)}" data-staff-id="${staff.id}" data-staff-name="${self._esc(staff.name)}" data-duration-minutes="${parseInt(staff.duration_minutes) || 0}" data-default-duration-minutes="${parseInt(staff.default_duration_minutes) || 0}" data-option-durations="${encodeURIComponent(JSON.stringify(staff.option_durations || {}))}" data-price-override="${staff.price_override === null || typeof staff.price_override === 'undefined' ? '' : Number(staff.price_override)}">
-                        ${staff.image_url ? `<div class="sbs-staff-image"><img src="${self._esc(staff.image_url)}" alt="${self._esc(displayName)}" loading="lazy"></div>` : `<div class="sbs-staff-image sbs-staff-initial">${isAny ? 'Any' : self._esc(displayName.charAt(0))}</div>`}
+                    <div class="sbs-staff-card ${isAny ? 'sbs-staff-card-any' : ''}" role="button" tabindex="0" aria-pressed="false" aria-label="${self._esc(__('Choose %s').replace('%s', displayName))}" data-staff-id="${staff.id}" data-staff-name="${self._esc(staff.name)}" data-duration-minutes="${parseInt(staff.duration_minutes) || 0}" data-default-duration-minutes="${parseInt(staff.default_duration_minutes) || 0}" data-option-durations="${encodeURIComponent(JSON.stringify(staff.option_durations || {}))}" data-price-override="${staff.price_override === null || typeof staff.price_override === 'undefined' ? '' : Number(staff.price_override)}">
+                        ${staff.image_url ? `<div class="sbs-staff-image"><img src="${self._esc(staff.image_url)}" alt="${self._esc(displayName)}" loading="lazy"></div>` : `<div class="sbs-staff-image sbs-staff-initial">${isAny ? self._esc(__('Any')) : self._esc(displayName.charAt(0))}</div>`}
                         <div class="sbs-staff-name">${self._esc(displayName)}</div>
-                        ${isAny ? `<div class="sbs-staff-bio">Fastest available for an opening</div>` : (staff.bio ? `<div class="sbs-staff-bio">${self._esc(staff.bio)}</div>` : '') }
+                        ${isAny ? `<div class="sbs-staff-bio">${self._esc(__('Any available professional'))}</div>` : (staff.bio ? `<div class="sbs-staff-bio">${self._esc(staff.bio)}</div>` : '') }
                     </div>
                 `;
             });
@@ -5804,7 +5832,7 @@ var _x = (function () {
             if (self._staffRequest && self._staffRequest.readyState !== 4) {
                 try { self._staffRequest.abort(); } catch(e) {}
             }
-            container.html('<div class="sbs-loading"><span class="spinner"></span> ' + self._esc(__('Loading staff...')) + '</div>');
+            container.html(self._loadingHtml(__('Loading staff...'), 'cards'));
             self.goToStep(3);
 
             const preloaded = self._getPreloadedServiceStaff(requestServiceId);
@@ -5965,7 +5993,7 @@ var _x = (function () {
                 try { self._timesRequest.abort(); } catch(e) {}
             }
             if (!isBackground) {
-                container.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
+                container.html(self._loadingHtml(__('Loading available times...'), 'times'));
             }
             const availabilityRequest = $.ajax({
                 url: yatoonData.ajax_url,
@@ -6038,12 +6066,13 @@ var _x = (function () {
                 success: function(response) {
                     if (isBackground && backgroundSeq !== self._externalDensitySeq) return;
                     if (!isBackground && requestSeq !== self._timesSeq) return;
-                    const responseTimes = response.success && response.data.times ? response.data.times : [];
+                    const validTimesPayload = !!(response && response.success && response.data && Array.isArray(response.data.times));
+                    const responseTimes = validTimesPayload ? response.data.times : [];
                     const visibleTimes = self._filterPastSlotsForDate(responseTimes, date);
                     if (isBackground) {
                         const confirmedUnavailable = !!(
                             response && response.data && response.data.no_availability
-                        ) || !!(response && response.success);
+                        ) || validTimesPayload;
                         self._updateDateAvailabilityMeter(
                             date,
                             visibleTimes.length > 0 ? visibleTimes.length : (confirmedUnavailable ? 0 : null)
@@ -6238,14 +6267,15 @@ var _x = (function () {
                     } else {
                         const confirmedUnavailable = !!(
                             response && response.data && response.data.no_availability
-                        ) || !!(response && response.success);
+                        ) || validTimesPayload;
                         self._updateDateAvailabilityMeter(date, confirmedUnavailable ? 0 : null);
                         // Server said no availability (could be early fast-return)
                         const msg = responseTimes.length > 0
                             ? __('No remaining available times today.')
-                            : ((response.data && response.data.message) ? response.data.message : null);
+                            : ((response && response.data && response.data.message) ? response.data.message : null);
                         $('#sbs-next-openings').hide().empty();
-                        container.html(self._noTimesHtml(msg, date));
+                        const lookupFailed = !confirmedUnavailable;
+                        container.html(self._noTimesHtml(msg, date, lookupFailed ? 'error' : ''));
                         $('#sbs-sync-status').html('');
                     }
                 },
@@ -6272,7 +6302,7 @@ var _x = (function () {
                     // this is a real no-availability result.
                     self._updateDateAvailabilityMeter(date, isNoAvail ? 0 : null);
                     if (isBackground) return;
-                    container.html(self._noTimesHtml(errMsg, date));
+                    container.html(self._noTimesHtml(errMsg, date, isNoAvail ? '' : 'error'));
                     $('#sbs-next-openings').hide().empty();
                     $('#sbs-sync-status').html('');
                 },
@@ -6289,7 +6319,8 @@ var _x = (function () {
         _renderNextOpenings(times, date) {
             const self = this;
             const $wrap = $('#sbs-next-openings');
-            if (!$wrap.length || !Array.isArray(times) || times.length === 0) return;
+            if (!$wrap.length) return;
+            if (!Array.isArray(times) || times.length === 0) { $wrap.hide().empty(); return; }
 
             const openTimes = times.filter(function(time) {
                 return time && time.display && time.start_at;
@@ -6307,16 +6338,14 @@ var _x = (function () {
             }
 
             const chips = openTimes.map(function(time, index) {
-                const label = index === 0 ? __('Earliest') : __('Open');
                 return `<button type="button" class="sbs-next-opening-chip" data-start-at="${self._esc(time.start_at)}" data-time="${self._esc(time.time || '')}">
-                    <span>${label}</span><strong>${self._esc(time.display)}</strong>
+                    <strong>${self._esc(time.display)}</strong>
                 </button>`;
             }).join('');
 
             $wrap.html(`
                 <div class="sbs-next-openings-head">
                     <span>${__('Recommended openings')}</span>
-                    <strong>${dateLabel}</strong>
                 </div>
                 <div class="sbs-next-openings-list">${chips}</div>
             `).show();
@@ -6832,51 +6861,56 @@ var _x = (function () {
             });
         }
 
-        _noTimesHtml(msg, dateStr) {
+        _noTimesHtml(msg, dateStr, state) {
             const rawMsg = String(msg || '').trim();
             const lower = rawMsg.toLowerCase();
             const isNetwork = lower.includes('network') || lower.includes('timeout') || lower.includes('request failed');
-            const isConnection = lower.includes('square') || lower.includes('vagaro') || lower.includes('connection') || lower.includes('api');
+            const isConnection = state === 'error' || lower.includes('square') || lower.includes('vagaro') || lower.includes('connection') || /\bapi\b/.test(lower);
             const isClosed = lower.includes('closed') || lower.includes('passed') || lower.includes('business hours');
-            const staffName = this.selectedStaff && parseInt(this.selectedStaff.id) !== 0 ? this._esc(this.getFirstName(this.selectedStaff.name)) : null;
-            const serviceName = this.selectedService && this.selectedService.name ? this._esc(this.selectedService.name) : 'this service';
+            const staffName = this.selectedStaff && parseInt(this.selectedStaff.id) !== 0 ? this.getFirstName(this.selectedStaff.name) : null;
+            const serviceName = this.selectedService && this.selectedService.name ? this.selectedService.name : __('your appointment');
             const pendingCount = this.pendingServices ? this.pendingServices.length : 0;
-            const serviceLabel = pendingCount > 1 ? `your ${pendingCount}-service appointment` : serviceName;
+            const serviceLabel = pendingCount > 1 ? __('your appointment') : serviceName;
             const dateLabel = this._dateLabel(dateStr);
 
             let label = __('No times found');
-            let headline = rawMsg || `No available times for ${dateLabel}.`;
-            let subtext = yatoonData.availabilityHelp || __('Try another date, choose another staff member, edit your services, or text us and we can help.');
+            let headline = rawMsg || __('No available times for %s.').replace('%s', dateLabel);
+            const legacyHelp = ['Try another date, choose another staff member, or text us and we can help.', 'Try another date, choose another staff member, edit your services, or text us and we can help.'];
+            let subtext = yatoonData.availabilityHelp && !legacyHelp.includes(yatoonData.availabilityHelp)
+                ? yatoonData.availabilityHelp : __('Try another date or choose a different professional.');
 
             if (isNetwork) {
                 label = __('Network error');
                 headline = __('We could not load times just now.');
-                subtext = __('Please try again. If it keeps happening, text us and we can help you book.');
+                subtext = __('Check your connection and try again.');
             } else if (isConnection) {
-                label = __('Calendar connection issue');
-                headline = __('We could not check the live booking calendar.');
-                subtext = __('Square/Vagaro may be temporarily unavailable. Try again or text us for help.');
+                label = __('Unable to load times');
+                headline = __('We could not load times just now.');
+                subtext = __('Please try again in a moment.');
             } else if (staffName) {
                 label = __('Staff unavailable');
-                headline = `${staffName} has no availability ${dateLabel}.`;
+                headline = __('%1$s has no availability %2$s.').replace('%1$s', staffName).replace('%2$s', dateLabel);
             } else if (!isClosed) {
                 label = __('No availability');
-                headline = `No available times for ${serviceLabel} ${dateLabel}.`;
+                headline = __('No available times for %1$s %2$s.').replace('%1$s', serviceLabel).replace('%2$s', dateLabel);
             }
 
             const chooseStaffBtn = staffName
-                ? `<button type="button" class="sbs-try-other-staff">${__('Choose another professional')}</button>`
-                : `<button type="button" class="sbs-availability-choose-staff">${__('Choose a professional')}</button>`;
+                ? `<button type="button" class="sbs-try-other-staff">${this._esc(__('Choose another professional'))}</button>`
+                : `<button type="button" class="sbs-availability-choose-staff">${this._esc(__('Choose a professional'))}</button>`;
             const waitlistBtn = yatoonData.waitlistEnabled
-                ? `<button type="button" class="sbs-join-waitlist">Join Waitlist</button>`
+                ? `<button type="button" class="sbs-join-waitlist">${this._esc(__('Join Waitlist'))}</button>`
                 : '';
             const textUsBtn = yatoonData.textUsEnabled
-                ? `<button type="button" class="sbs-text-us-inline">Text us</button>`
+                ? `<button type="button" class="sbs-text-us-inline">${this._esc(__('Text us'))}</button>`
                 : '';
 
+            const primaryAction = isNetwork || isConnection
+                ? `<button type="button" class="sbs-retry-load" data-load="times" data-date="${this._esc(dateStr)}">${this._esc(__('Try again'))}</button>`
+                : `<button type="button" class="sbs-try-next-date">${this._esc(__('Go to next available'))}</button>`;
             return `
                 <div class="sbs-empty-state sbs-availability-empty">
-                    <div class="sbs-empty-illustration">
+                    <div class="sbs-empty-illustration" aria-hidden="true">
                         <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <rect x="8" y="12" width="48" height="44" rx="6" fill="#f3f4f6" stroke="#e5e7eb" stroke-width="2"/>
                             <rect x="8" y="12" width="48" height="12" rx="6" fill="#e5e7eb"/>
@@ -6893,7 +6927,7 @@ var _x = (function () {
                     <p class="sbs-empty-title">${this._esc(headline)}</p>
                     <p class="sbs-empty-subtext">${this._esc(subtext)}</p>
                     <div class="sbs-empty-actions sbs-availability-actions">
-                        <button type="button" class="sbs-try-next-date">${__('Go to next available')}</button>
+                        ${primaryAction}
                         ${chooseStaffBtn}
                         ${textUsBtn}
                         ${waitlistBtn}
@@ -7506,7 +7540,7 @@ var _x = (function () {
                     self.selectedDateTime = null;
                     self._saveSession();
                     const $slots = $('.sbs-time-slots');
-                    $slots.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
+                    $slots.html(self._loadingHtml(__('Loading available times...'), 'times'));
                     const $selectedBtn = $('.sbs-day-button.selected:not(.disabled)');
                     if ($selectedBtn.length) {
                         const date = $selectedBtn.data('date');
@@ -7521,7 +7555,7 @@ var _x = (function () {
                     self._saveSession();
                     self._showPendingServicesSummary();
                     const $slots = $('.sbs-time-slots');
-                    $slots.html('<div class="sbs-loading"><span class="spinner"></span> ' + __('Loading available times...') + '</div>');
+                    $slots.html(self._loadingHtml(__('Loading available times...'), 'times'));
                     const $selectedBtn = $('.sbs-day-button.selected:not(.disabled)');
                     if ($selectedBtn.length) {
                         const date = $selectedBtn.data('date');
@@ -7536,9 +7570,13 @@ var _x = (function () {
             }
         }
 
-        _closeDrawer() {
+        _closeDrawer(restoreFocus = false) {
             const $drawer = $('#sbs-mobile-drawer');
-            $drawer.removeClass('open');
+            if (restoreFocus || ($drawer[0] && $drawer[0].contains(document.activeElement))) {
+                $('#sbs-cart-info').trigger('focus');
+            }
+            $drawer.removeClass('open').attr('inert', '');
+            $('#sbs-cart-info, #sbs-cart-expand-btn').attr('aria-expanded', 'false');
             // After transition ends, set display:none so it doesn't peek on iOS Safari
             setTimeout(function() {
                 if (!$drawer.hasClass('open')) $drawer.css('display', 'none');
@@ -7549,50 +7587,63 @@ var _x = (function () {
 
         initMobileCart() {
             const self = this;
+            $('#sbs-mobile-cart-bar').addClass('sbs-separated-actions');
+            // Older cached templates placed the icon beside the cart control.
+            // Keep the icon and label within the same bounded click target.
+            $('#sbs-cart-info').prepend($('#sbs-cart-avatar').attr('aria-hidden', 'true').removeAttr('aria-label'));
             if (!$('#sbs-cart-back-btn').length) {
-                $('#sbs-mobile-cart-bar').prepend('<button type="button" id="sbs-cart-back-btn" aria-label="' + __('Back') + '">' + __('Back') + '</button>');
+                $('#sbs-mobile-cart-bar').prepend('<button type="button" id="sbs-cart-back-btn" aria-label="' + self._esc(__('Back')) + '">' + self._esc(__('Back')) + '</button>');
             }
-            $(document).on('click touchend', '#sbs-mobile-cart-bar', function(e) {
-                if ($(e.target).closest('#sbs-cart-next-btn, #sbs-cart-back-btn').length) return;
-                const lastControlTouch = $(this).data('sbsControlTouch') || 0;
-                if (Date.now() - lastControlTouch < 700) return;
-                const lastBarTouch = $(this).data('sbsLastTouch') || 0;
-                if (e.type === 'touchend') {
-                    e.preventDefault();
-                    $(this).data('sbsLastTouch', Date.now());
-                } else if (Date.now() - lastBarTouch < 700) {
-                    return;
-                }
+            // A native click respects touch cancellation/scroll gestures. Only
+            // the explicit cart control opens the drawer, never bar whitespace.
+            $(document).on('pointerdown', '#sbs-mobile-cart-bar', function(e) {
+                $(this).data('sbsCartPointer', { x: e.clientX, y: e.clientY, time: Date.now() });
+            });
+            $(document).on('click', '#sbs-cart-info, #sbs-cart-expand-btn', function(e) {
+                e.preventDefault();
+                // Some touch browsers retarget nearby taps to a control.
+                // Keep cart activation inside its visible boundary; keyboard
+                // clicks have detail=0 and do not carry pointer coordinates.
+                const bounds = this.getBoundingClientRect();
+                const origin = $('#sbs-mobile-cart-bar').data('sbsCartPointer');
+                $('#sbs-mobile-cart-bar').removeData('sbsCartPointer');
+                const point = origin && Date.now() - origin.time < 1500 ? origin : { x: e.clientX, y: e.clientY };
+                if (e.detail > 0 && (point.x < bounds.left || point.x > bounds.right || point.y < bounds.top || point.y > bounds.bottom)) return;
                 if ($('#sbs-mobile-drawer').hasClass('open')) {
-                    self._closeDrawer();
+                    self._closeDrawer(true);
                 } else {
                     const $drawer = $('#sbs-mobile-drawer');
-                    $drawer.css('display', 'block');
+                    $drawer.removeAttr('inert').css('display', 'block');
                     // Force reflow so transition fires
                     $drawer[0].offsetHeight;
                     $drawer.addClass('open');
                     $('#sbs-drawer-backdrop').addClass('open');
                     $('#sbs-cart-expand-btn').addClass('open');
+                    $('#sbs-cart-info, #sbs-cart-expand-btn').attr('aria-expanded', 'true');
                     self._renderMobileCart();
+                    $('#sbs-drawer-close-btn').trigger('focus');
                 }
             });
+            // Compatibility with an older cached template; native buttons
+            // already synthesize exactly one click for Enter and Space.
             $(document).on('keydown', '#sbs-cart-info', function(e) {
+                if (this.tagName === 'BUTTON') return;
                 if (e.key !== 'Enter' && e.key !== ' ') return;
                 e.preventDefault();
-                $('#sbs-mobile-cart-bar').trigger('click');
+                $(this).trigger('click');
             });
-            $(document).on('click', '#sbs-drawer-backdrop', function() { self._closeDrawer(); });
-            $(document).on('click touchend', '#sbs-cart-back-btn', function(e) {
+            $(document).on('keydown', function(e) {
+                if (e.key === 'Escape' && $('#sbs-mobile-drawer').hasClass('open')) {
+                    e.preventDefault();
+                    self._closeDrawer(true);
+                }
+            });
+            $(document).on('click', '#sbs-drawer-close-btn', function() { self._closeDrawer(true); });
+            $(document).on('click', '#sbs-drawer-backdrop', function() { self._closeDrawer(true); });
+            $(document).on('click', '#sbs-cart-back-btn', function(e) {
                 e.preventDefault();
                 e.stopPropagation();
                 e.stopImmediatePropagation();
-                $('#sbs-mobile-cart-bar').data('sbsControlTouch', Date.now());
-                const lastTouch = $(this).data('sbsLastTouch') || 0;
-                if (e.type === 'touchend') {
-                    $(this).data('sbsLastTouch', Date.now());
-                } else if (Date.now() - lastTouch < 700) {
-                    return;
-                }
                 self._closeDrawer();
                 const $back = $('.sbs-form-step.active .sbs-btn-back').first();
                 if ($back.length) {
@@ -7601,15 +7652,9 @@ var _x = (function () {
                     self.goToStep(self.currentStep - 1, true);
                 }
             });
-            $(document).on('click touchend', '#sbs-cart-next-btn', function(e) {
+            $(document).on('click', '#sbs-cart-next-btn', function(e) {
                 e.preventDefault();
                 e.stopPropagation(); // don't open drawer
-                const lastTouch = $(this).data('sbsLastTouch') || 0;
-                if (e.type === 'touchend') {
-                    $(this).data('sbsLastTouch', Date.now());
-                } else if (Date.now() - lastTouch < 700) {
-                    return;
-                }
                 if ($(this).prop('disabled')) return;
                 if (self._blockWhileDesignUploadInProgress()) return;
                 // The rendered label is translatable, so control flow must use
@@ -7788,7 +7833,7 @@ var _x = (function () {
 
                 container.html(`
                     <div style="padding:14px 16px 6px;">
-                        <h3 style="margin:0 0 2px;font-size:16px;font-weight:700;">Your appointment</h3>
+                        <h3 style="margin:0 0 2px;font-size:16px;font-weight:700;">${this._esc(__('Your appointment'))}</h3>
                         <div style="font-size:12px;color:#9ca3af;">${all.length} ${all.length > 1 ? __('services') : __('service')} &middot; ${__('Appointment Length: %s min').replace('%s', totalDur)}</div>
                     </div>
                     ${svcsHtml}
@@ -7826,7 +7871,7 @@ var _x = (function () {
             const durVal   = this._getCurrentDuration();
             const rows = [];
 
-            rows.push(`<div style="padding:16px 16px 8px;"><h3 style="margin:0 0 4px;font-size:16px;font-weight:700;">Your appointment</h3></div>`);
+            rows.push(`<div style="padding:16px 16px 8px;"><h3 style="margin:0 0 4px;font-size:16px;font-weight:700;">${this._esc(__('Your appointment'))}</h3></div>`);
 
             if (this.selectedService) {
                 const svcLabel = this.selectedService.category
@@ -8135,8 +8180,8 @@ var _x = (function () {
             const guestContacts = this._collectGuestContacts();
             // -- Phone validation on submit ---------------------------------
             const phoneMode = (typeof yatoonData !== 'undefined' && yatoonData.phoneMode) ? yatoonData.phoneMode : 'us_only';
-            if (phoneMode === 'us_only' && customerInfo.customer_phone) {
-                const phoneErr = validateUSPhone(customerInfo.customer_phone);
+            if (customerInfo.customer_phone) {
+                const phoneErr = validateBookingPhone(customerInfo.customer_phone);
                 if (phoneErr) {
                     restoreSubmitButtons();
                     showPhoneError(phoneErr);
@@ -8913,15 +8958,15 @@ var _x = (function () {
             const itemCount = hasCart
                 ? this.bookingCart.reduce((count, item) => count + ((item.services && item.services.length) ? item.services.length : 1), 0)
                 : (hasPending ? this.pendingServices.length : 1);
-            if (itemCount > 0 && this.currentStep >= 2 && !(this.currentStep === 2 && needsOptionChoice)) {
-                nameText = itemCount + (itemCount === 1 ? ' service' : ' services');
+            if (itemCount > 0 && this.currentStep >= 2) {
+                nameText = (itemCount === 1 ? __('%s service') : __('%s services')).replace('%s', itemCount);
                 const barServices = hasCart
                     ? this.bookingCart.flatMap((item) => item.services && item.services.length ? item.services : [{ service: item.service, guestLabel: item.guestLabel || 'Me' }])
                     : (hasPending ? this.pendingServices : [{ service: this.selectedService, guestLabel: this._nextGuestLabel || 'Me' }]);
                 const peopleCount = this._peopleCount(barServices);
                 metaText = this.currentStep === 5
                     ? __('Review details')
-                    : (peopleCount > 1 ? (peopleCount + ' people · Tap cart') : __('Tap cart'));
+                    : (peopleCount > 1 ? __('%s people · Tap cart').replace('%s', peopleCount) : __('Tap cart'));
             }
             $('#sbs-cart-back-btn').toggle(this.currentStep > 1);
             $('#sbs-cart-expand-btn').toggle(this.currentStep !== 2 && this.currentStep !== 5);
@@ -9457,17 +9502,15 @@ var _x = (function () {
         // -- US Phone validation handlers (functions are defined at IIFE scope above) --
 
         // Validate on blur
-        $(document).on('blur', '#sbs-customer-phone', function() {
+        $(document).on('blur', '#sbs-customer-phone, #sbs-phone-display', function() {
             const val = $(this).val().trim();
             if (!val) { showPhoneError(''); return; }
             const phoneMode = (typeof yatoonData !== 'undefined' && yatoonData.phoneMode) ? yatoonData.phoneMode : 'us_only';
-            if (phoneMode === 'us_only') {
-                showPhoneError(validateUSPhone(val));
-            }
+            showPhoneError(validateBookingPhone($('#sbs-customer-phone').val() || val));
         });
 
         // Clear error while typing
-        $(document).on('input', '#sbs-customer-phone', function() {
+        $(document).on('input', '#sbs-customer-phone, #sbs-phone-display', function() {
             showPhoneError('');
             $(this).css('border-color', '');
         });

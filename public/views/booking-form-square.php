@@ -256,7 +256,9 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
             $yatoon_venue_rating  = get_option('yatoon_public_rating_label', 'Trusted local salon');
             $yatoon_pay_later     = get_option('yatoon_venue_pay_later_label', 'Book now, pay later');
             $yatoon_deposit_label = get_option('yatoon_venue_deposit_label', 'Secure deposit available');
-            $yatoon_deposit_on    = yatoon_is_pro() && get_option('yatoon_deposit_enabled', '0') === '1';
+            $yatoon_payment_gateways = YATOON_Frontend::payment_gateways();
+            $yatoon_deposit_on       = get_option( 'yatoon_deposit_enabled', '0' ) === '1'
+                && in_array( true, $yatoon_payment_gateways, true );
             $yatoon_service_count = is_array($services) ? count($services) : 0;
             $yatoon_price_values  = array();
             foreach ((array) $services as $yatoon_price_service) {
@@ -437,7 +439,7 @@ $label = trim($label);
                     </div>
                 </div>
 
-                <?php if (get_option('yatoon_ai_service_helper_enabled', '1') === '1') : ?>
+                <?php if ((!class_exists('YATOON_Feature_Modules') || YATOON_Feature_Modules::enabled('ai')) && get_option('yatoon_ai_service_helper_enabled', '0') === '1') : ?>
                     <?php
                     $yatoon_ai_available = class_exists('YATOON_AI') && YATOON_AI::is_text_available();
                     $yatoon_ai_status    = class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system');
@@ -935,39 +937,7 @@ $label = trim($label);
                         $ybs_phone_mode_sq     = get_option('yatoon_phone_mode','us_only');
                         $ybs_phone_country_sq  = get_option('yatoon_phone_preset_country','us');
                         ?>
-                        <label for="sbs-customer-phone">Phone<?php if($ybs_phone_required_sq): ?> *<?php endif; ?></label>
-                        <?php if ($ybs_phone_mode_sq === 'us_only'): ?>
-                            <input type="tel" id="sbs-customer-phone" name="customer_phone" value="<?php echo esc_attr( $yatoon_identity_customer['phone'] ?? '' ); ?>"
-                                   placeholder="<?php echo esc_attr( $ybs_phone_required_sq ? '(555) 000-0000' : '10-digit phone number' ); ?>"
-                                   <?php if($ybs_phone_required_sq) { echo 'required';} ?>>
-                        <?php else: ?>
-                            <input type="hidden" id="sbs-customer-phone" name="customer_phone" value="<?php echo esc_attr( $yatoon_identity_customer['phone'] ?? '' ); ?>">
-                            <input type="tel" id="sbs-phone-display" autocomplete="tel"
-                                   style="width:100%;"
-                                   <?php if($ybs_phone_required_sq) { echo 'required';} ?>>
-                            <script>
-                            document.addEventListener('DOMContentLoaded',function(){
-                                var display = document.getElementById('sbs-phone-display');
-                                var hidden  = document.getElementById('sbs-customer-phone');
-                                var mode    = '<?php echo esc_js($ybs_phone_mode_sq); ?>';
-                                var preset  = '<?php echo esc_js($ybs_phone_country_sq); ?>';
-                                if(typeof intlTelInput === 'undefined'){ return; }
-                            var useIpGeo = !!(window.yatoonData && window.yatoonData.useIpGeo);
-                            var iti = intlTelInput(display, {
-                                initialCountry: mode==='intl_preset' ? preset : (useIpGeo ? 'auto' : 'us'),
-                                    separateDialCode: true,
-                                    allowDropdown: mode !== 'intl_preset'
-                                });
-                                function syncHidden(){
-                                    hidden.value = iti.isValidNumber() ? iti.getNumber() : (iti.getNumber() || display.value);
-                                }
-                                display.addEventListener('input', syncHidden);
-                                display.addEventListener('countrychange', syncHidden);
-                                var form = display.closest('form');
-                                if(form){ form.addEventListener('submit', syncHidden, true); }
-                            });
-                            </script>
-                        <?php endif; ?>
+                        <?php require __DIR__ . '/phone-field.php'; ?>
                     </div>
                     <div class="sbs-form-group">
                         <label for="sbs-customer-notes"><?php esc_html_e( 'Comments or Requests', 'yatoon-booking-system' ); ?></label>
@@ -1317,19 +1287,20 @@ $label = trim($label);
 <!-- Mobile bottom floating cart -->
 <div id="sbs-drawer-backdrop"></div>
 
-<div id="sbs-mobile-drawer" style="display:none">
+<div id="sbs-mobile-drawer" role="region" aria-label="<?php echo esc_attr__( 'View booking summary', 'yatoon-booking-system' ); ?>" inert style="display:none">
     <div class="sbs-drawer-handle"></div>
+    <div class="sbs-drawer-toolbar"><button type="button" id="sbs-drawer-close-btn"><?php esc_html_e( 'Close', 'yatoon-booking-system' ); ?></button></div>
     <div class="sbs-booking-summary">
         <!-- Content rendered dynamically by JS _renderDrawer() -->
     </div>
 </div>
 
 <div id="sbs-mobile-cart-bar" style="display:none">
-    <div id="sbs-cart-avatar" aria-label="<?php echo esc_attr__( 'Selected services cart', 'yatoon-booking-system' ); ?>"><span class="sbs-cart-icon" aria-hidden="true"></span><span class="sbs-cart-count">0</span></div>
-    <div id="sbs-cart-info" role="button" tabindex="0" aria-label="<?php echo esc_attr__( 'View selected services', 'yatoon-booking-system' ); ?>">
-        <div id="sbs-cart-name"><?php esc_html_e( 'Selected services', 'yatoon-booking-system' ); ?></div>
-        <div id="sbs-cart-meta"><?php esc_html_e( 'Tap to view cart', 'yatoon-booking-system' ); ?></div>
-    </div>
+    <button type="button" id="sbs-cart-info" aria-controls="sbs-mobile-drawer" aria-expanded="false" aria-label="<?php echo esc_attr__( 'View selected services', 'yatoon-booking-system' ); ?>">
+        <span id="sbs-cart-avatar" aria-hidden="true"><span class="sbs-cart-icon"></span><span class="sbs-cart-count">0</span></span>
+        <span id="sbs-cart-name"><?php esc_html_e( 'Selected services', 'yatoon-booking-system' ); ?></span>
+        <span id="sbs-cart-meta"><?php esc_html_e( 'Tap to view cart', 'yatoon-booking-system' ); ?></span>
+    </button>
     <button type="button" id="sbs-cart-expand-btn" aria-label="<?php echo esc_attr__( 'View booking summary', 'yatoon-booking-system' ); ?>">&#8964;</button>
     <button type="button" id="sbs-cart-next-btn" data-checkout-action="0" style="display:none;"><?php esc_html_e( 'Next', 'yatoon-booking-system' ); ?></button>
 </div>

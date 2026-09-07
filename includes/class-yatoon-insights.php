@@ -216,7 +216,7 @@ $format[] = '%d'; }
             wp_send_json_error( array( 'message' => __( 'Invalid session.', 'yatoon-booking-system' ) ), 400 );
         }
         global $wpdb;
-        $wpdb->insert(
+        $saved = $wpdb->insert(
             $wpdb->prefix . 'yatoon_funnel_events',
             array(
                 'session_hash'   => substr( $session, 0, 64 ),
@@ -230,6 +230,9 @@ $format[] = '%d'; }
             ),
             array( '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%s' )
         );
+        if ( false === $saved ) {
+            wp_send_json_error( array( 'message' => __( 'Unable to save event.', 'yatoon-booking-system' ) ), 503 );
+        }
         wp_send_json_success();
     }
 
@@ -264,7 +267,9 @@ $format[] = '%d'; }
         foreach ( $events as $event ) {
             $counts[ $event ] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT session_hash) FROM {$funnel_table} WHERE event=%s AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", $event ) );
         }
-        $journey = array( 'view_services', 'select_service', 'select_time', 'enter_details', 'payment_started', 'booking_success' );
+        // Payment is optional (for example pay-at-salon), not a mandatory
+        // funnel stage whose absence should count as a customer dropping off.
+        $journey = array( 'view_services', 'select_service', 'select_time', 'enter_details', 'booking_success' );
         $funnel_rows = array();
         $previous = 0;
         foreach ( $journey as $index => $event ) {
@@ -304,6 +309,7 @@ $format[] = '%d'; }
             </div>
             <?php endforeach; ?>
         </div>
+        <p><?php echo esc_html( sprintf( __( 'Online payment starts: %d. Optional payments are excluded from the required booking stages.', 'yatoon-booking-system' ), $counts['payment_started'] ) ); ?></p>
         <?php if ( $errors ) : ?><h3><?php esc_html_e( 'Booking error reasons', 'yatoon-booking-system' ); ?></h3><div style="display:flex;flex-wrap:wrap;gap:8px"><?php foreach ( $errors as $error ) : ?><span style="padding:7px 10px;border:1px solid #fecaca;border-radius:999px;background:#fff7f7;color:#991b1b"><code><?php echo esc_html( $error->error_code ); ?></code> · <?php echo esc_html( $error->total ); ?></span><?php endforeach; ?></div><?php endif; ?>
         <h2><?php esc_html_e( 'Calendar subscription', 'yatoon-booking-system' ); ?></h2><p><?php esc_html_e( 'Paste a read-only feed URL into Apple Calendar, Google Calendar, Outlook, or a phone calendar. Regenerating the token immediately revokes every previous URL.', 'yatoon-booking-system' ); ?></p><p><label><?php esc_html_e( 'Business feed', 'yatoon-booking-system' ); ?><br><input class="large-text code" readonly value="<?php echo esc_attr( $business_feed ); ?>"></label></p>
         <?php foreach ( $staff as $person ) : $staff_token = hash_hmac( 'sha256', 'staff:' . $person->id, $token );
@@ -311,7 +317,7 @@ $url = add_query_arg( array( 'yatoon_ics_feed' => $staff_token, 'staff_id' => $p
         <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_regenerate_ics_token' ); ?><input type="hidden" name="action" value="yatoon_regenerate_ics_token"><button class="button"><?php esc_html_e( 'Revoke and regenerate calendar URLs', 'yatoon-booking-system' ); ?></button></form>
         <h2><?php esc_html_e( 'Due for a return visit', 'yatoon-booking-system' ); ?></h2><p><?php esc_html_e( 'Calculated from each service’s recommended rebook interval in Compensation & Stock.', 'yatoon-booking-system' ); ?></p><table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Customer', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Service', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Last visit', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Days since', 'yatoon-booking-system' ); ?></th></tr></thead><tbody><?php foreach ( $recall as $row ) : ?><tr><td><?php echo esc_html( $row->customer_name ); ?><br><a href="mailto:<?php echo esc_attr( $row->customer_email ); ?>"><?php echo esc_html( $row->customer_email ); ?></a></td><td><?php echo esc_html( $row->service_name ); ?></td><td><?php echo esc_html( $row->last_visit ); ?></td><td><?php echo esc_html( $row->days_since ); ?></td></tr><?php endforeach; ?></tbody></table>
         <h2><?php esc_html_e( 'Recent audit activity', 'yatoon-booking-system' ); ?></h2><table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Time', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Event', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Message', 'yatoon-booking-system' ); ?></th></tr></thead><tbody><?php foreach ( $audits as $row ) : ?><tr><td><?php echo esc_html( $row->created_at ); ?></td><td><code><?php echo esc_html( $row->event ); ?></code></td><td><?php echo esc_html( $row->message ); ?></td></tr><?php endforeach; ?></tbody></table>
-        <h2><?php esc_html_e( 'Recent email delivery', 'yatoon-booking-system' ); ?></h2><table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Time', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Subject', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Error', 'yatoon-booking-system' ); ?></th></tr></thead><tbody><?php foreach ( $mail as $row ) : ?><tr><td><?php echo esc_html( $row->created_at ); ?></td><td><?php echo esc_html( $row->status ); ?></td><td><?php echo esc_html( $row->subject ); ?></td><td><?php echo esc_html( $row->error_message ); ?></td></tr><?php endforeach; ?></tbody></table></div>
+        <p><?php esc_html_e( 'Mailer acceptance does not confirm inbox delivery. Check your email provider for bounces and delivery failures.', 'yatoon-booking-system' ); ?></p><h2><?php esc_html_e( 'Recent email attempts', 'yatoon-booking-system' ); ?></h2><table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Time', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Subject', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Error', 'yatoon-booking-system' ); ?></th></tr></thead><tbody><?php foreach ( $mail as $row ) : ?><tr><td><?php echo esc_html( $row->created_at ); ?></td><td><?php echo esc_html( 'sent' === $row->status ? __( 'Accepted by mailer', 'yatoon-booking-system' ) : $row->status ); ?></td><td><?php echo esc_html( $row->subject ); ?></td><td><?php echo esc_html( $row->error_message ); ?></td></tr><?php endforeach; ?></tbody></table></div>
         <?php
     }
 

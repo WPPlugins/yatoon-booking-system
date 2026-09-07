@@ -100,6 +100,11 @@ class YATOON_Cron {
 
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_waitlist';
+        $lock_name = 'yatoon_waitlist_' . substr( hash( 'sha256', $wpdb->dbname . '|' . $table ), 0, 40 );
+        if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock_name ) ) ) {
+            return array( 'checked' => 0, 'notified' => 0, 'skipped' => 'busy' );
+        }
+        try {
         $wpdb->query( "UPDATE {$table} SET status='expired', claim_status='expired' WHERE status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at IS NOT NULL AND claim_expires_at<UTC_TIMESTAMP()" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $items = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             "SELECT w.*, s.name AS service_name
@@ -130,7 +135,7 @@ class YATOON_Cron {
             $claim_expires = gmdate( 'Y-m-d H:i:s', time() + ( $claim_minutes * MINUTE_IN_SECONDS ) );
 
             if ($this->send_waitlist_opening_notice($item, $match, $claim_token, $claim_minutes)) {
-                $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+                $saved = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
                     $table,
                     array(
                         'notified'         => 1,
@@ -146,11 +151,14 @@ class YATOON_Cron {
                     array('%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s'),
                     array('%d')
                 );
-                ++$notified;
+                if ( false !== $saved ) { ++$notified; }
             }
         }
 
         return array('checked' => $checked, 'notified' => $notified);
+        } finally {
+            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+        }
     }
 
     private function find_waitlist_opening( $item ) {
@@ -240,6 +248,12 @@ class YATOON_Cron {
 
         $headers = array('Content-Type: text/plain; charset=UTF-8');
         $sent_customer = wp_mail($item->customer_email, $subject, $message, $headers);
+        if ( ! $sent_customer ) {
+            if ( class_exists( 'YATOON_Insights' ) ) {
+                YATOON_Insights::audit( 'waitlist_notice_failed', 'Waitlist email could not be sent; the request remains eligible for retry.', 'waitlist', absint( $item->id ) );
+            }
+            return false;
+        }
 
         $admin_subject = sprintf('Waitlist match found - %s', $item->customer_name);
         $admin_message = sprintf(

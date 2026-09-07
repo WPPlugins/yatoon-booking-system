@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
- * Description: Mobile-first salon booking for services, staff schedules, customer self-service, and reminders - with local mode and optional Pro integrations.
- * Version:     4.7.1
+ * Description: Salon booking with unlimited staff, Square and Vagaro workflows, online payments, reminders, and customer self-service.
+ * Version:     4.7.2
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -33,7 +33,7 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.7.1' );
+define( 'YATOON_VERSION', '4.7.2' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
 // Free/Pro 3.3.20 on any Pro site whose stored yatoon_schema_version option
@@ -672,12 +672,57 @@ add_action( 'init', function () {
     }
 }, 1 );
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-crypto.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-phone.php';
 // 4.7.1: the one description of the database. Loaded before the activator
 // because both activation and the versioned batch reconcile against it.
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-schema-manifest.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-schema-doctor.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-activator.php';
 add_action( 'admin_init', array( 'YATOON_Activator', 'migrate_large_option_autoload' ), 5 );
+
+/**
+ * Drop page/asset caches once, the first time a new build is seen.
+ *
+ * A plugin update changes the ?ver= on every asset URL, which is normally all
+ * the cache busting a stylesheet needs. It is not enough on a site running
+ * LiteSpeed Cache with "Remove Query Strings" enabled: that setting strips the
+ * version off the URL, so browsers, the page cache and any CDN in front of it
+ * keep serving the previous CSS and JS under an address that never changes.
+ * The symptom is an updated plugin that still renders like the old one -- the
+ * same version behaving differently on two sites.
+ *
+ * Purging on the build change fixes the server side of that. The browser side
+ * is why 4.7.2's two changed frontend assets ship under new file names.
+ */
+function yatoon_purge_frontend_caches() {
+    // LiteSpeed Cache, WP Rocket, W3 Total Cache, Autoptimize, SG Optimizer,
+    // Cache Enabler. Each is a no-op when that plugin is not installed.
+    do_action( 'litespeed_purge_all' );
+    do_action( 'rocket_purge_cache' );
+    do_action( 'autoptimize_action_cachepurged' );
+    do_action( 'cache_enabler_clear_complete_cache' );
+    if ( function_exists( 'w3tc_flush_all' ) ) {
+        w3tc_flush_all();
+    }
+    if ( function_exists( 'rocket_clean_domain' ) ) {
+        rocket_clean_domain();
+    }
+    if ( function_exists( 'sg_cachepress_purge_cache' ) ) {
+        sg_cachepress_purge_cache();
+    }
+    if ( function_exists( 'wp_cache_flush' ) ) {
+        wp_cache_flush();
+    }
+}
+function yatoon_purge_caches_on_build_change() {
+    $build = YATOON_VERSION . '-4748';
+    if ( get_option( 'yatoon_asset_build' ) === $build ) {
+        return;
+    }
+    update_option( 'yatoon_asset_build', $build, false );
+    yatoon_purge_frontend_caches();
+}
+add_action( 'admin_init', 'yatoon_purge_caches_on_build_change', 6 );
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-release-safety.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-health-history.php';
 if ( YATOON_Feature_Modules::enabled( 'data_tools' ) ) {
@@ -716,11 +761,16 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-reviews.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-discovery.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-locations.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-staff-portal.php';
-if ( YATOON_Feature_Modules::enabled( 'ai' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ai.php'; }
+// The customer-facing AI Chat is available in Free as well as Pro. Load the
+// shared AI client unconditionally; individual helpers still check their own
+// settings and provider availability before doing any work.
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ai.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ai-concierge.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-admin.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-app-shell.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-frontend.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-request-guard.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-share-booking.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-booking-creator.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ajax.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-cron.php';
@@ -963,10 +1013,12 @@ function yatoon_load_feature_classes() {
     // all. Checking is_pro() alone in that situation would try to load
     // files that were never included in this package, triggering a scary
     // "package is incomplete, please reinstall" notice on a perfectly
-    // normal Free install. Requiring the folder to exist too means the
-    // Free package - which never contains includes/pro - always and
-    // reliably falls through to the safe stubs below instead.
-    if ( ybs_is_pro() && is_dir( YATOON_PLUGIN_DIR . 'includes/pro' ) ) {
+    // normal Free install. Use the package tier as the boundary as well as
+    // the licence state: a Free ZIP may retain an empty includes/pro
+    // directory after archive extraction, and a stale Pro trial/licence must
+    // never make that install attempt to load premium files.
+    $is_pro_package = defined( 'YATOON_PACKAGE_TIER' ) && 'pro' === YATOON_PACKAGE_TIER;
+    if ( $is_pro_package && ybs_is_pro() && is_dir( YATOON_PLUGIN_DIR . 'includes/pro' ) ) {
         if ( yatoon_should_load_optional_integration( 'square_api' ) ) { yatoon_require_integration_file( 'includes/pro/class-yatoon-square-api.php', 'YATOON_Square_API', 'Square' ); } else { yatoon_define_safe_integration_stub( 'YATOON_Square_API', 'Square', false ); }
         if ( yatoon_should_load_optional_integration( 'vagaro' ) ) { yatoon_require_integration_file( 'includes/pro/class-yatoon-vagaro-api.php', 'YATOON_Vagaro_API', 'Vagaro' ); } else { yatoon_define_safe_integration_stub( 'YATOON_Vagaro_API', 'Vagaro', false ); }
         if ( yatoon_should_load_optional_integration( 'google_calendar' ) ) { yatoon_require_integration_file( 'includes/pro/class-yatoon-google-calendar.php', 'YATOON_Google_Calendar', 'Google Calendar' ); } else { yatoon_define_safe_integration_stub( 'YATOON_Google_Calendar', 'Google Calendar', false ); }
@@ -1026,6 +1078,38 @@ function yatoon_load_feature_classes() {
 }
 
 add_action( 'plugins_loaded', 'yatoon_load_feature_classes', 2 );
+
+/**
+ * Make customer-facing AI opt-in without changing upgraded sites.
+ *
+ * Earlier 4.7.2 builds treated missing AI options as enabled. An existing site
+ * with no stored option therefore receives an explicit "1" before the runtime
+ * defaults move to "0". Fresh installs receive explicit opt-out values in the
+ * activator and already carry this marker.
+ */
+function yatoon_apply_ai_opt_in_defaults_4748() {
+    $marker = 'yatoon_ai_opt_in_defaults_4748';
+    if ( '1' === (string) get_option( $marker, '0' ) ) {
+        return;
+    }
+
+    $legacy_defaults = array(
+        'yatoon_ai_service_helper_enabled',
+        'yatoon_ai_reschedule_assistant_enabled',
+        'yatoon_ai_reply_drafts_enabled',
+        'yatoon_concierge_enabled',
+    );
+    foreach ( $legacy_defaults as $option_name ) {
+        if ( '__yatoon_missing__' === get_option( $option_name, '__yatoon_missing__' ) ) {
+            add_option( $option_name, '1' );
+        }
+    }
+    if ( '__yatoon_missing__' === get_option( 'yatoon_ai_provider_hourly_cap', '__yatoon_missing__' ) ) {
+        add_option( 'yatoon_ai_provider_hourly_cap', 600 );
+    }
+    add_option( $marker, '1' );
+}
+add_action( 'init', 'yatoon_apply_ai_opt_in_defaults_4748', 0 );
 // -- Hooks ------------------------------------------------------------------
 register_activation_hook( __FILE__, array('YATOON_Activator', 'activate') );
 register_deactivation_hook( __FILE__, array('YATOON_Deactivator', 'deactivate') );
@@ -1442,6 +1526,7 @@ function yatoon_init() {
     }
     YATOON_Job_Queue::init();
     YATOON_Client_Looks::init();
+    YATOON_Share_Booking::init();
     YATOON_Google_Identity::init();
     YATOON_Apple_Identity::init();
     YATOON_Facebook_Identity::init();
@@ -1480,6 +1565,9 @@ function yatoon_init() {
     new YATOON_Frontend();
     new YATOON_Ajax();
     if ( class_exists( 'YATOON_AI' ) ) { new YATOON_AI();
+    }
+    if ( class_exists( 'YATOON_AI_Concierge' ) ) {
+        new YATOON_AI_Concierge();
     }
     new YATOON_Cron();
     if ( class_exists( 'YATOON_Automations' ) ) {
