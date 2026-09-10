@@ -201,7 +201,7 @@ class YATOON_Backup_Migration {
 	private static function plugin_tables() {
 		global $wpdb;
 		$like   = $wpdb->esc_like( $wpdb->prefix . 'yatoon_' ) . '%';
-		$tables = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $like ) );
+		$tables = yatoon_db_get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $like ) );
 		return array_values(
 			array_filter(
 				$tables,
@@ -214,12 +214,12 @@ class YATOON_Backup_Migration {
 
 	private static function table_exists( $table ) {
 		global $wpdb;
-		return (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
+		return (string) yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
 	}
 
 	private static function export_table( $table, $path, &$media_ids ) {
 		global $wpdb;
-		$columns = $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`", 0 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$columns = yatoon_db_get_col( "SHOW COLUMNS FROM `{$table}`", 0 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$handle  = fopen( $path, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Direct stream handle is required for migration CSV I/O.
 		if ( ! $handle || empty( $columns ) ) {
 			throw new RuntimeException( __( 'A Yatoon table could not be exported.', 'yatoon-booking-system' ) );
@@ -229,7 +229,7 @@ class YATOON_Backup_Migration {
 		$offset      = 0;
 		$count       = 0;
 		do {
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT {$sql_columns} FROM `{$table}` LIMIT %d OFFSET %d", self::EXPORT_BATCH, $offset ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$rows = yatoon_db_get_results( $wpdb->prepare( "SELECT {$sql_columns} FROM `{$table}` LIMIT %d OFFSET %d", self::EXPORT_BATCH, $offset ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			foreach ( $rows as $row ) {
 				foreach ( $row as $column => $value ) {
 					if ( null !== $value && preg_match( '/(?:attachment|image|logo)_id$/', $column ) && ctype_digit( (string) $value ) && (int) $value > 0 ) {
@@ -258,7 +258,7 @@ class YATOON_Backup_Migration {
 		global $wpdb;
 		$like_yatoon = $wpdb->esc_like( 'yatoon_' ) . '%';
 		$like_legacy = $wpdb->esc_like( 'sbs_' ) . '%';
-		$rows = $wpdb->get_results(
+		$rows = yatoon_db_get_results(
 			$wpdb->prepare( "SELECT option_name,option_value,autoload FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s ORDER BY option_name", $like_yatoon, $like_legacy ),
 			ARRAY_A
 		);
@@ -390,17 +390,17 @@ class YATOON_Backup_Migration {
 				throw new RuntimeException( __( 'Backup settings are invalid.', 'yatoon-booking-system' ) );
 			}
 			$media_map = self::restore_media( $zip, (array) ( $manifest['media'] ?? array() ) );
-			$wpdb->query( 'SET FOREIGN_KEY_CHECKS=0' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-			$wpdb->query( 'START TRANSACTION' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			yatoon_db_query( 'SET FOREIGN_KEY_CHECKS=0' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			yatoon_db_query( 'START TRANSACTION' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 			foreach ( self::plugin_tables() as $current_table ) {
-				$wpdb->query( "DELETE FROM `{$current_table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery
+				yatoon_db_query( "DELETE FROM `{$current_table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery
 			}
 			$rows = 0;
 			foreach ( $prepared as $item ) {
 				$rows += self::restore_table( $item['meta'], $item['file'], $media_map );
 			}
-			$wpdb->query( 'COMMIT' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-			$wpdb->query( 'SET FOREIGN_KEY_CHECKS=1' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			yatoon_db_query( 'COMMIT' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			yatoon_db_query( 'SET FOREIGN_KEY_CHECKS=1' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 			$setting_count = 0;
 			self::delete_current_nonsecret_settings();
 			foreach ( $settings as $setting ) {
@@ -414,8 +414,8 @@ class YATOON_Backup_Migration {
 				++$setting_count;
 			}
 		} catch ( Throwable $error ) {
-			$wpdb->query( 'ROLLBACK' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-			$wpdb->query( 'SET FOREIGN_KEY_CHECKS=1' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			yatoon_db_query( 'ROLLBACK' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			yatoon_db_query( 'SET FOREIGN_KEY_CHECKS=1' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 			foreach ( array_values( $media_map['ids'] ) as $attachment_id ) {
 				wp_delete_attachment( (int) $attachment_id, true );
 			}
@@ -454,7 +454,7 @@ class YATOON_Backup_Migration {
 			// Serialized object in a settings backup is never legitimate.
 			return '';
 		}
-		$decoded = @unserialize( $value, array( 'allowed_classes' => false ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$decoded = @unserialize( $value, array( 'allowed_classes' => false ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize -- object types are rejected above and allowed_classes is false, so this is the OWASP-recommended safe form.
 		return ( false === $decoded && 'b:0;' !== $value ) ? '' : $decoded;
 	}
 
@@ -462,7 +462,7 @@ class YATOON_Backup_Migration {
 		global $wpdb;
 		$like_yatoon = $wpdb->esc_like( 'yatoon_' ) . '%';
 		$like_legacy = $wpdb->esc_like( 'sbs_' ) . '%';
-		$names = $wpdb->get_col(
+		$names = yatoon_db_get_col(
 			$wpdb->prepare(
 				"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
 				$like_yatoon,
@@ -540,7 +540,7 @@ class YATOON_Backup_Migration {
 		if ( ! self::table_exists( $table ) ) {
 			return 0;
 		}
-		$available = $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`", 0 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$available = yatoon_db_get_col( "SHOW COLUMNS FROM `{$table}`", 0 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$handle    = fopen( $file, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		$headers   = fgetcsv( $handle );
 		if ( ! is_array( $headers ) ) {
@@ -564,7 +564,7 @@ class YATOON_Backup_Migration {
 				}
 				$data[ $column ] = $value;
 			}
-			if ( $data && false === $wpdb->insert( $table, $data ) ) {
+			if ( $data && false === yatoon_db_insert( $table, $data ) ) {
 				fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Direct stream handle is required for migration CSV/ZIP I/O.
 				/* translators: %s: Yatoon database table name. */
 				throw new RuntimeException( sprintf( __( 'Restore failed while writing %s.', 'yatoon-booking-system' ), $meta['name'] ) );
@@ -669,7 +669,7 @@ class YATOON_Backup_Migration {
 	private static function query_table_rows( $short ) {
 		global $wpdb;
 		$table = $wpdb->prefix . $short;
-		return self::table_exists( $table ) ? $wpdb->get_results( "SELECT * FROM `{$table}`", ARRAY_A ) : array(); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return self::table_exists( $table ) ? yatoon_db_get_results( "SELECT * FROM `{$table}`", ARRAY_A ) : array(); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	private static function appointment_rows() {

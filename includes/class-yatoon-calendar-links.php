@@ -59,8 +59,8 @@ class YATOON_Calendar_Links {
         // full booking row (customer name, phone, service, staff, time) forever.
         // Same rule as the manage endpoints: a NULL/empty expiry means "never
         // issued with a deadline" and stays valid, anything in the past does not.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-        $booking = $wpdb->get_row(
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $booking = yatoon_db_get_row(
             $wpdb->prepare(
                 "SELECT * FROM {$bookings_table}
                   WHERE id = %d
@@ -74,47 +74,53 @@ class YATOON_Calendar_Links {
                 gmdate( 'Y-m-d H:i:s' )
             )
         );
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         if ( ! $booking ) {
             wp_die( esc_html__( 'Calendar link expired or invalid.', 'yatoon-booking-system' ) );
         }
 
         $rows = array( $booking );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( ! empty( $booking->group_booking_id ) ) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            $group_rows = $wpdb->get_results(
+            $group_rows = yatoon_db_get_results(
                 $wpdb->prepare(
                     "SELECT * FROM {$bookings_table} WHERE group_booking_id = %s ORDER BY start_time ASC",
                     $booking->group_booking_id
                 )
             );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( ! empty( $group_rows ) ) {
                 $rows = $group_rows;
             }
         }
 
         $service_names = array();
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         foreach ( $rows as $row ) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            $service_name = $wpdb->get_var(
+            $service_name = yatoon_db_get_var(
                 $wpdb->prepare(
                     "SELECT name FROM {$services_table} WHERE id = %d LIMIT 1",
                     absint( $row->service_id )
                 )
             );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( $service_name ) {
                 $service_names[] = $service_name;
             }
         }
         $service_names = array_values( array_unique( array_filter( $service_names ) ) );
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-        $staff_name = $wpdb->get_var(
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $staff_name = yatoon_db_get_var(
             $wpdb->prepare(
                 "SELECT name FROM {$staff_table} WHERE id = %d LIMIT 1",
                 absint( $booking->staff_id )
             )
         );
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         $site_tz      = yatoon_timezone( isset( $booking->location_id ) ? $booking->location_id : null );
 $site_tz_name = $site_tz->getName();

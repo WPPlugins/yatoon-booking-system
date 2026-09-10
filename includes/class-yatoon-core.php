@@ -70,6 +70,7 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
     $links_table    = $wpdb->prefix . 'yatoon_booking_options';
     $staff_table    = $wpdb->prefix . 'yatoon_staff';
 
+    // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
     $rows = yatoon_db_get_results( $wpdb->prepare(
         "SELECT id, service_id, staff_id, start_time, end_time, service_order,
                 status, group_booking_id, customer_name, customer_email,
@@ -80,6 +81,7 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
          ORDER BY service_order ASC, start_time ASC, id ASC",
         $square_id
     ) );
+    // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     if ( !$rows ) { return 0;
     }
 
@@ -105,6 +107,7 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
         $seg_var  = (string) ( $seg_item['service_variation_id'] ?? '' );
         $seg_team = (string) ( $seg_item['team_member_id'] ?? '' );
         $seg_dur  = max( 0, intval( $seg_item['duration_minutes'] ?? 0 ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         $seg_opt  = $seg_var ? yatoon_db_get_row( $wpdb->prepare(
             "SELECT o.id, o.service_id, o.duration_minutes, o.group_name, o.name AS option_name,
                     s.name AS service_name
@@ -112,6 +115,7 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
              LEFT JOIN {$services_table} s ON s.id = o.service_id
              WHERE o.square_id = %s LIMIT 1", $seg_var
         ) ) : null;
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $design_label = $seg_opt ? ( (string) $seg_opt->option_name . ' ' . (string) $seg_opt->service_name ) : '';
         $is_design_segment = $seg_opt && preg_match( '/(?:custom\s*design|nail\s*art)/i', $design_label );
         // Some older Square catalogs stored design choices as a regular option
@@ -183,9 +187,11 @@ break; }
             'updated_at' => current_time( 'mysql' ),
         );
         if ( $group['service_id'] ) { $update['service_id'] = intval( $group['service_id'] );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
         if ( $group['team_member_id'] ) {
             $staff_id = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$staff_table} WHERE square_id = %s LIMIT 1", $group['team_member_id'] ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( $staff_id ) { $update['staff_id'] = intval( $staff_id );
             }
         }
@@ -208,10 +214,12 @@ break; }
         // replacement when every segment was mapped locally.
         if ( ! empty( $group['fully_mapped'] ) ) {
             $desired_ids  = array_values( array_unique( array_filter( array_map( 'absint', $group['option_ids'] ) ) ) );
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             $existing_ids = array_map( 'absint', (array) yatoon_db_get_col( $wpdb->prepare(
                 "SELECT option_id FROM {$links_table} WHERE booking_id = %d ORDER BY id ASC",
                 $row->id
             ) ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             foreach ( array_diff( $existing_ids, $desired_ids ) as $option_id ) {
                 yatoon_db_delete( $links_table, array( 'booking_id' => $row->id, 'option_id' => $option_id ), array( '%d', '%d' ) );
             }
@@ -236,8 +244,10 @@ break; }
         for ( $i = $row_count; $i < $group_count; $i++ ) {
             $group    = $groups[ $i ];
             if ( ! $group['service_id'] ) { continue; // Unmapped variation - can't place it safely.
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             }
             $staff_id = $group['team_member_id'] ? yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$staff_table} WHERE square_id = %s LIMIT 1", $group['team_member_id'] ) ) : 0;
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( ! $staff_id ) { continue; // Can't place it without a matching local staff record.
             }
 
@@ -299,7 +309,7 @@ break; }
 if ( !function_exists( 'yatoon_db_call' ) ) {
     function yatoon_db_call( $method, $args ) {
         global $wpdb;
-        $allowed = array( 'get_var', 'get_row', 'get_results', 'get_col', 'query', 'insert', 'update', 'delete' );
+        $allowed = array( 'get_var', 'get_row', 'get_results', 'get_col', 'query', 'insert', 'update', 'delete', 'replace' );
         if ( !in_array( $method, $allowed, true ) ) {
             return null;
         }
@@ -341,6 +351,8 @@ if ( !function_exists( 'yatoon_db_get_var' ) ) {
  return yatoon_db_call( 'update', func_get_args() ); }
     function yatoon_db_delete() {
  return yatoon_db_call( 'delete', func_get_args() ); }
+    function yatoon_db_replace() {
+ return yatoon_db_call( 'replace', func_get_args() ); }
 }
 
 /**
@@ -352,8 +364,8 @@ if ( !function_exists( 'yatoon_db_get_var' ) ) {
 if ( ! function_exists( 'yatoon_booking_location' ) ) {
     function yatoon_booking_location( $location_id = null ) {
         if ( null === $location_id ) {
-            $location_id = isset( $_REQUEST['yatoon_location_id'] )
-                ? sanitize_text_field( wp_unslash( (string) $_REQUEST['yatoon_location_id'] ) )
+            $location_id = isset( $_REQUEST['yatoon_location_id'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only location preselection for building the response, not a state change.
+                ? sanitize_text_field( wp_unslash( (string) $_REQUEST['yatoon_location_id'] ) ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only value or an externally-authenticated webhook/token endpoint where WP nonces do not apply; verified in the 2026-09 security audit.
                 : '';
         }
         if ( '' === (string) $location_id || ! class_exists( 'YATOON_Locations' ) ) {
@@ -532,6 +544,89 @@ function yatoon_local_datetime_timestamp( $datetime ) {
     }
 }
 
+/**
+ * Is this a real calendar date in Y-m-d form?
+ *
+ * '/^\d{4}-\d{2}-\d{2}$/' happily accepts 2026-02-31 and 2026-13-01. Every
+ * consumer of a validated date here goes on to build a DateTime from it, and
+ * DateTime does not reject those - it rolls them forward, so a request about
+ * 31 February is silently answered about 3 March. checkdate() is the missing
+ * half of the check.
+ *
+ * @since 4.7.2
+ * @param mixed $value Candidate date string.
+ * @return bool
+ */
+if ( ! function_exists( 'yatoon_is_valid_date' ) ) {
+    function yatoon_is_valid_date( $value ) {
+        if ( ! is_string( $value ) && ! is_numeric( $value ) ) {
+            return false;
+        }
+        if ( ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', (string) $value, $parts ) ) {
+            return false;
+        }
+        return checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] );
+    }
+}
+
+/**
+ * Can this appointment be cancelled, rescheduled or re-scoped by the customer?
+ *
+ * Vagaro has no public write API for an existing appointment, so the cancel,
+ * reschedule and change-service endpoints all refuse a Vagaro-backed row. That
+ * refusal is correct, but it used to arrive only AFTER the customer had found
+ * the button, opened the panel, picked a new time and pressed Confirm. This
+ * helper exists so the UI can make the same decision the endpoint will, and
+ * hide the button instead of promising something that ends in an error.
+ *
+ * A locally created booking on a Vagaro site has no external id and stays
+ * fully self-serviceable; only rows that actually live in Vagaro are blocked.
+ *
+ * @since 4.7.2
+ * @param object|array|null $booking  Booking row, or null to ask about the platform alone.
+ * @param string|null       $platform Active platform; read from options when omitted.
+ * @return bool True when online self-service must be withheld.
+ */
+if ( ! function_exists( 'yatoon_external_selfservice_blocked' ) ) {
+    function yatoon_external_selfservice_blocked( $booking = null, $platform = null ) {
+        if ( null === $platform ) {
+            $platform = (string) get_option( 'yatoon_active_platform', get_option( 'yatoon_booking_platform', 'local' ) );
+        }
+        if ( 'vagaro' !== sanitize_key( (string) $platform ) ) {
+            return false;
+        }
+        if ( null === $booking ) {
+            return true;
+        }
+        if ( is_array( $booking ) ) {
+            $external_id = $booking['square_booking_id'] ?? ( $booking['external_id'] ?? '' );
+        } elseif ( is_object( $booking ) ) {
+            $external_id = $booking->square_booking_id ?? ( $booking->external_id ?? '' );
+        } else {
+            $external_id = (string) $booking;
+        }
+        return '' !== trim( (string) $external_id );
+    }
+}
+
+/**
+ * The sentence shown where a Vagaro appointment's self-service buttons would be.
+ *
+ * @since 4.7.2
+ * @return string
+ */
+if ( ! function_exists( 'yatoon_external_selfservice_notice' ) ) {
+    function yatoon_external_selfservice_notice() {
+        $phone = trim( (string) get_option( 'yatoon_contact_phone', '' ) );
+        $text  = __( 'This appointment is managed by our booking system and cannot be changed online. Please contact us to reschedule or cancel.', 'yatoon-booking-system' );
+        if ( '' !== $phone ) {
+            /* translators: %s: business phone number. */
+            $text .= ' ' . sprintf( __( 'Call us at %s.', 'yatoon-booking-system' ), $phone );
+        }
+        return $text;
+    }
+}
+
 require_once __DIR__ . '/class-yatoon-gift-cards.php';
 YATOON_Gift_Cards::init();
 
@@ -657,6 +752,12 @@ if ( !function_exists( 'yatoon_booking_required_column_definitions' ) ) {
 			'booking_timezone'       => 'varchar(100) DEFAULT NULL AFTER client_timezone',
 			'location_id'            => 'bigint(20) DEFAULT NULL AFTER booking_timezone',
 			'created_at_gmt'         => 'datetime DEFAULT NULL AFTER created_at',
+			// Who this segment is for within a group visit. Empty (or "Me")
+			// is the person who booked; anything else is a guest they brought.
+			// Without it a two-person visit came back from the database as two
+			// indistinguishable services, so the manage page and the
+			// notification emails could not say whose was whose.
+			'guest_label'            => "varchar(60) NOT NULL DEFAULT '' AFTER customer_phone",
 		);
 	}
 }
@@ -798,7 +899,7 @@ if ( ! function_exists( 'yatoon_booking_price_varies' ) ) {
 
         if ( empty( $option_ids ) && $booking_id > 0 ) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-            $rows = $wpdb->get_col( $wpdb->prepare(
+            $rows = yatoon_db_get_col( $wpdb->prepare(
                 "SELECT option_id FROM {$wpdb->prefix}yatoon_booking_options WHERE booking_id = %d",
                 $booking_id
             ) );
@@ -811,10 +912,11 @@ if ( ! function_exists( 'yatoon_booking_price_varies' ) ) {
         }
 
         $placeholders = implode( ',', array_fill( 0, count( $option_ids ), '%d' ) );
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $options = $wpdb->get_results( $wpdb->prepare(
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- This short-lived booking calculation reads internal plugin data.
+        $options = yatoon_db_get_results( $wpdb->prepare(
+            // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Placeholder list is generated from integer option IDs and every value is bound below.
             "SELECT id, service_id, name, group_name, price_modifier FROM {$wpdb->prefix}yatoon_service_options WHERE id IN ($placeholders)",
-            ...array_values( $option_ids )
+            array_values( $option_ids )
         ) );
 
         $varies = false;

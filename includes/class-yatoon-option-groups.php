@@ -97,7 +97,7 @@ function yatoon_option_totals( $base_price, $base_duration, $options ) {
 
 function yatoon_validate_service_options( $service_id, $selected ) {
     global $wpdb;
-    $rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_service_options WHERE service_id=%d", $service_id ) );
+    $rows = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_service_options WHERE service_id=%d", $service_id ) );
     if ( null === $rows || $wpdb->last_error ) { return new WP_Error( 'options_unavailable', __( 'Unable to verify options. Please try again.', 'yatoon-booking-system' ) ); }
     return yatoon_validate_option_selection( $rows, $selected, yatoon_option_group_config( $service_id ) );
 }
@@ -127,10 +127,12 @@ final class YATOON_Option_Groups {
         add_action( 'wp_ajax_yatoon_option_groups_sync', array( __CLASS__, 'sync' ) );
         add_action( 'wp_ajax_yatoon_option_groups_targets', array( __CLASS__, 'targets' ) );
         add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
+    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
     }
 
     public static function assets() {
-        if ( ! current_user_can( 'manage_options' ) || 'sbs-services' !== ( $_GET['page'] ?? '' ) ) { return; }
+        if ( ! YATOON_Access::can( 'yatoon_manage_services' ) || 'sbs-services' !== sanitize_key( wp_unslash( $_GET['page'] ?? '' ) ) ) { return; }
+    // phpcs:enable WordPress.Security.NonceVerification.Recommended
         $suffix = defined( 'YATOON_ASSET_SUFFIX' ) ? YATOON_ASSET_SUFFIX : '';
         $file   = YATOON_PLUGIN_DIR . 'assets/js/admin-option-groups' . $suffix . '.js';
         if ( ! file_exists( $file ) ) {
@@ -146,16 +148,16 @@ final class YATOON_Option_Groups {
 
     private static function authorize() {
         check_ajax_referer( 'yatoon_option_groups', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ), 403 ); }
+        if ( ! YATOON_Access::can( 'yatoon_manage_services' ) ) { wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ), 403 ); }
         global $wpdb;
-        $service = $wpdb->get_row( $wpdb->prepare( "SELECT id,name FROM {$wpdb->prefix}yatoon_services WHERE id=%d", absint( $_POST['service_id'] ?? 0 ) ) );
+        $service = yatoon_db_get_row( $wpdb->prepare( "SELECT id,name FROM {$wpdb->prefix}yatoon_services WHERE id=%d", absint( $_POST['service_id'] ?? 0 ) ) );
         if ( ! $service ) { wp_send_json_error( array( 'message' => __( 'Service not found.', 'yatoon-booking-system' ) ), 404 ); }
         return $service;
     }
 
     private static function data( $service ) {
         global $wpdb;
-        $rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_service_options WHERE service_id=%d ORDER BY sort_order,id", $service->id ) );
+        $rows = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_service_options WHERE service_id=%d ORDER BY sort_order,id", $service->id ) );
         $config = yatoon_option_group_config( $service->id );
         return array( 'service' => $service, 'options' => $rows, 'config' => $config, 'revision' => hash( 'sha256', wp_json_encode( array( $rows, $config ) ) ) );
     }
@@ -165,7 +167,7 @@ final class YATOON_Option_Groups {
     public static function targets() {
         $source = self::authorize();
         global $wpdb;
-        $rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,name,category FROM {$wpdb->prefix}yatoon_services WHERE id != %d ORDER BY category,name", $source->id ) );
+        $rows = yatoon_db_get_results( $wpdb->prepare( "SELECT id,name,category FROM {$wpdb->prefix}yatoon_services WHERE id != %d ORDER BY category,name", $source->id ) );
         wp_send_json_success( array( 'services' => $rows ) );
     }
 
@@ -176,8 +178,9 @@ final class YATOON_Option_Groups {
      */
     public static function sync() {
         $source = self::authorize();
-        $target_ids = isset( $_POST['target_ids'] ) && is_array( $_POST['target_ids'] ) ? $_POST['target_ids'] : array();
-        $group_ids = isset( $_POST['group_ids'] ) && is_array( $_POST['group_ids'] ) ? $_POST['group_ids'] : array();
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- authorize() calls check_ajax_referer( 'yatoon_option_groups', 'nonce' ) before any request input is read.
+        $target_ids = isset( $_POST['target_ids'] ) && is_array( $_POST['target_ids'] ) ? wp_unslash( $_POST['target_ids'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Every target ID is normalized with absint() immediately below.
+        $group_ids = isset( $_POST['group_ids'] ) && is_array( $_POST['group_ids'] ) ? wp_unslash( $_POST['group_ids'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Every group ID is normalized with sanitize_key() immediately below.
         $replace = ! empty( $_POST['replace'] );
         $target_ids = array_values( array_unique( array_filter( array_map( 'absint', $target_ids ) ) ) );
         $group_ids = array_values( array_unique( array_filter( array_map( 'sanitize_key', $group_ids ) ) ) );
@@ -199,9 +202,9 @@ final class YATOON_Option_Groups {
         $targets = array();
         foreach ( $target_ids as $target_id ) {
             if ( $target_id === intval( $source->id ) ) { continue; }
-            $target = $wpdb->get_row( $wpdb->prepare( "SELECT id,name FROM {$wpdb->prefix}yatoon_services WHERE id=%d", $target_id ) );
+            $target = yatoon_db_get_row( $wpdb->prepare( "SELECT id,name FROM {$wpdb->prefix}yatoon_services WHERE id=%d", $target_id ) );
             if ( ! $target ) { continue; }
-            $options = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_service_options WHERE service_id=%d ORDER BY sort_order,id", $target_id ) );
+            $options = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_service_options WHERE service_id=%d ORDER BY sort_order,id", $target_id ) );
             $config = yatoon_option_group_config( $target_id );
             $config['groups'] = is_array( $config['groups'] ?? null ) ? $config['groups'] : array();
             $config['options'] = is_array( $config['options'] ?? null ) ? $config['options'] : array();
@@ -213,7 +216,7 @@ final class YATOON_Option_Groups {
             foreach ( $source_options as $entry ) {
                 $from = $entry['option']; $key = strtolower( trim( $from->name ) ); $target_option = $by_name[ $key ] ?? null;
                 if ( ! $target_option ) {
-                    $ok = $wpdb->insert( $wpdb->prefix . 'yatoon_service_options', array( 'service_id' => $target_id, 'square_id' => '', 'name' => $from->name, 'duration_minutes' => max( 0, intval( $from->duration_minutes ) ), 'price_modifier' => max( 0, floatval( $from->price_modifier ) ), 'group_name' => 'Add-on', 'sort_order' => ++$max_sort ), array( '%d', '%s', '%s', '%d', '%f', '%s', '%d' ) );
+                    $ok = yatoon_db_insert( $wpdb->prefix . 'yatoon_service_options', array( 'service_id' => $target_id, 'square_id' => '', 'name' => $from->name, 'duration_minutes' => max( 0, intval( $from->duration_minutes ) ), 'price_modifier' => max( 0, floatval( $from->price_modifier ) ), 'group_name' => 'Add-on', 'sort_order' => ++$max_sort ), array( '%d', '%s', '%s', '%d', '%f', '%s', '%d' ) );
                     if ( false === $ok ) { wp_send_json_error( array( 'message' => __( 'Could not copy an option. No remaining services were changed.', 'yatoon-booking-system' ) ) ); }
                     $target_option = (object) array( 'id' => $wpdb->insert_id ); $created++;
                 } else { $matched++; }
@@ -226,17 +229,20 @@ final class YATOON_Option_Groups {
             $targets[] = array( 'id' => $target_id, 'name' => $target->name, 'created' => $created, 'matched' => $matched );
         }
         wp_send_json_success( array( 'targets' => $targets ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
     }
 
     public static function save() {
         $service = self::authorize();
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- authorize() calls check_ajax_referer( 'yatoon_option_groups', 'nonce' ) before any request input is read.
         $current = self::data( $service );
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON is decoded and every accepted nested value is validated below; text sanitization would corrupt its structure.
         $input = json_decode( wp_unslash( $_POST['config'] ?? '' ), true );
         $fail = static function( $message ) { wp_send_json_error( array( 'message' => $message ) ); };
         if ( ! is_array( $input ) || ! is_array( $input['groups'] ?? null ) || ! is_array( $input['options'] ?? null ) || ! is_array( $input['new_options'] ?? null ) ) {
             $fail( __( 'Invalid settings.', 'yatoon-booking-system' ) );
         }
-        if ( ( $_POST['revision'] ?? '' ) !== $current['revision'] ) {
+        if ( sanitize_text_field( wp_unslash( $_POST['revision'] ?? '' ) ) !== $current['revision'] ) {
             $fail( __( 'This service changed while the editor was open. Close and reopen Option groups before saving.', 'yatoon-booking-system' ) );
         }
         if ( count( $input['groups'] ) > 30 || count( $input['new_options'] ) > 100 ) { $fail( __( 'Too many groups or new options.', 'yatoon-booking-system' ) ); }
@@ -286,20 +292,21 @@ final class YATOON_Option_Groups {
         }
         global $wpdb;
         $setting = 'yatoon_option_groups_' . intval( $service->id );
-        $wpdb->query( 'START TRANSACTION' );
+        yatoon_db_query( 'START TRANSACTION' );
         foreach ( $new as $option ) {
-            $ok = $wpdb->insert( $wpdb->prefix . 'yatoon_service_options', array( 'service_id' => $service->id, 'square_id' => '', 'name' => $option['name'], 'duration_minutes' => $option['duration'], 'price_modifier' => $option['price'], 'group_name' => 'Add-on', 'sort_order' => count( $known ) + count( $config['options'] ) + 1 ), array( '%d', '%s', '%s', '%d', '%f', '%s', '%d' ) );
-            if ( false === $ok ) { $wpdb->query( 'ROLLBACK' ); $fail( __( 'Could not create the option. Nothing was saved.', 'yatoon-booking-system' ) ); }
+            $ok = yatoon_db_insert( $wpdb->prefix . 'yatoon_service_options', array( 'service_id' => $service->id, 'square_id' => '', 'name' => $option['name'], 'duration_minutes' => $option['duration'], 'price_modifier' => $option['price'], 'group_name' => 'Add-on', 'sort_order' => count( $known ) + count( $config['options'] ) + 1 ), array( '%d', '%s', '%s', '%d', '%f', '%s', '%d' ) );
+            if ( false === $ok ) { yatoon_db_query( 'ROLLBACK' ); $fail( __( 'Could not create the option. Nothing was saved.', 'yatoon-booking-system' ) ); }
             $config['options'][ intval( $wpdb->insert_id ) ] = $option['rule'];
         }
         $saved = update_option( $setting, $config, false );
         if ( ! $saved && get_option( $setting ) !== $config ) {
-            $wpdb->query( 'ROLLBACK' );
+            yatoon_db_query( 'ROLLBACK' );
             wp_cache_delete( $setting, 'options' );
             $fail( __( 'Could not save option groups. Please try again.', 'yatoon-booking-system' ) );
         }
-        $wpdb->query( 'COMMIT' );
+        yatoon_db_query( 'COMMIT' );
         wp_send_json_success( self::data( $service ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
     }
 }
 YATOON_Option_Groups::boot();

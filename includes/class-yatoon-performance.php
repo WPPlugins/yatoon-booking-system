@@ -43,9 +43,9 @@ class YATOON_Performance {
         $queries_before = function_exists( 'get_num_queries' ) ? get_num_queries() : 0;
         $memory_before = memory_get_usage( true );
 
-        $service_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active=1" );
-        $staff_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 AND is_bookable=1" );
-        $booking_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE status<>'cancelled'" );
+        $service_count = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active=1" );
+        $staff_count = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 AND is_bookable=1" );
+        $booking_count = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE status<>'cancelled'" );
 
         $asset_paths = array(
             YATOON_PLUGIN_DIR . 'assets/css/yatoon-booking-core.min.css',
@@ -164,7 +164,7 @@ class YATOON_Performance {
         } elseif ( $response_code >= 400 ) {
             $bottleneck = 'error-response';
         }
-        $wpdb->insert(
+        yatoon_db_insert(
             $wpdb->prefix . 'yatoon_performance',
             array(
                 'action_name' => self::$action,
@@ -185,7 +185,7 @@ class YATOON_Performance {
 
     private static function percentiles( $action_name ) {
         global $wpdb;
-        $values = $wpdb->get_col(
+        $values = yatoon_db_get_col(
             $wpdb->prepare(
                 "SELECT duration_ms FROM {$wpdb->prefix}yatoon_performance WHERE action_name=%s AND created_at >= UTC_TIMESTAMP() - INTERVAL 30 DAY ORDER BY duration_ms ASC LIMIT 10000",
                 $action_name
@@ -202,7 +202,7 @@ class YATOON_Performance {
 
     public static function cleanup() {
         global $wpdb;
-        $wpdb->query(
+        yatoon_db_query(
             "DELETE FROM {$wpdb->prefix}yatoon_performance
              WHERE created_at < UTC_TIMESTAMP() - INTERVAL 90 DAY"
         );
@@ -214,7 +214,7 @@ class YATOON_Performance {
 
     public static function render() {
         global $wpdb;
-        $stats = $wpdb->get_results(
+        $stats = yatoon_db_get_results(
             "SELECT action_name, COUNT(*) requests, ROUND(AVG(duration_ms)) average_ms,
              MAX(duration_ms) slowest_ms,
              SUM(CASE WHEN diagnostic_version >= 2 THEN 1 ELSE 0 END) detailed_requests,
@@ -226,13 +226,13 @@ class YATOON_Performance {
              WHERE created_at >= UTC_TIMESTAMP() - INTERVAL 30 DAY
             GROUP BY action_name ORDER BY average_ms DESC"
         );
-        $bottlenecks = $wpdb->get_results(
+        $bottlenecks = yatoon_db_get_results(
             "SELECT action_name, bottleneck, COUNT(*) requests, ROUND(AVG(duration_ms)) average_ms
              FROM {$wpdb->prefix}yatoon_performance
              WHERE created_at >= UTC_TIMESTAMP() - INTERVAL 30 DAY AND diagnostic_version >= 2
              GROUP BY action_name, bottleneck ORDER BY action_name, requests DESC"
         );
-        $jobs = $wpdb->get_results(
+        $jobs = yatoon_db_get_results(
             "SELECT * FROM {$wpdb->prefix}yatoon_jobs WHERE status IN ('failed','retry','running') ORDER BY id DESC LIMIT 50"
         );
         $baseline = (array) get_option( self::BASELINE_OPTION, array() );

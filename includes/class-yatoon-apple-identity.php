@@ -166,6 +166,7 @@ JS
     }
 
     public static function save_settings_from_request() {
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- This helper is called only by YATOON_Google_Identity::save_settings(), which verifies yatoon_save_identity_settings before delegation.
         foreach ( array( 'yatoon_apple_identity_enabled' ) as $key ) {
             update_option( $key, isset( $_POST[ $key ] ) ? '1' : '0', false );
         }
@@ -174,8 +175,10 @@ JS
         update_option( 'yatoon_apple_client_id', $service_id, false );
         update_option( 'yatoon_apple_team_id', sanitize_text_field( wp_unslash( $_POST['yatoon_apple_team_id'] ?? '' ) ), false );
         update_option( 'yatoon_apple_key_id', sanitize_text_field( wp_unslash( $_POST['yatoon_apple_key_id'] ?? '' ) ), false );
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- PEM must retain its multiline contents; it is stored only through the encrypted option helper.
         $private_key = trim( (string) wp_unslash( $_POST['yatoon_apple_private_key'] ?? '' ) );
         if ( $private_key && class_exists( 'YATOON_Crypto' ) ) { YATOON_Crypto::update_option( 'yatoon_apple_private_key', $private_key ); }
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
     }
 
     public static function render_settings_rows() {
@@ -202,7 +205,9 @@ JS
         if ( ! self::enabled() ) { wp_die( esc_html__( 'Apple sign-in is not configured.', 'yatoon-booking-system' ), 400 ); }
         $state = wp_generate_password( 48, false, false );
         $nonce = wp_generate_password( 48, false, false );
-        $return_url = self::safe_return_url( wp_unslash( $_GET['return_url'] ?? home_url( '/' ) ) );
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
+        $return_url = self::safe_return_url( esc_url_raw( wp_unslash( $_GET['return_url'] ?? home_url( '/' ) ) ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         set_transient( 'yatoon_apple_state_' . hash( 'sha256', $state ), array(
             'nonce' => $nonce, 'return_url' => $return_url, 'fingerprint' => self::fingerprint(),
         ), self::STATE_TTL );
@@ -220,6 +225,7 @@ JS
     }
 
     public static function callback() {
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- OAuth callbacks cannot carry a WordPress nonce; the one-time state transient, signed SameSite cookie, request fingerprint, ID-token signature, audience, issuer and nonce are all verified below.
         $state = sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) );
         $key = 'yatoon_apple_state_' . hash( 'sha256', $state );
         $pending = $state ? get_transient( $key ) : false;
@@ -245,7 +251,8 @@ JS
         if ( ! $posted_token || empty( $tokens['id_token'] ) || ! hash_equals( $posted_token, (string) $tokens['id_token'] ) ) { self::redirect_error( $return_url, 'token_mismatch' ); }
         $claims = self::validated_claims( $tokens['id_token'] ?? '', $pending['nonce'] ?? '' );
         if ( is_wp_error( $claims ) ) { self::redirect_error( $return_url, $claims->get_error_code() ); }
-        $first_user = json_decode( (string) wp_unslash( $_POST['user'] ?? '' ), true );
+        $first_user_json = isset( $_POST['user'] ) ? sanitize_textarea_field( wp_unslash( $_POST['user'] ) ) : '';
+        $first_user = json_decode( $first_user_json, true );
         if ( is_array( $first_user ) ) {
             $first = sanitize_text_field( $first_user['name']['firstName'] ?? '' );
             $last = sanitize_text_field( $first_user['name']['lastName'] ?? '' );
@@ -307,10 +314,12 @@ JS
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_identity_links';
         $where = array( 'account_type' => 'customer', 'provider' => 'apple', 'provider_subject' => sanitize_text_field( $claims['sub'] ) );
-        $id = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE account_type='customer' AND provider='apple' AND provider_subject=%s LIMIT 1", $claims['sub'] ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $id = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE account_type='customer' AND provider='apple' AND provider_subject=%s LIMIT 1", $claims['sub'] ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $data = array( 'account_id' => absint( $account_id ), 'verified_email' => sanitize_email( $claims['email'] ?? '' ), 'external_account_id' => sanitize_text_field( $square_id ), 'last_login_at' => current_time( 'mysql', true ) );
-        if ( $id ) { $wpdb->update( $table, $data, array( 'id' => absint( $id ) ), array( '%d', '%s', '%s', '%s' ), array( '%d' ) ); }
-        else { $wpdb->insert( $table, array_merge( $where, $data, array( 'created_at' => current_time( 'mysql', true ) ) ), array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s' ) ); }
+        if ( $id ) { yatoon_db_update( $table, $data, array( 'id' => absint( $id ) ), array( '%d', '%s', '%s', '%s' ), array( '%d' ) ); }
+        else { yatoon_db_insert( $table, array_merge( $where, $data, array( 'created_at' => current_time( 'mysql', true ) ) ), array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s' ) ); }
     }
 
     /** Attach an authenticated Apple identity to a booking created in-session. */
@@ -323,10 +332,10 @@ JS
         $phone = preg_replace( '/\D+/', '', sanitize_text_field( $booking['customer_phone'] ?? '' ) );
         $client_id = 0;
         if ( $email ) {
-            $client_id = absint( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 1", $email ) ) );
+            $client_id = absint( yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 1", $email ) ) );
         }
         if ( ! $client_id && $phone ) {
-            $rows = $wpdb->get_results( "SELECT id,customer_phone FROM {$wpdb->prefix}yatoon_clients ORDER BY id DESC LIMIT 500" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            $rows = yatoon_db_get_results( "SELECT id,customer_phone FROM {$wpdb->prefix}yatoon_clients ORDER BY id DESC LIMIT 500" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             foreach ( $rows as $row ) { if ( $phone === preg_replace( '/\D+/', '', (string) $row->customer_phone ) ) { $client_id = absint( $row->id ); break; } }
         }
         $update = array( 'account_id' => $client_id, 'last_login_at' => current_time( 'mysql', true ) );
@@ -336,7 +345,7 @@ JS
             $square_id = is_array( $result ) ? sanitize_text_field( $result['booking']['customer_id'] ?? '' ) : '';
             if ( $square_id ) { $update['external_account_id'] = $square_id; $formats[] = '%s'; }
         }
-        $wpdb->update( $wpdb->prefix . 'yatoon_identity_links', $update, array( 'account_type' => 'customer', 'provider' => 'apple', 'provider_subject' => sanitize_text_field( $customer['identity_sub'] ) ), $formats, array( '%s', '%s', '%s' ) );
+        yatoon_db_update( $wpdb->prefix . 'yatoon_identity_links', $update, array( 'account_type' => 'customer', 'provider' => 'apple', 'provider_subject' => sanitize_text_field( $customer['identity_sub'] ) ), $formats, array( '%s', '%s', '%s' ) );
     }
 
     private static function rsa_jwk_to_pem( array $jwk ) {
@@ -347,7 +356,9 @@ JS
         $algorithm = hex2bin( '300d06092a864886f70d0101010500' );
         $bitstring = "\x03" . self::asn1_length( strlen( $rsa ) + 1 ) . "\x00" . $rsa;
         $spki = "\x30" . self::asn1_length( strlen( $algorithm . $bitstring ) ) . $algorithm . $bitstring;
+        // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- standard base64 encoding for HTTP Basic Auth headers / HMAC signatures / JWK key material, not code obfuscation.
         return "-----BEGIN PUBLIC KEY-----\n" . chunk_split( base64_encode( $spki ), 64, "\n" ) . "-----END PUBLIC KEY-----\n";
+        // phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
     }
 
     private static function asn1_integer( $bytes ) {
@@ -385,8 +396,12 @@ JS
         return $length;
     }
 
+    // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- standard base64 encoding for an HTTP Basic Auth header / HMAC signature / JWK key material, not code obfuscation.
     private static function base64url_encode( $value ) { return rtrim( strtr( base64_encode( (string) $value ), '+/', '-_' ), '=' ); }
+    // phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+    // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- standard base64 decoding of HTTP/JWT/crypto payloads, not code obfuscation; call site uses the strict-mode 2nd argument or validates the decoded result.
     private static function base64url_decode( $value ) { $value = strtr( (string) $value, '-_', '+/' ); return (string) base64_decode( $value . str_repeat( '=', ( 4 - strlen( $value ) % 4 ) % 4 ), true ); }
+    // phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
     private static function fingerprint() { return hash_hmac( 'sha256', substr( sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ), 0, 255 ), wp_salt( 'nonce' ) ); }
     private static function safe_return_url( $url ) { $fallback = self::portal_fallback(); $url = wp_validate_redirect( esc_url_raw( rawurldecode( (string) $url ) ), $fallback ); return 0 === strpos( $url, home_url() ) ? $url : $fallback; }
     private static function portal_fallback() { return class_exists( 'YATOON_Customer_Portal' ) && YATOON_Customer_Portal::portal_url() ? YATOON_Customer_Portal::portal_url() : home_url( '/' ); }

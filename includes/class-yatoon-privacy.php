@@ -40,7 +40,7 @@ class YATOON_Privacy {
         }
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- GDPR export runs once per manually-approved request and must always read live data; caching personal data by e-mail here would be a privacy anti-pattern.
-        $bookings = $wpdb->get_results( $wpdb->prepare(
+        $bookings = yatoon_db_get_results( $wpdb->prepare(
             "SELECT id, customer_name, customer_email, customer_phone, start_time, end_time, status, total_price, payment_status, notes, created_at
              FROM {$wpdb->prefix}yatoon_bookings
              WHERE customer_email = %s
@@ -69,7 +69,7 @@ class YATOON_Privacy {
 
         if ( 1 === $page ) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same as above: GDPR export must reflect live data, not a cached copy.
-            $client = $wpdb->get_row( $wpdb->prepare(
+            $client = yatoon_db_get_row( $wpdb->prepare(
                 "SELECT id, customer_name, customer_email, customer_phone, allergies, preferences, notes, tags, created_at, updated_at
                  FROM {$wpdb->prefix}yatoon_clients
                  WHERE customer_email = %s
@@ -113,7 +113,7 @@ class YATOON_Privacy {
         }
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- GDPR erasure must act on the current live rows; a stale cached list of attachment IDs could leave personal files undeleted.
-        $attachment_ids = $wpdb->get_col( $wpdb->prepare(
+        $attachment_ids = yatoon_db_get_col( $wpdb->prepare(
             "SELECT design_attachment_id FROM {$wpdb->prefix}yatoon_bookings
              WHERE customer_email = %s AND design_attachment_id IS NOT NULL",
             $email
@@ -125,7 +125,7 @@ class YATOON_Privacy {
         }
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write query for GDPR erasure; caching does not apply to an UPDATE, and this must never be served from a stale cache.
-        $updated = $wpdb->query( $wpdb->prepare(
+        $updated = yatoon_db_query( $wpdb->prepare(
             "UPDATE {$wpdb->prefix}yatoon_bookings
              SET customer_name = %s, customer_email = '', customer_phone = '', notes = '',
                  design_attachment_id = NULL, design_image_url = NULL, design_upload_token = NULL
@@ -133,8 +133,8 @@ class YATOON_Privacy {
             __( 'Removed customer', 'yatoon-booking-system' ),
             $email
         ) );
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- $wpdb->delete() is the documented WordPress API for row deletion; caching is not applicable to a delete operation.
-        $deleted = $wpdb->delete(
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- yatoon_db_delete() is the documented WordPress API for row deletion; caching is not applicable to a delete operation.
+        $deleted = yatoon_db_delete(
             $wpdb->prefix . 'yatoon_clients',
             array( 'customer_email' => $email ),
             array( '%s' )

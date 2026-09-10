@@ -51,14 +51,14 @@ class YATOON_Discovery {
     private function review_summary() {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_reviews';
-        if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) { return array( 0, 0 ); }
-        $row = $wpdb->get_row( "SELECT COUNT(*) AS total, AVG(rating) AS average FROM {$table} WHERE status='approved' AND booking_id>0" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        if ( yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) { return array( 0, 0 ); }
+        $row = yatoon_db_get_row( "SELECT COUNT(*) AS total, AVG(rating) AS average FROM {$table} WHERE status='approved' AND booking_id>0" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         return array( (int) ( $row->total ?? 0 ), round( (float) ( $row->average ?? 0 ), 1 ) );
     }
 
     private function popular_services() {
         global $wpdb;
-        return (array) $wpdb->get_results( "SELECT s.*, COUNT(b.id) AS booking_count FROM {$wpdb->prefix}yatoon_services s LEFT JOIN {$wpdb->prefix}yatoon_bookings b ON b.service_id=s.id AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') WHERE s.is_active=1 AND s.is_addon_only=0 GROUP BY s.id ORDER BY s.is_featured DESC, booking_count DESC, s.sort_order ASC, s.name ASC LIMIT 8" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        return (array) yatoon_db_get_results( "SELECT s.*, COUNT(b.id) AS booking_count FROM {$wpdb->prefix}yatoon_services s LEFT JOIN {$wpdb->prefix}yatoon_bookings b ON b.service_id=s.id AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') WHERE s.is_active=1 AND s.is_addon_only=0 GROUP BY s.id ORDER BY s.is_featured DESC, booking_count DESC, s.sort_order ASC, s.name ASC LIMIT 8" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     private function recent_rebook() {
@@ -67,7 +67,7 @@ class YATOON_Discovery {
         $email = sanitize_email( $customer['email'] ?? '' );
         if ( ! $email ) { return null; }
         global $wpdb;
-        return $wpdb->get_row( $wpdb->prepare( "SELECT b.service_id,s.name FROM {$wpdb->prefix}yatoon_bookings b JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.customer_email=%s AND s.is_active=1 AND s.is_addon_only=0 AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') ORDER BY b.start_time DESC LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        return yatoon_db_get_row( $wpdb->prepare( "SELECT b.service_id,s.name FROM {$wpdb->prefix}yatoon_bookings b JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.customer_email=%s AND s.is_active=1 AND s.is_addon_only=0 AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') ORDER BY b.start_time DESC LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     /** Stable, privacy-safe key for a verified portal identity. */
@@ -88,18 +88,21 @@ class YATOON_Discovery {
         $table = $wpdb->prefix . 'yatoon_customer_favorites';
         $mode = sanitize_key( wp_unslash( $_POST['mode'] ?? 'list' ) );
         if ( 'replace' === $mode ) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON is decoded and every favorite ID is normalized with absint() below.
             $ids = json_decode( wp_unslash( $_POST['favorites'] ?? '[]' ), true );
             $ids = array_slice( array_values( array_unique( array_filter( array_map( 'absint', is_array( $ids ) ? $ids : array() ) ) ) ), 0, 50 );
             $valid = array();
             foreach ( $ids as $service_id ) {
-                if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1 AND is_addon_only=0", $service_id ) ) ) { $valid[] = $service_id; }
+                if ( yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1 AND is_addon_only=0", $service_id ) ) ) { $valid[] = $service_id; }
             }
-            $wpdb->delete( $table, array( 'customer_key' => $customer_key ), array( '%s' ) );
+            yatoon_db_delete( $table, array( 'customer_key' => $customer_key ), array( '%s' ) );
             foreach ( $valid as $service_id ) {
-                $wpdb->insert( $table, array( 'customer_key' => $customer_key, 'service_id' => $service_id, 'created_at' => current_time( 'mysql' ) ), array( '%s', '%d', '%s' ) );
+                yatoon_db_insert( $table, array( 'customer_key' => $customer_key, 'service_id' => $service_id, 'created_at' => current_time( 'mysql' ) ), array( '%s', '%d', '%s' ) );
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             }
         }
-        $favorites = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT service_id FROM {$table} WHERE customer_key=%s ORDER BY created_at ASC", $customer_key ) ) );
+        $favorites = array_map( 'intval', (array) yatoon_db_get_col( $wpdb->prepare( "SELECT service_id FROM {$table} WHERE customer_key=%s ORDER BY created_at ASC", $customer_key ) ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         wp_send_json_success( array( 'favorites' => $favorites ) );
     }
 

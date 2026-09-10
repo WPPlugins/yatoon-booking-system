@@ -214,7 +214,7 @@ class YATOON_Feature_Modules {
             'group_appointments' => array( 'includes/class-yatoon-group-appointments.php' ),
             'notifications'      => array( 'includes/class-yatoon-notifications.php' ),
             'data_tools'         => array( 'includes/class-yatoon-data-portability.php', 'includes/class-yatoon-backup-migration.php', 'includes/class-yatoon-saas-import.php' ),
-            'ai'                 => array( 'includes/class-yatoon-ai.php' ),
+            'ai'                 => array( 'includes/class-yatoon-ai.php', 'includes/class-yatoon-ai-concierge.php' ),
             'customer_portal'    => array( 'includes/class-yatoon-customer-portal.php' ),
         );
     }
@@ -286,8 +286,8 @@ class YATOON_Feature_Modules {
         // get_option() does not go back to the database for it.
         global $wpdb;
         $placeholders = implode( ',', array_fill( 0, count( $names ), '%s' ) );
-        $rows = $wpdb->get_results( $wpdb->prepare(
-            "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders are generated from a fixed internal name list; values are bound below.
+        $rows = yatoon_db_get_results( $wpdb->prepare(
+            "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- placeholders are generated from a fixed internal name list; values are bound below.
             ...$names
         ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 
@@ -385,7 +385,9 @@ class YATOON_Feature_Modules {
         $menu  = $off > 0
             ? $title . ' <span class="awaiting-mod"><span class="pending-count">' . absint( $off ) . '</span></span>'
             : $title;
+        // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
         add_submenu_page( 'yatoon-booking-system', $title, $menu, 'yatoon_manage_settings', 'yatoon-feature-modules', array( __CLASS__, 'render' ) );
+        // phpcs:enable WordPress.WP.Capabilities.Unknown
     }
 
     /**
@@ -399,9 +401,11 @@ class YATOON_Feature_Modules {
     public static function render_disabled_modules_hint() {
         if ( ! function_exists( 'yatoon_is_plugin_admin_request' ) || ! yatoon_is_plugin_admin_request() ) {
             return;
+        // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
         }
         if ( ! current_user_can( 'yatoon_manage_settings' ) && ! current_user_can( 'manage_options' ) ) {
             return;
+        // phpcs:enable WordPress.WP.Capabilities.Unknown
         }
         $page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen routing, no state change.
         if ( 'yatoon-feature-modules' === $page ) {
@@ -442,11 +446,13 @@ class YATOON_Feature_Modules {
         update_user_meta( get_current_user_id(), 'yatoon_module_hint_dismissed', $signature );
         wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url( 'admin.php?page=yatoon-booking-system' ) );
         exit;
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     private static function authorize() {
         if ( ! current_user_can( 'yatoon_manage_settings' ) && ! current_user_can( 'manage_options' ) ) {
             wp_die( esc_html__( 'You do not have permission to change modules.', 'yatoon-booking-system' ) );
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
         }
     }
 

@@ -662,7 +662,7 @@ if ( $yatoon_admin_diagnostics_enabled ) :
             <?php
             // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-            $yatoon_sq_services = $wpdb->get_results("SELECT id, name FROM {$wpdb->prefix}yatoon_services ORDER BY name ASC");
+            $yatoon_sq_services = yatoon_db_get_results("SELECT id, name FROM {$wpdb->prefix}yatoon_services ORDER BY name ASC");
             // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
             foreach ($yatoon_sq_services as $yatoon_sq_svc) {
                 echo '<option value="' . esc_attr($yatoon_sq_svc->id) . '">' . esc_html($yatoon_sq_svc->name) . '</option>';

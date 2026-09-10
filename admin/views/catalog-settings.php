@@ -1,11 +1,12 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 
 global $wpdb;
 $services_table = $wpdb->prefix . 'yatoon_services';
 $images_table   = $wpdb->prefix . 'yatoon_service_images';
-$services       = $wpdb->get_results("SELECT id, name, category, image_url, is_active FROM $services_table ORDER BY sort_order ASC, name ASC");
+$services       = yatoon_db_get_results("SELECT id, name, category, image_url, is_active FROM $services_table ORDER BY sort_order ASC, name ASC");
 $booking_page   = get_option('yatoon_booking_page_url', '');
 
 function yatoon_catalog_settings_opt( $key, $default = '' ) {
@@ -180,7 +181,7 @@ function yatoon_catalog_settings_sel( $key, $val, $default = '' ) {
     <div class="ycs-body">
         <div class="ycs-svc-grid">
             <?php foreach ($services as $svc):
-                $count = intval($wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $images_table WHERE service_id = %d", $svc->id)));
+                $count = intval(yatoon_db_get_var($wpdb->prepare("SELECT COUNT(*) FROM $images_table WHERE service_id = %d", $svc->id))); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $images_table is $wpdb->prefix + a fixed suffix, never request input.
             ?>
             <div class="ycs-svc-card" <?php echo !$svc->is_active ? 'style="opacity:.5;"' : ''; ?>>
                 <?php if ($svc->image_url): ?>

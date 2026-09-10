@@ -91,7 +91,7 @@ class YATOON_SaaS_Import {
 
     private static function table_exists( $table ) {
         global $wpdb;
-        return (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table; // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        return (string) yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table; // phpcs:ignore WordPress.DB.DirectDatabaseQuery
     }
 
     /* ------------------------------------------------------------ sources */
@@ -311,7 +311,9 @@ class YATOON_SaaS_Import {
         }
 
         $overrides = array();
-        foreach ( (array) ( $_POST['map'] ?? array() ) as $field => $column ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each mapping key and header is normalized immediately in the loop below.
+        $posted_map = isset( $_POST['map'] ) && is_array( $_POST['map'] ) ? wp_unslash( $_POST['map'] ) : array();
+        foreach ( $posted_map as $field => $column ) {
             $field  = sanitize_key( $field );
             $column = self::normalize_header( wp_unslash( $column ) );
             if ( '' !== $column ) { $overrides[ $field ] = $column; }
@@ -339,7 +341,7 @@ class YATOON_SaaS_Import {
         global $wpdb;
         $rows = (array) ( $parsed['rows'] ?? array() );
 
-        $wpdb->insert( $wpdb->prefix . 'yatoon_import_batches', array(
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_import_batches', array(
             'source'     => sanitize_key( $source ),
             'entity'     => sanitize_key( $entity ),
             'file_name'  => sanitize_text_field( $parsed['file_name'] ?? '' ),
@@ -354,7 +356,7 @@ class YATOON_SaaS_Import {
             $result[ $outcome ] = ( $result[ $outcome ] ?? 0 ) + 1;
         }
 
-        $wpdb->update( $wpdb->prefix . 'yatoon_import_batches', array(
+        yatoon_db_update( $wpdb->prefix . 'yatoon_import_batches', array(
             'rows_created' => $result['created'],
             'rows_updated' => $result['updated'],
             'rows_skipped' => $result['skipped'],
@@ -367,7 +369,7 @@ class YATOON_SaaS_Import {
     /** Record what a batch touched so it can be undone. */
     private static function track( $batch_id, $table, $target_id, $action, $previous = null ) {
         global $wpdb;
-        $wpdb->insert( $wpdb->prefix . 'yatoon_import_batch_rows', array(
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_import_batch_rows', array(
             'batch_id'     => (int) $batch_id,
             'target_table' => $table,
             'target_id'    => (int) $target_id,
@@ -420,14 +422,14 @@ class YATOON_SaaS_Import {
         $email = sanitize_email( $email );
         $digits = preg_replace( '/\D/', '', (string) $phone );
         if ( '' !== $digits ) {
-            $id = (int) $wpdb->get_var( $wpdb->prepare(
+            $id = (int) yatoon_db_get_var( $wpdb->prepare(
                 "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE REPLACE(REPLACE(REPLACE(customer_phone,' ',''),'-',''),'+','') LIKE %s LIMIT 1",
                 '%' . $wpdb->esc_like( $digits ) . '%'
             ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             if ( $id ) { return $id; }
         }
         if ( '' !== $email ) {
-            return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE customer_email=%s LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            return (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE customer_email=%s LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
         return 0;
     }
@@ -442,9 +444,9 @@ class YATOON_SaaS_Import {
         global $wpdb;
         $name = sanitize_text_field( $name );
         if ( '' === $name ) { $name = __( 'Imported appointment', 'yatoon-booking-system' ); }
-        $id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE name=%s ORDER BY is_active DESC, id ASC LIMIT 1", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE name=%s ORDER BY is_active DESC, id ASC LIMIT 1", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $id ) { return $id; }
-        $wpdb->insert( $wpdb->prefix . 'yatoon_services', array(
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_services', array(
             'square_id'        => 'import:' . sanitize_key( $source ) . ':svc:' . substr( md5( $name ), 0, 24 ),
             'name'             => $name,
             'duration_minutes' => $duration > 0 ? $duration : 60,
@@ -466,9 +468,9 @@ class YATOON_SaaS_Import {
         global $wpdb;
         $name = sanitize_text_field( $name );
         if ( '' === $name ) { return 0; }
-        $id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE name=%s ORDER BY is_active DESC, id ASC LIMIT 1", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE name=%s ORDER BY is_active DESC, id ASC LIMIT 1", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $id ) { return $id; }
-        $wpdb->insert( $wpdb->prefix . 'yatoon_staff', array(
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_staff', array(
             'square_id'   => 'import:' . sanitize_key( $source ) . ':staff:' . substr( md5( $name ), 0, 22 ),
             'name'        => $name,
             'is_active'   => 0,
@@ -505,14 +507,14 @@ class YATOON_SaaS_Import {
                 'notes'          => sanitize_textarea_field( $get( 'notes' ) ),
             );
             if ( $existing_id ) {
-                $before = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d", $existing_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                $before = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d", $existing_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                 // Never blank out a field the export left empty.
                 $data = array_filter( $data, function ( $v ) { return '' !== $v; } );
-                $wpdb->update( $wpdb->prefix . 'yatoon_clients', $data, array( 'id' => $existing_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                yatoon_db_update( $wpdb->prefix . 'yatoon_clients', $data, array( 'id' => $existing_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                 self::track( $batch_id, 'yatoon_clients', $existing_id, 'updated', $before );
                 return 'updated';
             }
-            $wpdb->insert( $wpdb->prefix . 'yatoon_clients', $data ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            yatoon_db_insert( $wpdb->prefix . 'yatoon_clients', $data ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             self::track( $batch_id, 'yatoon_clients', (int) $wpdb->insert_id, 'created' );
             return 'created';
         }
@@ -539,7 +541,7 @@ class YATOON_SaaS_Import {
             }
 
             $external = 'import:' . sanitize_key( $source ) . ':' . md5( $start . '|' . $name . '|' . $get( 'service' ) );
-            $dupe = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE square_booking_id=%s LIMIT 1", $external ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            $dupe = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE square_booking_id=%s LIMIT 1", $external ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             if ( $dupe ) { return 'skipped'; }
 
             // yatoon_bookings stores service_id and staff_id; the familiar
@@ -551,7 +553,7 @@ class YATOON_SaaS_Import {
             $service_id = self::resolve_service( $batch_id, $source, $get( 'service' ), $duration, $price );
             $staff_id   = self::resolve_staff( $batch_id, $source, $get( 'staff' ) );
 
-            $wpdb->insert( $wpdb->prefix . 'yatoon_bookings', array(
+            yatoon_db_insert( $wpdb->prefix . 'yatoon_bookings', array(
                 'customer_name'     => sanitize_text_field( $name ),
                 'customer_email'    => $email,
                 'customer_phone'    => $phone,
@@ -582,7 +584,7 @@ class YATOON_SaaS_Import {
             if ( $remaining <= 0 ) { return 'skipped'; } // Nothing left to honour.
             $client_id = self::find_client_id( $email, $phone );
             if ( ! $client_id && '' !== $name ) {
-                $wpdb->insert( $wpdb->prefix . 'yatoon_clients', array(
+                yatoon_db_insert( $wpdb->prefix . 'yatoon_clients', array(
                     'customer_name'  => sanitize_text_field( $name ),
                     'customer_email' => $email,
                     'customer_phone' => $phone,
@@ -597,9 +599,9 @@ class YATOON_SaaS_Import {
             // visits to it. Reusing a definition across rows keeps the
             // Packages screen readable instead of listing the same course once
             // per customer.
-            $package_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_packages WHERE name=%s LIMIT 1", $package ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            $package_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_packages WHERE name=%s LIMIT 1", $package ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             if ( ! $package_id ) {
-                $wpdb->insert( $wpdb->prefix . 'yatoon_packages', array(
+                yatoon_db_insert( $wpdb->prefix . 'yatoon_packages', array(
                     'name'            => $package,
                     'description'     => sprintf(
                         /* translators: %s: the system the package came from. */
@@ -615,7 +617,7 @@ class YATOON_SaaS_Import {
             }
 
             $expires = self::parse_datetime( $get( 'expires' ) );
-            $wpdb->insert( $wpdb->prefix . 'yatoon_customer_packages', array(
+            yatoon_db_insert( $wpdb->prefix . 'yatoon_customer_packages', array(
                 'package_id'       => $package_id,
                 'customer_name'    => sanitize_text_field( $name ),
                 'customer_email'   => $email,
@@ -644,10 +646,10 @@ class YATOON_SaaS_Import {
         if ( $balance <= 0 && $original <= 0 ) { return 'skipped'; }
         if ( $original <= 0 ) { $original = $balance; }
 
-        $dupe = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_gift_cards WHERE code=%s LIMIT 1", $code ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $dupe = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_gift_cards WHERE code=%s LIMIT 1", $code ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $dupe ) { return 'skipped'; }
 
-        $wpdb->insert( $wpdb->prefix . 'yatoon_gift_cards', array(
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_gift_cards', array(
             'code'            => $code,
             'initial_amount'  => $original,
             'balance'         => max( 0, $balance ),
@@ -695,7 +697,7 @@ class YATOON_SaaS_Import {
         $batch_id = absint( $batch_id );
         if ( ! $batch_id ) { return 0; }
 
-        $rows = (array) $wpdb->get_results( $wpdb->prepare(
+        $rows = (array) yatoon_db_get_results( $wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_import_batch_rows WHERE batch_id=%d ORDER BY id DESC",
             $batch_id
         ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -709,20 +711,20 @@ class YATOON_SaaS_Import {
             if ( ! in_array( $table, $allowed, true ) ) { continue; }
             $full = $wpdb->prefix . $table;
             if ( 'created' === $row->action ) {
-                $wpdb->delete( $full, array( 'id' => (int) $row->target_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                yatoon_db_delete( $full, array( 'id' => (int) $row->target_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                 $undone++;
             } elseif ( 'updated' === $row->action && $row->previous ) {
                 $before = json_decode( (string) $row->previous, true );
                 if ( is_array( $before ) ) {
                     unset( $before['id'] );
-                    $wpdb->update( $full, $before, array( 'id' => (int) $row->target_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                    yatoon_db_update( $full, $before, array( 'id' => (int) $row->target_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                     $undone++;
                 }
             }
         }
 
-        $wpdb->delete( $wpdb->prefix . 'yatoon_import_batch_rows', array( 'batch_id' => $batch_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-        $wpdb->update( $wpdb->prefix . 'yatoon_import_batches', array( 'status' => 'rolled_back' ), array( 'id' => $batch_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        yatoon_db_delete( $wpdb->prefix . 'yatoon_import_batch_rows', array( 'batch_id' => $batch_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        yatoon_db_update( $wpdb->prefix . 'yatoon_import_batches', array( 'status' => 'rolled_back' ), array( 'id' => $batch_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         return $undone;
     }
 
@@ -755,7 +757,7 @@ class YATOON_SaaS_Import {
         $token = isset( $_GET['stage'] ) ? sanitize_key( wp_unslash( $_GET['stage'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         $stage = $token ? get_transient( self::stage_key( $token ) ) : null;
 
-        $batches = (array) $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_import_batches ORDER BY id DESC LIMIT 20" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $batches = (array) yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_import_batches ORDER BY id DESC LIMIT 20" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         ?>
         <div class="wrap">
             <h1><?php esc_html_e( 'Move In From Another System', 'yatoon-booking-system' ); ?></h1>

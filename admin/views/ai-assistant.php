@@ -160,6 +160,23 @@ $concierge_pages = get_pages( array(
     <?php if ( isset( $_GET['saved'] ) ) : ?>
         <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'AI Assistant settings saved.', 'yatoon-booking-system' ); ?></p></div>
     <?php endif; ?>
+    <?php
+    // 4.7.2: the chat window is printed into the page HTML, so a page cache or
+    // a CDN in front of the site can keep serving a page that still has it -
+    // or is still missing it - after the scope changed. Saving purges every
+    // cache plugin we can reach from PHP, but nothing running outside this
+    // server, so say so plainly instead of leaving the owner to conclude the
+    // setting is broken.
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only notice.
+    if ( isset( $_GET['scope_changed'] ) ) :
+        ?>
+        <div class="notice notice-warning is-dismissible">
+            <p>
+                <strong><?php esc_html_e( 'Chat display changed.', 'yatoon-booking-system' ); ?></strong>
+                <?php esc_html_e( 'Page caches on this site were cleared automatically. If you use Cloudflare or another CDN, purge it there as well, then reload the front end in a private window - a cached copy of a page can keep showing (or hiding) the chat window until it expires.', 'yatoon-booking-system' ); ?>
+            </p>
+        </div>
+    <?php endif; ?>
 
     <div class="yatoon-ai-hero">
         <h1><?php esc_html_e( 'Yatoon AI Assistant', 'yatoon-booking-system' ); ?></h1>
@@ -168,7 +185,7 @@ $concierge_pages = get_pages( array(
     </div>
 
     <div class="notice notice-info inline" style="margin:0 0 20px;padding:10px 14px;">
-        <p><strong><?php esc_html_e( 'AI is opt-in.', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'New installations keep every customer-facing AI feature off. Connecting a provider does not publish anything by itself. Turn on only the feature you want below; customer-facing tools remain separate from admin writing helpers.', 'yatoon-booking-system' ); ?></p>
+        <p><strong><?php esc_html_e( 'AI is opt-in.', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'New installations keep every customer-facing AI feature off. Connecting a provider does not publish anything by itself. Turn on only the feature you want below; the floating Chat Concierge and the smaller booking-form Style Assistant are separate.', 'yatoon-booking-system' ); ?></p>
     </div>
 
     <div class="yatoon-ai-grid">
@@ -186,7 +203,7 @@ $concierge_pages = get_pages( array(
                                 <input type="checkbox" name="yatoon_ai_service_helper_enabled" value="1" <?php checked( get_option( 'yatoon_ai_service_helper_enabled', '0' ), '1' ); ?>>
                                 <?php esc_html_e( 'Show the AI Style Assistant on the booking form.', 'yatoon-booking-system' ); ?>
                             </label>
-                            <p class="description"><?php esc_html_e( 'Optional. Customers describe their desired look, length, occasion, or budget; AI suggests matching services from your real service list.', 'yatoon-booking-system' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'Optional and separate from Chat Concierge. Customers describe their desired look, length, occasion, or budget; AI suggests matching services from your real service list.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -250,7 +267,11 @@ $concierge_pages = get_pages( array(
                                 <?php esc_html_e( 'Reuse identical answers for', 'yatoon-booking-system' ); ?>
                                 <input type="number" name="yatoon_ai_cache_minutes" value="<?php echo esc_attr( get_option( 'yatoon_ai_cache_minutes', 30 ) ); ?>" min="5" max="120" step="5" style="width:76px;"> <?php esc_html_e( 'minutes', 'yatoon-booking-system' ); ?>
                             </label>
-                            <p class="description"><?php esc_html_e( 'Fast mode limits front-desk waiting, skips schedule calculations unless the customer asks about availability, and falls back to clickable menu matches instead of showing a dead-end busy error. Repeated identical questions reuse a recent answer and do not consume another AI request.', 'yatoon-booking-system' ); ?></p>
+                            <label style="display:block;margin-top:10px;">
+                                <?php esc_html_e( 'Site-wide provider requests per hour', 'yatoon-booking-system' ); ?>
+                                <input type="number" name="yatoon_ai_provider_hourly_cap" value="<?php echo esc_attr( get_option( 'yatoon_ai_provider_hourly_cap', 60 ) ); ?>" min="60" max="10000" step="60" style="width:96px;">
+                            </label>
+                            <p class="description"><?php esc_html_e( 'Fast mode limits front-desk waiting, skips schedule calculations unless the customer asks about availability, and falls back to clickable menu matches instead of showing a dead-end busy error. Repeated identical questions reuse a recent answer and do not consume another AI request. The hourly cap limits provider-backed requests across the entire site; lower values reduce cost but may make AI features reach local fallback sooner.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -309,7 +330,11 @@ $concierge_pages = get_pages( array(
                                 <?php esc_html_e( 'Show the chat window that books appointments on its own.', 'yatoon-booking-system' ); ?>
                             </label>
                             <p class="description">
-                                <?php esc_html_e( 'A floating button in the corner that tucks into a small circle. The customer describes what they want, the assistant works out the service, offers the real open times, collects name, phone and email, and shows a summary card. Nothing is booked until the customer confirms; the booking then runs through the same checks and confirmation messages as the booking form.', 'yatoon-booking-system' ); ?>
+                                <?php esc_html_e( 'Available in Free and Pro. A floating button in the corner lets the customer describe what they want, choose from real services and open times, provide their details, and review a summary. Nothing is booked until the customer confirms; the booking then runs through the same checks and confirmation messages as the booking form.', 'yatoon-booking-system' ); ?>
+                            </p>
+                            <p class="description">
+                                <strong><?php esc_html_e( 'Note:', 'yatoon-booking-system' ); ?></strong>
+                                <?php esc_html_e( 'This switch controls only the floating chat window. The AI Style Assistant inside the booking form has its own switch (Customer Service Helper, above) and keeps working when this one is off.', 'yatoon-booking-system' ); ?>
                             </p>
                         </td>
                     </tr>
@@ -381,16 +406,6 @@ $concierge_pages = get_pages( array(
                         </td>
                     </tr>
                     <tr>
-                        <th scope="row"><?php esc_html_e( 'Chat: Voice Input', 'yatoon-booking-system' ); ?></th>
-                        <td>
-                            <label>
-                                <input type="checkbox" name="yatoon_concierge_voice" value="1" <?php checked( get_option( 'yatoon_concierge_voice', '0' ), '1' ); ?>>
-                                <?php esc_html_e( 'Show the microphone and read-aloud buttons in the chat.', 'yatoon-booking-system' ); ?>
-                            </label>
-                            <p class="description"><?php esc_html_e( 'Off, on purpose. Safari has a standing bug where a second dictation opens the microphone - the phone even shows the recording indicator - and then returns no words and no error, and reading a reply aloud is one of the things that provokes it. The chat handles that gracefully when it happens, but a microphone button that does nothing is worse than no button, so it stays hidden until browsers can be relied on. Tick it to try voice on your own device.', 'yatoon-booking-system' ); ?></p>
-                        </td>
-                    </tr>
-                    <tr>
                         <th scope="row"><?php esc_html_e( 'Chat: Button Label', 'yatoon-booking-system' ); ?></th>
                         <td>
                             <input type="text" class="regular-text" name="yatoon_concierge_title" value="<?php echo esc_attr( get_option( 'yatoon_concierge_title', '' ) ); ?>" placeholder="<?php esc_attr_e( 'Book with us', 'yatoon-booking-system' ); ?>">
@@ -413,8 +428,8 @@ $concierge_pages = get_pages( array(
                     <tr>
                         <th scope="row"><?php esc_html_e( 'Chat: House Facts', 'yatoon-booking-system' ); ?></th>
                         <td>
-                            <textarea name="yatoon_concierge_facts" rows="5" class="large-text" placeholder="<?php echo esc_attr__( "Parking is free behind the building.\nWe take walk-ins until 4pm.", 'yatoon-booking-system' ); ?>"><?php echo esc_textarea( get_option( 'yatoon_concierge_facts', '' ) ); ?></textarea>
-                            <p class="description"><?php esc_html_e( 'One fact per line for details that are not already on the website. The assistant uses your booking data, published website content and these facts, and asks the team to follow up when an answer is not covered rather than guessing.', 'yatoon-booking-system' ); ?></p>
+                            <textarea name="yatoon_concierge_facts" rows="7" class="large-text" placeholder="<?php echo esc_attr__( "Parking is free behind the building.\nAcrylic Gel suits guests who want added length and durability.\nGel Manicure suits natural nails and a lighter, shorter-wear result.\nWe take walk-ins until 4pm.", 'yatoon-booking-system' ); ?>"><?php echo esc_textarea( get_option( 'yatoon_concierge_facts', '' ) ); ?></textarea>
+                            <p class="description"><?php esc_html_e( 'One verified fact per line. Include practical service guidance such as the look, length, durability, maintenance, budget or occasion each service suits, plus policies or details not already on the website. The assistant asks the team to follow up when an answer is not covered rather than guessing.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>

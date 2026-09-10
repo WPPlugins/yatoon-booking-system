@@ -54,7 +54,7 @@ class YATOON_Schema_Doctor {
         $missing = YATOON_Schema_Manifest::flatten( $audit );
 
         $engines = array();
-        $rows    = $wpdb->get_results( $wpdb->prepare(
+        $rows    = yatoon_db_get_results( $wpdb->prepare(
             'SELECT TABLE_NAME, ENGINE, TABLE_ROWS FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s',
             $wpdb->esc_like( $wpdb->prefix . 'yatoon_' ) . '%'
         ) );

@@ -69,6 +69,43 @@ jQuery(function($){
         return html || '-';
     }
 
+	function walletDate(date) {
+		if (!date) { return ''; }
+		const value = new Date(String(date) + 'T00:00:00');
+		return Number.isNaN(value.getTime()) ? '' : value.toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'});
+	}
+
+	function renderWallet(wallet) {
+		wallet = wallet || {};
+		$('#yc-wallet-balance').text(wallet.gift_card_formatted || '--');
+		$('#yc-wallet-visits').text(wallet.package_visits || 0);
+		$('#yc-wallet-memberships').text(wallet.membership_count || 0);
+		$('#yc-wallet-points').text(wallet.loyalty_points || 0);
+
+		if (wallet.enabled === false) {
+			$('#yc-wallet-assets').html('<p class="yc-wallet-empty">' + escapeHtml(__('Wallet products are available with Yatoon Pro.')) + '</p>');
+			return;
+		}
+
+		const assets = [];
+		(wallet.gift_cards || []).forEach(card => {
+			const expiry = walletDate(card.expires_at);
+			assets.push('<div class="yc-wallet-asset"><span class="yc-wallet-icon">🎁</span><div><strong>' + escapeHtml(card.label || __('Gift card')) + '</strong><small>' + escapeHtml(expiry ? fmt(__('Expires %s'), expiry) : __('No expiry')) + '</small></div><b>' + escapeHtml(card.balance_formatted || '') + '</b></div>');
+		});
+		(wallet.packages || []).forEach(pkg => {
+			const expiry = walletDate(pkg.expires_at);
+			assets.push('<div class="yc-wallet-asset"><span class="yc-wallet-icon">🎟️</span><div><strong>' + escapeHtml(pkg.name || __('Package')) + '</strong><small>' + escapeHtml(expiry ? fmt(__('Expires %s'), expiry) : __('No expiry')) + '</small></div><b>' + escapeHtml(fmt(__('%d visits'), pkg.remaining_visits || 0)) + '</b></div>');
+		});
+		(wallet.memberships || []).forEach(membership => {
+			const expiry = walletDate(membership.expires_at);
+			const discount = parseFloat(membership.discount_percent || 0);
+			const detail = discount > 0 ? fmt(__('%s% booking discount'), discount.toFixed(discount % 1 ? 2 : 0)) : __('Active membership');
+			assets.push('<div class="yc-wallet-asset"><span class="yc-wallet-icon">⭐</span><div><strong>' + escapeHtml(membership.name || __('Membership')) + '</strong><small>' + escapeHtml(expiry ? fmt(__('Expires %s'), expiry) : __('No expiry')) + '</small></div><b>' + escapeHtml(detail) + '</b></div>');
+		});
+
+		$('#yc-wallet-assets').html(assets.length ? assets.join('') : '<p class="yc-wallet-empty">' + escapeHtml(__('No active wallet items.')) + '</p>');
+	}
+
     function updateClientRowPreview(id) {
         const $row = $('tr[data-client-id="' + id + '"]');
         if (!$row.length) {
@@ -113,6 +150,7 @@ jQuery(function($){
             $('#yc-stats-spent').text('$' + parseFloat(stats.lifetime_value || 0).toFixed(0));
             $('#yc-stats-noshow').text(stats.no_show_count || 0);
             $('#yc-stats-unpaid').text(stats.unpaid_count || 0);
+			renderWallet(res.data.wallet || {});
 
             renderLooks(res.data.looks || []);
             populateLookBookingSelect(bk || []);

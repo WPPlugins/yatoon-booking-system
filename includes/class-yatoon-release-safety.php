@@ -58,6 +58,7 @@ class YATOON_Release_Safety {
 
     public static function handle_save_backup_schedule() {
         self::require_admin( 'yatoon_save_backup_schedule' );
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- require_admin() checks both manage_options and yatoon_save_backup_schedule before this value is read.
         $frequency = sanitize_key( wp_unslash( $_POST['frequency'] ?? 'daily' ) );
         if ( ! in_array( $frequency, array( 'off', 'daily', 'weekly' ), true ) ) $frequency = 'daily';
         update_option( 'yatoon_auto_backup_frequency', $frequency, false );
@@ -107,7 +108,7 @@ class YATOON_Release_Safety {
     private static function core_tables() {
         global $wpdb;
         $like   = $wpdb->esc_like( $wpdb->prefix . 'yatoon_' ) . '%';
-        $tables = (array) $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $like ) );
+        $tables = (array) yatoon_db_get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $like ) );
         $short  = array();
         foreach ( $tables as $table ) {
             if ( 0 !== strpos( $table, $wpdb->prefix ) ) {
@@ -134,24 +135,24 @@ class YATOON_Release_Safety {
         );
         foreach ( self::core_tables() as $short ) {
             $source = $wpdb->prefix . $short;
-            if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $source ) ) !== $source ) {
+            if ( yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $source ) ) !== $source ) {
                 continue;
             }
             $suffix = substr( preg_replace( '/^yatoon_/', '', $short ), 0, 14 ) . '_' . substr( md5( $short ), 0, 7 );
             $backup = substr( $wpdb->prefix . 'ytnbak_' . $stamp . '_' . $suffix, 0, 64 );
-            if ( false === $wpdb->query( "CREATE TABLE `{$backup}` LIKE `{$source}`" ) ) {
+            if ( false === yatoon_db_query( "CREATE TABLE `{$backup}` LIKE `{$source}`" ) ) {
                 self::drop_manifest_tables( $manifest );
             return new WP_Error( 'backup_schema_failed', sprintf( /* translators: %s is the table name. */ __( 'Could not create backup table for %s.', 'yatoon-booking-system' ), $short ) );
             }
             $columns = self::writable_columns( $source );
             if ( empty( $columns ) ) {
-                $wpdb->query( "DROP TABLE IF EXISTS `{$backup}`" );
+                yatoon_db_query( "DROP TABLE IF EXISTS `{$backup}`" );
                 self::drop_manifest_tables( $manifest );
             return new WP_Error( 'backup_columns_failed', sprintf( /* translators: %s is the table name. */ __( 'Could not inspect backup columns for %s.', 'yatoon-booking-system' ), $short ) );
             }
             $column_sql = '`' . implode( '`,`', $columns ) . '`';
-            if ( false === $wpdb->query( "INSERT INTO `{$backup}` ({$column_sql}) SELECT {$column_sql} FROM `{$source}`" ) ) {
-                $wpdb->query( "DROP TABLE IF EXISTS `{$backup}`" );
+            if ( false === yatoon_db_query( "INSERT INTO `{$backup}` ({$column_sql}) SELECT {$column_sql} FROM `{$source}`" ) ) {
+                yatoon_db_query( "DROP TABLE IF EXISTS `{$backup}`" );
                 self::drop_manifest_tables( $manifest );
             return new WP_Error( 'backup_copy_failed', sprintf( /* translators: %s is the table name. */ __( 'Could not copy backup data for %s.', 'yatoon-booking-system' ), $short ) );
             }
@@ -179,7 +180,7 @@ class YATOON_Release_Safety {
             return array();
         }
         $columns = array();
-        foreach ( (array) $wpdb->get_results( "SHOW FULL COLUMNS FROM `{$table}`" ) as $column ) {
+        foreach ( (array) yatoon_db_get_results( "SHOW FULL COLUMNS FROM `{$table}`" ) as $column ) {
             $name  = sanitize_key( $column->Field ?? '' );
             $extra = strtoupper( (string) ( $column->Extra ?? '' ) );
             if ( $name && false === strpos( $extra, 'GENERATED' ) ) {
@@ -193,7 +194,7 @@ class YATOON_Release_Safety {
         global $wpdb;
         foreach ( (array) ( $manifest['tables'] ?? array() ) as $table ) {
             if ( preg_match( '/^[A-Za-z0-9_]+$/', $table ) && strpos( $table, $wpdb->prefix . 'ytnbak_' ) === 0 ) {
-                $wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+                yatoon_db_query( "DROP TABLE IF EXISTS `{$table}`" );
             }
         }
     }
@@ -233,10 +234,10 @@ class YATOON_Release_Safety {
                 self::redirect( 'restore_failed' );
             }
             $column_sql = '`' . implode( '`,`', $columns ) . '`';
-            $wpdb->query( 'START TRANSACTION' );
-            $ok = false !== $wpdb->query( "DELETE FROM `{$live}`" )
-                && false !== $wpdb->query( "INSERT INTO `{$live}` ({$column_sql}) SELECT {$column_sql} FROM `{$backup}`" );
-            $wpdb->query( $ok ? 'COMMIT' : 'ROLLBACK' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Transaction keywords are fixed SQL commands.
+            yatoon_db_query( 'START TRANSACTION' );
+            $ok = false !== yatoon_db_query( "DELETE FROM `{$live}`" )
+                && false !== yatoon_db_query( "INSERT INTO `{$live}` ({$column_sql}) SELECT {$column_sql} FROM `{$backup}`" );
+            yatoon_db_query( $ok ? 'COMMIT' : 'ROLLBACK' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Transaction keywords are fixed SQL commands.
             if ( ! $ok ) {
                 self::redirect( 'restore_failed' );
             }
@@ -261,8 +262,8 @@ class YATOON_Release_Safety {
         $counts = array();
         foreach ( self::core_tables() as $short ) {
             $table = $wpdb->prefix . $short;
-            if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
-                $counts[ $short ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$table}`" );
+            if ( yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
+                $counts[ $short ] = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM `{$table}`" );
             }
         }
         $theme = wp_get_theme();

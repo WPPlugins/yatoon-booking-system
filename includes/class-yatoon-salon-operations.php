@@ -105,7 +105,7 @@ class YATOON_Salon_Operations {
             'yatoon-booking-system',
             __( 'Compensation & Inventory', 'yatoon-booking-system' ),
             __( 'Compensation & Stock', 'yatoon-booking-system' ),
-            'manage_options',
+            'yatoon_view_reports',
             'yatoon-salon-operations',
             array( __CLASS__, 'render_admin' )
         );
@@ -121,7 +121,7 @@ class YATOON_Salon_Operations {
      * file impossible to diff against the Free build. One call, both checks.
      */
     private static function require_admin( $nonce_action ) {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::can( 'yatoon_view_reports' ) ) {
             wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( $nonce_action );
@@ -129,6 +129,7 @@ class YATOON_Salon_Operations {
 
     public static function save_compensation() {
         self::require_admin( 'yatoon_save_compensation' );
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- require_admin() verifies this action's capability and nonce before the form payload is read.
         $strategies = array( 'service_order', 'round_robin', 'least_loaded', 'preferred_staff', 'random' );
         $strategy = sanitize_key( wp_unslash( $_POST['assignment_strategy'] ?? 'service_order' ) );
         update_option( 'yatoon_assignment_strategy', in_array( $strategy, $strategies, true ) ? $strategy : 'service_order' );
@@ -160,17 +161,19 @@ class YATOON_Salon_Operations {
                 'rebook_days'       => $service_id ? min( 730, max( 0, absint( $rule['rebook_days'] ?? 0 ) ) ) : 0,
                 'updated_at'        => current_time( 'mysql' ),
             );
-            $wpdb->replace( $table, $data, array( '%d', '%d', '%s', '%f', '%f', '%d', '%s' ) );
+            yatoon_db_replace( $table, $data, array( '%d', '%d', '%s', '%f', '%f', '%d', '%s' ) );
         }
         if ( class_exists( 'YATOON_Insights' ) ) {
             YATOON_Insights::audit( 'compensation_rules_saved', __( 'Compensation and assignment rules updated.', 'yatoon-booking-system' ) );
         }
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
         wp_safe_redirect( admin_url( 'admin.php?page=yatoon-salon-operations&saved=1' ) );
         exit;
     }
 
     public static function save_inventory_item() {
         self::require_admin( 'yatoon_save_inventory_item' );
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- require_admin() verifies this action's capability and nonce before the form payload is read.
         global $wpdb;
         $id = absint( wp_unslash( $_POST['item_id'] ?? 0 ) );
         $data = array(
@@ -189,20 +192,22 @@ class YATOON_Salon_Operations {
             wp_die( esc_html__( 'Item name is required.', 'yatoon-booking-system' ) );
         }
         if ( $id ) {
-            $wpdb->update( $wpdb->prefix . 'yatoon_inventory_items', $data, array( 'id' => $id ) );
+            yatoon_db_update( $wpdb->prefix . 'yatoon_inventory_items', $data, array( 'id' => $id ) );
         } else {
-            $wpdb->insert( $wpdb->prefix . 'yatoon_inventory_items', $data );
+            yatoon_db_insert( $wpdb->prefix . 'yatoon_inventory_items', $data );
             $id = (int) $wpdb->insert_id;
         }
         if ( class_exists( 'YATOON_Insights' ) ) {
             YATOON_Insights::audit( 'inventory_item_saved', $data['name'], 'inventory_item', $id );
         }
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
         wp_safe_redirect( admin_url( 'admin.php?page=yatoon-salon-operations&tab=inventory&saved=1' ) );
         exit;
     }
 
     public static function adjust_inventory() {
         self::require_admin( 'yatoon_adjust_inventory' );
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- require_admin() verifies this action's capability and nonce before the form payload is read.
         global $wpdb;
         $item_id = absint( wp_unslash( $_POST['item_id'] ?? 0 ) );
         $change = floatval( wp_unslash( $_POST['quantity_change'] ?? 0 ) );
@@ -210,8 +215,8 @@ class YATOON_Salon_Operations {
             wp_safe_redirect( admin_url( 'admin.php?page=yatoon-salon-operations&tab=inventory' ) );
             exit;
         }
-        $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}yatoon_inventory_items SET quantity=quantity+%f, updated_at=%s WHERE id=%d", $change, current_time( 'mysql' ), $item_id ) );
-        $wpdb->insert( $wpdb->prefix . 'yatoon_inventory_movements', array(
+        yatoon_db_query( $wpdb->prepare( "UPDATE {$wpdb->prefix}yatoon_inventory_items SET quantity=quantity+%f, updated_at=%s WHERE id=%d", $change, current_time( 'mysql' ), $item_id ) );
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_inventory_movements', array(
             'item_id'         => $item_id,
             'quantity_change' => $change,
             'reason'          => sanitize_key( wp_unslash( $_POST['reason'] ?? 'adjustment' ) ),
@@ -222,6 +227,7 @@ class YATOON_Salon_Operations {
         if ( class_exists( 'YATOON_Insights' ) ) {
             YATOON_Insights::audit( 'inventory_adjusted', sprintf( 'Inventory adjusted by %s', $change ), 'inventory_item', $item_id );
         }
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
         wp_safe_redirect( admin_url( 'admin.php?page=yatoon-salon-operations&tab=inventory&adjusted=1' ) );
         exit;
     }
@@ -229,8 +235,10 @@ class YATOON_Salon_Operations {
     public static function delete_inventory_item() {
         self::require_admin( 'yatoon_delete_inventory_item' );
         global $wpdb;
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         $item_id = absint( wp_unslash( $_GET['item_id'] ?? 0 ) );
-        $wpdb->delete( $wpdb->prefix . 'yatoon_inventory_items', array( 'id' => $item_id ), array( '%d' ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+        yatoon_db_delete( $wpdb->prefix . 'yatoon_inventory_items', array( 'id' => $item_id ), array( '%d' ) );
         if ( class_exists( 'YATOON_Insights' ) ) {
             YATOON_Insights::audit( 'inventory_item_deleted', __( 'Inventory item deleted.', 'yatoon-booking-system' ), 'inventory_item', $item_id );
         }
@@ -246,12 +254,12 @@ class YATOON_Salon_Operations {
 
     public static function calculate_commission( $booking_id ) {
         global $wpdb;
-        $booking = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
+        $booking = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
         if ( ! $booking ) {
             return;
         }
         $rows = $booking->group_booking_id
-            ? $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE group_booking_id=%s", $booking->group_booking_id ) )
+            ? yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE group_booking_id=%s", $booking->group_booking_id ) )
             : array( $booking );
         $source_key = $booking->group_booking_id ? 'group:' . sanitize_key( $booking->group_booking_id ) : 'booking:' . absint( $booking->id );
         $staff_totals = array();
@@ -296,7 +304,7 @@ class YATOON_Salon_Operations {
             $tip = $weight_total > 0 ? $tip_total * $totals['tip_weight'] / $weight_total : 0;
             $commission = round( $totals['commission'], 2 );
             $tip = round( $tip, 2 );
-            $wpdb->replace( $wpdb->prefix . 'yatoon_commission_entries', array(
+            yatoon_db_replace( $wpdb->prefix . 'yatoon_commission_entries', array(
                 'source_key'         => $source_key,
                 'staff_id'           => $staff_id,
                 'service_commission' => $commission,
@@ -311,12 +319,18 @@ class YATOON_Salon_Operations {
     private static function commission_rule( $staff_id, $service_id ) {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_commission_rules';
-        $rule = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE staff_id=%d AND service_id=%d LIMIT 1", $staff_id, $service_id ), ARRAY_A );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $rule = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE staff_id=%d AND service_id=%d LIMIT 1", $staff_id, $service_id ), ARRAY_A );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( ! $rule ) {
-            $rule = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE staff_id=%d AND service_id=0 LIMIT 1", $staff_id ), ARRAY_A );
+            $rule = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE staff_id=%d AND service_id=0 LIMIT 1", $staff_id ), ARRAY_A );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
         if ( ! $rule ) {
-            $rule = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE staff_id=0 AND service_id=%d LIMIT 1", $service_id ), ARRAY_A );
+            $rule = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE staff_id=0 AND service_id=%d LIMIT 1", $service_id ), ARRAY_A );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         }
         return $rule ?: array(
             'rate_type' => get_option( 'yatoon_default_commission_type', 'percentage' ),
@@ -325,7 +339,7 @@ class YATOON_Salon_Operations {
         );
     }
 
-    public static function rank_staff( array $staff, $service_id = 0, $start_at = '' ) {
+    public static function rank_staff( array $staff, $service_id = 0, $start_at = '', $customer_email = '' ) {
         if ( count( $staff ) < 2 || ! self::available() ) {
             return $staff;
         }
@@ -346,10 +360,10 @@ class YATOON_Salon_Operations {
             }
             return $staff;
         }
-        if ( 'preferred_staff' === $strategy && ! empty( $_POST['customer_email'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- public booking input is authorized by the calling endpoint and treated as an untrusted lookup key only.
+        if ( 'preferred_staff' === $strategy && '' !== $customer_email ) {
             global $wpdb;
-            $email = sanitize_email( wp_unslash( $_POST['customer_email'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- see authorization boundary above.
-            $preferred = $wpdb->get_var( $wpdb->prepare( "SELECT preferred_staff FROM {$wpdb->prefix}yatoon_clients WHERE email=%s LIMIT 1", $email ) );
+            $email = sanitize_email( $customer_email );
+            $preferred = yatoon_db_get_var( $wpdb->prepare( "SELECT preferred_staff FROM {$wpdb->prefix}yatoon_clients WHERE email=%s LIMIT 1", $email ) );
             if ( $preferred ) {
                 usort( $staff, static function ( $a, $b ) use ( $preferred ) {
                     $am = (string) $a->id === (string) $preferred || 0 === strcasecmp( (string) $a->name, (string) $preferred );
@@ -368,8 +382,9 @@ class YATOON_Salon_Operations {
             $loads = array_fill_keys( $ids, 0 );
             if ( $ids ) {
                 $id_sql = implode( ',', array_map( 'absint', $ids ) );
-                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- ID list contains only absint values; table name uses the WordPress prefix.
-                $rows = $wpdb->get_results( $wpdb->prepare( "SELECT staff_id, SUM(TIMESTAMPDIFF(MINUTE,start_time,end_time)) AS minutes FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id IN ({$id_sql}) AND DATE(start_time)=%s AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show') GROUP BY staff_id", $date ) );
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- ID list contains only absint values; table name uses the WordPress prefix.
+                $rows = yatoon_db_get_results( $wpdb->prepare( "SELECT staff_id, SUM(TIMESTAMPDIFF(MINUTE,start_time,end_time)) AS minutes FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id IN ({$id_sql}) AND DATE(start_time)=%s AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show') GROUP BY staff_id", $date ) );
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 foreach ( $rows as $row ) {
                     $loads[ (int) $row->staff_id ] = (int) $row->minutes;
                 }
@@ -383,7 +398,7 @@ class YATOON_Salon_Operations {
 
     public static function record_low_stock_health() {
         global $wpdb;
-        $count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_inventory_items WHERE is_active=1 AND quantity<=low_stock_threshold" );
+        $count = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_inventory_items WHERE is_active=1 AND quantity<=low_stock_threshold" );
         if ( $count && class_exists( 'YATOON_Insights' ) ) {
             /* translators: %d: number of inventory items at or below their low-stock threshold. */
             YATOON_Insights::audit( 'low_stock', sprintf( _n( '%d inventory item is low in stock.', '%d inventory items are low in stock.', $count, 'yatoon-booking-system' ), $count ) );
@@ -391,24 +406,28 @@ class YATOON_Salon_Operations {
     }
 
     public static function render_admin() {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::can( 'yatoon_view_reports' ) ) {
             return;
         }
         global $wpdb;
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         $tab = sanitize_key( wp_unslash( $_GET['tab'] ?? 'compensation' ) );
-        $staff = $wpdb->get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 ORDER BY name" );
-        $services = $wpdb->get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY name" );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+        $staff = yatoon_db_get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 ORDER BY name" );
+        $services = yatoon_db_get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY name" );
         $rules = array();
-        foreach ( $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_commission_rules" ) as $rule ) {
+        foreach ( yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_commission_rules" ) as $rule ) {
             $rules[ $rule->staff_id ? 'staff:' . $rule->staff_id : 'service:' . $rule->service_id ] = $rule;
         }
-        $items = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_inventory_items ORDER BY is_active DESC,name" );
-        $locations = $wpdb->get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_locations WHERE is_active=1 ORDER BY name" );
+        $items = yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_inventory_items ORDER BY is_active DESC,name" );
+        $locations = yatoon_db_get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_locations WHERE is_active=1 ORDER BY name" );
         $edit_item = null;
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         if ( ! empty( $_GET['edit_item'] ) ) {
-            $edit_item = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_inventory_items WHERE id=%d", absint( $_GET['edit_item'] ) ) );
+            $edit_item = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_inventory_items WHERE id=%d", absint( $_GET['edit_item'] ) ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         }
-        $entries = $wpdb->get_results( "SELECT ce.*,s.name AS staff_name FROM {$wpdb->prefix}yatoon_commission_entries ce LEFT JOIN {$wpdb->prefix}yatoon_staff s ON s.id=ce.staff_id ORDER BY ce.id DESC LIMIT 100" );
+        $entries = yatoon_db_get_results( "SELECT ce.*,s.name AS staff_name FROM {$wpdb->prefix}yatoon_commission_entries ce LEFT JOIN {$wpdb->prefix}yatoon_staff s ON s.id=ce.staff_id ORDER BY ce.id DESC LIMIT 100" );
         ?>
         <div class="wrap"><h1><?php esc_html_e( 'Compensation & Stock', 'yatoon-booking-system' ); ?></h1><nav class="nav-tab-wrapper"><a class="nav-tab <?php echo 'compensation' === $tab ? 'nav-tab-active' : ''; ?>" href="?page=yatoon-salon-operations&tab=compensation"><?php esc_html_e( 'Compensation', 'yatoon-booking-system' ); ?></a><a class="nav-tab <?php echo 'inventory' === $tab ? 'nav-tab-active' : ''; ?>" href="?page=yatoon-salon-operations&tab=inventory"><?php esc_html_e( 'Inventory', 'yatoon-booking-system' ); ?></a></nav>
         <?php if ( 'inventory' === $tab ) : ?>

@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 
@@ -26,8 +27,9 @@ $booking_page  = get_option('yatoon_booking_page_url', '');
 $primary_color = get_option('yatoon_primary_color', '#C2185B');
 
 // Build query
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $images_table/$services_table are $wpdb->prefix + fixed suffixes, additionally passed through esc_sql() above; never request input.
 if ($service_id) {
-    $images = $wpdb->get_results($wpdb->prepare(
+    $images = yatoon_db_get_results($wpdb->prepare(
         "SELECT i.*, s.name AS service_name, s.id AS service_id_val, s.category
          FROM $images_table i
          JOIN $services_table s ON s.id = i.service_id
@@ -36,7 +38,7 @@ if ($service_id) {
         $service_id, $limit
     ));
 } elseif ($category) {
-    $images = $wpdb->get_results($wpdb->prepare(
+    $images = yatoon_db_get_results($wpdb->prepare(
         "SELECT i.*, s.name AS service_name, s.id AS service_id_val, s.category
          FROM $images_table i
          JOIN $services_table s ON s.id = i.service_id
@@ -45,7 +47,7 @@ if ($service_id) {
         $category, $limit
     ));
 } else {
-    $images = $wpdb->get_results($wpdb->prepare(
+    $images = yatoon_db_get_results($wpdb->prepare(
         "SELECT i.*, s.name AS service_name, s.id AS service_id_val, s.category
          FROM $images_table i
          JOIN $services_table s ON s.id = i.service_id
@@ -54,6 +56,7 @@ if ($service_id) {
         $limit
     ));
 }
+// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 // Fallback: service cover images if no gallery images uploaded
 if (empty($images)) {
@@ -61,7 +64,7 @@ if (empty($images)) {
     if ($service_id) {  $where_extra = $wpdb->prepare(' AND id = %d', $service_id);
     } elseif ($category) { $where_extra = $wpdb->prepare(' AND category = %s', $category);
     }
-    $rows = $wpdb->get_results("SELECT id AS service_id_val, name AS service_name, category, image_url FROM $services_table WHERE is_active = 1 AND image_url != '' $where_extra ORDER BY is_featured DESC, sort_order ASC LIMIT $limit");
+    $rows = yatoon_db_get_results("SELECT id AS service_id_val, name AS service_name, category, image_url FROM $services_table WHERE is_active = 1 AND image_url != '' $where_extra ORDER BY is_featured DESC, sort_order ASC LIMIT $limit");
     $images = array_map(function ( $s ) {
         return (object) array('image_url'=>$s->image_url,'service_name'=>$s->service_name,'category'=>$s->category,'caption'=>'','service_id_val'=>$s->service_id_val);
     }, (array) $rows);

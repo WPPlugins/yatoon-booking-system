@@ -59,8 +59,17 @@ class YATOON_REST_API {
                     'date'       => array(
                         'required'          => true,
                         'description'       => 'Local calendar date, Y-m-d.',
+                        // A regex alone accepts 2026-02-31 and 2026-13-01, which
+                        // DateTimeImmutable then quietly rolls forward into a
+                        // different month - so the caller asks about one day and
+                        // is answered about another. checkdate() rejects those
+                        // outright, and the caller gets a 400 naming the field.
                         'validate_callback' => function ( $value ) {
-                            return (bool) preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $value );
+                            $value = (string) $value;
+                            if ( ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $parts ) ) {
+                                return false;
+                            }
+                            return checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] );
                         },
                     ),
                     'service_id' => array( 'required' => true, 'type' => 'integer' ),
@@ -146,7 +155,7 @@ class YATOON_REST_API {
         $date       = (string) $request->get_param( 'date' );
 
         global $wpdb;
-        $service = $wpdb->get_row( $wpdb->prepare(
+        $service = yatoon_db_get_row( $wpdb->prepare(
             "SELECT id, name, duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d",
             $service_id
         ) );
@@ -191,27 +200,40 @@ class YATOON_REST_API {
                 'duration' => $duration ?: (int) $service->duration_minutes,
             ),
             'staff_id' => $staff_id,
-            'timezone' => wp_timezone_string(),
+            // The slot times above are computed in yatoon_timezone(), which is
+            // the location's / connected platform's zone and is NOT always the
+            // WordPress zone. Returning wp_timezone_string() here labelled every
+            // start time with the wrong offset on a site whose store sits in a
+            // different zone from its host.
+            'timezone' => function_exists( 'yatoon_timezone_string' ) ? yatoon_timezone_string() : wp_timezone_string(),
             'days'     => $out,
         ) );
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     public static function can_manage_bookings() {
         return current_user_can( 'yatoon_manage_bookings' ) || current_user_can( 'manage_options' );
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     public static function can_read_directory() {
         return self::can_manage_bookings()
             || current_user_can( 'yatoon_manage_services' )
             || current_user_can( 'yatoon_manage_staff' );
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
     }
 
     public static function can_read_entity( $entity ) {
         if ( 'customers' === $entity ) { return self::can_manage_bookings();
+        // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
         }
         if ( 'staff' === $entity ) { return self::can_manage_bookings() || current_user_can( 'yatoon_manage_staff' );
+        // phpcs:enable WordPress.WP.Capabilities.Unknown
+        // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
         }
         return self::can_manage_bookings() || current_user_can( 'yatoon_manage_services' );
+        // phpcs:enable WordPress.WP.Capabilities.Unknown
     }
 
     public static function can_write_entity( $entity ) {
@@ -276,6 +298,22 @@ class YATOON_REST_API {
             $where[] = '(b.customer_name LIKE %s OR b.customer_email LIKE %s OR b.customer_phone LIKE %s)';
             array_push( $args, $like, $like, $like );
         }
+        // 4.7.2: polling automations (Zapier, Make, n8n) need "most recently
+        // created first" and nothing else will do. Ordering by start_time - the
+        // only order this endpoint offered - hides a booking taken today for
+        // next month behind every appointment already on the calendar, so a
+        // poller reading the first page never sees it and the automation
+        // silently misses bookings. The allowlist keeps this an ORDER BY the
+        // caller chooses from, never one they compose.
+        $orderby_param = sanitize_key( (string) $request->get_param( 'orderby' ) );
+        $order_columns = array(
+            'created'    => 'b.id',
+            'id'         => 'b.id',
+            'start_time' => 'b.start_time',
+        );
+        $order_by  = $order_columns[ $orderby_param ] ?? 'b.start_time';
+        $direction = 'asc' === strtolower( (string) $request->get_param( 'order' ) ) ? 'ASC' : 'DESC';
+
         $where_sql = implode( ' AND ', $where );
         $count_sql = "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings b WHERE {$where_sql}";
         // The WHERE fragments above are fixed literals; only their values are placeholders.
@@ -287,7 +325,7 @@ class YATOON_REST_API {
                 LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id
                 LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id=b.staff_id
                 LEFT JOIN {$wpdb->prefix}yatoon_locations l ON l.id=b.location_id
-                WHERE {$where_sql} ORDER BY b.start_time DESC LIMIT %d OFFSET %d";
+                WHERE {$where_sql} ORDER BY {$order_by} {$direction} LIMIT %d OFFSET %d";
         $prepared_sql = $wpdb->prepare( $sql, $query_args ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
         $rows = array_map( array( __CLASS__, 'public_booking_row' ), yatoon_db_get_results( $prepared_sql, ARRAY_A ) );
         return self::response_collection( $rows, $total, $page, $per_page );
@@ -295,7 +333,7 @@ class YATOON_REST_API {
 
     public static function get_booking( WP_REST_Request $request ) {
         global $wpdb;
-        $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", absint( $request['id'] ) ), ARRAY_A );
+        $row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", absint( $request['id'] ) ), ARRAY_A );
         return $row ? self::public_booking_row( $row ) : new WP_Error( 'yatoon_not_found', __( 'Booking not found.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
     }
 
@@ -306,8 +344,8 @@ class YATOON_REST_API {
         }
         $service_id = absint( $request->get_param( 'service_id' ) );
         $staff_id   = absint( $request->get_param( 'staff_id' ) );
-        $service = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1", $service_id ) );
-        $staff   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $staff_id ) );
+        $service = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1", $service_id ) );
+        $staff   = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $staff_id ) );
         if ( ! $service || ! $staff ) {
             return new WP_Error( 'yatoon_invalid_assignment', __( 'Active service and staff are required.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
         }
@@ -378,7 +416,7 @@ class YATOON_REST_API {
         if ( class_exists( 'YATOON_Tax' ) && YATOON_Tax::columns_exist() ) {
             $data = array_merge( $data, YATOON_Tax::booking_fields( $base_price, $service_id ) );
         }
-        if ( false === $wpdb->insert( $wpdb->prefix . 'yatoon_bookings', $data ) ) {
+        if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_bookings', $data ) ) {
             $status = function_exists( 'yatoon_is_slot_guard_conflict' ) && yatoon_is_slot_guard_conflict( $wpdb->last_error ) ? 409 : 500;
             return new WP_Error( 'yatoon_insert_failed', $status === 409 ? __( 'That slot was just booked.', 'yatoon-booking-system' ) : __( 'Booking could not be created.', 'yatoon-booking-system' ), array( 'status' => $status ) );
         }
@@ -394,7 +432,7 @@ class YATOON_REST_API {
         global $wpdb;
         $id = absint( $request['id'] );
         $external_mode = 'local' !== sanitize_key( get_option( 'yatoon_active_platform', 'local' ) );
-        $existing = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id ) );
+        $existing = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id ) );
         if ( ! $existing ) {
             return new WP_Error( 'yatoon_not_found', __( 'Booking not found.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
         }
@@ -425,8 +463,8 @@ class YATOON_REST_API {
             $staff_id = absint( $request->get_param( 'staff_id' ) ?: $existing->staff_id );
             $service_id = absint( $request->get_param( 'service_id' ) ?: $existing->service_id );
             $location_id = absint( null !== $request->get_param( 'location_id' ) ? $request->get_param( 'location_id' ) : $existing->location_id );
-            $service = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1", $service_id ) );
-            $staff = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $staff_id ) );
+            $service = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1", $service_id ) );
+            $staff = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $staff_id ) );
             $start = self::parse_datetime( $request->get_param( 'start_time' ) ?: $existing->start_time, $location_id );
             if ( is_wp_error( $start ) || ! $service || ! $staff ) { return is_wp_error( $start ) ? $start : new WP_Error( 'yatoon_assignment_missing', __( 'Active service and staff are required.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
             }
@@ -461,8 +499,8 @@ class YATOON_REST_API {
             // Moving an existing appointment must preserve its agreed price,
             // add-ons, gift credit and tax snapshot. Reprice only a new service.
             if ( $service_changed ) {
-                $has_options = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_booking_options WHERE booking_id=%d LIMIT 1", $id ) );
-                $has_credit = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_gift_card_transactions WHERE booking_id=%d AND type='redeem' LIMIT 1", $id ) );
+                $has_options = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_booking_options WHERE booking_id=%d LIMIT 1", $id ) );
+                $has_credit = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_gift_card_transactions WHERE booking_id=%d AND type='redeem' LIMIT 1", $id ) );
                 if ( $has_options || $has_credit || ! empty( $existing->deposit_paid ) || ! in_array( (string) $existing->payment_status, array( '', 'unpaid' ), true ) ) {
                     return new WP_Error( 'yatoon_priced_service_change', __( 'Use the service-change workflow for bookings with options, credit or recorded payments.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
                 }
@@ -472,7 +510,7 @@ class YATOON_REST_API {
             }
             $changes = array_merge( $changes, array( 'staff_id' => $staff_id, 'service_id' => $service_id, 'location_id' => $location_id ?: null, 'start_time' => $start->format( 'Y-m-d H:i:s' ), 'end_time' => $end->format( 'Y-m-d H:i:s' ), 'booking_timezone' => $start->getTimezone()->getName() ) );
         }
-        if ( $changes && false === $wpdb->update( $wpdb->prefix . 'yatoon_bookings', $changes, array( 'id' => $id ) ) ) {
+        if ( $changes && false === yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', $changes, array( 'id' => $id ) ) ) {
             if ( isset( $booking_locks ) ) { YATOON_Booking_Lock::release( $booking_locks ); }
             return new WP_Error( 'yatoon_update_failed', __( 'Booking could not be updated. Please try again.', 'yatoon-booking-system' ), array( 'status' => 500 ) );
         }
@@ -513,7 +551,7 @@ class YATOON_REST_API {
 
     private static function booking_conflict( $staff_id, DateTimeInterface $start, DateTimeInterface $end, $exclude = 0 ) {
         global $wpdb;
-        $booking_conflict = (bool) $wpdb->get_var( $wpdb->prepare(
+        $booking_conflict = (bool) yatoon_db_get_var( $wpdb->prepare(
             "SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id=%d AND id<>%d AND status NOT IN ('cancelled','canceled','declined','no_show') AND start_time<%s AND end_time>%s LIMIT 1",
             $staff_id, $exclude, $end->format( 'Y-m-d H:i:s' ), $start->format( 'Y-m-d H:i:s' )
         ) );
@@ -600,7 +638,7 @@ $data = array();
 $data['price'] = max( 0, (float) ( $data['price'] ?? 0 ) ); }
         if ( 'customers' === $entity && empty( $data['customer_name'] ) ) { return new WP_Error( 'yatoon_name_required', __( 'Customer name is required.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
         }
-        if ( false === $wpdb->insert( $wpdb->prefix . $config['table'], $data ) ) { return new WP_Error( 'yatoon_insert_failed', __( 'Resource could not be created.', 'yatoon-booking-system' ), array( 'status' => 500 ) );
+        if ( false === yatoon_db_insert( $wpdb->prefix . $config['table'], $data ) ) { return new WP_Error( 'yatoon_insert_failed', __( 'Resource could not be created.', 'yatoon-booking-system' ), array( 'status' => 500 ) );
         }
         $request->set_param( 'id', (int) $wpdb->insert_id );
         return new WP_REST_Response( self::get_entity( $entity, $request ), 201 );
@@ -613,7 +651,7 @@ $data['price'] = max( 0, (float) ( $data['price'] ?? 0 ) ); }
         }
         $config = self::entity_config( $entity );
         $data = self::entity_data( $entity, $request );
-        if ( $data ) { $wpdb->update( $wpdb->prefix . $config['table'], $data, array( 'id' => absint( $request['id'] ) ) );
+        if ( $data ) { yatoon_db_update( $wpdb->prefix . $config['table'], $data, array( 'id' => absint( $request['id'] ) ) );
         }
         return self::get_entity( $entity, $request );
     }
@@ -630,7 +668,7 @@ $config = self::entity_config( $entity );
             if ( yatoon_db_get_var( $reference_query ) ) { return new WP_Error( 'yatoon_resource_in_use', __( 'Resource is referenced by bookings and cannot be deleted; deactivate it instead.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
             }
         }
-        if ( false === $wpdb->delete( $wpdb->prefix . $config['table'], array( 'id' => $id ) ) ) { return new WP_Error( 'yatoon_delete_failed', __( 'Resource could not be deleted.', 'yatoon-booking-system' ), array( 'status' => 500 ) );
+        if ( false === yatoon_db_delete( $wpdb->prefix . $config['table'], array( 'id' => $id ) ) ) { return new WP_Error( 'yatoon_delete_failed', __( 'Resource could not be deleted.', 'yatoon-booking-system' ), array( 'status' => 500 ) );
         }
         return new WP_REST_Response( null, 204 );
     }

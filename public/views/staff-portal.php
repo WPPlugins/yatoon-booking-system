@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if ( ! defined( 'ABSPATH' ) ) { exit;
 }
@@ -145,22 +146,22 @@ $staff_portal_scope = trailingslashit( $staff_portal_path ? $staff_portal_path :
 
 <script>
 window.yspData = {
-    ajaxUrl: <?php echo json_encode( admin_url( 'admin-ajax.php' ) ); ?>,
-    nonce:   <?php echo json_encode( wp_create_nonce( 'yatoon_staff_portal_nonce' ) ); ?>,
-    bizName: <?php echo json_encode( get_bloginfo( 'name' ) ); ?>,
-    swUrl:   <?php echo json_encode( home_url( '/yatoon-staff-sw.js' ) ); ?>,
-    swScope: <?php echo json_encode( $staff_portal_scope ); ?>,
-    paymentRequestUrl: <?php echo json_encode( get_option( 'yatoon_payment_request_url', '' ) ); ?>,
-    squareCheckoutUrl: <?php echo json_encode( get_option( 'yatoon_square_checkout_url', '' ) ); ?>,
-    squareAppUrl: <?php echo json_encode( get_option( 'yatoon_square_app_url', '' ) ); ?>,
-        squareCheckoutNote: <?php echo wp_json_encode( get_option( 'yatoon_square_checkout_note', __( 'Open Square App and use Tap to Pay, then return here and mark the appointment paid.', 'yatoon-booking-system' ) ) ); ?>,
-    activePlatform: <?php echo json_encode( get_option( 'yatoon_active_platform', 'local' ) ); ?>,
-    squareNoShowFeeEnabled: <?php echo json_encode( get_option( 'yatoon_square_no_show_fee_enabled', '' ) === '1' ); ?>,
-    squareNoShowFeeAmount: <?php echo json_encode( get_option( 'yatoon_square_no_show_fee_amount', '25' ) ); ?>,
-        squareNoShowFeeNote: <?php echo wp_json_encode( get_option( 'yatoon_square_no_show_fee_note', __( 'Open Square and charge the approved no-show or late-cancellation fee, then mark it here.', 'yatoon-booking-system' ) ) ); ?>,
-    idleLockMinutes: <?php echo json_encode( (int) get_option( 'yatoon_staff_idle_lock_minutes', 5 ) ); ?>,
-    pinLength: <?php echo json_encode( $pin_length ); ?>,
-    googleUrl: <?php echo wp_json_encode( $google_staff_url ?? '' ); ?>,
+    ajaxUrl: <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    nonce:   <?php echo wp_json_encode( wp_create_nonce( 'yatoon_staff_portal_nonce' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    bizName: <?php echo wp_json_encode( get_bloginfo( 'name' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    swUrl:   <?php echo wp_json_encode( home_url( '/yatoon-staff-sw.js' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    swScope: <?php echo wp_json_encode( $staff_portal_scope , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    paymentRequestUrl: <?php echo wp_json_encode( get_option( 'yatoon_payment_request_url', '' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    squareCheckoutUrl: <?php echo wp_json_encode( get_option( 'yatoon_square_checkout_url', '' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    squareAppUrl: <?php echo wp_json_encode( get_option( 'yatoon_square_app_url', '' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+        squareCheckoutNote: <?php echo wp_json_encode( get_option( 'yatoon_square_checkout_note', __( 'Open Square App and use Tap to Pay, then return here and mark the appointment paid.', 'yatoon-booking-system' ) ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    activePlatform: <?php echo wp_json_encode( get_option( 'yatoon_active_platform', 'local' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    squareNoShowFeeEnabled: <?php echo wp_json_encode( get_option( 'yatoon_square_no_show_fee_enabled', '' ) === '1' , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    squareNoShowFeeAmount: <?php echo wp_json_encode( get_option( 'yatoon_square_no_show_fee_amount', '25' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+        squareNoShowFeeNote: <?php echo wp_json_encode( get_option( 'yatoon_square_no_show_fee_note', __( 'Open Square and charge the approved no-show or late-cancellation fee, then mark it here.', 'yatoon-booking-system' ) ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    idleLockMinutes: <?php echo wp_json_encode( (int) get_option( 'yatoon_staff_idle_lock_minutes', 5 ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    pinLength: <?php echo wp_json_encode( $pin_length , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    googleUrl: <?php echo wp_json_encode( $google_staff_url ?? '' , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
 };
 </script>
 </div>

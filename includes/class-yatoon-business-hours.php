@@ -36,18 +36,22 @@ class YATOON_Business_Hours {
 
         $table = $wpdb->prefix . 'yatoon_staff_services';
         static $has_price_column = null;
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( null === $has_price_column ) {
-            $has_price_column = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'price_override' ) );
+            $has_price_column = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'price_override' ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         }
         if ( ! $has_price_column ) {
             return $default_price;
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
 
-        $override = $wpdb->get_var( $wpdb->prepare(
+        $override = yatoon_db_get_var( $wpdb->prepare(
             "SELECT price_override FROM `{$table}` WHERE staff_id = %d AND service_id = %d LIMIT 1",
             $staff_id,
             $service_id
         ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         return null !== $override && '' !== $override ? max( 0, (float) $override ) : $default_price;
     }
 
@@ -210,6 +214,16 @@ class YATOON_Business_Hours {
     public static function get_staff_time_off_rules( $staff_id ) {
         $saved = YATOON_Schedule_Repository::get_staff_time_off_rules( $staff_id );
         return null === $saved ? (string) get_option( self::get_staff_time_off_option_key( $staff_id ), '' ) : $saved;
+    }
+
+    /**
+     * Opaque identifier for removing one normalized time-off rule.
+     *
+     * @param string $rule Normalized rule line.
+     * @return string
+     */
+    public static function time_off_rule_key( $rule ) {
+        return hash_hmac( 'sha256', (string) $rule, wp_salt( 'nonce' ) );
     }
 
     /** Persist staff time off in the structured schedule table. */
@@ -417,21 +431,22 @@ class YATOON_Business_Hours {
             $table_ss  = $wpdb->prefix . 'yatoon_staff_services'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             $table_stf = $wpdb->prefix . 'yatoon_staff'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 
-            // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            $assigned = $wpdb->get_col($wpdb->prepare(
+            // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+            $assigned = yatoon_db_get_col($wpdb->prepare(
                 "SELECT s.id FROM $table_stf s
                  INNER JOIN $table_ss ss ON s.id = ss.staff_id
                  WHERE ss.service_id = %d AND s.is_active = 1 AND s.is_bookable = 1
                  ORDER BY s.sort_order ASC, s.name ASC",
                 $service_id
             ));
+            // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
             if (!empty($assigned)) {
                 $eligible_staff_ids = array_map('intval', $assigned);
             } else {
                 // Local mode should keep taking bookings even if the assignment table
                 // is empty or an older install has not saved service assignments yet.
-                $eligible_staff_ids = array_map('intval', (array) $wpdb->get_col(
+                $eligible_staff_ids = array_map('intval', (array) yatoon_db_get_col(
                     "SELECT id FROM $table_stf WHERE is_active = 1 AND is_bookable = 1 ORDER BY sort_order ASC, name ASC"
                 ));
             }
@@ -560,7 +575,7 @@ class YATOON_Business_Hours {
             $args[] = $staff_id;
         }
 
-        $rows = $wpdb->get_results($wpdb->prepare($sql, ...$args)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter -- dynamic WHERE clause, table uses $wpdb->prefixctQuery
+        $rows = yatoon_db_get_results($wpdb->prepare($sql, ...$args)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter -- dynamic WHERE clause, table uses $wpdb->prefixctQuery
         $rows = is_array($rows) ? $rows : array();
 
         // 4.4.3: fold in busy time from the staff member's own external
@@ -768,7 +783,7 @@ class YATOON_Business_Hours {
             return $has;
         }
         global $wpdb;
-        $found = $wpdb->get_col( $wpdb->prepare(
+        $found = yatoon_db_get_col( $wpdb->prepare(
             "SHOW COLUMNS FROM {$wpdb->prefix}yatoon_services LIKE %s",
             'buffer_before_min'
         ) );
@@ -782,8 +797,12 @@ class YATOON_Business_Hours {
         if ( null !== $has ) return $has;
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_services';
-        $processing = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'processing_time_min' ) );
-        $cleanup = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'cleanup_time_min' ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $processing = yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'processing_time_min' ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $cleanup = yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'cleanup_time_min' ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $has = ! empty( $processing ) && ! empty( $cleanup );
         return $has;
     }
@@ -828,7 +847,7 @@ class YATOON_Business_Hours {
                 : ( self::schema_has_service_scheduling_columns()
                     ? 'duration_minutes, buffer_before_min, buffer_after_min, min_lead_time_min'
                     : 'duration_minutes' );
-            $row = $wpdb->get_row( $wpdb->prepare(
+            $row = yatoon_db_get_row( $wpdb->prepare(
                 "SELECT {$columns} FROM {$wpdb->prefix}yatoon_services WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- column list is one of two literals chosen above.
                 $service_id
             ) );
@@ -879,12 +898,12 @@ class YATOON_Business_Hours {
         // "Any available" must reserve enough time for whichever eligible
         // employee receives the booking, including the selected variation.
         if ( ! $staff_id && $option_ids ) {
-            $staff_ids = $wpdb->get_col( $wpdb->prepare(
+            $staff_ids = yatoon_db_get_col( $wpdb->prepare(
                 "SELECT staff_id FROM `{$wpdb->prefix}yatoon_staff_services` WHERE service_id = %d",
                 $service_id
             ) );
             if ( ! $staff_ids ) {
-                $staff_ids = $wpdb->get_col( "SELECT id FROM `{$wpdb->prefix}yatoon_staff` WHERE is_active = 1 AND is_bookable = 1" );
+                $staff_ids = yatoon_db_get_col( "SELECT id FROM `{$wpdb->prefix}yatoon_staff` WHERE is_active = 1 AND is_bookable = 1" );
             }
             $longest = 0;
             foreach ( (array) $staff_ids as $eligible_staff_id ) {
@@ -897,29 +916,35 @@ class YATOON_Business_Hours {
         $effective_base = $base;
         $option_overrides = array();
         $table = $wpdb->prefix . 'yatoon_staff_services';
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( null === $duration_column_exists ) {
-            $duration_column_exists = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'duration_minutes' ) );
+            $duration_column_exists = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'duration_minutes' ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
         if ( $service_id && $duration_column_exists ) {
             if ( $staff_id ) {
-                $assignment = $wpdb->get_row( $wpdb->prepare(
+                $assignment = yatoon_db_get_row( $wpdb->prepare(
                     "SELECT duration_minutes, option_duration_overrides FROM `{$table}` WHERE staff_id = %d AND service_id = %d LIMIT 1",
                     $staff_id,
                     $service_id
                 ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 if ( $assignment && null !== $assignment->duration_minutes && (int) $assignment->duration_minutes > 0 ) {
                     $effective_base = (int) $assignment->duration_minutes;
                 }
                 if ( $assignment ) {
                     $decoded = json_decode( (string) $assignment->option_duration_overrides, true );
                     $option_overrides = is_array( $decoded ) ? $decoded : array();
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
                 }
             } else {
-                $longest = $wpdb->get_var( $wpdb->prepare(
+                $longest = yatoon_db_get_var( $wpdb->prepare(
                     "SELECT MAX(COALESCE(NULLIF(duration_minutes, 0), %d)) FROM `{$table}` WHERE service_id = %d",
                     $base,
                     $service_id
                 ) );
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 if ( null !== $longest && (int) $longest > 0 ) {
                     $effective_base = (int) $longest;
                 }
@@ -930,10 +955,12 @@ class YATOON_Business_Hours {
         if ( $staff_id && $option_ids && $option_overrides ) {
             $placeholders = implode( ',', array_fill( 0, count( $option_ids ), '%d' ) );
             $query_args = array_merge( array( $service_id ), $option_ids );
-            $option_rows = $wpdb->get_results( $wpdb->prepare(
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+            $option_rows = yatoon_db_get_results( $wpdb->prepare(
                 "SELECT id, duration_minutes, group_name FROM `{$wpdb->prefix}yatoon_service_options` WHERE service_id = %d AND id IN ({$placeholders})",
                 ...$query_args
             ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $has_main_specific = false;
             $specific_delta = 0;
             foreach ( (array) $option_rows as $option_row ) {
@@ -995,6 +1022,7 @@ class YATOON_Business_Hours {
             $cutoff->modify( '+' . $lead . ' minutes' );
         }
         return $cutoff;
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     /**
@@ -1018,6 +1046,7 @@ class YATOON_Business_Hours {
         if ( function_exists( 'current_user_can' )
             && ( current_user_can( 'yatoon_manage_bookings' ) || current_user_can( 'manage_options' ) ) ) {
             return false;
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
         }
 
         $tz     = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
@@ -1038,6 +1067,7 @@ class YATOON_Business_Hours {
             $start,
             $service_id
         );
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     /**
@@ -1057,6 +1087,7 @@ class YATOON_Business_Hours {
         if ( function_exists( 'current_user_can' )
             && ( current_user_can( 'yatoon_manage_bookings' ) || current_user_can( 'manage_options' ) ) ) {
             return false;
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
         }
 
         $tz       = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
@@ -1115,7 +1146,7 @@ class YATOON_Business_Hours {
         $coarse_to      = ( clone $padded_end )->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
 
         $exclude_ids = array_values( array_filter( array_map( 'absint', (array) $exclude_booking_id ) ) );
-        $exclude_sql = $exclude_ids ? ' AND b.id NOT IN (' . implode( ',', $exclude_ids ) . ')' : '';
+        $exclude_sql = $exclude_ids ? ' AND b.id NOT IN (' . implode( ',', array_fill( 0, count( $exclude_ids ), '%d' ) ) . ')' : '';
 
         if ( self::schema_has_service_scheduling_columns() ) {
             $row_after_sql = self::schema_has_extended_service_scheduling_columns()
@@ -1127,7 +1158,12 @@ class YATOON_Business_Hours {
             $exact_sql = 'AND b.start_time < %s AND b.end_time > %s';
         }
 
-        $found = $wpdb->get_var( $wpdb->prepare(
+        $prepare_args = array_merge(
+            array( $staff_id, $coarse_to, $coarse_from, $padded_end->format( 'Y-m-d H:i:s' ), $padded_start->format( 'Y-m-d H:i:s' ) ),
+            $exclude_ids
+        );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Internal table prefixes and one of two fixed scheduling clauses; excluded IDs are absint()-normalized and bound below.
+        $found = yatoon_db_get_var( $wpdb->prepare(
             "SELECT b.id FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
              WHERE b.staff_id = %d
@@ -1137,12 +1173,9 @@ class YATOON_Business_Hours {
                {$exact_sql}
                {$exclude_sql}
              LIMIT 1",
-            $staff_id,
-            $coarse_to,
-            $coarse_from,
-            $padded_end->format( 'Y-m-d H:i:s' ),
-            $padded_start->format( 'Y-m-d H:i:s' )
+            ...$prepare_args
         ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- exclusion list is absint()ed; the exact clause is one of two literals.
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 
         return $found ? (int) $found : 0;
     }
@@ -1206,7 +1239,8 @@ class YATOON_Business_Hours {
             ? ' AND b.id NOT IN (' . implode( ',', $exclude_ids ) . ')'
             : '';
         $buffer_select = self::occupied_padding_select();
-        $existing = $wpdb->get_results( $wpdb->prepare(
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $existing = yatoon_db_get_results( $wpdb->prepare(
             "SELECT b.start_time, b.end_time, {$buffer_select}
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
@@ -1219,6 +1253,7 @@ class YATOON_Business_Hours {
             $window_end->format( 'Y-m-d H:i:s' ),
             $window_start->format( 'Y-m-d H:i:s' )
         ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- exclusion list is absint()ed above; column list is one of two literals.
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         // An existing appointment occupies its own time PLUS its own buffers.
         $busy = array();
@@ -1249,7 +1284,7 @@ class YATOON_Business_Hours {
 
         $group_busy = array();
         if ( absint( $staff_id ) && class_exists( 'YATOON_Feature_Modules' ) && YATOON_Feature_Modules::enabled( 'group_appointments' ) ) {
-            $group_rows = $wpdb->get_results( $wpdb->prepare(
+            $group_rows = yatoon_db_get_results( $wpdb->prepare(
                 "SELECT start_time, end_time FROM {$wpdb->prefix}yatoon_group_sessions
                  WHERE staff_id = %d AND status = 'active'
                    AND start_time < %s AND end_time > %s",

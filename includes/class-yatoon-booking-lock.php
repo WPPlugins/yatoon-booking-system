@@ -56,7 +56,7 @@ class YATOON_Booking_Lock {
         $locks = array();
         foreach ( $dates as $date ) {
             $lock = 'yatoon_day_' . md5( home_url() . '|' . $date );
-            $raw  = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, max( 1, (int) $timeout ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            $raw  = yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, max( 1, (int) $timeout ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             if ( 1 !== (int) $raw ) {
                 // NULL means the server could not evaluate GET_LOCK at all --
                 // a proxy or managed service that has disabled advisory locks,
@@ -112,10 +112,10 @@ class YATOON_Booking_Lock {
 
         global $wpdb;
         $probe = 'yatoon_probe_' . md5( home_url() . '|advisory-lock-probe' );
-        $got   = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $probe, 1 ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $got   = yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $probe, 1 ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $ok    = ( 1 === (int) $got );
         if ( $ok ) {
-            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $probe ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $probe ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
 
         set_transient( 'yatoon_advisory_locks_ok', $ok ? '1' : '0', HOUR_IN_SECONDS );
@@ -195,7 +195,7 @@ class YATOON_Booking_Lock {
         global $wpdb;
         foreach ( (array) $locks as $lock ) {
             if ( $lock ) {
-                $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             }
         }
     }

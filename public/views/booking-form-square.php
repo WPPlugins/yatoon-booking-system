@@ -2,6 +2,8 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- this file is an included frontend view template; its variables are local to that template scope, not real globals.
+
 // -- Location context --------------------------------------------------------
 if ( ! isset( $yatoon_location ) ) { $yatoon_location = null;
 }
@@ -20,7 +22,7 @@ if ( $yatoon_location && ! empty( $yatoon_location->color_accent ) ) {
     // sanitize_hex_color() on the way into the database, so nothing but #rgb /
     // #rrggbb can be stored. That is one guard, on one write path, and it is not
     // this file's guard - a future import, migration, REST write or direct
-    // $wpdb->update() would bypass it silently and this output would not notice.
+    // yatoon_db_update() would bypass it silently and this output would not notice.
     // Escape at the point of output, in the escaper that matches the context.
     //
     // sanitize_hex_color() returns null for anything that is not a valid hex
@@ -92,7 +94,7 @@ if (!function_exists('yatoon_service_option_summary')) {
         $prices        = array();
         $durations     = array();
 
-        $options = $wpdb->get_results($wpdb->prepare(
+        $options = yatoon_db_get_results($wpdb->prepare(
             "SELECT price_modifier, duration_minutes, group_name, is_required
              FROM {$wpdb->prefix}yatoon_service_options
              WHERE service_id = %d
@@ -161,7 +163,7 @@ if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true
 }
 $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
     && current_user_can('manage_options')
-    && !empty($_GET['yatoon_test_booking']);
+    && !empty($_GET['yatoon_test_booking']); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display toggle already gated by manage_options + an explicit admin-enabled option; no state change.
 ?>
 <div class="sbs-booking-container yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?> yatoon-booking-mode-<?php echo esc_attr( $atts['mode'] ?? 'standard' ); ?><?php echo $yatoon_test_mode_active ? ' yatoon-test-mode' : ''; ?>" data-preselect-service="<?php echo esc_attr( absint( $atts['service_id'] ?? 0 ) ); ?>" data-preselect-staff="<?php echo esc_attr( absint( $atts['staff_id'] ?? 0 ) ); ?>" data-preselect-category="<?php echo esc_attr( sanitize_text_field( $atts['category'] ?? '' ) ); ?>">
     <?php if ($yatoon_test_mode_active) : ?>
@@ -212,7 +214,6 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
 
             <!-- My Appointments top banner -->
             <?php
-            // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
             $portal_banner_enabled = '1' === (string) get_option('yatoon_show_portal_banner', '1');
             $portal_url            = class_exists( 'YATOON_Customer_Portal' ) ? YATOON_Customer_Portal::portal_url() : get_option('yatoon_portal_url', '');
             $portal_label          = get_option('yatoon_portal_label', 'My Appointments');
@@ -222,7 +223,6 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
             $portal_return_url     = ( is_ssl() ? 'https://' : 'http://' ) . sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ?? '' ) ) . sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ?? '/' ) );
             $portal_signin_menu    = class_exists( 'YATOON_Apple_Identity' ) && empty( $portal_customer ) ? YATOON_Apple_Identity::customer_menu_html( $portal_return_url, $portal_url ) : '';
             $portal_banner_visible = $portal_banner_enabled && ( $portal_signin_menu || ( $portal_url && $portal_customer ) );
-            // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
             if ($portal_banner_visible) : ?>
             <div class="sbs-portal-banner">
                 <div class="sbs-portal-banner-copy">
@@ -247,7 +247,6 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
 
             <?php
             // Fresha-style customer-facing venue header.
-            // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
             $yatoon_show_venue   = get_option('yatoon_show_venue_hero', '1') === '1';
             $yatoon_venue_kicker = get_option('yatoon_venue_kicker', 'Book online');
             $yatoon_venue_name    = get_option('yatoon_business_name', get_bloginfo('name'));
@@ -267,7 +266,6 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                 }
             }
             $yatoon_from_price = !empty($yatoon_price_values) ? min($yatoon_price_values) : 0;
-            // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
             ?>
             <?php if ($yatoon_show_venue) : ?>
             <section class="sbs-venue-hero" aria-label="<?php esc_attr_e('Booking venue', 'yatoon-booking-system'); ?>">
@@ -329,7 +327,6 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
             <!-- Step 1: Select Service -->
             <div class="sbs-form-step sbs-step-1 active" role="group" aria-labelledby="sbs-step-1-label" aria-hidden="false"><span id="sbs-step-1-label" class="screen-reader-text"><?php esc_html_e( 'Choose service', 'yatoon-booking-system' ); ?></span>
                 <?php
-                // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template-scoped local variables in included view file.
                 // Category order & labels: read from admin Brand & Colors setting
                 $saved_order = get_option('yatoon_category_order', '');
                 $cat_label_map = array(); // db_name => display_label
@@ -404,7 +401,7 @@ $label = trim($label);
                 <div class="sbs-appt-type-wrap" id="sbs-appt-type-wrap" data-max-guests="<?php echo esc_attr( $_sbs_max_guests ); ?>"><?php if ( $_sbs_max_guests <= 0 ) : ?><style>#sbs-appt-type-wrap{display:none!important}</style><?php endif; ?>
                     <div class="sbs-appt-type-label"><?php esc_html_e( 'Appointment type', 'yatoon-booking-system' ); ?></div>
                     <div class="sbs-appt-type-cards">
-                        <button type="button" class="sbs-appt-type-card active" data-type="solo" id="sbs-appt-solo">
+                        <button type="button" class="sbs-appt-type-card active" data-type="solo" id="sbs-appt-solo" aria-pressed="true">
                             <span class="sbs-appt-type-icon" aria-hidden="true">&#128100;</span>
                             <span class="sbs-appt-type-text">
                                 <span class="sbs-appt-type-title"><?php esc_html_e( 'Just me', 'yatoon-booking-system' ); ?></span>
@@ -412,7 +409,7 @@ $label = trim($label);
                             </span>
                             <span class="sbs-appt-type-check" aria-hidden="true"></span>
                         </button>
-                        <button type="button" class="sbs-appt-type-card" data-type="group" id="sbs-appt-group">
+                        <button type="button" class="sbs-appt-type-card" data-type="group" id="sbs-appt-group" aria-pressed="false">
                             <span class="sbs-appt-type-icon" aria-hidden="true">&#128101;</span>
                             <span class="sbs-appt-type-text">
                                 <span class="sbs-appt-type-title"><?php esc_html_e( 'Group appointment', 'yatoon-booking-system' ); ?></span>
@@ -439,7 +436,7 @@ $label = trim($label);
                     </div>
                 </div>
 
-                <?php if ((!class_exists('YATOON_Feature_Modules') || YATOON_Feature_Modules::enabled('ai')) && get_option('yatoon_ai_service_helper_enabled', '0') === '1') : ?>
+                <?php if (get_option('yatoon_ai_service_helper_enabled', '0') === '1') : ?>
                     <?php
                     $yatoon_ai_available = class_exists('YATOON_AI') && YATOON_AI::is_text_available();
                     $yatoon_ai_status    = class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system');
@@ -624,7 +621,7 @@ $label = trim($label);
                         $ybs_show_next_op_sq  = get_option('yatoon_show_next_opening', '1') === '1';
                         $ybs_ratings_map_sq   = array();
                         if ($ybs_show_ratings_sq) {
-                            $ybs_rating_rows_sq = $wpdb->get_results(
+                            $ybs_rating_rows_sq = yatoon_db_get_results(
                                 "SELECT service_name, AVG(rating) AS avg_rating, COUNT(*) AS rating_count
                                  FROM {$ybs_ratings_table_sq}
                                  WHERE status = 'approved' AND rating > 0
@@ -639,10 +636,9 @@ $label = trim($label);
                                 }
                             }
                         }
-                        // phpcs:enable
+                        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                     ?>
                         <?php
-                        // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         $current_category = '';
 
                         // 4.6.2: LCP. Every service-card image shipped loading="lazy",
@@ -688,7 +684,6 @@ $label = trim($label);
                             $yatoon_service_image_style = yatoon_service_image_style( $service->id );
                             if ($service->category != $current_category) {
                                 $current_category = $service->category;
-                        // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         ?>
                             <h2 id="cat-<?php echo esc_attr(sanitize_title($current_category)); ?>"
                                 class="sbs-category-title">
@@ -947,7 +942,7 @@ $label = trim($label);
                     <?php
                     // -- Custom form fields ----------------------------------
                     global $wpdb;
-                    $custom_fields = $wpdb->get_results(
+                    $custom_fields = yatoon_db_get_results(
                         "SELECT * FROM {$wpdb->prefix}yatoon_form_fields WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"
                     );
                     foreach ((array) $custom_fields as $cf):
@@ -1136,12 +1131,10 @@ $label = trim($label);
                     <?php endif; ?>
                     <p style="margin-top: 16px; color: var(--sbs-muted); font-size: 14px;">
                         <?php
-                        // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         $biz_name    = get_option('yatoon_business_name', '');
                         $biz_address = get_option('yatoon_business_address', '');
                         $biz_phone   = get_option('yatoon_business_phone', get_option('yatoon_contact_phone', ''));
                         $biz_website = get_option('yatoon_business_website', '');
-                        // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         if ($biz_name): ?>
                             <strong><?php echo esc_html($biz_name); ?></strong><br>
                         <?php endif;
@@ -1206,14 +1199,14 @@ $label = trim($label);
 
             <div class="sbs-booking-summary" id="sbs-booking-summary-panel" style="display:block;">
                 <!-- Service row -->
-                <div class="sbs-summary-item" id="sbs-summary-row-service">
+                <div class="sbs-summary-item sbs-empty-booking-state" id="sbs-summary-row-service">
                     <div class="sbs-summary-copy">
                         <div class="sbs-summary-label"><?php esc_html_e( 'Service', 'yatoon-booking-system' ); ?></div>
                         <span id="sbs-summary-service" class="sbs-summary-muted"><?php esc_html_e( 'No services added yet', 'yatoon-booking-system' ); ?></span>
                     </div>
                     <div class="sbs-summary-actions">
                         <button type="button" class="sbs-summary-edit-btn" data-goto="1"
-                                id="sbs-edit-service-btn" style="display:none;" title="<?php echo esc_attr__( 'Change service', 'yatoon-booking-system' ); ?>" aria-label="<?php echo esc_attr__( 'Change service', 'yatoon-booking-system' ); ?>">&#9998;</button>
+                                id="sbs-edit-service-btn" hidden disabled aria-disabled="true" title="<?php echo esc_attr__( 'Change service', 'yatoon-booking-system' ); ?>" aria-label="<?php echo esc_attr__( 'Change service', 'yatoon-booking-system' ); ?>">&#9998;</button>
                     </div>
                 </div>
 
@@ -1224,7 +1217,8 @@ $label = trim($label);
                         <span id="sbs-summary-options">-</span>
                     </div>
                     <div class="sbs-summary-actions">
-                        <button type="button" class="sbs-summary-edit-btn" data-goto="2" title="<?php echo esc_attr__( 'Change options', 'yatoon-booking-system' ); ?>" aria-label="<?php echo esc_attr__( 'Change options', 'yatoon-booking-system' ); ?>">&#9998;</button>
+                        <button type="button" class="sbs-summary-edit-btn" data-goto="2"
+                                id="sbs-edit-options-btn" hidden disabled aria-disabled="true" title="<?php echo esc_attr__( 'Change options', 'yatoon-booking-system' ); ?>" aria-label="<?php echo esc_attr__( 'Change options', 'yatoon-booking-system' ); ?>">&#9998;</button>
                     </div>
                 </div>
 
@@ -1236,7 +1230,7 @@ $label = trim($label);
                     </div>
                     <div class="sbs-summary-actions">
                         <button type="button" class="sbs-summary-edit-btn" data-goto="3"
-                                id="sbs-edit-staff-btn" style="display:none;" title="<?php echo esc_attr__( 'Change staff', 'yatoon-booking-system' ); ?>" aria-label="<?php echo esc_attr__( 'Change staff', 'yatoon-booking-system' ); ?>">&#9998;</button>
+                                id="sbs-edit-staff-btn" hidden disabled aria-disabled="true" title="<?php echo esc_attr__( 'Change staff', 'yatoon-booking-system' ); ?>" aria-label="<?php echo esc_attr__( 'Change staff', 'yatoon-booking-system' ); ?>">&#9998;</button>
                     </div>
                 </div>
 
@@ -1248,7 +1242,7 @@ $label = trim($label);
                     </div>
                     <div class="sbs-summary-actions">
                         <button type="button" class="sbs-summary-edit-btn" data-goto="4"
-                                id="sbs-edit-datetime-btn" style="display:none;" title="<?php echo esc_attr__( 'Change date/time', 'yatoon-booking-system' ); ?>" aria-label="<?php echo esc_attr__( 'Change date and time', 'yatoon-booking-system' ); ?>">&#9998;</button>
+                                id="sbs-edit-datetime-btn" hidden disabled aria-disabled="true" title="<?php echo esc_attr__( 'Change date/time', 'yatoon-booking-system' ); ?>" aria-label="<?php echo esc_attr__( 'Change date and time', 'yatoon-booking-system' ); ?>">&#9998;</button>
                     </div>
                 </div>
 
@@ -1302,7 +1296,7 @@ $label = trim($label);
         <span id="sbs-cart-meta"><?php esc_html_e( 'Tap to view cart', 'yatoon-booking-system' ); ?></span>
     </button>
     <button type="button" id="sbs-cart-expand-btn" aria-label="<?php echo esc_attr__( 'View booking summary', 'yatoon-booking-system' ); ?>">&#8964;</button>
-    <button type="button" id="sbs-cart-next-btn" data-checkout-action="0" style="display:none;"><?php esc_html_e( 'Next', 'yatoon-booking-system' ); ?></button>
+    <button type="button" id="sbs-cart-next-btn" data-theme-skin="keep" data-checkout-action="0" style="display:none;"><?php esc_html_e( 'Next', 'yatoon-booking-system' ); ?></button>
 </div>
 
 <?php if (get_option('yatoon_text_us_enabled', '1') === '1') : ?>
@@ -1333,10 +1327,8 @@ $label = trim($label);
         <div class="sbs-text-modal-header">
             <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--sbs-surface-mute);">
                 <?php
-                // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $logo_url = get_option('yatoon_business_logo');
                 $business_name = get_option('yatoon_business_name', 'Your Business');
-                // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 if ($logo_url) :                 ?>
                     <img src="<?php echo esc_url($logo_url); ?>" alt="<?php echo esc_attr($business_name); ?>" width="96" height="96" decoding="async" loading="lazy" style="width:100%; height:100%; object-fit:cover;">
                 <?php else : ?>
@@ -1374,10 +1366,8 @@ $label = trim($label);
         <div class="sbs-text-modal-header">
             <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--sbs-surface-mute); flex-shrink:0;">
                 <?php
-                // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $logo_url = get_option('yatoon_business_logo');
                 $business_name = get_option('yatoon_business_name', 'Your Business');
-                // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 if ($logo_url) : ?>
                     <img src="<?php echo esc_url($logo_url); ?>" alt="<?php echo esc_attr($business_name); ?>" width="96" height="96" decoding="async" loading="lazy" style="width:100%; height:100%; object-fit:cover;">
                 <?php else : ?>
@@ -1410,7 +1400,7 @@ $label = trim($label);
                     <?php
                     global $wpdb;
                     // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-                    $wl_services = $wpdb->get_results("SELECT id, name, category, price FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_addon_only = 0 ORDER BY sort_order, name");
+                    $wl_services = yatoon_db_get_results("SELECT id, name, category, price FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_addon_only = 0 ORDER BY sort_order, name");
                     $wl_current_cat = null;
                     foreach ($wl_services as $wl_svc) :
                         if ($wl_svc->category && $wl_svc->category !== $wl_current_cat) :

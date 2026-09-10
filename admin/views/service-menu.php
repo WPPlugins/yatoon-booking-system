@@ -7,7 +7,7 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 global $wpdb;
-$services = $wpdb->get_results(
+$services = yatoon_db_get_results(
     "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 ORDER BY sort_order ASC, name ASC"
 );
 
@@ -49,9 +49,9 @@ $menu_page    = get_option( 'yatoon_menu_page_url', '' );
 // yatoon_services_featured_migration() on plugins_loaded. All that is left
 // here is a read-only guard so a site whose migration has not run yet (or
 // failed) renders an empty featured list instead of a fatal.
-$col_check = $wpdb->get_results( "SHOW COLUMNS FROM {$wpdb->prefix}yatoon_services LIKE 'is_featured'" ); // phpcs:ignore
+$col_check = yatoon_db_get_results( "SHOW COLUMNS FROM {$wpdb->prefix}yatoon_services LIKE 'is_featured'" ); // phpcs:ignore
 if ( $col_check ) {
-    $featured_ids = array_map( 'intval', $wpdb->get_col( // phpcs:ignore
+    $featured_ids = array_map( 'intval', yatoon_db_get_col( // phpcs:ignore
         "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE is_featured = 1"
     ) );
 } else {

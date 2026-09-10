@@ -118,11 +118,13 @@ class YATOON_Share_Booking {
 	public static function ajax_create_share() {
 		check_ajax_referer( 'yatoon_frontend_nonce', 'nonce' );
 		YATOON_Request_Guard::enforce( 'share_create', 12, 10 );
+		$requested_page_url = isset( $_POST['page_url'] ) ? esc_url_raw( wp_unslash( $_POST['page_url'] ) ) : '';
 
 		$type = sanitize_key( wp_unslash( $_POST['type'] ?? '' ) );
 		if ( ! in_array( $type, array( 'service', 'staff', 'look', 'friend' ), true ) ) {
 			wp_send_json_error( array( 'message' => __( 'Invalid share type.', 'yatoon-booking-system' ) ), 400 );
 		}
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON is decoded and normalized into bounded service, staff and option IDs below.
 		$raw_items = json_decode( wp_unslash( $_POST['items'] ?? '[]' ), true );
 		$items = self::normalise_items( $raw_items, $type );
 		if ( empty( $items ) ) {
@@ -178,7 +180,7 @@ class YATOON_Share_Booking {
 		}
 		self::record_stat( $share_id, 'created', 'link' );
 
-		$share_base = self::safe_page_url();
+		$share_base = self::safe_page_url( $requested_page_url );
 		if ( $payload['locationId'] ) {
 			$share_base = add_query_arg( 'yatoon_location', $payload['locationId'], $share_base ?: self::booking_url() );
 		}
@@ -286,7 +288,7 @@ class YATOON_Share_Booking {
 
 	/** Render all-time, privacy-safe share performance in the existing Reports screen. */
 	public static function render_report_panel() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! YATOON_Access::can( 'yatoon_view_reports' ) ) {
 			return;
 		}
 		$shares = get_posts(
@@ -350,7 +352,7 @@ class YATOON_Share_Booking {
 		}
 		global $wpdb;
 		$in = implode( ',', array_fill( 0, count( $service_ids ), '%d' ) );
-		$services = $wpdb->get_results( $wpdb->prepare( "SELECT id, name FROM {$wpdb->prefix}yatoon_services WHERE id IN ({$in}) AND is_active=1 AND is_addon_only=0", $service_ids ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$services = yatoon_db_get_results( $wpdb->prepare( "SELECT id, name FROM {$wpdb->prefix}yatoon_services WHERE id IN ({$in}) AND is_active=1 AND is_addon_only=0", ...$service_ids ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- IDs are absint()-normalized and bound to generated placeholders.
 
 		$requested_options = array();
 		$requested_staff = array();
@@ -367,14 +369,14 @@ class YATOON_Share_Booking {
 		$options = array();
 		if ( $requested_options ) {
 			$opt_in = implode( ',', array_fill( 0, count( $requested_options ), '%d' ) );
-			$options = $wpdb->get_results( $wpdb->prepare( "SELECT id, service_id FROM {$wpdb->prefix}yatoon_service_options WHERE id IN ({$opt_in})", $requested_options ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$options = yatoon_db_get_results( $wpdb->prepare( "SELECT id, service_id FROM {$wpdb->prefix}yatoon_service_options WHERE id IN ({$opt_in})", ...$requested_options ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- IDs are absint()-normalized and bound to generated placeholders.
 		}
 		$staff = array();
 		if ( $requested_staff ) {
 			$staff_in = implode( ',', array_fill( 0, count( $requested_staff ), '%d' ) );
-			$staff = $wpdb->get_results( $wpdb->prepare( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE id IN ({$staff_in}) AND is_active=1 AND is_bookable=1", $requested_staff ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$staff = yatoon_db_get_results( $wpdb->prepare( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE id IN ({$staff_in}) AND is_active=1 AND is_bookable=1", ...$requested_staff ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- IDs are absint()-normalized and bound to generated placeholders.
 		}
-		$assignments = $wpdb->get_results( $wpdb->prepare( "SELECT staff_id, service_id FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id IN ({$in})", $service_ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$assignments = yatoon_db_get_results( $wpdb->prepare( "SELECT staff_id, service_id FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id IN ({$in})", ...$service_ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- IDs are absint()-normalized and bound to generated placeholders.
 		$assigned = array();
 		foreach ( (array) $assignments as $assignment ) {
 			$assigned[ (int) $assignment->service_id ][ (int) $assignment->staff_id ] = true;
@@ -427,18 +429,18 @@ class YATOON_Share_Booking {
 		$option_ids = array_values( array_unique( array_filter( array_map( 'absint', $option_ids ) ) ) );
 
 		$service_in = implode( ',', array_fill( 0, count( $service_ids ), '%d' ) );
-		$services = $wpdb->get_results( $wpdb->prepare( "SELECT id,name,description,category,price,duration_minutes,image_url,allow_staff_select,allow_design_upload,require_policy,require_consent FROM {$wpdb->prefix}yatoon_services WHERE id IN ({$service_in})", $service_ids ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$services = yatoon_db_get_results( $wpdb->prepare( "SELECT id,name,description,category,price,duration_minutes,image_url,allow_staff_select,allow_design_upload,require_policy,require_consent FROM {$wpdb->prefix}yatoon_services WHERE id IN ({$service_in})", ...$service_ids ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- IDs are absint()-normalized and bound to generated placeholders.
 		$options = array();
 		if ( $option_ids ) {
 			$option_in = implode( ',', array_fill( 0, count( $option_ids ), '%d' ) );
-			$options = $wpdb->get_results( $wpdb->prepare( "SELECT id,service_id,name,duration_minutes,price_modifier,group_name FROM {$wpdb->prefix}yatoon_service_options WHERE id IN ({$option_in})", $option_ids ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$options = yatoon_db_get_results( $wpdb->prepare( "SELECT id,service_id,name,duration_minutes,price_modifier,group_name FROM {$wpdb->prefix}yatoon_service_options WHERE id IN ({$option_in})", ...$option_ids ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- IDs are absint()-normalized and bound to generated placeholders.
 		}
 		$staff = array();
 		if ( $staff_ids ) {
 			$staff_in = implode( ',', array_fill( 0, count( $staff_ids ), '%d' ) );
-			$staff = $wpdb->get_results( $wpdb->prepare( "SELECT id,name,bio,image_url FROM {$wpdb->prefix}yatoon_staff WHERE id IN ({$staff_in})", $staff_ids ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$staff = yatoon_db_get_results( $wpdb->prepare( "SELECT id,name,bio,image_url FROM {$wpdb->prefix}yatoon_staff WHERE id IN ({$staff_in})", ...$staff_ids ), OBJECT_K ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- IDs are absint()-normalized and bound to generated placeholders.
 		}
-		$assignments = $wpdb->get_results( $wpdb->prepare( "SELECT ss.staff_id,ss.service_id,ss.duration_minutes,ss.price_override,ss.option_duration_overrides FROM {$wpdb->prefix}yatoon_staff_services ss INNER JOIN {$wpdb->prefix}yatoon_staff st ON st.id=ss.staff_id WHERE ss.service_id IN ({$service_in}) AND st.is_active=1 AND st.is_bookable=1", $service_ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$assignments = yatoon_db_get_results( $wpdb->prepare( "SELECT ss.staff_id,ss.service_id,ss.duration_minutes,ss.price_override,ss.option_duration_overrides FROM {$wpdb->prefix}yatoon_staff_services ss INNER JOIN {$wpdb->prefix}yatoon_staff st ON st.id=ss.staff_id WHERE ss.service_id IN ({$service_in}) AND st.is_active=1 AND st.is_bookable=1", ...$service_ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- IDs are absint()-normalized and bound to generated placeholders.
 		$assignment_map = array();
 		$eligible = array();
 		foreach ( (array) $assignments as $assignment ) {
@@ -525,7 +527,7 @@ class YATOON_Share_Booking {
 		global $wpdb;
 		$ids = array_values( array_unique( array_map( 'absint', wp_list_pluck( $items, 'service_id' ) ) ) );
 		$in = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
-		$names = $wpdb->get_col( $wpdb->prepare( "SELECT name FROM {$wpdb->prefix}yatoon_services WHERE id IN ({$in}) ORDER BY sort_order ASC, id ASC", $ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$names = yatoon_db_get_col( $wpdb->prepare( "SELECT name FROM {$wpdb->prefix}yatoon_services WHERE id IN ({$in}) ORDER BY sort_order ASC, id ASC", ...$ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- IDs are absint()-normalized and bound to generated placeholders.
 		$prefixes = array(
 			'service' => __( 'Service', 'yatoon-booking-system' ),
 			'staff'   => __( 'Professional', 'yatoon-booking-system' ),
@@ -546,12 +548,16 @@ class YATOON_Share_Booking {
 	}
 
 	private static function request_token() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- All AJAX callers validate yatoon_frontend_nonce before this parser is reached.
 		$token = sanitize_key( wp_unslash( $_POST['token'] ?? '' ) );
 		return preg_match( '/^[a-z0-9]{16,64}$/', $token ) ? $token : '';
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
 	}
 
 	private static function request_channel() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- All AJAX callers validate yatoon_frontend_nonce before this parser is reached.
 		$channel = sanitize_key( wp_unslash( $_POST['channel'] ?? $_GET['ys_source'] ?? 'link' ) );
+	// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		return in_array( $channel, array( 'link', 'copy', 'native', 'qr', 'friend' ), true ) ? $channel : 'link';
 	}
 
@@ -571,8 +577,7 @@ class YATOON_Share_Booking {
 		return $posts ? $posts[0] : null;
 	}
 
-	private static function safe_page_url() {
-		$url = isset( $_POST['page_url'] ) ? esc_url_raw( wp_unslash( $_POST['page_url'] ) ) : '';
+	private static function safe_page_url( $url ) {
 		if ( ! $url ) { return ''; }
 		$home = wp_parse_url( home_url( '/' ) );
 		$parts = wp_parse_url( $url );

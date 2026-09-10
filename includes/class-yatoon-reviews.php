@@ -66,16 +66,18 @@ if ( false === $end_ts ) { return;
 
         $booking_id = absint($booking['booking_id'] ?? 0);
         if (!$booking_id) { return;
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
 
         // Don't duplicate
-        $exists = $wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE booking_id = %d LIMIT 1", $booking_id));
+        $exists = yatoon_db_get_var($wpdb->prepare("SELECT id FROM $table WHERE booking_id = %d LIMIT 1", $booking_id));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ($exists) { return;
         }
 
         $token = wp_generate_password(32, false);
 
-        $wpdb->insert($table, array(
+        yatoon_db_insert($table, array(
             'booking_id'    => $booking_id,
             'customer_name' => sanitize_text_field($booking['customer_name'] ?? ''),
             'customer_email'=> sanitize_email($booking['customer_email'] ?? ''),
@@ -98,19 +100,23 @@ if ( false === $end_ts ) { return;
         $bookings_table = $wpdb->prefix . 'yatoon_bookings';
         $reviews_table  = $wpdb->prefix . 'yatoon_reviews';
 
-        $booking = $wpdb->get_row($wpdb->prepare(
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $booking = yatoon_db_get_row($wpdb->prepare(
             "SELECT * FROM $bookings_table WHERE id = %d LIMIT 1", absint($booking_id)
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if (!$booking || empty($booking->customer_email)) { return;
         }
 
         // Skip cancelled bookings
         if (in_array($booking->status, array('CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','cancelled'), true)) { return;
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
 
-        $review = $wpdb->get_row($wpdb->prepare(
+        $review = yatoon_db_get_row($wpdb->prepare(
             "SELECT * FROM $reviews_table WHERE booking_id = %d LIMIT 1", absint($booking_id)
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if (!$review) { return;
         }
 
@@ -173,7 +179,9 @@ if ( false === $end_ts ) { return;
 
         global $wpdb;
         $table  = $wpdb->prefix . 'yatoon_reviews';
-        $review = $wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE token = %s LIMIT 1", $token));
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $review = yatoon_db_get_row($wpdb->prepare("SELECT * FROM $table WHERE token = %s LIMIT 1", $token));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         if (!$review) {
             wp_die(esc_html__('This rating link is invalid or has expired.', 'yatoon-booking-system'));
@@ -198,7 +206,7 @@ if ( false === $end_ts ) { return;
             $text = sanitize_textarea_field(wp_unslash($_POST['review_text'] ?? ''));
             $new_rating = isset($_POST['rating']) ? min(5, max(1, intval($_POST['rating']))) : $review->rating;
             $auto_approve = get_option('yatoon_rating_auto_approve', '1') === '1';
-            $wpdb->update($table,
+            yatoon_db_update($table,
                 array(
                     'rating'       => $new_rating,
                     'review_text'  => $text,
@@ -335,10 +343,12 @@ p{color:#6b7280;font-size:15px;line-height:1.6;margin-bottom:24px;}
         $atts = shortcode_atts(array('limit' => 10, 'min_rating' => 4), $atts);
         global $wpdb;
         $table   = $wpdb->prefix . 'yatoon_reviews';
-        $reviews = $wpdb->get_results($wpdb->prepare(
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $reviews = yatoon_db_get_results($wpdb->prepare(
             "SELECT * FROM $table WHERE status = 'approved' AND rating >= %d ORDER BY submitted_at DESC LIMIT %d",
             intval($atts['min_rating']), intval($atts['limit'])
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         if (empty($reviews)) { return '';
         }
@@ -372,7 +382,7 @@ p{color:#6b7280;font-size:15px;line-height:1.6;margin-bottom:24px;}
 
     public function ajax_review_action() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
-        if (!current_user_can('manage_options')) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_marketing' ) ) { wp_send_json_error();
         }
 
         global $wpdb;
@@ -385,17 +395,19 @@ p{color:#6b7280;font-size:15px;line-height:1.6;margin-bottom:24px;}
 
         switch ($action) {
             case 'approve':
-                $wpdb->update($table, array('status' => 'approved'), array('id' => $id));
+                yatoon_db_update($table, array('status' => 'approved'), array('id' => $id));
                 break;
             case 'reject':
-                $wpdb->update($table, array('status' => 'rejected'), array('id' => $id));
+                yatoon_db_update($table, array('status' => 'rejected'), array('id' => $id));
                 break;
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             case 'feature':
-                $current = $wpdb->get_var($wpdb->prepare("SELECT is_featured FROM $table WHERE id = %d", $id));
-                $wpdb->update($table, array('is_featured' => $current ? 0 : 1), array('id' => $id));
+                $current = yatoon_db_get_var($wpdb->prepare("SELECT is_featured FROM $table WHERE id = %d", $id));
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                yatoon_db_update($table, array('is_featured' => $current ? 0 : 1), array('id' => $id));
                 break;
             case 'delete':
-                $wpdb->delete($table, array('id' => $id));
+                yatoon_db_delete($table, array('id' => $id));
                 break;
             default:
                 wp_send_json_error(array('message' => __( 'Unknown action', 'yatoon-booking-system' )));

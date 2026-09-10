@@ -140,7 +140,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                         </td>
                         <td>
                             <small style="color: #666;">
-                                <?php echo esc_html( human_time_diff( strtotime( $item->created_at ), current_time( 'timestamp' ) ) ); ?> ago
+                                <?php echo esc_html( human_time_diff( strtotime( $item->created_at ), current_time( 'timestamp' ) ) ); // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- $item->created_at is written with the same site-local convention (current_time('mysql')); human_time_diff() only needs both ends in the same reference frame. ?> ago
                             </small>
                         </td>
                         <td>

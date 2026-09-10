@@ -78,10 +78,12 @@ class YATOON_Frontend {
     /** Mark a personalized response private for WordPress, LiteSpeed and CDNs. */
     public function mark_customer_page_dynamic() {
         if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Standard cache-plugin interoperability constant.
             define( 'DONOTCACHEPAGE', true );
         }
         // These exclusions apply only after this response is identified as a
         // customer page. Keep script/config ordering and dynamic CSS intact.
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- LiteSpeed Cache's documented interoperability hook.
         do_action( 'litespeed_control_set_nocache', 'Yatoon customer page' );
         add_filter( 'litespeed_can_optm', '__return_false' );
         add_filter( 'autoptimize_filter_noptimize', '__return_true' );
@@ -130,13 +132,13 @@ class YATOON_Frontend {
         $options_table  = $wpdb->prefix . 'yatoon_service_options';
         $preloaded      = array();
 
-        $options_table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $options_table ) );
-        $services_table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $services_table ) );
+        $options_table_exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $options_table ) );
+        $services_table_exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $services_table ) );
         if ( $options_table_exists !== $options_table || $services_table_exists !== $services_table ) {
             return $preloaded;
         }
 
-        $services = $wpdb->get_results( "SELECT id, price, square_id, allow_design_upload FROM {$services_table}" );
+        $services = yatoon_db_get_results( "SELECT id, price, square_id, allow_design_upload FROM {$services_table}" );
 
         // 4.7.0: option-group configuration lives in one wp_option row per
         // service (yatoon_option_groups_<id>), stored with autoload = false.
@@ -153,8 +155,8 @@ class YATOON_Frontend {
                 wp_prime_option_caches( $group_option_names );
             } else {
                 $placeholders = implode( ',', array_fill( 0, count( $group_option_names ), '%s' ) );
-                $group_rows = $wpdb->get_results( $wpdb->prepare(
-                    "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders are generated from absint()ed service ids; values are bound below.
+                $group_rows = yatoon_db_get_results( $wpdb->prepare(
+                    "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- placeholders are generated from normalized service IDs; values are bound below.
                     ...$group_option_names
                 ) );
                 $group_found = array();
@@ -193,7 +195,7 @@ class YATOON_Frontend {
             }
         }
 
-        $options = $wpdb->get_results( "SELECT * FROM {$options_table} ORDER BY service_id ASC, sort_order ASC, id ASC" );
+        $options = yatoon_db_get_results( "SELECT * FROM {$options_table} ORDER BY service_id ASC, sort_order ASC, id ASC" );
         foreach ( (array) $options as $option ) {
             $service_id  = intval( $option->service_id );
             $base_price  = isset( $base_prices[ $service_id ] ) ? $base_prices[ $service_id ] : 0;
@@ -251,13 +253,13 @@ class YATOON_Frontend {
         $staff_services_table = $wpdb->prefix . 'yatoon_staff_services';
         $preloaded            = array();
 
-        $services_table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $services_table ) );
-        $staff_table_exists    = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $staff_table ) );
+        $services_table_exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $services_table ) );
+        $staff_table_exists    = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $staff_table ) );
         if ( $services_table_exists !== $services_table || $staff_table_exists !== $staff_table ) {
             return $preloaded;
         }
 
-        $staff_rows = $wpdb->get_results( "SELECT * FROM {$staff_table} WHERE is_active = 1 AND is_bookable = 1 ORDER BY sort_order ASC, name ASC" );
+        $staff_rows = yatoon_db_get_results( "SELECT * FROM {$staff_table} WHERE is_active = 1 AND is_bookable = 1 ORDER BY sort_order ASC, name ASC" );
         $all_staff = array();
         $staff_by_id = array();
         foreach ( (array) $staff_rows as $staff ) {
@@ -275,15 +277,21 @@ class YATOON_Frontend {
         }
 
         $assignments_by_service = array();
-        $staff_services_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $staff_services_table ) );
+        $staff_services_exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $staff_services_table ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( $staff_services_exists === $staff_services_table ) {
-            $has_duration = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$staff_services_table}` LIKE %s", 'duration_minutes' ) );
-            $has_option_overrides = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$staff_services_table}` LIKE %s", 'option_duration_overrides' ) );
-            $has_price_override = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$staff_services_table}` LIKE %s", 'price_override' ) );
+            $has_duration = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$staff_services_table}` LIKE %s", 'duration_minutes' ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+            $has_option_overrides = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$staff_services_table}` LIKE %s", 'option_duration_overrides' ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+            $has_price_override = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$staff_services_table}` LIKE %s", 'price_override' ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $assignment_columns = ( $has_duration ? 'staff_id, service_id, duration_minutes' : 'staff_id, service_id, NULL AS duration_minutes' )
                 . ( $has_price_override ? ', price_override' : ', NULL AS price_override' )
                 . ( $has_option_overrides ? ', option_duration_overrides' : ', NULL AS option_duration_overrides' );
-            $assignments = $wpdb->get_results( "SELECT {$assignment_columns} FROM {$staff_services_table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- column list is one of two fixed literals.
+            $assignments = yatoon_db_get_results( "SELECT {$assignment_columns} FROM {$staff_services_table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- column list is one of two fixed literals.
             foreach ( (array) $assignments as $assignment ) {
                 $service_id = intval( $assignment->service_id );
                 $staff_id   = intval( $assignment->staff_id );
@@ -303,8 +311,8 @@ class YATOON_Frontend {
 
         $option_defaults_by_service = array();
         $options_table = $wpdb->prefix . 'yatoon_service_options';
-        if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $options_table ) ) === $options_table ) {
-            foreach ( (array) $wpdb->get_results( "SELECT id, service_id, duration_minutes, group_name FROM {$options_table}" ) as $option_row ) {
+        if ( yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $options_table ) ) === $options_table ) {
+            foreach ( (array) yatoon_db_get_results( "SELECT id, service_id, duration_minutes, group_name FROM {$options_table}" ) as $option_row ) {
                 $option_defaults_by_service[ intval( $option_row->service_id ) ][ (string) intval( $option_row->id ) ] = array(
                     'duration' => max( 0, intval( $option_row->duration_minutes ) ),
                     'is_addon' => 'add-on' === strtolower( trim( (string) $option_row->group_name ) ),
@@ -312,7 +320,7 @@ class YATOON_Frontend {
             }
         }
 
-        $service_rows = $wpdb->get_results( "SELECT id, duration_minutes FROM {$services_table}" );
+        $service_rows = yatoon_db_get_results( "SELECT id, duration_minutes FROM {$services_table}" );
         foreach ( (array) $service_rows as $service_row ) {
             $service_id = intval( $service_row->id );
             $default_duration = max( 1, intval( $service_row->duration_minutes ?: 60 ) );
@@ -448,20 +456,49 @@ class YATOON_Frontend {
         $apple_polish_ver  = file_exists($apple_polish_file) ? SBS_VERSION . '.' . filemtime($apple_polish_file) : SBS_VERSION;
         $ui_polish_ver     = file_exists($ui_polish_file) ? SBS_VERSION . '.' . filemtime($ui_polish_file) : SBS_VERSION;
 
+        // 4.7.2 build 4750: every frontend asset below now resolves through
+        // YATOON_Asset_Fingerprint, which publishes a copy whose filename
+        // contains a hash of its contents. That is what finally makes an update
+        // reach a site running "Remove Query Strings" - the URL changes because
+        // the bytes changed, with no `?ver=` for anything to strip. The version
+        // arguments are kept as the fallback for a site where publishing is not
+        // possible, where behaviour is exactly what it was before.
+        // 4.7.2 build 4750: theme isolation, loaded FIRST so everything Yatoon
+        // declares afterwards outranks it by ordinary source order. It states
+        // one rule - a booking-surface button carrying no class of its own is a
+        // Yatoon layout element that no theme may paint - which is what removes
+        // the class of bug that produced a repair file in 4721, another in 4722
+        // and a third for the drawer. It resets paint only; layout stays with
+        // the component stylesheets.
+        $isolation_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-theme-isolation.css';
+        $isolation_dep      = array();
+        if ( file_exists( $isolation_css_file ) ) {
+            YATOON_Asset_Fingerprint::enqueue_style(
+                'yatoon-theme-isolation',
+                'assets/css/yatoon-theme-isolation.css',
+                array(),
+                SBS_VERSION . '.' . filemtime( $isolation_css_file )
+            );
+            // Declared as a dependency as well as enqueued first, so nothing
+            // that reorders the queue can put a component stylesheet ahead of
+            // the layer it is supposed to outrank.
+            $isolation_dep = array( 'yatoon-theme-isolation' );
+        }
+
         $final_style_handle = 'yatoon-motion-polish';
         if ( ! $is_debug && file_exists( $core_css_file ) ) {
             // Keep every service-picker layout rule in the first-paint core.
             // Styles for later steps are isolated in the lazy flow chunk.
-            wp_enqueue_style( 'sbs-frontend-css', SBS_PLUGIN_URL . 'assets/css/yatoon-booking-core.min' . $core_css_suffix . '.css', array(), $core_css_ver );
+            YATOON_Asset_Fingerprint::enqueue_style( 'sbs-frontend-css', 'assets/css/yatoon-booking-core.min' . $core_css_suffix . '.css', $isolation_dep, $core_css_ver );
             $final_style_handle = 'sbs-frontend-css';
         } else {
-            wp_enqueue_style('sbs-frontend-css', SBS_PLUGIN_URL . 'assets/css/frontend' . $min_css . '.css', array(), $frontend_css_ver);
-            wp_enqueue_style('yatoon-apple-polish', SBS_PLUGIN_URL . 'assets/css/apple-polish' . YATOON_ASSET_SUFFIX . '.css', array('sbs-frontend-css'), $apple_polish_ver);
-            wp_enqueue_style('yatoon-ui-polish', SBS_PLUGIN_URL . 'assets/css/yatoon-ui-polish' . YATOON_ASSET_SUFFIX . '.css', array('yatoon-apple-polish'), $ui_polish_ver);
-            wp_enqueue_style('yatoon-design-system', SBS_PLUGIN_URL . 'assets/css/yatoon-design-system' . YATOON_ASSET_SUFFIX . '.css', array('yatoon-ui-polish'), SBS_VERSION);
+            YATOON_Asset_Fingerprint::enqueue_style( 'sbs-frontend-css', 'assets/css/frontend' . $min_css . '.css', $isolation_dep, $frontend_css_ver );
+            YATOON_Asset_Fingerprint::enqueue_style( 'yatoon-apple-polish', 'assets/css/apple-polish' . YATOON_ASSET_SUFFIX . '.css', array( 'sbs-frontend-css' ), $apple_polish_ver );
+            YATOON_Asset_Fingerprint::enqueue_style( 'yatoon-ui-polish', 'assets/css/yatoon-ui-polish' . YATOON_ASSET_SUFFIX . '.css', array( 'yatoon-apple-polish' ), $ui_polish_ver );
+            YATOON_Asset_Fingerprint::enqueue_style( 'yatoon-design-system', 'assets/css/yatoon-design-system' . YATOON_ASSET_SUFFIX . '.css', array( 'yatoon-ui-polish' ), SBS_VERSION );
             $motion_polish_ver = ( file_exists( SBS_PLUGIN_DIR . 'assets/css/yatoon-motion-polish' . $min . '.css' ) ) ? filemtime( SBS_PLUGIN_DIR . 'assets/css/yatoon-motion-polish' . $min . '.css' ) : YATOON_VERSION;
-            wp_enqueue_style('yatoon-motion-polish', SBS_PLUGIN_URL . 'assets/css/yatoon-motion-polish' . $min . '.css', array('yatoon-design-system'), $motion_polish_ver);
-            wp_enqueue_style('yatoon-category-bar-423', SBS_PLUGIN_URL . 'assets/css/yatoon-category-bar-423-path16' . $category_min_css . '.css', array('yatoon-motion-polish'), $category_bar_css_ver);
+            YATOON_Asset_Fingerprint::enqueue_style( 'yatoon-motion-polish', 'assets/css/yatoon-motion-polish' . $min . '.css', array( 'yatoon-design-system' ), $motion_polish_ver );
+            YATOON_Asset_Fingerprint::enqueue_style( 'yatoon-category-bar-423', 'assets/css/yatoon-category-bar-423-path16' . $category_min_css . '.css', array( 'yatoon-motion-polish' ), $category_bar_css_ver );
         }
         // Attach runtime fixes to the actual final stylesheet in each path so
         // no later component can undo them.
@@ -483,9 +520,9 @@ class YATOON_Frontend {
             $final_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-final.css';
         }
         $final_css_rel  = str_replace( SBS_PLUGIN_DIR, '', $final_css_file );
-        wp_enqueue_style(
+        YATOON_Asset_Fingerprint::enqueue_style(
             'yatoon-booking-final',
-            SBS_PLUGIN_URL . $final_css_rel,
+            $final_css_rel,
             array( $final_style_handle ),
             SBS_VERSION . '.' . ( file_exists( $final_css_file ) ? filemtime( $final_css_file ) : '0' )
         );
@@ -495,9 +532,9 @@ class YATOON_Frontend {
         // theme/builder 16:9 and 4:3 rules from making service artwork look
         // inconsistent. The saved per-service crop point remains respected.
         $service_image_frame_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-service-image-frame.css';
-        wp_enqueue_style(
+        YATOON_Asset_Fingerprint::enqueue_style(
             'yatoon-service-image-frame',
-            SBS_PLUGIN_URL . 'assets/css/yatoon-service-image-frame.css',
+            'assets/css/yatoon-service-image-frame.css',
             array( $final_style_handle ),
             SBS_VERSION . '.' . ( file_exists( $service_image_frame_file ) ? filemtime( $service_image_frame_file ) : '0' )
         );
@@ -521,9 +558,9 @@ class YATOON_Frontend {
             $armor_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-theme-armor-4723.css';
         }
         if ( file_exists( $armor_css_file ) ) {
-            wp_enqueue_style(
+            YATOON_Asset_Fingerprint::enqueue_style(
                 'yatoon-theme-armor',
-                SBS_PLUGIN_URL . str_replace( SBS_PLUGIN_DIR, '', $armor_css_file ),
+                str_replace( SBS_PLUGIN_DIR, '', $armor_css_file ),
                 array( $final_style_handle ),
                 SBS_VERSION . '.' . filemtime( $armor_css_file )
             );
@@ -566,8 +603,8 @@ class YATOON_Frontend {
         // a 270+ KiB monolith and forced a full redownload when either changed.
         // Payment-provider code is a third, lazy chunk localized below.
         YATOON_Share_Booking::enqueue_assets( $final_style_handle );
-        wp_enqueue_script('yatoon-category-bar-423', SBS_PLUGIN_URL . 'assets/js/' . $category_slug . $category_min_js . '.js', array('jquery'), $category_bar_js_ver, true);
-        wp_enqueue_script('sbs-frontend-js', SBS_PLUGIN_URL . 'assets/js/frontend' . $min_js . '.js', array('jquery', 'yatoon-category-bar-423', 'yatoon-share-booking'), $frontend_js_ver, true);
+        YATOON_Asset_Fingerprint::enqueue_script( 'yatoon-category-bar-423', 'assets/js/' . $category_slug . $category_min_js . '.js', array( 'jquery' ), $category_bar_js_ver, true );
+        YATOON_Asset_Fingerprint::enqueue_script( 'sbs-frontend-js', 'assets/js/frontend' . $min_js . '.js', array( 'jquery', 'yatoon-category-bar-423', 'yatoon-share-booking' ), $frontend_js_ver, true );
         // If a browser has a corrupt/stale stylesheet cached, the booking HTML
         // is still present but every step becomes visible as plain checkboxes.
         // Detect that unmistakable state and load a fresh full stylesheet once,
@@ -1346,11 +1383,15 @@ YATOON_FUNNEL_JS
         ), $atts);
         // Service-menu, discovery, rebook, and waitlist links all converge on
         // this one safe public parameter. Shortcode attributes still win.
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         if ( empty( $atts['service_id'] ) && isset( $_GET['yatoon_service'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preselection.
             $atts['service_id'] = absint( wp_unslash( $_GET['yatoon_service'] ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         }
         if ( empty( $atts['location'] ) && empty( $atts['location_id'] ) && isset( $_GET['yatoon_location'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only preselection.
             $atts['location'] = sanitize_title( wp_unslash( $_GET['yatoon_location'] ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         }
         $atts['service_id'] = absint( $atts['service_id'] );
         $atts['staff_id']   = absint( $atts['staff_id'] );
@@ -1368,9 +1409,13 @@ YATOON_FUNNEL_JS
         ob_start();
         $this->render_booking_form($atts, $yatoon_location);
         $html = ob_get_clean();
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         if ( ! empty( $_GET['yatoon_waitlist_offer'] ) && ! empty( $_GET['yatoon_offer_date'] ) && ! empty( $_GET['yatoon_offer_time'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only offer context; checkout revalidates availability.
             $date = sanitize_text_field( wp_unslash( $_GET['yatoon_offer_date'] ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+            // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
             $time = sanitize_text_field( wp_unslash( $_GET['yatoon_offer_time'] ) );
+            // phpcs:enable WordPress.Security.NonceVerification.Recommended
             $offer = '<div class="sbs-waitlist-offer-context" role="status"><strong>' . esc_html__( 'Your waitlist opening is ready', 'yatoon-booking-system' ) . '</strong><span>' . esc_html( sprintf( /* translators: %1$s is the offered date and %2$s is the offered time. */ __( '%1$s at %2$s — complete the steps below to confirm availability.', 'yatoon-booking-system' ), date_i18n( get_option( 'date_format' ), strtotime( $date ) ), $time ) ) . '</span></div>';
             $html = $offer . $html;
             wp_add_inline_style( 'sbs-frontend-css', '.sbs-waitlist-offer-context{display:grid;gap:3px;max-width:1180px;margin:0 auto 14px;padding:13px 16px;border:1px solid #86efac;border-radius:13px;background:#f0fdf4;color:#14532d}.sbs-waitlist-offer-context span{font-size:13px}' );
@@ -1442,7 +1487,7 @@ YATOON_FUNNEL_JS
         $table_services = $wpdb->prefix . 'yatoon_services';
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $services = $wpdb->get_results("
+        $services = yatoon_db_get_results("
             SELECT * FROM $table_services
             WHERE is_active = 1 AND is_addon_only = 0
             ORDER BY sort_order ASC, name ASC

@@ -96,7 +96,7 @@ final class YATOON_Schedule_Repository {
         if ( array_key_exists( $table, self::$table_exists ) ) {
             return self::$table_exists[ $table ];
         }
-        self::$table_exists[ $table ] = ( $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) );
+        self::$table_exists[ $table ] = ( $table === yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) );
         return self::$table_exists[ $table ];
     }
 
@@ -108,7 +108,7 @@ final class YATOON_Schedule_Repository {
             return null;
         }
         global $wpdb;
-        $rows = $wpdb->get_results(
+        $rows = yatoon_db_get_results(
             $wpdb->prepare(
                 'SELECT day_of_week,start_time,end_time,is_available,sort_order FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is an internal fixed repository table. */ self::table_name() . ' WHERE owner_type=%s AND owner_id=0 AND schedule_type=%s ORDER BY day_of_week,sort_order,id',
                 self::OWNER_BUSINESS,
@@ -168,7 +168,7 @@ final class YATOON_Schedule_Repository {
         if ( ! self::begin() ) {
             return false;
         }
-        $deleted = $wpdb->delete( $table, array( 'owner_type' => self::OWNER_BUSINESS, 'owner_id' => 0, 'schedule_type' => self::TYPE_WEEKLY ), array( '%s', '%d', '%s' ) );
+        $deleted = yatoon_db_delete( $table, array( 'owner_type' => self::OWNER_BUSINESS, 'owner_id' => 0, 'schedule_type' => self::TYPE_WEEKLY ), array( '%s', '%d', '%s' ) );
         if ( false === $deleted ) {
             self::rollback();
             return false;
@@ -190,7 +190,7 @@ final class YATOON_Schedule_Repository {
                 }
             }
             foreach ( $segments as $order => $segment ) {
-                $inserted = $wpdb->insert(
+                $inserted = yatoon_db_insert(
                     $table,
                     array(
                         'owner_type'   => self::OWNER_BUSINESS,
@@ -271,7 +271,7 @@ final class YATOON_Schedule_Repository {
             return null;
         }
         global $wpdb;
-        $rows = $wpdb->get_results( $wpdb->prepare(
+        $rows = yatoon_db_get_results( $wpdb->prepare(
             'SELECT start_at,end_at,is_all_day,label FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is an internal fixed repository table. */ self::table_name() . ' WHERE owner_type=%s AND owner_id=%d AND schedule_type=%s ORDER BY start_at,id',
             self::OWNER_STAFF,
             $staff_id,
@@ -305,7 +305,7 @@ final class YATOON_Schedule_Repository {
         $table = self::table_name();
         $rules = YATOON_Business_Hours::normalize_staff_time_off_rules( $rules );
         self::begin();
-        if ( false === $wpdb->delete( $table, array( 'owner_type' => self::OWNER_STAFF, 'owner_id' => $staff_id, 'schedule_type' => self::TYPE_TIME_OFF ), array( '%s', '%d', '%s' ) ) ) {
+        if ( false === yatoon_db_delete( $table, array( 'owner_type' => self::OWNER_STAFF, 'owner_id' => $staff_id, 'schedule_type' => self::TYPE_TIME_OFF ), array( '%s', '%d', '%s' ) ) ) {
             self::rollback();
             return false;
         }
@@ -316,7 +316,7 @@ final class YATOON_Schedule_Repository {
             $end_at = $all_day
                 ? ( new DateTimeImmutable( $parts[0] . ' 00:00:00', new DateTimeZone( 'UTC' ) ) )->modify( '+1 day' )->format( 'Y-m-d H:i:s' )
                 : $parts[1] . ':00';
-            $inserted = $wpdb->insert(
+            $inserted = yatoon_db_insert(
                 $table,
                 array(
                     'owner_type'    => self::OWNER_STAFF,
@@ -345,7 +345,7 @@ final class YATOON_Schedule_Repository {
             return false;
         }
         global $wpdb;
-        return false !== $wpdb->delete( self::table_name(), array( 'owner_type' => self::OWNER_STAFF, 'owner_id' => absint( $staff_id ) ), array( '%s', '%d' ) );
+        return false !== yatoon_db_delete( self::table_name(), array( 'owner_type' => self::OWNER_STAFF, 'owner_id' => absint( $staff_id ) ), array( '%s', '%d' ) );
     }
 
     private static function migrate_business_hours() {
@@ -392,7 +392,7 @@ final class YATOON_Schedule_Repository {
         $prefix = 'yatoon_staff_time_off_';
         $like   = $wpdb->esc_like( $prefix ) . '%';
         $limit  = self::STAFF_BATCH_SIZE + 1;
-        $rows   = $wpdb->get_results( $wpdb->prepare( "SELECT option_name,option_value FROM {$wpdb->options} WHERE option_name LIKE %s ORDER BY option_id ASC LIMIT %d", $like, $limit ) );
+        $rows   = yatoon_db_get_results( $wpdb->prepare( "SELECT option_name,option_value FROM {$wpdb->options} WHERE option_name LIKE %s ORDER BY option_id ASC LIMIT %d", $like, $limit ) );
         $batch  = array_slice( $rows, 0, self::STAFF_BATCH_SIZE );
         $retry  = count( $rows ) > self::STAFF_BATCH_SIZE;
         foreach ( $batch as $row ) {
@@ -415,7 +415,7 @@ final class YATOON_Schedule_Repository {
         }
         global $wpdb;
         $prefix = 'yatoon_staff_time_off_';
-        $rows = $wpdb->get_results( $wpdb->prepare(
+        $rows = yatoon_db_get_results( $wpdb->prepare(
             "SELECT option_name,option_value FROM {$wpdb->options} WHERE option_name LIKE %s ORDER BY option_id ASC",
             $wpdb->esc_like( $prefix ) . '%'
         ) );
@@ -477,7 +477,7 @@ final class YATOON_Schedule_Repository {
         }
         update_option( self::ENGINE_OPTION, '1', false );
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal fixed table name.
-        $wpdb->query( 'ALTER TABLE ' . self::table_name() . ' ENGINE=InnoDB' );
+        yatoon_db_query( 'ALTER TABLE ' . self::table_name() . ' ENGINE=InnoDB' );
     }
 
     /**
@@ -496,11 +496,11 @@ final class YATOON_Schedule_Repository {
         if ( null !== self::$transactional ) {
             return self::$transactional;
         }
-        $status = $wpdb->get_row( $wpdb->prepare( 'SHOW TABLE STATUS WHERE Name = %s', self::table_name() ), ARRAY_A );
+        $status = yatoon_db_get_row( $wpdb->prepare( 'SHOW TABLE STATUS WHERE Name = %s', self::table_name() ), ARRAY_A );
         $innodb = is_array( $status ) && isset( $status['Engine'] ) && 'INNODB' === strtoupper( (string) $status['Engine'] );
         if ( ! $innodb ) {
             self::ensure_innodb();
-            $status = $wpdb->get_row( $wpdb->prepare( 'SHOW TABLE STATUS WHERE Name = %s', self::table_name() ), ARRAY_A );
+            $status = yatoon_db_get_row( $wpdb->prepare( 'SHOW TABLE STATUS WHERE Name = %s', self::table_name() ), ARRAY_A );
             $innodb = is_array( $status ) && isset( $status['Engine'] ) && 'INNODB' === strtoupper( (string) $status['Engine'] );
             if ( ! $innodb && function_exists( 'yatoon_safe_log' ) ) {
                 yatoon_safe_log( 'Yatoon: ' . self::table_name() . ' is not InnoDB; schedule writes run without a transaction.' );
@@ -516,14 +516,14 @@ final class YATOON_Schedule_Repository {
         if ( ! self::is_transactional() ) {
             return true;
         }
-        return false !== $wpdb->query( 'START TRANSACTION' );
+        return false !== yatoon_db_query( 'START TRANSACTION' );
     }
 
     /** @since 4.7.2 */
     private static function rollback() {
         global $wpdb;
         if ( self::is_transactional() ) {
-            $wpdb->query( 'ROLLBACK' );
+            yatoon_db_query( 'ROLLBACK' );
         }
     }
 
@@ -533,12 +533,12 @@ final class YATOON_Schedule_Repository {
         if ( ! self::is_transactional() ) {
             return true;
         }
-        return false !== $wpdb->query( 'COMMIT' );
+        return false !== yatoon_db_query( 'COMMIT' );
     }
 
     private static function weekly_row_count() {
         global $wpdb;
-        return (int) $wpdb->get_var( $wpdb->prepare(
+        return (int) yatoon_db_get_var( $wpdb->prepare(
             'SELECT COUNT(*) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is an internal fixed repository table. */ self::table_name() . ' WHERE owner_type=%s AND owner_id=0 AND schedule_type=%s',
             self::OWNER_BUSINESS,
             self::TYPE_WEEKLY
@@ -547,7 +547,7 @@ final class YATOON_Schedule_Repository {
 
     private static function weekly_rows_complete() {
         global $wpdb;
-        return 7 === (int) $wpdb->get_var( $wpdb->prepare(
+        return 7 === (int) yatoon_db_get_var( $wpdb->prepare(
             'SELECT COUNT(DISTINCT day_of_week) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is an internal fixed repository table. */ self::table_name() . ' WHERE owner_type=%s AND owner_id=0 AND schedule_type=%s AND day_of_week BETWEEN 1 AND 7',
             self::OWNER_BUSINESS,
             self::TYPE_WEEKLY

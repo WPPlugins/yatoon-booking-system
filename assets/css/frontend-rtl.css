@@ -1280,6 +1280,11 @@ html, body { overscroll-behavior-y: contain; }
     color: #ec4899;
 }
 
+/* Keep empty summary rows non-interactive even when theme CSS overrides [hidden]. */
+.sbs-booking-container button[hidden][data-goto] {
+    display: none !important;
+}
+
 .sbs-summary-item:last-child {
     border-bottom: none;
 }
@@ -8611,6 +8616,60 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     display: flex;
     align-items: center;
     gap: 4px;
+}
+
+/* Keep the beauty summary card styled correctly on the first paint. */
+.sbs-booking-container.yatoon-template-beauty [id="sbs-booking-summary-panel"] {
+    border: 1px solid #fbcfe8 !important;
+    border-color: #fbcfe8 !important;
+    border-radius: 16px !important;
+    background: #fff7fb !important;
+    padding: 16px !important;
+    box-shadow: none !important;
+}
+
+.sbs-booking-container.yatoon-template-beauty [id="sbs-booking-summary-panel"] .sbs-summary-label {
+    color: #9b7e94 !important;
+    font-size: 10px !important;
+    font-weight: 800 !important;
+    letter-spacing: .04em;
+}
+
+.sbs-booking-container.yatoon-template-beauty [id="sbs-booking-summary-panel"] .sbs-summary-copy span {
+    color: #111827 !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+}
+
+/* Dynamic summary rows use inline markup, so give their key values the
+   same weight as the server-rendered summary after a service is removed. */
+.sbs-booking-container.yatoon-template-beauty [id="sbs-booking-summary-panel"] :is([id="sbs-summary-service"], [id="sbs-summary-staff"], [id="sbs-summary-datetime"]) {
+    color: #111827 !important;
+    font-weight: 700 !important;
+}
+
+.sbs-booking-container.yatoon-template-beauty [id="sbs-booking-summary-panel"] [id^="sbs-summary-row-"] {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+    border-color: #fbcfe8 !important;
+    border-bottom: 1px solid #fbcfe8;
+}
+
+.sbs-booking-container.yatoon-template-beauty [id="sbs-summary-row-total"] {
+    border-bottom: 0;
+}
+
+/* Keep the desktop step summaries compact, as in the original sidebar design. */
+@media (min-width: 981px) {
+    .sbs-booking-container [data-step-target] > span:nth-child(2) > span:nth-child(2) {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.35;
+    }
 }
 
 .sbs-booking-container .sbs-summary-total {

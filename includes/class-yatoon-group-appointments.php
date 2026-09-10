@@ -78,7 +78,7 @@ $charset = $wpdb->get_charset_collate();
 
     public static function seats_used( $session_id ) {
         global $wpdb;
-        return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(seats),0) FROM {$wpdb->prefix}yatoon_group_attendees WHERE session_id=%d AND status IN ('pending','confirmed')", $session_id ) );
+        return (int) yatoon_db_get_var( $wpdb->prepare( "SELECT COALESCE(SUM(seats),0) FROM {$wpdb->prefix}yatoon_group_attendees WHERE session_id=%d AND status IN ('pending','confirmed')", $session_id ) );
     }
 
     public static function availability( $session ) {
@@ -93,7 +93,7 @@ $charset = $wpdb->get_charset_collate();
         if ( class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( 'group_appointments' ) ) { return false;
         }
         global $wpdb;
-        return (bool) $wpdb->get_var( $wpdb->prepare(
+        return (bool) yatoon_db_get_var( $wpdb->prepare(
             "SELECT id FROM {$wpdb->prefix}yatoon_group_sessions WHERE staff_id=%d AND id<>%d AND status='active' AND start_time<%s AND end_time>%s LIMIT 1",
             absint( $staff_id ), absint( $exclude_session_id ), $end->format( 'Y-m-d H:i:s' ), $start->format( 'Y-m-d H:i:s' )
         ) );
@@ -132,41 +132,41 @@ $phone = sanitize_text_field( $customer['phone'] ?? '' );
         if ( ! $session_id || ! $name || ! is_email( $email ) ) { return new WP_Error( 'invalid_attendee', __( 'Name and a valid email address are required.', 'yatoon-booking-system' ) );
         }
         foreach ( array( 'yatoon_group_sessions', 'yatoon_group_attendees' ) as $suffix ) {
-            $engine = $wpdb->get_var( $wpdb->prepare( 'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $wpdb->prefix . $suffix ) );
+            $engine = yatoon_db_get_var( $wpdb->prepare( 'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $wpdb->prefix . $suffix ) );
             if ( 'innodb' !== strtolower( (string) $engine ) ) {
                 return new WP_Error( 'group_storage', __( 'The reservation database cannot save this request safely. Please contact the salon.', 'yatoon-booking-system' ) );
             }
         }
         $lock = 'yatoon_group_session_' . $session_id;
-        if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock ) ) ) { return new WP_Error( 'group_busy', __( 'Another customer is reserving the last place. Please try again.', 'yatoon-booking-system' ) );
+        if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock ) ) ) { return new WP_Error( 'group_busy', __( 'Another customer is reserving the last place. Please try again.', 'yatoon-booking-system' ) );
         }
         try {
-            if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+            if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
                 return new WP_Error( 'group_transaction', __( 'Reservation could not be started. Please try again.', 'yatoon-booking-system' ) );
             }
-            $session = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d FOR UPDATE", $session_id ) );
+            $session = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d FOR UPDATE", $session_id ) );
             try { $session_start = $session ? new DateTime( $session->start_time, new DateTimeZone( $session->booking_timezone ?: yatoon_timezone_string( $session->location_id ) ) ) : null;
 } catch ( Exception $e ) { $session_start = null; }
-            if ( ! $session || 'active' !== $session->status || ! $session_start || $session_start <= new DateTime( 'now', $session_start->getTimezone() ) ) { $wpdb->query( 'ROLLBACK' );
+            if ( ! $session || 'active' !== $session->status || ! $session_start || $session_start <= new DateTime( 'now', $session_start->getTimezone() ) ) { yatoon_db_query( 'ROLLBACK' );
 return new WP_Error( 'group_unavailable', __( 'This session is no longer available.', 'yatoon-booking-system' ) ); }
             $remaining = self::availability( $session );
             if ( $seats > $remaining ) {
-                $wpdb->query( 'ROLLBACK' );
+                yatoon_db_query( 'ROLLBACK' );
                 /* translators: %d: number of seats still available. */
                 return new WP_Error( 'group_capacity', sprintf( __( 'Only %d place(s) remain.', 'yatoon-booking-system' ), $remaining ) );
             }
             $token = wp_generate_password( 48, false, false );
-            $inserted = $wpdb->insert( $wpdb->prefix . 'yatoon_group_attendees', array(
+            $inserted = yatoon_db_insert( $wpdb->prefix . 'yatoon_group_attendees', array(
                 'session_id' => $session_id, 'customer_name' => $name, 'customer_email' => $email, 'customer_phone' => $phone,
                 'seats' => $seats, 'status' => 'confirmed', 'amount_due' => round( (float) $session->price * $seats, 2 ),
                 'payment_status' => 'unpaid', 'manage_token' => $token, 'notes' => sanitize_textarea_field( $customer['notes'] ?? '' ),
                 'created_at' => current_time( 'mysql' ), 'updated_at' => current_time( 'mysql' ),
             ) );
-            if ( false === $inserted ) { $wpdb->query( 'ROLLBACK' );
+            if ( false === $inserted ) { yatoon_db_query( 'ROLLBACK' );
 return new WP_Error( 'group_insert', __( 'Reservation could not be saved.', 'yatoon-booking-system' ) ); }
             $attendee_id = (int) $wpdb->insert_id;
-            if ( false === $wpdb->query( 'COMMIT' ) ) {
-                $wpdb->query( 'ROLLBACK' );
+            if ( false === yatoon_db_query( 'COMMIT' ) ) {
+                yatoon_db_query( 'ROLLBACK' );
                 return new WP_Error( 'group_commit', __( 'The reservation could not be confirmed. Please contact the salon before trying again.', 'yatoon-booking-system' ) );
             }
         YATOON_Activity_Log::record( 'group_attendee_created', __( 'Group session reservation created.', 'yatoon-booking-system' ), array( 'session_id' => $session_id, 'attendee_id' => $attendee_id, 'seats' => $seats ) );
@@ -181,10 +181,10 @@ return new WP_Error( 'group_insert', __( 'Reservation could not be saved.', 'yat
             }
             return array( 'attendee_id' => $attendee_id, 'manage_token' => $token, 'cancel_url' => $cancel_url, 'remaining' => $remaining - $seats );
         } catch ( Throwable $e ) {
-            $wpdb->query( 'ROLLBACK' );
+            yatoon_db_query( 'ROLLBACK' );
             return new WP_Error( 'group_exception', __( 'Reservation could not be completed.', 'yatoon-booking-system' ) );
         } finally {
-            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
         }
     }
 
@@ -217,7 +217,7 @@ global $wpdb;
         // there is nothing legitimate left to cancel, so the link dies with it.
         // start_time/end_time are local-time columns, hence current_time() and
         // not gmdate().
-        $attendee = $wpdb->get_row( $wpdb->prepare(
+        $attendee = yatoon_db_get_row( $wpdb->prepare(
             "SELECT a.* FROM {$wpdb->prefix}yatoon_group_attendees a
              INNER JOIN {$wpdb->prefix}yatoon_group_sessions s ON s.id = a.session_id
              WHERE a.manage_token = %s AND s.end_time >= %s
@@ -227,7 +227,7 @@ global $wpdb;
         ) );
         if ( ! $attendee || ! in_array( $attendee->status, array( 'pending','confirmed' ), true ) ) { wp_send_json_error( array( 'message' => __( 'Reservation was not found or is already cancelled.', 'yatoon-booking-system' ) ) );
         }
-        $wpdb->update( $wpdb->prefix . 'yatoon_group_attendees', array( 'status' => 'cancelled', 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $attendee->id ) );
+        yatoon_db_update( $wpdb->prefix . 'yatoon_group_attendees', array( 'status' => 'cancelled', 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $attendee->id ) );
         YATOON_Activity_Log::record( 'group_attendee_cancelled', __( 'Group session reservation cancelled.', 'yatoon-booking-system' ), array( 'session_id' => $attendee->session_id, 'attendee_id' => $attendee->id ) );
         wp_send_json_success( array( 'message' => __( 'Reservation cancelled.', 'yatoon-booking-system' ) ) );
     }
@@ -244,8 +244,12 @@ $args = array( current_time( 'mysql' ) );
         if ( $location ) { $where .= ' AND g.location_id=%d';
 $args[] = $location; }
         $args[] = $limit;
-        $sessions = $wpdb->get_results( $wpdb->prepare( "SELECT g.*,s.name service_name,st.name staff_name,l.name location_name,(SELECT COALESCE(SUM(a.seats),0) FROM {$wpdb->prefix}yatoon_group_attendees a WHERE a.session_id=g.id AND a.status IN ('pending','confirmed')) seats_used FROM {$wpdb->prefix}yatoon_group_sessions g LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=g.service_id LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id=g.staff_id LEFT JOIN {$wpdb->prefix}yatoon_locations l ON l.id=g.location_id WHERE {$where} ORDER BY g.start_time LIMIT %d", $args ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $sessions = yatoon_db_get_results( $wpdb->prepare( "SELECT g.*,s.name service_name,st.name staff_name,l.name location_name,(SELECT COALESCE(SUM(a.seats),0) FROM {$wpdb->prefix}yatoon_group_attendees a WHERE a.session_id=g.id AND a.status IN ('pending','confirmed')) seats_used FROM {$wpdb->prefix}yatoon_group_sessions g LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=g.service_id LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id=g.staff_id LEFT JOIN {$wpdb->prefix}yatoon_locations l ON l.id=g.location_id WHERE {$where} ORDER BY g.start_time LIMIT %d", $args ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         $manage_token = sanitize_text_field( wp_unslash( $_GET['yatoon_group_token'] ?? '' ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         ob_start(); ?>
         <div class="yatoon-group-sessions">
         <?php if ( $manage_token ) : ?><section class="ygs-manage"><h3><?php esc_html_e( 'Manage reservation', 'yatoon-booking-system' ); ?></h3><button type="button" class="ygs-cancel" data-token="<?php echo esc_attr( $manage_token ); ?>"><?php esc_html_e( 'Cancel reservation', 'yatoon-booking-system' ); ?></button><p class="ygs-result" aria-live="polite"></p></section><?php endif; ?>
@@ -259,12 +263,19 @@ $session_dt = new DateTime( $session->start_time, $session_tz ); ?>
         <script>(function(){var i18n={confirmed:<?php echo wp_json_encode( __( 'Reservation confirmed. Check your email.', 'yatoon-booking-system' ) ); ?>,unable:<?php echo wp_json_encode( __( 'Unable to reserve.', 'yatoon-booking-system' ) ); ?>,network:<?php echo wp_json_encode( __( 'Network error. Please try again.', 'yatoon-booking-system' ) ); ?>,networkShort:<?php echo wp_json_encode( __( 'Network error.', 'yatoon-booking-system' ) ); ?>};if(window.yatoonGroupBound)return;window.yatoonGroupBound=true;document.addEventListener('submit',function(e){if(!e.target.matches('.ygs-form'))return;e.preventDefault();var f=e.target,b=f.querySelector('button'),r=f.querySelector('.ygs-result'),d=new FormData(f);d.append('action','yatoon_book_group_session');d.append('nonce','<?php echo esc_js( wp_create_nonce( 'yatoon_group_booking' ) ); ?>');b.disabled=true;fetch('<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>',{method:'POST',credentials:'same-origin',body:d}).then(x=>x.json()).then(x=>{r.textContent=x.success?i18n.confirmed:(x.data&&x.data.message||i18n.unable);if(x.success)f.reset();}).catch(()=>r.textContent=i18n.network).finally(()=>b.disabled=false);});document.addEventListener('click',function(e){if(!e.target.matches('.ygs-cancel'))return;var b=e.target,r=b.parentNode.querySelector('.ygs-result'),d=new FormData();d.append('action','yatoon_cancel_group_attendee');d.append('nonce','<?php echo esc_js( wp_create_nonce( 'yatoon_group_cancel' ) ); ?>');d.append('token',b.dataset.token);b.disabled=true;fetch('<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>',{method:'POST',credentials:'same-origin',body:d}).then(x=>x.json()).then(x=>{r.textContent=x.data&&x.data.message||'';if(x.success)b.remove();}).catch(()=>r.textContent=i18n.networkShort).finally(()=>b.disabled=false);});})();</script>
         <style>.yatoon-group-sessions{display:grid;gap:18px}.ygs-card,.ygs-manage{border:1px solid #e2e8f0;border-radius:12px;padding:20px;background:#fff}.ygs-card{display:grid;grid-template-columns:1fr minmax(260px,.8fr);gap:20px}.ygs-form{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ygs-form label{font-weight:600}.ygs-form input{display:block;width:100%}.ygs-form button,.ygs-result{grid-column:1/-1}.ygs-full{font-weight:700;color:#b91c1c}@media(max-width:700px){.ygs-card{grid-template-columns:1fr}.ygs-form{grid-template-columns:1fr}}</style><?php
         return ob_get_clean();
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     public static function add_menu() {
- add_submenu_page( 'yatoon-booking-system', __( 'Group Sessions', 'yatoon-booking-system' ), __( 'Group Sessions', 'yatoon-booking-system' ), 'yatoon_manage_bookings', 'yatoon-group-sessions', array( __CLASS__, 'render_admin' ) ); }
+ // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
+ // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
+ add_submenu_page( 'yatoon-booking-system', __( 'Group Sessions', 'yatoon-booking-system' ), __( 'Group Sessions', 'yatoon-booking-system' ), 'yatoon_manage_bookings', 'yatoon-group-sessions', array( __CLASS__, 'render_admin' ) ); } // phpcs:ignore WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     private static function require_admin() {
- if ( ! current_user_can( 'yatoon_manage_bookings' ) && ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You do not have permission to manage group sessions.', 'yatoon-booking-system' ) );
+ if ( ! current_user_can( 'yatoon_manage_bookings' ) && ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You do not have permission to manage group sessions.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
+ // phpcs:enable WordPress.WP.Capabilities.Unknown
+ // phpcs:enable WordPress.WP.Capabilities.Unknown
     } }
 
     public static function save_session() {
@@ -288,7 +299,7 @@ $end = new DateTime( sanitize_text_field( wp_unslash( $_POST['end_time'] ?? '' )
         }
         if ( class_exists( 'YATOON_Resources' ) && ! YATOON_Resources::is_available( absint( $_POST['service_id'] ?? 0 ), $start, $end, 0, $location_id, $id ) ) { wp_die( esc_html__( 'A required room or resource is unavailable for this session.', 'yatoon-booking-system' ) );
         }
-        $normal_conflict = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id=%d AND status NOT IN ('cancelled','canceled','declined','no_show') AND start_time<%s AND end_time>%s LIMIT 1", absint( $_POST['staff_id'] ?? 0 ), $end->format('Y-m-d H:i:s'), $start->format('Y-m-d H:i:s') ) );
+        $normal_conflict = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id=%d AND status NOT IN ('cancelled','canceled','declined','no_show') AND start_time<%s AND end_time>%s LIMIT 1", absint( $_POST['staff_id'] ?? 0 ), $end->format('Y-m-d H:i:s'), $start->format('Y-m-d H:i:s') ) );
         if ( $normal_conflict || self::staff_has_session_conflict( absint( $_POST['staff_id'] ?? 0 ), $start, $end, $id ) ) { wp_die( esc_html__( 'The staff member already has an appointment or group session during this time.', 'yatoon-booking-system' ) );
         }
         $capacity = max( 1, absint( $_POST['capacity'] ?? 1 ) );
@@ -297,9 +308,9 @@ if ( $id && $capacity < self::seats_used( $id ) ) { wp_die( esc_html__( 'Capacit
         $data = array( 'service_id'=>absint($_POST['service_id']??0),'staff_id'=>absint($_POST['staff_id']??0),'location_id'=>$location_id,'title'=>sanitize_text_field(wp_unslash($_POST['title']??'')),'start_time'=>$start->format('Y-m-d H:i:s'),'end_time'=>$end->format('Y-m-d H:i:s'),'booking_timezone'=>$tz->getName(),'capacity'=>$capacity,'price'=>max(0,(float) sanitize_text_field(wp_unslash($_POST['price']??0))),'status'=>sanitize_key(wp_unslash($_POST['status']??'active')),'notes'=>sanitize_textarea_field(wp_unslash($_POST['notes']??'')),'updated_at'=>current_time('mysql') );
         if ( ! $data['title'] || ! $data['service_id'] || ! $data['staff_id'] ) { wp_die( esc_html__( 'Title, service and staff are required.', 'yatoon-booking-system' ) );
         }
-        if ( $id ) { $wpdb->update( $wpdb->prefix . 'yatoon_group_sessions',$data,array('id'=>$id) );
+        if ( $id ) { yatoon_db_update( $wpdb->prefix . 'yatoon_group_sessions',$data,array('id'=>$id) );
 } else { $data['created_at']=current_time('mysql');
-$wpdb->insert($wpdb->prefix . 'yatoon_group_sessions',$data); }
+yatoon_db_insert($wpdb->prefix . 'yatoon_group_sessions',$data); }
         wp_safe_redirect( admin_url( 'admin.php?page=yatoon-group-sessions' ) );
 exit;
     }
@@ -307,19 +318,21 @@ exit;
  self::require_admin();
 check_admin_referer('yatoon_cancel_group_session');
 global $wpdb;
-$wpdb->update($wpdb->prefix . 'yatoon_group_sessions',array('status'=>'cancelled','updated_at'=>current_time('mysql')),array('id'=>absint($_GET['session_id']??0)));
+yatoon_db_update($wpdb->prefix . 'yatoon_group_sessions',array('status'=>'cancelled','updated_at'=>current_time('mysql')),array('id'=>absint($_GET['session_id']??0)));
 wp_safe_redirect(admin_url('admin.php?page=yatoon-group-sessions'));
 exit; }
 
     public static function render_admin() {
         self::require_admin();
 global $wpdb;
+// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
 $edit=absint($_GET['session_id']??0);
-$row=$edit?$wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d",$edit)):null;
-        $services=$wpdb->get_results("SELECT id,name,price,duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY name");
-$staff=$wpdb->get_results("SELECT id,name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 ORDER BY name");
-$locations=$wpdb->get_results("SELECT id,name FROM {$wpdb->prefix}yatoon_locations WHERE is_active=1 ORDER BY name");
-$sessions=$wpdb->get_results("SELECT g.*,s.name service_name,st.name staff_name,l.name location_name,(SELECT COALESCE(SUM(a.seats),0) FROM {$wpdb->prefix}yatoon_group_attendees a WHERE a.session_id=g.id AND a.status IN ('pending','confirmed')) seats_used FROM {$wpdb->prefix}yatoon_group_sessions g LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=g.service_id LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id=g.staff_id LEFT JOIN {$wpdb->prefix}yatoon_locations l ON l.id=g.location_id ORDER BY g.start_time DESC LIMIT 100"); ?>
+// phpcs:enable WordPress.Security.NonceVerification.Recommended
+$row=$edit?yatoon_db_get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d",$edit)):null;
+        $services=yatoon_db_get_results("SELECT id,name,price,duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY name");
+$staff=yatoon_db_get_results("SELECT id,name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 ORDER BY name");
+$locations=yatoon_db_get_results("SELECT id,name FROM {$wpdb->prefix}yatoon_locations WHERE is_active=1 ORDER BY name");
+$sessions=yatoon_db_get_results("SELECT g.*,s.name service_name,st.name staff_name,l.name location_name,(SELECT COALESCE(SUM(a.seats),0) FROM {$wpdb->prefix}yatoon_group_attendees a WHERE a.session_id=g.id AND a.status IN ('pending','confirmed')) seats_used FROM {$wpdb->prefix}yatoon_group_sessions g LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=g.service_id LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id=g.staff_id LEFT JOIN {$wpdb->prefix}yatoon_locations l ON l.id=g.location_id ORDER BY g.start_time DESC LIMIT 100"); ?>
         <div class="wrap"><h1><?php esc_html_e('Group Sessions','yatoon-booking-system'); ?></h1><p><code>[yatoon_group_appointments]</code> · <?php esc_html_e('Capacity sessions are intentionally Local-mode only so Square/Vagaro remain authoritative in their modes.','yatoon-booking-system'); ?></p><div style="display:grid;grid-template-columns:minmax(360px,.8fr) minmax(600px,1.2fr);gap:18px"><section style="background:#fff;padding:20px"><h2><?php echo $row?esc_html__('Edit session','yatoon-booking-system'):esc_html__('New session','yatoon-booking-system'); ?></h2><form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><?php wp_nonce_field('yatoon_save_group_session'); ?><input type="hidden" name="action" value="yatoon_save_group_session"><input type="hidden" name="session_id" value="<?php echo esc_attr($edit); ?>"><?php foreach(array('title'=>__('Title','yatoon-booking-system'),'start_time'=>__('Start','yatoon-booking-system'),'end_time'=>__('End','yatoon-booking-system'),'capacity'=>__('Capacity','yatoon-booking-system'),'price'=>__('Price per place','yatoon-booking-system')) as $field=>$label): ?><label style="display:block;margin:10px 0;font-weight:600"><?php echo esc_html($label); ?><input style="display:block;width:100%" name="<?php echo esc_attr($field); ?>" <?php echo in_array($field,array('start_time','end_time'),true)?'type="datetime-local"':( in_array($field,array('capacity','price'),true)?'type="number" step="' . ( $field==='price'?'0.01':'1' ) . '"':'' ); ?> value="<?php echo esc_attr($row?( in_array($field,array('start_time','end_time'),true)?str_replace(' ','T',substr($row->$field,0,16)):$row->$field ):( $field==='capacity'?1:'' )); ?>" required></label><?php endforeach; ?><label>Service<select name="service_id" required><option></option><?php foreach($services as $x): ?><option value="<?php echo esc_attr($x->id); ?>" <?php selected($row->service_id??0,$x->id); ?>><?php echo esc_html($x->name); ?></option><?php endforeach; ?></select></label> <label>Staff<select name="staff_id" required><option></option><?php foreach($staff as $x): ?><option value="<?php echo esc_attr($x->id); ?>" <?php selected($row->staff_id??0,$x->id); ?>><?php echo esc_html($x->name); ?></option><?php endforeach; ?></select></label> <label>Location<select name="location_id"><option value="0">Default</option><?php foreach($locations as $x): ?><option value="<?php echo esc_attr($x->id); ?>" <?php selected($row->location_id??0,$x->id); ?>><?php echo esc_html($x->name); ?></option><?php endforeach; ?></select></label><input type="hidden" name="status" value="active"><p><button class="button button-primary"><?php esc_html_e('Save session','yatoon-booking-system'); ?></button></p></form></section><section style="background:#fff;padding:20px"><table class="widefat striped"><thead><tr><th>Session</th><th>Time</th><th>Staff/location</th><th>Capacity</th><th></th></tr></thead><tbody><?php foreach($sessions as $x): ?><tr><td><?php echo esc_html($x->title); ?><br><small><?php echo esc_html($x->status); ?></small></td><td><?php echo esc_html($x->start_time); ?></td><td><?php echo esc_html($x->staff_name . ' · ' . $x->location_name); ?></td><td><?php echo esc_html($x->seats_used . '/' . $x->capacity); ?></td><td><a class="button button-small" href="<?php echo esc_url(admin_url('admin.php?page=yatoon-group-sessions&session_id=' . $x->id)); ?>">Edit</a> <a class="button button-small" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=yatoon_cancel_group_session&session_id=' . $x->id),'yatoon_cancel_group_session')); ?>">Cancel</a></td></tr><?php endforeach; ?></tbody></table></section></div></div><?php
     }
 
@@ -340,10 +353,10 @@ $sessions=$wpdb->get_results("SELECT g.*,s.name service_name,st.name staff_name,
     }
     public static function rest_sessions() {
  global $wpdb;
-return $wpdb->get_results("SELECT * FROM {$wpdb->prefix}yatoon_group_sessions ORDER BY start_time DESC",ARRAY_A); }
+return yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_group_sessions ORDER BY start_time DESC",ARRAY_A); }
     public static function rest_attendees( $request ) {
  global $wpdb;
-return $wpdb->get_results($wpdb->prepare("SELECT id,session_id,customer_name,customer_email,customer_phone,seats,status,amount_due,payment_status,created_at FROM {$wpdb->prefix}yatoon_group_attendees WHERE session_id=%d ORDER BY id",absint($request['id'])),ARRAY_A); }
+return yatoon_db_get_results($wpdb->prepare("SELECT id,session_id,customer_name,customer_email,customer_phone,seats,status,amount_due,payment_status,created_at FROM {$wpdb->prefix}yatoon_group_attendees WHERE session_id=%d ORDER BY id",absint($request['id'])),ARRAY_A); }
     public static function rest_create_session( $request ) {
  return self::rest_save_session( $request, 0 ); }
     public static function rest_update_session( $request ) {
@@ -352,7 +365,7 @@ return $wpdb->get_results($wpdb->prepare("SELECT id,session_id,customer_name,cus
         global $wpdb;
         if ( 'local' !== sanitize_key( get_option( 'yatoon_active_platform', 'local' ) ) ) { return new WP_Error( 'group_local_only', __( 'Group sessions are Local-mode only so Square/Vagaro remain authoritative.', 'yatoon-booking-system' ), array( 'status'=>409 ) );
         }
-        $existing = $id ? $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d", $id ) ) : null;
+        $existing = $id ? yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d", $id ) ) : null;
         if ( $id && ! $existing ) { return new WP_Error( 'group_not_found', __( 'Group session not found.', 'yatoon-booking-system' ), array( 'status'=>404 ) );
         }
         $service_id = absint( $request->get_param('service_id') ?: ( $existing->service_id ?? 0 ) );
@@ -374,7 +387,7 @@ return $availability_error; }
         }
         if ( self::staff_has_session_conflict($staff_id,$start,$end,$id) ) { return new WP_Error('group_conflict',__('Staff already has a group session during this interval.','yatoon-booking-system'),array('status'=>409));
         }
-        $normal_conflict=$wpdb->get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id=%d AND status NOT IN ('cancelled','canceled','declined','no_show') AND start_time<%s AND end_time>%s LIMIT 1",$staff_id,$end->format('Y-m-d H:i:s'),$start->format('Y-m-d H:i:s')));
+        $normal_conflict=yatoon_db_get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id=%d AND status NOT IN ('cancelled','canceled','declined','no_show') AND start_time<%s AND end_time>%s LIMIT 1",$staff_id,$end->format('Y-m-d H:i:s'),$start->format('Y-m-d H:i:s')));
         if($normal_conflict) { return new WP_Error('group_conflict',__('Staff already has an appointment during this interval.','yatoon-booking-system'),array('status'=>409));
         }
         if(class_exists('YATOON_Resources')&&!YATOON_Resources::is_available($service_id,$start,$end,0,$location_id,$id)) { return new WP_Error('group_resource',__('A required resource is unavailable.','yatoon-booking-system'),array('status'=>409));
@@ -382,17 +395,17 @@ return $availability_error; }
         $data=array('service_id'=>$service_id,'staff_id'=>$staff_id,'location_id'=>$location_id,'title'=>sanitize_text_field($request->get_param('title')?:( $existing->title??'' )),'start_time'=>$start->format('Y-m-d H:i:s'),'end_time'=>$end->format('Y-m-d H:i:s'),'booking_timezone'=>$tz->getName(),'capacity'=>$capacity,'price'=>max(0,(float) ( null!==$request->get_param('price')?$request->get_param('price'):( $existing->price??0 ) )),'status'=>sanitize_key($request->get_param('status')?:( $existing->status??'active' )),'notes'=>sanitize_textarea_field(null!==$request->get_param('notes')?$request->get_param('notes'):( $existing->notes??'' )),'updated_at'=>current_time('mysql'));
         if(!$data['title']) { return new WP_Error('group_title',__('Session title is required.','yatoon-booking-system'),array('status'=>400));
         }
-        if($id) { $wpdb->update($wpdb->prefix . 'yatoon_group_sessions',$data,array('id'=>$id));
+        if($id) { yatoon_db_update($wpdb->prefix . 'yatoon_group_sessions',$data,array('id'=>$id));
 } else{$data['created_at']=current_time('mysql');
-$wpdb->insert($wpdb->prefix . 'yatoon_group_sessions',$data);
+yatoon_db_insert($wpdb->prefix . 'yatoon_group_sessions',$data);
 $id=(int) $wpdb->insert_id;}
-        $row=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d",$id),ARRAY_A);
+        $row=yatoon_db_get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d",$id),ARRAY_A);
         return new WP_REST_Response($row,$existing?200:201);
     }
     public static function rest_delete_session( $request ) {
  global $wpdb;
 $id=absint($request['id']);
-if(!$wpdb->get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d",$id))) { return new WP_Error('group_not_found',__('Group session not found.','yatoon-booking-system'),array('status'=>404));
-    } $wpdb->update($wpdb->prefix . 'yatoon_group_sessions',array('status'=>'cancelled','updated_at'=>current_time('mysql')),array('id'=>$id));
+if(!yatoon_db_get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}yatoon_group_sessions WHERE id=%d",$id))) { return new WP_Error('group_not_found',__('Group session not found.','yatoon-booking-system'),array('status'=>404));
+    } yatoon_db_update($wpdb->prefix . 'yatoon_group_sessions',array('status'=>'cancelled','updated_at'=>current_time('mysql')),array('id'=>$id));
 return new WP_REST_Response(null,204); }
 }

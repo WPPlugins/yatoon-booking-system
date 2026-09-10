@@ -1674,6 +1674,9 @@ var _x = (function () {
             }
             this.bindEvents();
             this._bindSummaryEditButtons();
+            // Render the desktop step navigator on the initial service step.
+            // Subsequent state changes refresh it through goToStep/updateSummary.
+            this._updateStepAccordion();
             // In production the calendar/availability engine is a lazy chunk.
             // SCRIPT_DEBUG keeps the readable methods in this file.
             if (typeof this.initWeekView === 'function') {
@@ -5694,6 +5697,16 @@ var _x = (function () {
             $(document).on('click', '.sbs-summary-edit-btn', function() {
                 const step = parseInt($(this).data('goto'));
                 if (!step) return;
+                const hasService = !!self.selectedService || self.pendingServices.length > 0;
+                const canEdit = {
+                    1: hasService,
+                    2: hasService && self.selectedOptions.length > 0,
+                    3: !!self.selectedStaff,
+                    4: !!self.selectedDateTime
+                };
+                // Preserve the empty server-rendered summary as display-only
+                // even if a theme overrides its hidden button attributes.
+                if (!canEdit[step]) return;
                 if (step === 3) {
                     self.goToStep(3);
                     self.loadAvailableStaff();
@@ -7186,7 +7199,7 @@ var _x = (function () {
                 }
 
                 $summaryBox.html(cartSectionHtml + `
-                    <div class="sbs-summary-item" id="sbs-summary-row-service">
+                    <div class="sbs-summary-item${hasService ? '' : ' sbs-empty-booking-state'}" id="sbs-summary-row-service">
                         <div style="flex:1;">
                             <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9ca3af;font-weight:600;margin-bottom:2px;">Service</div>
                             <span id="sbs-summary-service" style="color:${hasService ? '#1a1a1a' : '#9ca3af'};font-size:14px;">${this._esc(serviceDisplay)}</span>
@@ -7592,7 +7605,7 @@ var _x = (function () {
             // Keep the icon and label within the same bounded click target.
             $('#sbs-cart-info').prepend($('#sbs-cart-avatar').attr('aria-hidden', 'true').removeAttr('aria-label'));
             if (!$('#sbs-cart-back-btn').length) {
-                $('#sbs-mobile-cart-bar').prepend('<button type="button" id="sbs-cart-back-btn" aria-label="' + self._esc(__('Back')) + '">' + self._esc(__('Back')) + '</button>');
+                $('#sbs-mobile-cart-bar').prepend('<button type="button" id="sbs-cart-back-btn" data-theme-skin="keep" aria-label="' + self._esc(__('Back')) + '">' + self._esc(__('Back')) + '</button>');
             }
             // A native click respects touch cancellation/scroll gestures. Only
             // the explicit cart control opens the drawer, never bar whitespace.
@@ -8426,8 +8439,7 @@ var _x = (function () {
                         self._giftSubmissionQuote = null;
                         $('#sbs-gift-card-code-confirmed').val('');
                         // Hide the mobile cart bar - booking is complete
-                        $('#sbs-mobile-cart-bar').removeClass('sbs-bar-visible').css('display', 'none');
-                        self._clearCartBarSpacing();
+                        self._hideMobileCartBar();
                         self._closeDrawer();
                         self._isSubmitting = false;
                         restoreSubmitButtons();
@@ -8893,8 +8905,7 @@ var _x = (function () {
 
             // Hide bar completely when nothing is selected yet.
             if (!hasAnything) {
-                $('#sbs-mobile-cart-bar').removeClass('sbs-bar-visible').css('display', 'none');
-                this._clearCartBarSpacing();
+                this._hideMobileCartBar();
                 return;
             }
 
@@ -8958,7 +8969,16 @@ var _x = (function () {
             const itemCount = hasCart
                 ? this.bookingCart.reduce((count, item) => count + ((item.services && item.services.length) ? item.services.length : 1), 0)
                 : (hasPending ? this.pendingServices.length : 1);
-            if (itemCount > 0 && this.currentStep >= 2) {
+            // 4750: was `this.currentStep >= 2`, which left step 1 (still
+            // picking services) on the longer, fixed "Selected services"
+            // string above. On an iPhone SE-width screen that string alone
+            // is wider than the space #sbs-cart-info has once the avatar
+            // badge and Tap-to-view-cart meta line are accounted for, so it
+            // clipped to "Selected serv..." - a real customer saw exactly
+            // that. The count-based label used on every later step is
+            // shorter and was already implemented for exactly this box, so
+            // step 1 now gets it too instead of a special-cased fix.
+            if (itemCount > 0) {
                 nameText = (itemCount === 1 ? __('%s service') : __('%s services')).replace('%s', itemCount);
                 const barServices = hasCart
                     ? this.bookingCart.flatMap((item) => item.services && item.services.length ? item.services : [{ service: item.service, guestLabel: item.guestLabel || 'Me' }])
@@ -9033,9 +9053,40 @@ var _x = (function () {
             $('#sbs-cart-meta').text(metaText);
             $('#sbs-cart-avatar').html('<span class="sbs-cart-icon" aria-hidden="true"></span><span class="sbs-cart-count">' + itemCount + '</span>');
             $('#sbs-mobile-cart-bar').css('display', this.currentStep === 2 ? 'grid' : 'flex').addClass('sbs-bar-visible');
+            this._notifyCartBarState(true);
 
             // Push the widget's own content up so the fixed bar never covers it.
             this._syncCartBarSpacing();
+        }
+
+        // Tells any other widget on the page (currently: the AI concierge
+        // launcher, see yatoon-concierge-4766.js, Pro only) whether this
+        // widget's own fixed mobile action bar is on screen. The concierge
+        // floats in the same corner independently of this widget, so it has
+        // no other way to know it would otherwise sit on top of a scrolled
+        // service/staff/time card. Firing on every _updateMobileCartBar()
+        // call (not only on change) is deliberate and cheap: the listener
+        // only toggles a class, so a redundant call costs nothing and there
+        // is no state to drift. Harmless on Free, which has no concierge to
+        // listen for it.
+        _notifyCartBarState(visible) {
+            document.dispatchEvent(new CustomEvent('yatoon:cartbar', { detail: { visible: !!visible } }));
+        }
+
+        // 4752: single choke point for hiding the mobile cart bar. Before this,
+        // a couple of call sites (booking-success completion, reset()/"Book
+        // Again") hid the bar by manipulating its DOM classes/style directly,
+        // bypassing _notifyCartBarState(). If the AI concierge launcher had
+        // been hidden behind the cart bar (yatoon-concierge-*.js listens for
+        // the 'yatoon:cartbar' event), it never heard that the bar went away
+        // and stayed hidden for the rest of that page load - e.g. right after
+        // a customer finishes booking, or clicks "Book Again". Every place
+        // that hides the bar should call this instead of touching the DOM/
+        // notifying separately, so the two can never drift out of sync again.
+        _hideMobileCartBar() {
+            $('#sbs-mobile-cart-bar').removeClass('sbs-bar-visible').css('display', 'none');
+            this._clearCartBarSpacing();
+            this._notifyCartBarState(false);
         }
 
         // FIX (mobile Chrome overscroll blank-space bug): keeps the widget
@@ -9381,8 +9432,7 @@ var _x = (function () {
             $('#sbs-customer-form')[0].reset();
             $('#sbs-selected-service-id, #sbs-selected-staff-id, #sbs-selected-start-at, #sbs-selected-options').val('');
             this._closeDrawer();
-            $('#sbs-mobile-cart-bar').removeClass('sbs-bar-visible').css('display', 'none');
-            this._clearCartBarSpacing();
+            this._hideMobileCartBar();
             $('#sbs-cart-name').text(__('Selected services'));
             $('#sbs-cart-meta').text(__('Tap to view cart'));
             $('.sbs-step-success').hide();
@@ -9815,7 +9865,9 @@ var _x = (function () {
     $(document).on('click', '.sbs-appt-type-card', function () {
         var type = $(this).data('type');
         $('.sbs-appt-type-card').removeClass('active');
+        $('.sbs-appt-type-card').attr('aria-pressed', 'false');
         $(this).addClass('active');
+        $(this).attr('aria-pressed', 'true');
 
         var $hint = $('#sbs-appt-group-hint');
         if (type === 'group') {

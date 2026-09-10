@@ -1,13 +1,15 @@
 /*!
  * Yatoon Booking System - theme armor layer (build 4721).
  *
- * Why this file exists, and why the name carries a build number:
+ * DO NOT rename this file on the next change. See "Naming" below.
+ *
+ * Why this file exists:
  *
  * 1. Host caching. Sites running LiteSpeed Cache with "Remove Query Strings"
  *    enabled strip the ?ver= cache buster from every enqueued asset, so a
  *    browser or CDN that cached yatoon-booking-core.min.css / -final.min.css
  *    once keeps serving that copy after a plugin update. A brand-new file name
- *    is the only cache buster that survives that setting, which is why the
+ *    was the only cache buster that survived that setting, which is why the
  *    rules below are self-sufficient and do not assume the other stylesheets
  *    on the page are current.
  *
@@ -16,6 +18,21 @@
  *    text-transform: uppercase. The mobile cart bar's controls are bare
  *    buttons, so on those sites they came out as a large coloured uppercase
  *    pill instead of the plain text block the flow is designed around.
+ *
+ * Naming, as of 4.7.2 build 4750
+ * ------------------------------------------------------------------
+ * Reason 1 no longer applies. YATOON_Asset_Fingerprint publishes every
+ * frontend asset under a filename containing a hash of its contents, so the
+ * URL changes whenever the bytes change and there is no query string left for
+ * an optimiser to strip. Editing this file is now enough on its own: the build
+ * number in the name is history rather than a requirement, and the next change
+ * to it should keep the name it already has.
+ *
+ * Reason 2 is now answered generally by yatoon-theme-isolation.css, which
+ * states the rule once for every unclassed control on every booking surface
+ * rather than component by component. What belongs here is the layout each
+ * specific control needs - grid tracks, sizes, the category bar metrics -
+ * which is component knowledge and stays with the component.
  *
  * Loaded last, after yatoon-service-image-frame.css.
  */

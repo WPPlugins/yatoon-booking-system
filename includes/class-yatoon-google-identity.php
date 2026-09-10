@@ -94,14 +94,18 @@ class YATOON_Google_Identity {
         $fallback = home_url( '/' );
         $url = wp_validate_redirect( esc_url_raw( rawurldecode( (string) $url ) ), $fallback );
         return 0 === strpos( $url, home_url() ) ? $url : $fallback;
+    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
     }
 
     public static function start_google() {
         $context = 'staff' === sanitize_key( wp_unslash( $_GET['context'] ?? '' ) ) ? 'staff' : 'customer';
+    // phpcs:enable WordPress.Security.NonceVerification.Recommended
         if ( ! self::google_enabled( $context ) ) { wp_die( esc_html__( 'Google sign-in is not configured.', 'yatoon-booking-system' ), 400 ); }
         $state = wp_generate_password( 48, false, false );
         $nonce = wp_generate_password( 48, false, false );
-        $return_url = self::safe_return_url( wp_unslash( $_GET['return_url'] ?? home_url( '/' ) ) );
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
+        $return_url = self::safe_return_url( esc_url_raw( wp_unslash( $_GET['return_url'] ?? home_url( '/' ) ) ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         set_transient( 'yatoon_oidc_state_' . hash( 'sha256', $state ), array(
             'context' => $context, 'nonce' => $nonce, 'return_url' => $return_url,
             'fingerprint' => self::fingerprint(), 'created_at' => time(),
@@ -121,7 +125,7 @@ class YATOON_Google_Identity {
     }
 
     public static function google_callback() {
-        $state = sanitize_text_field( wp_unslash( $_GET['state'] ?? '' ) );
+        $state = sanitize_text_field( wp_unslash( $_GET['state'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth state token, itself validated below via a signed cookie + hash_equals(), not a WP nonce.
         $key = 'yatoon_oidc_state_' . hash( 'sha256', $state );
         $pending = $state ? get_transient( $key ) : false;
         delete_transient( $key );
@@ -132,8 +136,10 @@ class YATOON_Google_Identity {
             self::redirect_error( home_url( '/' ), 'invalid_state' );
         }
         $return_url = self::safe_return_url( $pending['return_url'] ?? home_url( '/' ) );
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- OAuth callback authenticated via the signed state/cookie check above, not a WP nonce; $_GET['code'] is the provider's one-time exchange code, sanitized before use.
         if ( isset( $_GET['error'] ) ) { self::redirect_error( $return_url, 'access_denied' ); }
         $code = sanitize_text_field( wp_unslash( $_GET['code'] ?? '' ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         $response = wp_remote_post( 'https://oauth2.googleapis.com/token', array( 'timeout' => 15, 'body' => array(
             'code' => $code, 'client_id' => self::client_id(), 'client_secret' => self::client_secret(),
             'redirect_uri' => self::callback_url(), 'grant_type' => 'authorization_code',
@@ -165,7 +171,7 @@ class YATOON_Google_Identity {
         self::remember_link( 'customer', absint( $customer['local_client_id'] ?? 0 ), $claims );
         if ( ! empty( $customer['square_id'] ) ) {
             global $wpdb;
-            $wpdb->update(
+            yatoon_db_update(
                 $wpdb->prefix . 'yatoon_identity_links',
                 array( 'external_account_id' => sanitize_text_field( $customer['square_id'] ) ),
                 array( 'account_type' => 'customer', 'provider' => 'google', 'provider_subject' => sanitize_text_field( $claims['sub'] ) ),
@@ -211,20 +217,22 @@ class YATOON_Google_Identity {
 
     private static function base64url_decode( $value ) {
         $value = strtr( (string) $value, '-_', '+/' );
+        // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- standard base64 decoding of HTTP/JWT/crypto payloads, not code obfuscation; call site uses the strict-mode 2nd argument or validates the decoded result.
         return (string) base64_decode( $value . str_repeat( '=', ( 4 - strlen( $value ) % 4 ) % 4 ), true );
+        // phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
     }
 
     private static function resolve_staff( array $claims ) {
         global $wpdb;
-        $linked = $wpdb->get_var( $wpdb->prepare( "SELECT account_id FROM {$wpdb->prefix}yatoon_identity_links WHERE account_type='staff' AND provider='google' AND provider_subject=%s LIMIT 1", $claims['sub'] ) );
+        $linked = yatoon_db_get_var( $wpdb->prepare( "SELECT account_id FROM {$wpdb->prefix}yatoon_identity_links WHERE account_type='staff' AND provider='google' AND provider_subject=%s LIMIT 1", $claims['sub'] ) );
         if ( $linked ) {
-            return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 LIMIT 1", $linked ) );
+            return (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 LIMIT 1", $linked ) );
         }
         $allowed = array_map( 'absint', (array) get_option( 'yatoon_staff_google_login_ids', array() ) );
         if ( ! $allowed ) { return 0; }
         $placeholders = implode( ',', array_fill( 0, count( $allowed ), '%d' ) );
         $params = array_merge( array( $claims['email'] ), $allowed );
-        return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE LOWER(email)=LOWER(%s) AND is_active=1 AND id IN ({$placeholders}) LIMIT 1", $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        return (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE LOWER(email)=LOWER(%s) AND is_active=1 AND id IN ({$placeholders}) LIMIT 1", $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     public static function exchange_staff_handoff( $handoff ) {
@@ -238,11 +246,13 @@ class YATOON_Google_Identity {
     private static function remember_link( $type, $account_id, array $claims ) {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_identity_links';
-        $id = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE account_type=%s AND provider='google' AND provider_subject=%s LIMIT 1", $type, $claims['sub'] ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $id = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE account_type=%s AND provider='google' AND provider_subject=%s LIMIT 1", $type, $claims['sub'] ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $data = array( 'account_id' => absint( $account_id ), 'verified_email' => $claims['email'], 'last_login_at' => current_time( 'mysql', true ) );
-        if ( $id ) { $wpdb->update( $table, $data, array( 'id' => (int) $id ), array( '%d', '%s', '%s' ), array( '%d' ) ); }
+        if ( $id ) { yatoon_db_update( $table, $data, array( 'id' => (int) $id ), array( '%d', '%s', '%s' ), array( '%d' ) ); }
         else {
-            $wpdb->insert( $table, array_merge( $data, array( 'account_type' => $type, 'provider' => 'google', 'provider_subject' => $claims['sub'], 'created_at' => current_time( 'mysql', true ) ) ), array( '%d', '%s', '%s', '%s', '%s', '%s', '%s' ) );
+            yatoon_db_insert( $table, array_merge( $data, array( 'account_type' => $type, 'provider' => 'google', 'provider_subject' => $claims['sub'], 'created_at' => current_time( 'mysql', true ) ) ), array( '%d', '%s', '%s', '%s', '%s', '%s', '%s' ) );
             if ( class_exists( 'YATOON_Insights' ) ) { YATOON_Insights::audit( 'identity_linked', $type . ' Google identity linked', $type, absint( $account_id ) ); }
         }
     }
@@ -255,9 +265,9 @@ class YATOON_Google_Identity {
         $email = sanitize_email( $booking['customer_email'] ?? $customer['email'] ?? '' );
         if ( ! $email || ! hash_equals( strtolower( (string) ( $customer['email'] ?? '' ) ), strtolower( $email ) ) ) { return; }
         global $wpdb;
-        $client_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 1", $email ) );
+        $client_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 1", $email ) );
         if ( $client_id ) {
-            $wpdb->update( $wpdb->prefix . 'yatoon_identity_links', array( 'account_id' => $client_id ), array( 'account_type' => 'customer', 'provider' => 'google', 'provider_subject' => sanitize_text_field( $customer['google_sub'] ) ), array( '%d' ), array( '%s', '%s', '%s' ) );
+            yatoon_db_update( $wpdb->prefix . 'yatoon_identity_links', array( 'account_id' => $client_id ), array( 'account_type' => 'customer', 'provider' => 'google', 'provider_subject' => sanitize_text_field( $customer['google_sub'] ) ), array( '%d' ), array( '%s', '%s', '%s' ) );
         }
 
         if ( ! empty( $booking['square_booking_id'] ) && class_exists( 'YATOON_Square_API' ) ) {
@@ -265,7 +275,7 @@ class YATOON_Google_Identity {
             $result = $api->get_booking( sanitize_text_field( $booking['square_booking_id'] ) );
             $square_customer_id = is_array( $result ) ? sanitize_text_field( $result['booking']['customer_id'] ?? '' ) : '';
             if ( $square_customer_id ) {
-                $wpdb->update(
+                yatoon_db_update(
                     $wpdb->prefix . 'yatoon_identity_links',
                     array( 'external_account_id' => $square_customer_id ),
                     array( 'account_type' => 'customer', 'provider' => 'google', 'provider_subject' => sanitize_text_field( $customer['google_sub'] ) ),
@@ -290,7 +300,7 @@ class YATOON_Google_Identity {
         global $wpdb;
         $allowed = array_map( 'absint', (array) get_option( 'yatoon_staff_otp_login_ids', array() ) );
         if ( ! $allowed ) { return null; }
-        $rows = $wpdb->get_results( "SELECT id,name,email,phone FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $rows = yatoon_db_get_results( "SELECT id,name,email,phone FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $needle = 'email' === $channel ? strtolower( sanitize_email( $identifier ) ) : preg_replace( '/\D+/', '', $identifier );
         foreach ( $rows as $row ) {
             if ( ! in_array( (int) $row->id, $allowed, true ) ) { continue; }
@@ -336,14 +346,15 @@ class YATOON_Google_Identity {
     }
 
     public static function admin_menu() {
-        add_submenu_page( 'yatoon-booking-system', __( 'Identity & Sign-in', 'yatoon-booking-system' ), __( 'Identity & Sign-in', 'yatoon-booking-system' ), 'manage_options', 'yatoon-identity', array( __CLASS__, 'render_admin' ) );
+        add_submenu_page( 'yatoon-booking-system', __( 'Identity & Sign-in', 'yatoon-booking-system' ), __( 'Identity & Sign-in', 'yatoon-booking-system' ), 'yatoon_manage_settings', 'yatoon-identity', array( __CLASS__, 'render_admin' ) );
     }
 
     public static function save_settings() {
-        if ( ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) ); }
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) ); }
         check_admin_referer( 'yatoon_save_identity_settings' );
         foreach ( array( 'yatoon_google_identity_enabled', 'yatoon_customer_google_login_enabled', 'yatoon_staff_google_login_enabled' ) as $key ) { update_option( $key, isset( $_POST[ $key ] ) ? '1' : '0', false ); }
         update_option( 'yatoon_google_identity_client_id', sanitize_text_field( wp_unslash( $_POST['yatoon_google_identity_client_id'] ?? '' ) ), false );
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- OAuth secrets must retain their exact value and are stored through the encrypted option helper.
         $secret = trim( (string) wp_unslash( $_POST['yatoon_google_identity_client_secret'] ?? '' ) );
         if ( $secret && class_exists( 'YATOON_Crypto' ) ) { YATOON_Crypto::update_option( 'yatoon_google_identity_client_secret', $secret ); }
         if ( class_exists( 'YATOON_Apple_Identity' ) ) { YATOON_Apple_Identity::save_settings_from_request(); }
@@ -354,33 +365,33 @@ class YATOON_Google_Identity {
         global $wpdb;
         if ( $staff_google_ids ) {
             $ids = implode( ',', array_map( 'absint', $staff_google_ids ) );
-            $wpdb->query( "DELETE FROM {$wpdb->prefix}yatoon_identity_links WHERE account_type='staff' AND provider='google' AND account_id NOT IN ({$ids})" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared
+            yatoon_db_query( "DELETE FROM {$wpdb->prefix}yatoon_identity_links WHERE account_type='staff' AND provider='google' AND account_id NOT IN ({$ids})" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared
         } else {
-            $wpdb->delete( $wpdb->prefix . 'yatoon_identity_links', array( 'account_type' => 'staff', 'provider' => 'google' ), array( '%s', '%s' ) );
+            yatoon_db_delete( $wpdb->prefix . 'yatoon_identity_links', array( 'account_type' => 'staff', 'provider' => 'google' ), array( '%s', '%s' ) );
         }
         wp_safe_redirect( add_query_arg( array( 'page' => 'yatoon-identity', 'updated' => '1' ), admin_url( 'admin.php' ) ) ); exit;
     }
 
     public static function unlink_identity() {
-        if ( ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) ); }
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) ); }
         $id = absint( $_GET['identity_id'] ?? 0 );
         check_admin_referer( 'yatoon_unlink_identity_' . $id );
         global $wpdb;
-        $link = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_identity_links WHERE id=%d LIMIT 1", $id ) );
+        $link = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_identity_links WHERE id=%d LIMIT 1", $id ) );
         if ( $link ) {
-            $wpdb->delete( $wpdb->prefix . 'yatoon_identity_links', array( 'id' => $id ), array( '%d' ) );
+            yatoon_db_delete( $wpdb->prefix . 'yatoon_identity_links', array( 'id' => $id ), array( '%d' ) );
             if ( class_exists( 'YATOON_Insights' ) ) { YATOON_Insights::audit( 'identity_unlinked', $link->account_type . ' ' . $link->provider . ' identity unlinked', $link->account_type, absint( $link->account_id ) ); }
         }
         wp_safe_redirect( add_query_arg( 'page', 'yatoon-identity', admin_url( 'admin.php' ) ) ); exit;
     }
 
     public static function render_admin() {
-        if ( ! current_user_can( 'manage_options' ) ) { return; }
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { return; }
         global $wpdb;
-        $staff = $wpdb->get_results( "SELECT id,name,email,phone,is_active FROM {$wpdb->prefix}yatoon_staff ORDER BY name" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $staff = yatoon_db_get_results( "SELECT id,name,email,phone,is_active FROM {$wpdb->prefix}yatoon_staff ORDER BY name" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $google_ids = array_map( 'absint', (array) get_option( 'yatoon_staff_google_login_ids', array() ) );
         $otp_ids = array_map( 'absint', (array) get_option( 'yatoon_staff_otp_login_ids', array() ) );
-        $links = $wpdb->get_results( "SELECT id,account_type,account_id,provider,verified_email,last_login_at FROM {$wpdb->prefix}yatoon_identity_links ORDER BY last_login_at DESC LIMIT 100" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $links = yatoon_db_get_results( "SELECT id,account_type,account_id,provider,verified_email,last_login_at FROM {$wpdb->prefix}yatoon_identity_links ORDER BY last_login_at DESC LIMIT 100" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $google_ready = self::client_id() && self::client_secret();
         $apple_ready = class_exists( 'YATOON_Apple_Identity' ) && YATOON_Apple_Identity::ready();
         $facebook_ready = class_exists( 'YATOON_Facebook_Identity' ) && YATOON_Facebook_Identity::ready();

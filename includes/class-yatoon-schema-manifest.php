@@ -46,7 +46,7 @@ final class YATOON_Schema_Manifest {
      * version so an unreleased build can correct the schema without forcing a
      * public version number.
      */
-    const REVISION = '14';
+    const REVISION = '15';
 
     /** Tables that must exist. Suffixes, without the WordPress prefix. */
     public static function tables() {
@@ -348,21 +348,21 @@ final class YATOON_Schema_Manifest {
     /** @return bool */
     public static function table_exists( $full ) {
         global $wpdb;
-        return $full === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full ) );
+        return $full === yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full ) );
     }
 
     /** @return bool */
     public static function column_exists( $full, $column ) {
         global $wpdb;
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifier is built from the fixed manifest above.
-        return (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$full}` LIKE %s", $column ) );
+        return (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$full}` LIKE %s", $column ) );
     }
 
     /** @return bool */
     public static function index_exists( $full, $key_name ) {
         global $wpdb;
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifier is built from the fixed manifest above.
-        return (bool) $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$full}` WHERE Key_name = %s", $key_name ) );
+        return (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW INDEX FROM `{$full}` WHERE Key_name = %s", $key_name ) );
     }
 
     /**
@@ -403,7 +403,7 @@ final class YATOON_Schema_Manifest {
         }
 
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- identifiers and definitions come from the fixed manifest above.
-        if ( false !== $wpdb->query( "ALTER TABLE `{$full}` ADD COLUMN `{$column}` {$definition}" ) ) {
+        if ( false !== yatoon_db_query( "ALTER TABLE `{$full}` ADD COLUMN `{$column}` {$definition}" ) ) {
             return true;
         }
 
@@ -412,7 +412,7 @@ final class YATOON_Schema_Manifest {
         if ( $anchor ) {
             $plain = preg_replace( '/\s+AFTER\s+`?[A-Za-z0-9_]+`?\s*$/i', '', $definition );
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- see above.
-            if ( false !== $wpdb->query( "ALTER TABLE `{$full}` ADD COLUMN `{$column}` {$plain}" ) ) {
+            if ( false !== yatoon_db_query( "ALTER TABLE `{$full}` ADD COLUMN `{$column}` {$plain}" ) ) {
                 return true;
             }
         }
@@ -428,7 +428,7 @@ final class YATOON_Schema_Manifest {
         global $wpdb;
         $unique = ! empty( $spec['unique'] ) ? 'UNIQUE ' : '';
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- identifiers come from the fixed manifest above.
-        if ( false !== $wpdb->query( "ALTER TABLE `{$full}` ADD {$unique}INDEX `{$name}` {$spec['columns']}" ) ) {
+        if ( false !== yatoon_db_query( "ALTER TABLE `{$full}` ADD {$unique}INDEX `{$name}` {$spec['columns']}" ) ) {
             return true;
         }
         if ( function_exists( 'yatoon_safe_log' ) ) {

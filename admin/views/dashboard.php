@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 
@@ -207,7 +208,7 @@ foreach ( $yd_launch_items as $yd_launch_item ) {
         ?>
         <div class="yd-bars">
             <?php for ($i = 6; $i >= 0; $i--) :
-                $day_str  = gmdate('Y-m-d', strtotime("-{$i} days", current_time('timestamp')));
+                $day_str  = gmdate('Y-m-d', strtotime("-{$i} days", current_time('timestamp'))); // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- intentionally site-local "now" to match $trend_by_day's local-date keys; display-only chart label, not a stored/compared booking time.
                 $is_today = ( $i === 0 );
                 $row      = $trend_by_day[ $day_str ] ?? null;
                 $rev      = $row ? floatval($row->revenue) : 0;

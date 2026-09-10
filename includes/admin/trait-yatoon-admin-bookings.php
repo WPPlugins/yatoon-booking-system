@@ -1,0 +1,509 @@
+<?php
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
+/**
+ * Admin-side booking operations: status, payment status, reschedule, delete, customer emails.
+ *
+ * Extracted from class-yatoon-admin.php in the 2026-09 maintainability pass. Traits are
+ * compile-time composition, so every method below behaves exactly as it did
+ * inside the class: same visibility, same $this, same access to private
+ * members. Only the file it lives in changed.
+ *
+ * @package Yatoon_Booking_System
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+trait YATOON_Admin_Bookings {
+
+    /**
+     * AJAX: bulk delete bookings
+     */
+    public function ajax_delete_bookings() {
+        check_ajax_referer('yatoon_delete_bookings', 'nonce');
+
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
+        }
+
+        $booking_ids = isset($_POST['booking_ids']) ? array_map('intval', $_POST['booking_ids']) : array();
+
+        if (empty($booking_ids)) {
+            wp_send_json_error(__( 'No bookings selected', 'yatoon-booking-system' ));
+        }
+
+        global $wpdb;
+        $table = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table name is derived from the fixed WordPress prefix.
+        $deleted = yatoon_db_query($wpdb->prepare( // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            'DELETE FROM `' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table . '` WHERE id IN (' . implode(',', array_fill(0, count($booking_ids), '%d')) . ')', // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- table names use $wpdb->prefix
+            $booking_ids
+        ));
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+        if ($deleted !== false) {
+            wp_send_json_success(array(
+                'message' => sprintf('%d booking(s) deleted successfully', $deleted),
+            ));
+        } else {
+            wp_send_json_error(__( 'Failed to delete bookings', 'yatoon-booking-system' ));
+        }
+    }
+
+    /**
+     * AJAX: delete a single booking (including multi-service group members)
+     * Fixes: yatoon_delete_single_booking was called in JS but never registered.
+     */
+    public function ajax_delete_single_booking() {
+        check_ajax_referer('yatoon_delete_bookings', 'nonce');
+
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        }
+
+        $id = isset($_POST['id']) ? intval($_POST['id']) : 0;
+        if (!$id) {
+            wp_send_json_error(array('message' => __( 'Invalid booking ID', 'yatoon-booking-system' )));
+        }
+
+        global $wpdb;
+        $table = esc_sql($wpdb->prefix . 'yatoon_bookings');
+
+        // Find the group_id of this booking so we can delete all siblings in the same multi-service group
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table name is derived from the fixed WordPress prefix.
+        $booking = yatoon_db_get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $wpdb->prepare('SELECT group_id FROM `' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table . '` WHERE id = %d', $id)
+        );
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+        if ($booking && !empty($booking->group_id)) {
+            // Delete all bookings in the same multi-service group
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table name is derived from the fixed WordPress prefix.
+            $deleted = yatoon_db_query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $wpdb->prepare('DELETE FROM `' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table . '` WHERE group_id = %s', $booking->group_id)
+            );
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+        } else {
+            // Single-service booking
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Table name is derived from the fixed WordPress prefix.
+            $deleted = yatoon_db_query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $wpdb->prepare('DELETE FROM `' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table . '` WHERE id = %d', $id)
+            );
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+        }
+
+        if ($deleted !== false) {
+            wp_send_json_success(array('message' => __( 'Booking deleted successfully', 'yatoon-booking-system' )));
+        } else {
+            wp_send_json_error(array('message' => __( 'Failed to delete booking', 'yatoon-booking-system' )));
+        }
+    }
+
+    /**
+     * AJAX: update booking operational status
+     */
+    public function ajax_update_booking_status() {
+        check_ajax_referer('yatoon_admin_nonce', 'nonce');
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
+        }
+
+        $id = isset($_POST['booking_id']) ? intval($_POST['booking_id']) : 0;
+        $status = isset($_POST['status']) ? sanitize_key(wp_unslash($_POST['status'])) : '';
+        $allowed = array('pending', 'confirmed', 'completed', 'no_show', 'cancelled');
+        if (!$id || !in_array($status, $allowed, true)) {
+            wp_send_json_error(__( 'Invalid booking status', 'yatoon-booking-system' ));
+        }
+
+        global $wpdb;
+        $result = yatoon_db_update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+            $wpdb->prefix . 'yatoon_bookings',
+            array('status' => $status, 'updated_at' => current_time('mysql')),
+            array('id' => $id),
+            array('%s', '%s'),
+            array('%d')
+        );
+
+        if ($result === false) {
+            wp_send_json_error(__( 'Failed to update booking status', 'yatoon-booking-system' ));
+        }
+        if ($status === 'no_show') {
+            do_action('yatoon_booking_marked_no_show', $id);
+        }
+        if ($status === 'cancelled') {
+            $cancelled_booking = yatoon_db_get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id));
+            if ($cancelled_booking) { do_action('yatoon_booking_cancelled', $cancelled_booking);
+            }
+        }
+        do_action( 'yatoon_booking_status_changed', $id, $status );
+        wp_send_json_success(array('message' => __( 'Booking status updated.', 'yatoon-booking-system' )));
+    }
+
+    /**
+     * AJAX: update booking payment status
+     */
+    public function ajax_update_payment_status() {
+        check_ajax_referer('yatoon_admin_nonce', 'nonce');
+        if ( ! YATOON_Access::can( 'yatoon_manage_commerce' ) ) {
+            wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
+        }
+
+        $id = isset($_POST['booking_id']) ? intval($_POST['booking_id']) : 0;
+        $payment_status = isset($_POST['payment_status']) ? sanitize_key(wp_unslash($_POST['payment_status'])) : '';
+        $note = isset($_POST['payment_note']) ? sanitize_textarea_field(wp_unslash($_POST['payment_note'])) : '';
+        $allowed = array('unpaid', 'paid_square_pos', 'deposit_paid', 'partially_refunded', 'refunded', 'waived', 'no_show_fee_charged', 'no_show_fee_waived');
+        if (!$id || !in_array($payment_status, $allowed, true)) {
+            wp_send_json_error(__( 'Invalid payment status', 'yatoon-booking-system' ));
+        }
+
+        global $wpdb;
+        $result = yatoon_db_update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+            $wpdb->prefix . 'yatoon_bookings',
+            array(
+                'payment_status'     => $payment_status,
+                'payment_note'       => $note,
+                'payment_updated_at' => current_time('mysql'),
+                'updated_at'         => current_time('mysql'),
+            ),
+            array('id' => $id),
+            array('%s', '%s', '%s', '%s'),
+            array('%d')
+        );
+
+        if ($result === false) {
+            wp_send_json_error(__( 'Failed to update payment status', 'yatoon-booking-system' ));
+        }
+        $booking_row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d LIMIT 1", $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        if ( $booking_row ) {
+            do_action( 'yatoon_payment_status_changed', $id, $payment_status, $booking_row );
+        }
+        wp_send_json_success(array('message' => __( 'Payment status updated.', 'yatoon-booking-system' )));
+    }
+
+    public function ajax_get_admin_reschedule_slots() {
+        check_ajax_referer('yatoon_admin_nonce', 'nonce');
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) { wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        }
+
+        $booking_id = isset($_POST['booking_id']) ? absint($_POST['booking_id']) : 0;
+        $staff_id   = isset($_POST['staff_id']) ? absint($_POST['staff_id']) : 0;
+        $date       = isset($_POST['date']) ? sanitize_text_field(wp_unslash($_POST['date'])) : '';
+
+        if ( ! $booking_id || ! $staff_id || ! yatoon_is_valid_date( $date ) ) {
+            wp_send_json_error(array('message' => __( 'Invalid reschedule request.', 'yatoon-booking-system' )));
+        }
+
+        global $wpdb;
+        $booking = yatoon_db_get_row($wpdb->prepare(
+            "SELECT id, service_id FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d LIMIT 1",
+            $booking_id
+        ));
+        if (!$booking) {
+            wp_send_json_error(array('message' => __( 'Booking not found.', 'yatoon-booking-system' )));
+        }
+
+        $slots = class_exists('YATOON_Business_Hours')
+            ? YATOON_Business_Hours::get_available_slots_for_date($date, intval($booking->service_id), $staff_id, $booking_id)
+            : array();
+
+        wp_send_json_success(array(
+            'slots' => array_map(function ( $slot ) {
+                return array(
+                    'display'  => $slot['display'] ?? '',
+                    'datetime' => $slot['datetime'] ?? '',
+                );
+            }, (array) $slots),
+        ));
+    }
+
+    public function ajax_admin_reschedule_booking() {
+        check_ajax_referer('yatoon_admin_nonce', 'nonce');
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) { wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        }
+
+        if (get_option('yatoon_active_platform', 'local') !== 'local') {
+            wp_send_json_error(array('message' => __( 'Drag reschedule is available for Local booking mode. Update Square/Vagaro appointments in the source calendar, then sync.', 'yatoon-booking-system' )));
+        }
+
+        $booking_id = isset($_POST['booking_id']) ? absint($_POST['booking_id']) : 0;
+        $staff_id   = isset($_POST['staff_id']) ? absint($_POST['staff_id']) : 0;
+        $start_raw  = isset($_POST['start_at']) ? sanitize_text_field(wp_unslash($_POST['start_at'])) : '';
+
+        // notify_method: 'none' | 'email' | 'sms' | 'both'. Falls back to the legacy
+        // boolean notify_customer (checkbox) so any cached/old JS keeps working.
+        $notify_method = isset($_POST['notify_method']) ? sanitize_key(wp_unslash($_POST['notify_method'])) : '';
+        if (!in_array($notify_method, array('none', 'email', 'sms', 'both', 'whatsapp', 'email_whatsapp', 'all'), true)) {
+            $notify_method = !empty($_POST['notify_customer']) ? 'email' : 'none';
+        }
+
+        if (!$booking_id || !$staff_id || !$start_raw) {
+            wp_send_json_error(array('message' => __( 'Missing reschedule details.', 'yatoon-booking-system' )));
+        }
+
+        global $wpdb;
+        $booking = yatoon_db_get_row($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d LIMIT 1",
+            $booking_id
+        ));
+        if (!$booking) {
+            wp_send_json_error(array('message' => __( 'Booking not found.', 'yatoon-booking-system' )));
+        }
+
+        try {
+            $tz       = yatoon_timezone();
+            $start_dt = new DateTime($start_raw, $tz);
+        } catch (Exception $e) {
+            wp_send_json_error(array('message' => __( 'Invalid date or time.', 'yatoon-booking-system' )));
+        }
+
+        $duration_min = max(1, intval(( strtotime($booking->end_time) - strtotime($booking->start_time) ) / 60));
+        $end_dt       = clone $start_dt;
+        $end_dt->modify("+{$duration_min} minutes");
+
+        if (!class_exists('YATOON_Business_Hours') || !YATOON_Business_Hours::is_valid_slot(
+            $start_dt->format('Y-m-d H:i:s'),
+            intval($booking->service_id),
+            $staff_id,
+            $booking_id
+        )) {
+            wp_send_json_error(array('message' => __( 'That time is no longer available for this staff member.', 'yatoon-booking-system' )));
+        }
+
+        $updated = yatoon_db_update(
+            $wpdb->prefix . 'yatoon_bookings',
+            array(
+                'staff_id'    => $staff_id,
+                'start_time'  => $start_dt->format('Y-m-d H:i:s'),
+                'end_time'    => $end_dt->format('Y-m-d H:i:s'),
+                'status'      => 'pending',
+                'updated_at'  => current_time('mysql'),
+            ),
+            array('id' => $booking_id),
+            array('%d', '%s', '%s', '%s', '%s'),
+            array('%d')
+        );
+
+        if ($updated === false) {
+            wp_send_json_error(array('message' => __( 'Could not reschedule booking.', 'yatoon-booking-system' )));
+        }
+
+        if ($notify_method !== 'none') {
+            // Join service/staff names so the email + SMS templates render properly
+            // (the bare bookings row only has service_id/staff_id).
+            $fresh = yatoon_db_get_row($wpdb->prepare(
+                "SELECT b.*, s.name AS service_name, st.name AS staff_name
+                 FROM {$wpdb->prefix}yatoon_bookings b
+                 LEFT JOIN {$wpdb->prefix}yatoon_services s ON b.service_id = s.id
+                 LEFT JOIN {$wpdb->prefix}yatoon_staff st ON b.staff_id = st.id
+                 WHERE b.id = %d LIMIT 1",
+                $booking_id
+            ));
+            if ($fresh) {
+                $fresh_arr = (array) $fresh;
+                if (in_array($notify_method, array('email', 'both', 'email_whatsapp', 'all'), true) && class_exists('YATOON_Notifications')) {
+                    $notif = new YATOON_Notifications();
+                    $notif->send_reschedule_email($fresh_arr);
+                }
+                if (in_array($notify_method, array('sms', 'both', 'all'), true) && class_exists('YATOON_Twilio')) {
+                    YATOON_Twilio::send_reschedule_sms($fresh_arr);
+                }
+                if (class_exists('YATOON_WhatsApp') && in_array($notify_method, array('whatsapp', 'email_whatsapp', 'all'), true)) {
+                    YATOON_WhatsApp::send_reschedule($fresh_arr);
+                }
+            }
+        }
+
+        $integration_booking = yatoon_db_get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id));
+        if ($integration_booking) { do_action('yatoon_booking_rescheduled', $integration_booking);
+        }
+
+        wp_send_json_success(array(
+            'message'    => __( 'Booking rescheduled.', 'yatoon-booking-system' ),
+            'start_time' => $start_dt->format('g:i A'),
+            'end_time'   => $end_dt->format('g:i A'),
+            'date'       => $start_dt->format('Y-m-d'),
+            'staff_id'   => $staff_id,
+        ));
+    }
+
+    /** Add a one-day staff break from the operations calendar. */
+    public function ajax_add_calendar_break() {
+        check_ajax_referer( 'yatoon_admin_nonce', 'nonce' );
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ), 403 );
+        }
+
+        $staff_id = absint( $_POST['staff_id'] ?? 0 );
+        $date     = sanitize_text_field( wp_unslash( $_POST['date'] ?? '' ) );
+        $start    = sanitize_text_field( wp_unslash( $_POST['start_time'] ?? '' ) );
+        $end      = sanitize_text_field( wp_unslash( $_POST['end_time'] ?? '' ) );
+        $reason   = sanitize_text_field( wp_unslash( $_POST['reason'] ?? '' ) );
+
+        if ( ! $staff_id || ! yatoon_is_valid_date( $date ) || ! preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/', $start ) || ! preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/', $end ) ) {
+            wp_send_json_error( array( 'message' => __( 'Choose a valid employee, date, start, and end time.', 'yatoon-booking-system' ) ) );
+        }
+
+        try {
+            $start_dt = new DateTime( $date . ' ' . $start, yatoon_timezone() );
+            $end_dt   = new DateTime( $date . ' ' . $end, yatoon_timezone() );
+        } catch ( Exception $e ) {
+            wp_send_json_error( array( 'message' => __( 'The break time is invalid.', 'yatoon-booking-system' ) ) );
+        }
+        if ( $end_dt <= $start_dt ) {
+            wp_send_json_error( array( 'message' => __( 'Break end time must be after its start time.', 'yatoon-booking-system' ) ) );
+        }
+
+        global $wpdb;
+        $staff_exists = (bool) yatoon_db_get_var( $wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 LIMIT 1",
+            $staff_id
+        ) );
+        if ( ! $staff_exists ) {
+            wp_send_json_error( array( 'message' => __( 'Employee not found.', 'yatoon-booking-system' ) ) );
+        }
+
+        $booking_conflict = (bool) yatoon_db_get_var( $wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}yatoon_bookings
+             WHERE staff_id=%d
+               AND status NOT IN ('cancelled','canceled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','declined','DECLINED')
+               AND start_time < %s AND end_time > %s
+             LIMIT 1",
+            $staff_id,
+            $end_dt->format( 'Y-m-d H:i:s' ),
+            $start_dt->format( 'Y-m-d H:i:s' )
+        ) );
+        if ( $booking_conflict ) {
+            wp_send_json_error( array( 'message' => __( 'This break overlaps an existing booking. Move the booking first.', 'yatoon-booking-system' ) ) );
+        }
+
+        $rule = $start_dt->format( 'Y-m-d H:i' ) . '|' . $end_dt->format( 'Y-m-d H:i' );
+        if ( '' !== $reason ) {
+            $rule .= '|' . $reason;
+        }
+        $existing = YATOON_Business_Hours::get_staff_time_off_rules( $staff_id );
+        $rules = trim( $existing . "\n" . $rule );
+        if ( ! YATOON_Business_Hours::save_staff_time_off_rules( $staff_id, $rules ) ) {
+            wp_send_json_error( array( 'message' => __( 'Could not save the break.', 'yatoon-booking-system' ) ) );
+        }
+
+        wp_send_json_success( array( 'message' => __( 'Temporary break added.', 'yatoon-booking-system' ) ) );
+    }
+
+    /** Remove one staff time-off rule from the operations calendar. */
+    public function ajax_delete_calendar_break() {
+        check_ajax_referer( 'yatoon_admin_nonce', 'nonce' );
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ), 403 );
+        }
+
+        $staff_id = absint( $_POST['staff_id'] ?? 0 );
+        $rule_key = sanitize_text_field( wp_unslash( $_POST['break_key'] ?? '' ) );
+        $rules = YATOON_Business_Hours::normalize_staff_time_off_rules( YATOON_Business_Hours::get_staff_time_off_rules( $staff_id ) );
+        $kept = array();
+        $removed = false;
+        foreach ( array_filter( array_map( 'trim', explode( "\n", $rules ) ) ) as $rule ) {
+            if ( hash_equals( YATOON_Business_Hours::time_off_rule_key( $rule ), $rule_key ) ) {
+                $removed = true;
+                continue;
+            }
+            $kept[] = $rule;
+        }
+        if ( ! $staff_id || ! $removed ) {
+            wp_send_json_error( array( 'message' => __( 'Break not found.', 'yatoon-booking-system' ) ) );
+        }
+        if ( ! YATOON_Business_Hours::save_staff_time_off_rules( $staff_id, implode( "\n", $kept ) ) ) {
+            wp_send_json_error( array( 'message' => __( 'Could not remove the break.', 'yatoon-booking-system' ) ) );
+        }
+
+        wp_send_json_success( array( 'message' => __( 'Break removed.', 'yatoon-booking-system' ) ) );
+    }
+
+    public function ajax_send_payment_request() {
+        check_ajax_referer('yatoon_admin_nonce', 'nonce');
+        if ( ! YATOON_Access::can( 'yatoon_manage_commerce' ) ) {
+            wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        }
+
+        $booking_id = isset($_POST['booking_id']) ? absint($_POST['booking_id']) : 0;
+        if (!$booking_id) {
+            wp_send_json_error(array('message' => __( 'Invalid booking.', 'yatoon-booking-system' )));
+        }
+
+        global $wpdb;
+        $booking = yatoon_db_get_row($wpdb->prepare(
+            "SELECT b.*, s.name AS service_name, st.name AS staff_name
+             FROM {$wpdb->prefix}yatoon_bookings b
+             LEFT JOIN {$wpdb->prefix}yatoon_services s ON b.service_id = s.id
+             LEFT JOIN {$wpdb->prefix}yatoon_staff st ON b.staff_id = st.id
+             WHERE b.id = %d LIMIT 1",
+            $booking_id
+        ));
+        if (!$booking || empty($booking->customer_email)) {
+            wp_send_json_error(array('message' => __( 'Booking email not found.', 'yatoon-booking-system' )));
+        }
+
+        $business = get_option('yatoon_business_name', get_bloginfo('name'));
+        $pay_url = get_option('yatoon_payment_request_url', '');
+        if (!$pay_url) {
+            wp_send_json_error(array('message' => __( 'Configure a Payment Request URL in Settings before sending a payment request.', 'yatoon-booking-system' )));
+        }
+
+        /* translators: %s: business name. */
+        $subject = sprintf(__('Payment reminder for your appointment at %s', 'yatoon-booking-system'), $business);
+        $body = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#111827;">'
+              . '<h2 style="margin-top:0;">' . esc_html($business) . '</h2>'
+              . '<p>' . sprintf( esc_html__( 'Hi %s,', 'yatoon-booking-system' ), esc_html($booking->customer_name) ) . '</p>'
+              . '<p>' . esc_html__( 'This is a friendly payment reminder for your appointment.', 'yatoon-booking-system' ) . '</p>'
+              . '<p><strong>' . esc_html__( 'Service:', 'yatoon-booking-system' ) . '</strong> ' . esc_html($booking->service_name ?: __( 'Appointment', 'yatoon-booking-system' )) . '<br>'
+              . '<strong>' . esc_html__( 'Date:', 'yatoon-booking-system' ) . '</strong> ' . esc_html(gmdate('F j, Y g:i A', strtotime($booking->start_time))) . '<br>'
+              . '<strong>' . esc_html__( 'Total:', 'yatoon-booking-system' ) . '</strong> $' . esc_html(number_format(YATOON_Gift_Cards::amount_due($booking), 2)) . '</p>';
+        $body .= '<p><a href="' . esc_url($pay_url) . '" style="display:inline-block;background:#111827;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:700;">' . esc_html__( 'Pay now', 'yatoon-booking-system' ) . '</a></p>';
+        $body .= '<p>' . esc_html__( 'If you already paid, please ignore this message. Thank you!', 'yatoon-booking-system' ) . '</p></div>';
+
+        $sent = wp_mail($booking->customer_email, $subject, $body, array('Content-Type: text/html; charset=UTF-8'));
+        if (!$sent) {
+            wp_send_json_error(array('message' => __( 'Email failed.', 'yatoon-booking-system' )));
+        }
+        yatoon_db_update(
+            $wpdb->prefix . 'yatoon_bookings',
+            array(
+                'payment_note' => trim(( $booking->payment_note ? $booking->payment_note . "\n" : '' ) . 'Payment request sent ' . current_time('mysql')),
+                'payment_updated_at' => current_time('mysql'),
+            ),
+            array('id' => $booking_id),
+            array('%s', '%s'),
+            array('%d')
+        );
+        wp_send_json_success(array('message' => __( 'Payment request sent.', 'yatoon-booking-system' )));
+    }
+
+    public function ajax_send_recall_email() {
+        check_ajax_referer('yatoon_admin_nonce', 'nonce');
+        if ( ! YATOON_Access::can( 'yatoon_manage_clients' ) ) {
+            wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        }
+        $name  = isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : __( 'there', 'yatoon-booking-system' );
+        $email = isset($_POST['email']) ? sanitize_email(wp_unslash($_POST['email'])) : '';
+        if (!$email || !is_email($email)) {
+            wp_send_json_error(array('message' => __( 'Customer email missing.', 'yatoon-booking-system' )));
+        }
+        $business = get_option('yatoon_business_name', get_bloginfo('name'));
+        $book_url = get_option('yatoon_book_new_url', '');
+        /* translators: %s: business name. */
+        $subject = sprintf(__('We would love to see you again at %s', 'yatoon-booking-system'), $business);
+        $body = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#111827;">'
+              . '<h2 style="margin-top:0;">' . esc_html($business) . '</h2>'
+              . '<p>' . sprintf( esc_html__( 'Hi %s,', 'yatoon-booking-system' ), esc_html($name ?: __( 'there', 'yatoon-booking-system' )) ) . '</p>'
+              . '<p>' . esc_html__( 'It has been a little while since your last visit. We would love to welcome you back.', 'yatoon-booking-system' ) . '</p>';
+        if ($book_url) {
+            $body .= '<p><a href="' . esc_url($book_url) . '" style="display:inline-block;background:#111827;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:700;">' . esc_html__( 'Book again', 'yatoon-booking-system' ) . '</a></p>';
+        }
+        $body .= '<p>' . esc_html__( 'Thank you for choosing us.', 'yatoon-booking-system' ) . '</p></div>';
+        $sent = wp_mail($email, $subject, $body, array('Content-Type: text/html; charset=UTF-8'));
+        if (!$sent) {
+            wp_send_json_error(array('message' => __( 'Email failed.', 'yatoon-booking-system' )));
+        }
+        wp_send_json_success(array('message' => __( 'Recall email sent.', 'yatoon-booking-system' )));
+    }
+}

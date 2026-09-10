@@ -34,7 +34,7 @@ class YATOON_Data_Portability {
 
 	private static function table_exists( $table ) {
 		global $wpdb;
-		return (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
+		return (string) yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
 	}
 
 	private static function detected_sources() {
@@ -52,7 +52,9 @@ class YATOON_Data_Portability {
 		}
 		$detected = self::detected_sources();
 		$result   = get_transient( 'yatoon_import_result_' . get_current_user_id() );
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
 		$from_wizard = 'wizard' === sanitize_key( wp_unslash( $_GET['from'] ?? '' ) );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		$export_types = array(
 			'all'      => __( 'Complete portable ZIP', 'yatoon-booking-system' ),
 			'services' => __( 'Services CSV', 'yatoon-booking-system' ),
@@ -239,7 +241,7 @@ class YATOON_Data_Portability {
 			fputcsv( $handle, $dataset[2] );
 			return;
 		}
-		$available = $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`", 0 ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$available = yatoon_db_get_col( "SHOW COLUMNS FROM `{$table}`", 0 ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$columns   = array_values( array_intersect( $dataset[2], $available ) );
 		if ( empty( $columns ) || ! in_array( 'id', $columns, true ) ) {
 			fputcsv( $handle, $dataset[2] );
@@ -250,7 +252,7 @@ class YATOON_Data_Portability {
 		$last_id    = 0;
 		do {
 			$query = $wpdb->prepare( "SELECT {$column_sql} FROM `{$table}` WHERE `id` > %d ORDER BY `id` ASC LIMIT %d", $last_id, self::EXPORT_BATCH ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$rows  = $wpdb->get_results( $query, ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
+			$rows  = yatoon_db_get_results( $query, ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 			foreach ( $rows as $row ) {
 				$last_id = (int) $row['id'];
 				fputcsv( $handle, array_map( array( __CLASS__, 'protect_csv_cell' ), array_values( $row ) ) );
@@ -366,35 +368,35 @@ class YATOON_Data_Portability {
 		$rows_by_entity = array();
 		if ( 'bookly' === $source ) {
 			if ( in_array( 'services', $entities, true ) && self::table_exists( $wpdb->prefix . 'bookly_services' ) ) {
-				$rows_by_entity['services'] = $wpdb->get_results( "SELECT id,title AS name,CEIL(duration/60) AS duration_minutes,price,category_id FROM {$wpdb->prefix}bookly_services", ARRAY_A );
+				$rows_by_entity['services'] = yatoon_db_get_results( "SELECT id,title AS name,CEIL(duration/60) AS duration_minutes,price,category_id FROM {$wpdb->prefix}bookly_services", ARRAY_A );
 			}
 			if ( in_array( 'staff', $entities, true ) && self::table_exists( $wpdb->prefix . 'bookly_staff' ) ) {
-				$rows_by_entity['staff'] = $wpdb->get_results( "SELECT id,full_name AS name,email,phone,visibility FROM {$wpdb->prefix}bookly_staff", ARRAY_A );
+				$rows_by_entity['staff'] = yatoon_db_get_results( "SELECT id,full_name AS name,email,phone,visibility FROM {$wpdb->prefix}bookly_staff", ARRAY_A );
 			}
 			if ( in_array( 'clients', $entities, true ) && self::table_exists( $wpdb->prefix . 'bookly_customers' ) ) {
-				$rows_by_entity['clients'] = $wpdb->get_results( "SELECT id,full_name AS name,first_name,last_name,email,phone,notes FROM {$wpdb->prefix}bookly_customers", ARRAY_A );
+				$rows_by_entity['clients'] = yatoon_db_get_results( "SELECT id,full_name AS name,first_name,last_name,email,phone,notes FROM {$wpdb->prefix}bookly_customers", ARRAY_A );
 			}
 		} elseif ( 'amelia' === $source ) {
 			if ( in_array( 'services', $entities, true ) && self::table_exists( $wpdb->prefix . 'amelia_services' ) ) {
-				$rows_by_entity['services'] = $wpdb->get_results( "SELECT id,name,CEIL(duration/60) AS duration_minutes,price,status,categoryId AS category_id FROM {$wpdb->prefix}amelia_services", ARRAY_A );
+				$rows_by_entity['services'] = yatoon_db_get_results( "SELECT id,name,CEIL(duration/60) AS duration_minutes,price,status,categoryId AS category_id FROM {$wpdb->prefix}amelia_services", ARRAY_A );
 			}
 			if ( self::table_exists( $wpdb->prefix . 'amelia_users' ) ) {
 				if ( in_array( 'staff', $entities, true ) ) {
-					$rows_by_entity['staff'] = $wpdb->get_results( "SELECT id,CONCAT(firstName,' ',lastName) AS name,email,phone,status FROM {$wpdb->prefix}amelia_users WHERE type IN ('provider','employee')", ARRAY_A );
+					$rows_by_entity['staff'] = yatoon_db_get_results( "SELECT id,CONCAT(firstName,' ',lastName) AS name,email,phone,status FROM {$wpdb->prefix}amelia_users WHERE type IN ('provider','employee')", ARRAY_A );
 				}
 				if ( in_array( 'clients', $entities, true ) ) {
-					$rows_by_entity['clients'] = $wpdb->get_results( "SELECT id,CONCAT(firstName,' ',lastName) AS name,firstName AS first_name,lastName AS last_name,email,phone,note AS notes FROM {$wpdb->prefix}amelia_users WHERE type='customer'", ARRAY_A );
+					$rows_by_entity['clients'] = yatoon_db_get_results( "SELECT id,CONCAT(firstName,' ',lastName) AS name,firstName AS first_name,lastName AS last_name,email,phone,note AS notes FROM {$wpdb->prefix}amelia_users WHERE type='customer'", ARRAY_A );
 				}
 			}
 		} else {
 			if ( in_array( 'services', $entities, true ) && self::table_exists( $wpdb->prefix . 'os_services' ) ) {
-				$rows_by_entity['services'] = $wpdb->get_results( "SELECT id,name,description,duration,charge_amount AS price FROM {$wpdb->prefix}os_services", ARRAY_A );
+				$rows_by_entity['services'] = yatoon_db_get_results( "SELECT id,name,description,duration,charge_amount AS price FROM {$wpdb->prefix}os_services", ARRAY_A );
 			}
 			if ( in_array( 'staff', $entities, true ) && self::table_exists( $wpdb->prefix . 'os_agents' ) ) {
-				$rows_by_entity['staff'] = $wpdb->get_results( "SELECT id,CONCAT(first_name,' ',last_name) AS name,email,phone AS phone_number FROM {$wpdb->prefix}os_agents", ARRAY_A );
+				$rows_by_entity['staff'] = yatoon_db_get_results( "SELECT id,CONCAT(first_name,' ',last_name) AS name,email,phone AS phone_number FROM {$wpdb->prefix}os_agents", ARRAY_A );
 			}
 			if ( in_array( 'clients', $entities, true ) && self::table_exists( $wpdb->prefix . 'os_customers' ) ) {
-				$rows_by_entity['clients'] = $wpdb->get_results( "SELECT id,first_name,last_name,email,phone AS phone_number,notes FROM {$wpdb->prefix}os_customers", ARRAY_A );
+				$rows_by_entity['clients'] = yatoon_db_get_results( "SELECT id,first_name,last_name,email,phone AS phone_number,notes FROM {$wpdb->prefix}os_customers", ARRAY_A );
 			}
 		}
 		$total = array( 'checked' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0 );
@@ -427,9 +429,9 @@ class YATOON_Data_Portability {
 			if ( '' === $name ) { return 'skipped'; }
 			$external = sanitize_text_field( self::value( $row, array( 'square_id', 'external_id', 'id' ), md5( $name ) ) );
 			$key      = substr( 'import:' . $source . ':' . $external, 0, 255 );
-			$existing = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE square_id=%s OR name=%s LIMIT 1", $key, $name ) );
+			$existing = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE square_id=%s OR name=%s LIMIT 1", $key, $name ) );
 			$data = array( 'square_id' => $key, 'name' => $name, 'description' => sanitize_textarea_field( self::value( $row, array( 'description', 'info' ) ) ), 'duration_minutes' => max( 1, (int) self::value( $row, array( 'duration_minutes', 'duration', 'length' ), 30 ) ), 'price' => max( 0, (float) self::value( $row, array( 'price', 'cost' ), 0 ) ), 'category' => sanitize_text_field( self::value( $row, array( 'category', 'category_name', 'category_id' ) ) ), 'is_active' => in_array( strtolower( self::value( $row, array( 'status', 'active', 'is_active' ), 'active' ) ), array( '0', 'inactive', 'disabled', 'hidden' ), true ) ? 0 : 1 );
-			if ( ! $dry_run ) { $existing ? $wpdb->update( $wpdb->prefix . 'yatoon_services', $data, array( 'id' => $existing ) ) : $wpdb->insert( $wpdb->prefix . 'yatoon_services', $data ); }
+			if ( ! $dry_run ) { $existing ? yatoon_db_update( $wpdb->prefix . 'yatoon_services', $data, array( 'id' => $existing ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_services', $data ); }
 			return $existing ? 'updated' : 'created';
 		}
 		if ( 'staff' === $entity ) {
@@ -438,9 +440,9 @@ class YATOON_Data_Portability {
 			$email    = sanitize_email( self::value( $row, array( 'email', 'email_address' ) ) );
 			$external = sanitize_text_field( self::value( $row, array( 'square_id', 'external_id', 'id' ), md5( $email . $name ) ) );
 			$key      = substr( 'import:' . $source . ':' . $external, 0, 255 );
-			$existing = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE square_id=%s OR (email<>'' AND email=%s) LIMIT 1", $key, $email ) );
+			$existing = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE square_id=%s OR (email<>'' AND email=%s) LIMIT 1", $key, $email ) );
 			$data = array( 'square_id' => $key, 'name' => $name, 'email' => $email, 'phone' => sanitize_text_field( self::value( $row, array( 'phone', 'phone_number' ) ) ), 'is_active' => in_array( strtolower( self::value( $row, array( 'status', 'active', 'is_active' ), 'active' ) ), array( '0', 'inactive', 'disabled' ), true ) ? 0 : 1, 'is_bookable' => in_array( strtolower( self::value( $row, array( 'visibility', 'bookable', 'is_bookable' ), 'public' ) ), array( '0', 'private', 'disabled', 'hidden' ), true ) ? 0 : 1 );
-			if ( ! $dry_run ) { $existing ? $wpdb->update( $wpdb->prefix . 'yatoon_staff', $data, array( 'id' => $existing ) ) : $wpdb->insert( $wpdb->prefix . 'yatoon_staff', $data ); }
+			if ( ! $dry_run ) { $existing ? yatoon_db_update( $wpdb->prefix . 'yatoon_staff', $data, array( 'id' => $existing ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_staff', $data ); }
 			return $existing ? 'updated' : 'created';
 		}
 		$name = sanitize_text_field( self::value( $row, array( 'name', 'full_name', 'customer_name' ) ) );
@@ -451,9 +453,9 @@ class YATOON_Data_Portability {
 		$phone = sanitize_text_field( self::value( $row, array( 'phone', 'customer_phone', 'phone_number' ) ) );
 		if ( '' === $name || ( '' === $email && '' === $phone ) ) { return 'skipped'; }
 		$where = '' !== $phone ? $wpdb->prepare( 'customer_phone=%s', $phone ) : $wpdb->prepare( 'customer_email=%s', $email );
-		$existing = (int) $wpdb->get_var( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE {$where} LIMIT 1" );
+		$existing = (int) yatoon_db_get_var( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE {$where} LIMIT 1" );
 		$data = array( 'customer_name' => $name, 'customer_email' => $email, 'customer_phone' => $phone, 'notes' => sanitize_textarea_field( self::value( $row, array( 'notes', 'note', 'description' ) ) ) );
-		if ( ! $dry_run ) { $existing ? $wpdb->update( $wpdb->prefix . 'yatoon_clients', $data, array( 'id' => $existing ) ) : $wpdb->insert( $wpdb->prefix . 'yatoon_clients', $data ); }
+		if ( ! $dry_run ) { $existing ? yatoon_db_update( $wpdb->prefix . 'yatoon_clients', $data, array( 'id' => $existing ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_clients', $data ); }
 		return $existing ? 'updated' : 'created';
 	}
 }

@@ -7,7 +7,10 @@
 .sbs-booking-container .sbs-booking-summary .sbs-inline-staff-sel { display: block; width: 100% !important; min-width: 0 !important; max-width: 100% !important; box-sizing: border-box; min-height: 44px; font-size: 14px; }
 .sbs-booking-container .sbs-summary-service-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 8px; font-size: 13px; line-height: 1.5; color: #647084; }
 .sbs-booking-container .sbs-service-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-start; margin-top: 12px; }
-.sbs-booking-container .sbs-service-actions > button { flex: 0 1 auto; }
+.sbs-booking-container .sbs-service-actions > button {
+    flex: 1 1 0;
+    min-width: 0;
+}
 .sbs-booking-container .sbs-banner-service-main { min-width: 0; }
 .sbs-booking-container .sbs-banner-service-name { overflow-wrap: anywhere; }
 .sbs-booking-container .sbs-banner-service-actions { flex-wrap: wrap; flex-shrink: 0; }
@@ -17,8 +20,8 @@
     padding: 8px 12px !important; border: 1px solid #dce1e8 !important; border-radius: 10px !important;
     background: #fff !important; color: #334155 !important; box-shadow: none !important;
     font-size: 12px !important; font-weight: 600 !important; line-height: 1.4 !important;
-    text-transform: none !important; letter-spacing: normal !important; white-space: normal;
-    cursor: pointer; box-sizing: border-box; overflow-wrap: anywhere;
+    text-transform: none !important; letter-spacing: normal !important; white-space: nowrap;
+    cursor: pointer; box-sizing: border-box; overflow-wrap: normal; word-break: normal;
 }
 .sbs-booking-container :is(.sbs-pending-remove-btn,.sbs-banner-remove-btn,.sbs-sidebar-cart-remove,.sbs-cart-remove,.sbs-summary-remove-service-btn) { color: #b42332 !important; border-color: #efd5d9 !important; }
 .sbs-booking-container :is(.sbs-pending-edit-btn,.sbs-banner-edit-btn,.sbs-sidebar-cart-edit,.sbs-cart-edit,.sbs-summary-edit-btn):hover { background: #f3f5f8 !important; border-color: #aeb9c7 !important; }

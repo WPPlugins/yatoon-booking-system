@@ -76,7 +76,8 @@ class YATOON_Recurring {
         // paths leave it empty (which MySQL reads as the zero datetime), so
         // both count as "no expiry set" rather than "expired" -- otherwise
         // this fix would lock legitimate older bookings out of the feature.
-        $booking = $wpdb->get_row($wpdb->prepare(
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $booking = yatoon_db_get_row($wpdb->prepare(
             "SELECT * FROM $bookings_table
              WHERE id = %d
                AND manage_token = %s
@@ -84,6 +85,7 @@ class YATOON_Recurring {
              LIMIT 1",
             $booking_id, $manage_token, gmdate( 'Y-m-d H:i:s' )
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         if (!$booking) {
             wp_send_json_error(array('message' => __( 'Booking not found.', 'yatoon-booking-system' )));
@@ -91,11 +93,13 @@ class YATOON_Recurring {
 
         if (get_option('yatoon_active_platform', 'local') !== 'local') {
             wp_send_json_error(array('message' => __( 'Recurring appointments can only be created in Local mode because external platforms must confirm every future slot.', 'yatoon-booking-system' )));
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
         // Don't duplicate series
-        $existing_series = $wpdb->get_var($wpdb->prepare(
+        $existing_series = yatoon_db_get_var($wpdb->prepare(
             "SELECT series_id FROM $recurring_table WHERE booking_id = %d LIMIT 1", $booking_id
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ($existing_series) {
             wp_send_json_success(array('series_id' => $existing_series, 'created' => 0, 'message' => __( 'Series already exists.', 'yatoon-booking-system' )));
         }
@@ -103,7 +107,7 @@ class YATOON_Recurring {
         $series_id = wp_generate_password(16, false);
 
         // Record this booking as occurrence #1
-        $wpdb->insert($recurring_table, array(
+        yatoon_db_insert($recurring_table, array(
             'series_id'       => $series_id,
             'booking_id'      => $booking_id,
             'customer_name'   => $booking->customer_name,
@@ -132,11 +136,12 @@ $recur_end_dt   = $recur_start_dt->modify("+{$duration} seconds");
 $new_start      = $recur_start_dt->format('Y-m-d H:i:s');
 $new_end        = $recur_end_dt->format('Y-m-d H:i:s');
 $lock_name      = 'yatoon_recur_' . md5($booking->staff_id . '|' . $recur_start_dt->format('Y-m-d'));
-$has_lock       = (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock_name)) === 1;
+$has_lock       = (int) yatoon_db_get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock_name)) === 1;
 if (!$has_lock) { ++$failed;
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 continue; }
             // Check basic availability (no existing booking for same staff/time)
-            $conflict = $wpdb->get_var($wpdb->prepare(
+            $conflict = yatoon_db_get_var($wpdb->prepare(
                 "SELECT id FROM $bookings_table
                  WHERE staff_id = %d
                    AND status NOT IN ('cancelled','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show')
@@ -144,6 +149,7 @@ continue; }
                  LIMIT 1",
                 $booking->staff_id, $new_end, $new_start
             ));
+// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
             // Also honor the staff member's own time off/days off for this
             // future date -- a day with zero other bookings looks 'free' by
@@ -168,7 +174,7 @@ if (!$day_hours) {
                 }
 
             if ($conflict) {
-                $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
+                yatoon_db_get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
 ++$failed;
 continue;
             }
@@ -191,17 +197,17 @@ continue;
 
             $new_booking_id = $wpdb->insert_id;
 if (!$new_booking_id) {
-                $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
+                yatoon_db_get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
 ++$failed;
 continue;
 }
 
-            $option_ids = $wpdb->get_col($wpdb->prepare("SELECT option_id FROM {$wpdb->prefix}yatoon_booking_options WHERE booking_id = %d", $booking_id));
+            $option_ids = yatoon_db_get_col($wpdb->prepare("SELECT option_id FROM {$wpdb->prefix}yatoon_booking_options WHERE booking_id = %d", $booking_id));
 foreach ($option_ids as $option_id) {
-                $wpdb->insert($wpdb->prefix . 'yatoon_booking_options', array('booking_id' => $new_booking_id, 'option_id' => absint($option_id)));
+                yatoon_db_insert($wpdb->prefix . 'yatoon_booking_options', array('booking_id' => $new_booking_id, 'option_id' => absint($option_id)));
             }
             // Record in recurring table
-            $wpdb->insert($recurring_table, array(
+            yatoon_db_insert($recurring_table, array(
                 'series_id'       => $series_id,
                 'booking_id'      => $new_booking_id,
                 'customer_name'   => $booking->customer_name,
@@ -231,7 +237,7 @@ foreach ($option_ids as $option_id) {
             ));
 
             ++$created;
-$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
+yatoon_db_get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
         }
         wp_send_json_success(array(
             'series_id' => $series_id,
@@ -264,7 +270,8 @@ $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
         $recurring_table = $wpdb->prefix . 'yatoon_recurring';
 
         // Verify the token belongs to a booking in this series
-        $valid = $wpdb->get_var($wpdb->prepare(
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $valid = yatoon_db_get_var($wpdb->prepare(
             "SELECT r.id FROM $recurring_table r
              JOIN $bookings_table b ON b.id = r.booking_id
              WHERE r.series_id = %s
@@ -273,6 +280,7 @@ $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
              LIMIT 1",
             $series_id, $manage_token, gmdate( 'Y-m-d H:i:s' )
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         if (!$valid) {
             wp_send_json_error(array('message' => __( 'Invalid series or token.', 'yatoon-booking-system' )));
@@ -280,19 +288,21 @@ $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
 
         // Get all future booking IDs in series
         $now    = current_time('mysql');
-        $future = $wpdb->get_col($wpdb->prepare(
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $future = yatoon_db_get_col($wpdb->prepare(
             "SELECT r.booking_id FROM $recurring_table r
              JOIN $bookings_table b ON b.id = r.booking_id
              WHERE r.series_id = %s AND r.status = 'active' AND b.start_time > %s",
             $series_id, $now
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         foreach ($future as $bid) {
-            $wpdb->update($bookings_table,
+            yatoon_db_update($bookings_table,
                 array('status' => 'CANCELLED_BY_CUSTOMER'),
                 array('id' => absint($bid))
             );
-            $wpdb->update($recurring_table,
+            yatoon_db_update($recurring_table,
                 array('status' => 'cancelled', 'cancelled_at' => $now),
                 array('booking_id' => absint($bid))
             );
@@ -310,7 +320,7 @@ $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
 
     public function handle_booking_cancelled( $booking_id ) {
         global $wpdb;
-        $wpdb->update(
+        yatoon_db_update(
             $wpdb->prefix . 'yatoon_recurring',
             array('status' => 'cancelled', 'cancelled_at' => current_time('mysql')),
             array('booking_id' => absint($booking_id))

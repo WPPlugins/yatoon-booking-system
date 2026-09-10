@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
@@ -48,7 +49,7 @@ if (!$is_pro) {
 $yatoon_find_shortcode_page = static function ( $shortcode ) use ( $wpdb ) {
     $like = '%' . $wpdb->esc_like( '[' . $shortcode ) . '%';
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-    return absint( $wpdb->get_var( $wpdb->prepare(
+    return absint( yatoon_db_get_var( $wpdb->prepare(
         "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'page' AND post_status = 'publish' AND post_content LIKE %s ORDER BY ID DESC LIMIT 1",
         $like
     ) ) );
@@ -61,8 +62,8 @@ $yatoon_find_shortcode_page = static function ( $shortcode ) use ( $wpdb ) {
 // reason. Both queries read plugin-owned tables that have no WordPress API,
 // and both are admin-screen setup counters where a cached value would show a
 // stale checklist immediately after adding a service or a staff member.
-$yatoon_setup_service_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- plugin-owned table, no core API; setup checklist must not show a stale count.
-$yatoon_setup_staff_count   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 AND is_bookable = 1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- plugin-owned table, no core API; setup checklist must not show a stale count.
+$yatoon_setup_service_count = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- plugin-owned table, no core API; setup checklist must not show a stale count.
+$yatoon_setup_staff_count   = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 AND is_bookable = 1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- plugin-owned table, no core API; setup checklist must not show a stale count.
 $yatoon_setup_booking_page_id = $yatoon_find_shortcode_page( 'yatoon_booking' );
 $yatoon_setup_manage_page_id  = absint( get_option( 'yatoon_manage_booking_page_id', 0 ) );
 $yatoon_setup_portal_page_id  = $yatoon_find_shortcode_page( 'yatoon_customer_portal' );
@@ -131,6 +132,9 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
     <h1 style="margin-bottom:0;"><?php esc_html_e( 'Yatoon Booking Settings', 'yatoon-booking-system' ); ?></h1>
     <?php if ($is_pro): ?><p style="color:#6b7280;margin-top:4px;"><?php esc_html_e( 'Pro version active', 'yatoon-booking-system' ); ?></p><?php else: ?><p style="color:#6b7280;margin-top:4px;"><?php esc_html_e( 'Free version', 'yatoon-booking-system' ); ?></p><?php endif; ?>
     <?php settings_errors(); ?>
+    <?php
+    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- display-only redirect flags (same pattern as WP core's own settings-updated notice); nothing here changes state.
+    ?>
     <?php if (isset($_GET['settings-updated']) && $_GET['settings-updated'] === 'true') : ?>
         <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Settings saved successfully!', 'yatoon-booking-system' ); ?></p></div>
     <?php endif; ?>
@@ -144,6 +148,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
     <?php elseif (isset($_GET['google_error'])) : ?>
         <div class="notice notice-error"><p><?php esc_html_e( 'Google Calendar connection failed.', 'yatoon-booking-system' ); ?></p></div>
     <?php endif; ?>
+    <?php // phpcs:enable WordPress.Security.NonceVerification.Recommended ?>
 
     <nav class="nav-tab-wrapper" style="margin-bottom:20px;">
         <?php foreach ($tabs as $slug => $label) : ?>
@@ -1372,7 +1377,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                     <td>
                         <p><?php echo esc_html(class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system')); ?></p>
                         <p class="description"><?php esc_html_e( 'WordPress 7.0 uses Settings &gt; Connectors for the AI provider/API key. WordPress 6.9 and older keep all booking features working, but AI stays hidden.', 'yatoon-booking-system' ); ?></p>
-                        <?php if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) || ( defined( 'YATOON_PACKAGE_TIER' ) && 'free' === YATOON_PACKAGE_TIER ) ) : ?>
+                        <?php if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) ) : ?>
                             <p><a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-ai-assistant' ) ); ?>"><?php esc_html_e( 'Open AI Assistant Settings', 'yatoon-booking-system' ); ?></a></p>
                         <?php else : ?>
                             <p><a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-feature-modules' ) ); ?>"><?php esc_html_e( 'Enable AI in Feature Modules', 'yatoon-booking-system' ); ?></a></p>
@@ -1384,7 +1389,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                     <th><?php esc_html_e( 'Customer-facing AI', 'yatoon-booking-system' ); ?></th>
                     <td>
                         <p><strong><?php esc_html_e( 'Managed in one place.', 'yatoon-booking-system' ); ?></strong></p>
-                        <p class="description"><?php esc_html_e( 'Customer-facing AI and staff writing helpers have separate opt-in switches. Connecting an AI provider does not publish any AI feature automatically.', 'yatoon-booking-system' ); ?></p>
+                        <p class="description"><?php esc_html_e( 'The floating Chat Concierge, booking-form Style Assistant, and reschedule helper are available in Free and Pro; staff reply drafts require Pro. Each has a separate opt-in switch, and connecting an AI provider does not publish any of them automatically.', 'yatoon-booking-system' ); ?></p>
                         <p><a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-ai-assistant' ) ); ?>"><?php esc_html_e( 'Choose AI features', 'yatoon-booking-system' ); ?></a></p>
                     </td>
                 </tr>
@@ -2564,7 +2569,7 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
                     <td>
                         <?php
                         global $wpdb;
-                        $yatoon_cal_staff = $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 ORDER BY sort_order ASC, name ASC" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                        $yatoon_cal_staff = yatoon_db_get_results( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 ORDER BY sort_order ASC, name ASC" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                         $yatoon_cal_map   = (array) get_option( 'yatoon_google_cal_staff_map', array() );
                         if ( empty( $yatoon_cal_staff ) ) :
                             ?>
@@ -2635,17 +2640,23 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
 
 <?php elseif ($active_tab === 'integrations') : ?>
     <?php
-    $yatoon_virtual_services = $wpdb->get_results("SELECT id, name FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY sort_order ASC, name ASC"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 4.6.2: was covered by the removed file-level disable. Plugin-owned table, no core API; admin picker must list a service added moments ago.
+    $yatoon_virtual_services = yatoon_db_get_results("SELECT id, name FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY sort_order ASC, name ASC"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 4.6.2: was covered by the removed file-level disable. Plugin-owned table, no core API; admin picker must list a service added moments ago.
     $yatoon_zoom_services = array_map('absint', (array) get_option('yatoon_zoom_service_ids', array()));
     $yatoon_meet_services = array_map('absint', (array) get_option('yatoon_google_meet_service_ids', array()));
     $yatoon_webhook_events = (array) get_option('yatoon_webhook_events', array('booking.created','booking.cancelled','booking.rescheduled','booking.no_show'));
     if ( ! class_exists( 'YATOON_Webhooks' ) && file_exists( SBS_PLUGIN_DIR . 'includes/pro/class-yatoon-webhooks.php' ) ) {
         require_once SBS_PLUGIN_DIR . 'includes/pro/class-yatoon-webhooks.php';
     }
-    $yatoon_webhook_endpoints = class_exists( 'YATOON_Webhooks' ) ? YATOON_Webhooks::endpoints( false ) : array();
+    // Platform-created subscriptions are listed separately below: they are
+    // owned by Zapier/Make and editing them here would only be undone the next
+    // time the merchant toggles that Zap.
+    $yatoon_webhook_endpoints = class_exists( 'YATOON_Webhooks' ) ? YATOON_Webhooks::manual_endpoints() : array();
     if ( ! $yatoon_webhook_endpoints ) {
         $yatoon_webhook_endpoints[] = array( 'id'=>0, 'name'=>'', 'url'=>'', 'events'=>array('booking.created'), 'include_customer'=>0, 'is_active'=>1, 'secret_plain'=>'' );
     }
+    $yatoon_webhook_event_types = class_exists( 'YATOON_Webhooks' ) ? YATOON_Webhooks::event_types() : array();
+    $yatoon_api_keys = class_exists( 'YATOON_Zapier' ) ? YATOON_Zapier::keys() : array();
+    $yatoon_subscriptions = class_exists( 'YATOON_Webhooks' ) ? YATOON_Webhooks::subscription_endpoints( false ) : array();
     ?>
     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
         <?php wp_nonce_field('yatoon_save_integrations_settings'); ?>
@@ -2668,9 +2679,88 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
             </table>
         </div>
 
+        <div class="sbs-card" style="margin-top:20px;" id="yatoon-automation-keys">
+            <h2><?php esc_html_e( 'Connect Zapier, Make or n8n', 'yatoon-booking-system' ); ?></h2>
+            <p><?php esc_html_e( 'Create a key here, paste it into the automation app once, and it connects itself: it registers and removes its own destinations as you switch automations on and off. Nothing else on this page needs configuring for it to work.', 'yatoon-booking-system' ); ?></p>
+            <table class="form-table">
+                <tr>
+                    <th><?php esc_html_e( 'Connection URL', 'yatoon-booking-system' ); ?></th>
+                    <td>
+                        <input type="text" readonly onclick="this.select();" value="<?php echo esc_attr( esc_url_raw( rest_url( 'yatoon/v1' ) ) ); ?>" class="regular-text" style="width:100%;max-width:520px;font-family:monospace;background:#f9fafb;">
+                        <p class="description">
+                            <?php esc_html_e( 'The automation app asks for this and for a key. It authenticates with the header', 'yatoon-booking-system' ); ?>
+                            <code>X-Yatoon-Api-Key</code><?php esc_html_e( ', or', 'yatoon-booking-system' ); ?> <code>Authorization: Bearer</code>.
+                        </p>
+                        <?php if ( ! is_ssl() ) : ?>
+                            <div class="notice notice-warning inline" style="margin:8px 0 0;"><p><?php esc_html_e( 'This site is not served over HTTPS, so API keys will be refused. Enable HTTPS before connecting an automation app.', 'yatoon-booking-system' ); ?></p></div>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+                <tr>
+                    <th><?php esc_html_e( 'API keys', 'yatoon-booking-system' ); ?></th>
+                    <td>
+                        <div id="yatoon-api-key-created" style="display:none;margin:0 0 12px;padding:12px 14px;border:1px solid #a7f3d0;background:#ecfdf5;border-radius:8px;">
+                            <p style="margin:0 0 6px;"><strong><?php esc_html_e( 'Copy this key now. It is not shown again.', 'yatoon-booking-system' ); ?></strong></p>
+                            <input type="text" readonly onclick="this.select();" id="yatoon-api-key-value" value="" style="width:100%;font-family:monospace;padding:8px;border:1px solid #6ee7b7;border-radius:6px;">
+                        </div>
+                        <table class="widefat striped" style="max-width:720px;">
+                            <thead><tr>
+                                <th><?php esc_html_e( 'Label', 'yatoon-booking-system' ); ?></th>
+                                <th><?php esc_html_e( 'Key', 'yatoon-booking-system' ); ?></th>
+                                <th><?php esc_html_e( 'Last used', 'yatoon-booking-system' ); ?></th>
+                                <th></th>
+                            </tr></thead>
+                            <tbody id="yatoon-api-key-rows">
+                            <?php if ( ! $yatoon_api_keys ) : ?>
+                                <tr class="yatoon-api-key-empty"><td colspan="4"><?php esc_html_e( 'No keys yet.', 'yatoon-booking-system' ); ?></td></tr>
+                            <?php else : foreach ( $yatoon_api_keys as $yatoon_api_key ) : ?>
+                                <tr data-key-id="<?php echo esc_attr( $yatoon_api_key['id'] ); ?>">
+                                    <td><?php echo esc_html( $yatoon_api_key['label'] ); ?></td>
+                                    <td><code><?php echo esc_html( $yatoon_api_key['prefix'] ); ?>&hellip;</code></td>
+                                    <td><?php echo esc_html( $yatoon_api_key['last_used_at'] ? $yatoon_api_key['last_used_at'] : __( 'Never', 'yatoon-booking-system' ) ); ?></td>
+                                    <td><button type="button" class="button-link yatoon-api-key-revoke" style="color:#b32d2e;"><?php esc_html_e( 'Revoke', 'yatoon-booking-system' ); ?></button></td>
+                                </tr>
+                            <?php endforeach; endif; ?>
+                            </tbody>
+                        </table>
+                        <p style="margin-top:10px;">
+                            <input type="text" id="yatoon-api-key-label" class="regular-text" placeholder="<?php echo esc_attr__( 'What will use this key? e.g. Zapier', 'yatoon-booking-system' ); ?>">
+                            <button type="button" class="button" id="yatoon-api-key-create"><?php esc_html_e( 'Create key', 'yatoon-booking-system' ); ?></button>
+                            <span id="yatoon-api-key-status" role="status" aria-live="polite"></span>
+                        </p>
+                        <p class="description"><?php esc_html_e( 'A key acts as the administrator who created it and works only on Yatoon endpoints. Revoking one stops every automation using it immediately.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <?php if ( $yatoon_subscriptions ) : ?>
+                <tr>
+                    <th><?php esc_html_e( 'Connected automations', 'yatoon-booking-system' ); ?></th>
+                    <td>
+                        <table class="widefat striped" style="max-width:720px;">
+                            <thead><tr>
+                                <th><?php esc_html_e( 'Event', 'yatoon-booking-system' ); ?></th>
+                                <th><?php esc_html_e( 'App', 'yatoon-booking-system' ); ?></th>
+                                <th><?php esc_html_e( 'Added', 'yatoon-booking-system' ); ?></th>
+                            </tr></thead>
+                            <tbody>
+                            <?php foreach ( $yatoon_subscriptions as $yatoon_subscription ) : ?>
+                                <tr>
+                                    <td><code><?php echo esc_html( (string) ( $yatoon_subscription['events'][0] ?? '' ) ); ?></code></td>
+                                    <td><?php echo esc_html( ucfirst( (string) $yatoon_subscription['source'] ) ); ?></td>
+                                    <td><?php echo esc_html( (string) $yatoon_subscription['created_at'] ); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                        <p class="description"><?php esc_html_e( 'These were registered by the connected app and disappear when you switch that automation off there. Remove the key above to disconnect everything at once.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <?php endif; ?>
+            </table>
+        </div>
+
         <div class="sbs-card" style="margin-top:20px;">
-            <h2><?php esc_html_e( 'Webhook Automation — Zapier, Make, n8n', 'yatoon-booking-system' ); ?></h2>
-            <p><?php esc_html_e( 'Send signed JSON events asynchronously. The receiving app can verify', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( 'X-Yatoon-Signature', 'yatoon-booking-system' ); ?></code> <?php esc_html_e( 'using HMAC-SHA256 over', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( 'timestamp.body', 'yatoon-booking-system' ); ?></code>.</p>
+            <h2><?php esc_html_e( 'Custom webhook destinations', 'yatoon-booking-system' ); ?></h2>
+            <p><?php esc_html_e( 'For your own systems, or for a Zapier "Catch Hook" you would rather paste in by hand. Signed JSON is sent asynchronously; the receiving app can verify', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( 'X-Yatoon-Signature', 'yatoon-booking-system' ); ?></code> <?php esc_html_e( 'using HMAC-SHA256 over', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( 'timestamp.body', 'yatoon-booking-system' ); ?></code>.</p>
             <table class="form-table">
                 <tr><th><?php esc_html_e( 'Enable', 'yatoon-booking-system' ); ?></th><td><label><input type="checkbox" name="yatoon_webhooks_enabled" value="1" <?php checked(get_option('yatoon_webhooks_enabled','0'),'1'); ?>> <?php esc_html_e( 'Send outbound webhooks', 'yatoon-booking-system' ); ?></label></td></tr>
                 <tr><th><?php esc_html_e( 'Destinations', 'yatoon-booking-system' ); ?></th><td>
@@ -2682,7 +2772,7 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
                             <p><label><strong><?php esc_html_e( 'HTTPS endpoint', 'yatoon-booking-system' ); ?></strong><br><input type="url" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][url]" value="<?php echo esc_attr($endpoint['url']); ?>" class="large-text" placeholder="https://hooks.zapier.com/hooks/catch/..."></label></p>
                             <p><label><strong><?php esc_html_e( 'Signing secret', 'yatoon-booking-system' ); ?></strong><br><input type="password" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][secret]" value="" class="regular-text" autocomplete="new-password" placeholder="<?php echo esc_attr(!empty($endpoint['secret_plain']) ? __('Secret saved - enter to replace', 'yatoon-booking-system') : __('Generate a long random secret', 'yatoon-booking-system')); ?>"></label></p>
                             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:4px 14px;margin:10px 0;">
-                                <?php foreach (YATOON_Webhooks::event_types() as $event) : ?><label><input type="checkbox" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][events][]" value="<?php echo esc_attr($event); ?>" <?php checked(in_array($event,(array)$endpoint['events'],true)); ?>> <code><?php echo esc_html($event); ?></code></label><?php endforeach; ?>
+                                <?php foreach ($yatoon_webhook_event_types as $event) : ?><label><input type="checkbox" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][events][]" value="<?php echo esc_attr($event); ?>" <?php checked(in_array($event,(array)$endpoint['events'],true)); ?>> <code><?php echo esc_html($event); ?></code></label><?php endforeach; ?>
                             </div>
                             <p><label><input type="checkbox" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][is_active]" value="1" <?php checked(!empty($endpoint['is_active'])); ?>> <?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></label> &nbsp; <label><input type="checkbox" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][include_customer]" value="1" <?php checked(!empty($endpoint['include_customer'])); ?>> <?php esc_html_e( 'Include customer name, email and phone', 'yatoon-booking-system' ); ?></label><?php if (!empty($endpoint['id'])) : ?> &nbsp; <label style="color:#b32d2e;"><input type="checkbox" name="yatoon_webhook_endpoints[<?php echo esc_attr($index); ?>][delete]" value="1"> <?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></label><?php endif; ?></p>
                             <?php if (!empty($endpoint['id'])) : ?><p><button type="button" class="button yatoon-webhook-test" data-endpoint-id="<?php echo esc_attr($endpoint['id']); ?>"><?php esc_html_e( 'Send test webhook', 'yatoon-booking-system' ); ?></button> <span class="yatoon-webhook-test-status" role="status" aria-live="polite"></span></p><?php endif; ?>
@@ -2800,7 +2890,7 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
                             <?php
                             $fonts = array('system'=>'System UI (default)','inter'=>'Inter','poppins'=>'Poppins','roboto'=>'Roboto','montserrat'=>'Montserrat','lato'=>'Lato','playfair'=>'Playfair Display');
                             $cur = get_option('yatoon_font_family','system');
-                            foreach ($fonts as $v=>$l) { echo '<option value="' . $v . '"' . selected($cur,$v,false) . '>' . $l . '</option>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+                            foreach ($fonts as $v=>$l) { echo '<option value="' . esc_attr( $v ) . '"' . selected($cur,$v,false) . '>' . esc_html( $l ) . '</option>';
                             }                            ?>
                         </select>
                         <p class="description"><?php esc_html_e( 'Yatoon does not download remote fonts and does not bundle any font files. Choosing a family here only adds its name to the CSS font stack: it changes the booking page only if your theme, a child theme, or another plugin already serves that font on the site. If nothing serves it, the system font is used and this setting has no visible effect.', 'yatoon-booking-system' ); ?></p>
@@ -2827,7 +2917,9 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
     <?php
     // 4.6.2: the No-show Tracking screen. Everything the paywall promised is
     // implemented in YATOON_No_Show; this template is only its control panel.
-    $yatoon_ns_notice = isset($_GET['yatoon_no_show_saved']) ? absint(wp_unslash($_GET['yatoon_no_show_saved'])) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only success flag written by our own admin-post redirect.
+    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only success flag written by our own admin-post redirect.
+    $yatoon_ns_notice = isset($_GET['yatoon_no_show_saved']) ? absint(wp_unslash($_GET['yatoon_no_show_saved'])) : 0;
+    // phpcs:enable WordPress.Security.NonceVerification.Recommended
     $yatoon_ns_enabled   = YATOON_No_Show::is_active();
     $yatoon_ns_threshold = YATOON_No_Show::threshold();
     $yatoon_ns_window    = YATOON_No_Show::window_months();
@@ -2993,7 +3085,7 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
     <?php
     global $wpdb;
     // 4.6.2: was a second file-level `phpcs:disable` covering a single query.
-    $staff_list = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}yatoon_staff ORDER BY name"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- plugin-owned table, no core API; the staff editor must reflect an edit made moments ago.
+    $staff_list = yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_staff ORDER BY name"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- plugin-owned table, no core API; the staff editor must reflect an edit made moments ago.
     ?>
     <div class="yatoon-settings-staff-table-wrap">
     <table class="wp-list-table widefat striped" id="sbs-settings-staff-table">

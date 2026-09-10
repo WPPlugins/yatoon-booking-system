@@ -1,9 +1,10 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 global $wpdb;
 $table  = $wpdb->prefix . 'yatoon_form_fields';
-$fields = $wpdb->get_results("SELECT * FROM $table ORDER BY sort_order ASC, id ASC");
+$fields = yatoon_db_get_results("SELECT * FROM $table ORDER BY sort_order ASC, id ASC");
 $nonce  = wp_create_nonce('yatoon_form_fields');
 ?>
 <div class="wrap" id="yatoon-form-fields-wrap">

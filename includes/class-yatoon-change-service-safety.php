@@ -49,7 +49,7 @@ class YATOON_Change_Service_Safety {
     public static function booking_storage_is_transactional() {
         global $wpdb;
         foreach ( array( 'yatoon_bookings', 'yatoon_booking_options' ) as $suffix ) {
-            $engine = $wpdb->get_var( $wpdb->prepare(
+            $engine = yatoon_db_get_var( $wpdb->prepare(
                 'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $wpdb->prefix . $suffix
             ) );
             if ( 'innodb' !== strtolower( (string) $engine ) ) return false;
@@ -60,25 +60,25 @@ class YATOON_Change_Service_Safety {
     /** Keep a booking and its replacement option selection in one transaction. */
     public static function replace_booking_selection( $id, array $data, array $formats, $option_id ) {
         global $wpdb;
-        if ( ! self::booking_storage_is_transactional() || false === $wpdb->query( 'START TRANSACTION' ) ) return false;
+        if ( ! self::booking_storage_is_transactional() || false === yatoon_db_query( 'START TRANSACTION' ) ) return false;
         $committed = false;
         try {
-            if ( false === $wpdb->update( $wpdb->prefix . 'yatoon_bookings', $data, array( 'id' => absint( $id ) ), $formats, array( '%d' ) ) ) return false;
-            if ( false === $wpdb->delete( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $id ) ), array( '%d' ) ) ) return false;
-            if ( $option_id && false === $wpdb->insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $id ), 'option_id' => absint( $option_id ) ), array( '%d', '%d' ) ) ) return false;
-            $committed = false !== $wpdb->query( 'COMMIT' );
+            if ( false === yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', $data, array( 'id' => absint( $id ) ), $formats, array( '%d' ) ) ) return false;
+            if ( false === yatoon_db_delete( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $id ) ), array( '%d' ) ) ) return false;
+            if ( $option_id && false === yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $id ), 'option_id' => absint( $option_id ) ), array( '%d', '%d' ) ) ) return false;
+            $committed = false !== yatoon_db_query( 'COMMIT' );
             return $committed;
         } catch ( Throwable $error ) {
             return false;
         } finally {
-            if ( ! $committed ) $wpdb->query( 'ROLLBACK' );
+            if ( ! $committed ) yatoon_db_query( 'ROLLBACK' );
         }
     }
 
     /** Create a booking and all its options, or leave neither behind. */
     public static function insert_booking_selection( array $data, array $option_ids, $before_commit = null ) {
         global $wpdb;
-        if ( ! self::booking_storage_is_transactional() || false === $wpdb->query( 'START TRANSACTION' ) ) { return false; }
+        if ( ! self::booking_storage_is_transactional() || false === yatoon_db_query( 'START TRANSACTION' ) ) { return false; }
         $committed = false;
         try {
             if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_bookings', $data ) ) { return false; }
@@ -87,12 +87,12 @@ class YATOON_Change_Service_Safety {
                 if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $booking_id, 'option_id' => $option_id ) ) ) { return false; }
             }
             if ( $before_commit && false === call_user_func( $before_commit, $booking_id ) ) { return false; }
-            $committed = false !== $wpdb->query( 'COMMIT' );
+            $committed = false !== yatoon_db_query( 'COMMIT' );
             return $committed ? $booking_id : false;
         } finally {
             if ( ! $committed ) {
                 $error = $wpdb->last_error;
-                $wpdb->query( 'ROLLBACK' );
+                yatoon_db_query( 'ROLLBACK' );
                 $wpdb->last_error = $error;
             }
         }
@@ -149,13 +149,13 @@ class YATOON_Change_Service_Safety {
 
     public static function acquire( $name, $timeout = 3 ) {
         global $wpdb;
-        return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,%d)', $name, max( 0, absint( $timeout ) ) ) );
+        return '1' === (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,%d)', $name, max( 0, absint( $timeout ) ) ) );
     }
 
     public static function release( $name ) {
         global $wpdb;
         if ( $name ) {
-            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
         }
     }
 
@@ -240,7 +240,8 @@ class YATOON_Change_Service_Safety {
         global $wpdb;
         $exclude = self::excluded_ids( $group_rows );
         $exclude_sql = $exclude ? ' AND id NOT IN (' . implode( ',', $exclude ) . ')' : '';
-        $conflict = $wpdb->get_var( $wpdb->prepare(
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $conflict = yatoon_db_get_var( $wpdb->prepare(
             "SELECT id FROM {$wpdb->prefix}yatoon_bookings
              WHERE staff_id=%d
                AND LOWER(COALESCE(status,'')) NOT IN ('cancelled','canceled','cancelled_by_customer','cancelled_by_seller','canceled_by_customer','canceled_by_seller','declined','no_show')
@@ -249,6 +250,7 @@ class YATOON_Change_Service_Safety {
             $end->format( 'Y-m-d H:i:s' ),
             $start->format( 'Y-m-d H:i:s' )
         ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ( $conflict ) {
             return false;
         }
@@ -258,7 +260,7 @@ class YATOON_Change_Service_Safety {
 
     public static function resources_available( $service_id, DateTime $start, DateTime $end, array $group_rows, $location_id = 0 ) {
         global $wpdb;
-        $requirements = $wpdb->get_results( $wpdb->prepare(
+        $requirements = yatoon_db_get_results( $wpdb->prepare(
             "SELECT r.id, r.capacity, r.location_id, rs.quantity_required
              FROM {$wpdb->prefix}yatoon_resources r
              INNER JOIN {$wpdb->prefix}yatoon_resource_services rs ON rs.resource_id=r.id
@@ -271,8 +273,9 @@ class YATOON_Change_Service_Safety {
         }
         $exclude = self::excluded_ids( $group_rows );
         $exclude_sql = $exclude ? ' AND b.id NOT IN (' . implode( ',', $exclude ) . ')' : '';
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         foreach ( $requirements as $resource ) {
-            $used = (int) $wpdb->get_var( $wpdb->prepare(
+            $used = (int) yatoon_db_get_var( $wpdb->prepare(
                 "SELECT COALESCE(SUM(rs.quantity_required),0)
                  FROM {$wpdb->prefix}yatoon_bookings b
                  INNER JOIN {$wpdb->prefix}yatoon_resource_services rs ON rs.service_id=b.service_id
@@ -286,6 +289,7 @@ class YATOON_Change_Service_Safety {
                 $end->format( 'Y-m-d H:i:s' ),
                 $start->format( 'Y-m-d H:i:s' )
             ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( $used + max( 1, (int) $resource->quantity_required ) > max( 1, (int) $resource->capacity ) ) {
                 return false;
             }

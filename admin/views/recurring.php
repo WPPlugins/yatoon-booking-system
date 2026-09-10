@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 global $wpdb;
@@ -8,7 +9,7 @@ $table_r = esc_sql( $wpdb->prefix . 'yatoon_recurring' );
 $table_b = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
 $table_s = esc_sql( $wpdb->prefix . 'yatoon_services' );
 
-$series_list = $wpdb->get_results(
+$series_list = yatoon_db_get_results(
     "SELECT r.series_id,
             r.customer_name, r.customer_email, r.customer_phone,
             r.frequency_weeks, r.total_count,

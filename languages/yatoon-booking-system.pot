@@ -2,7 +2,7 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Yatoon Booking System 4.7.2\n"
+"Project-Id-Version: Yatoon Booking System 4.7.3\n"
 "Report-Msgid-Bugs-To: https://yatoon.com\n"
 "POT-Creation-Date: 2026-08-14 00:00+0000\n"
 "PO-Revision-Date: 2026-08-12 00:00+0000\n"
@@ -16759,4 +16759,148 @@ msgstr ""
 
 #: assets/js/frontend.js admin/views/brand-settings.php
 msgid "Online payment starts: %d. Optional payments are excluded from the required booking stages."
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Add break"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Lunch, errand, meeting…"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Block this time"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Unavailable all day"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Saving break…"
+msgstr ""
+
+#: admin/views/calendar.php includes/admin/trait-yatoon-admin-bookings.php
+msgid "Temporary break added."
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Remove this temporary break?"
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Choose a valid employee, date, start, and end time."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "The break time is invalid."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Break end time must be after its start time."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Employee not found."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "This break overlaps an existing booking. Move the booking first."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Could not save the break."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Break not found."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Could not remove the break."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Break removed."
+msgstr ""
+
+#: admin/views/clients.php
+msgid "Customer Wallet"
+msgstr ""
+
+#: admin/views/clients.php
+msgid "Gift balance, package visits, memberships, and loyalty in one place."
+msgstr ""
+
+#: admin/views/clients.php
+msgid "Live balance"
+msgstr ""
+
+#: admin/views/clients.php
+msgid "Gift balance"
+msgstr ""
+
+#: admin/views/clients.php
+msgid "Package visits"
+msgstr ""
+
+#: admin/views/clients.php
+msgid "Loyalty points"
+msgstr ""
+
+#: assets/js/admin-clients.js
+msgid "Wallet products are available with Yatoon Pro."
+msgstr ""
+
+#: assets/js/admin-clients.js
+msgid "Expires %s"
+msgstr ""
+
+#: assets/js/admin-clients.js
+msgid "No expiry"
+msgstr ""
+
+#: assets/js/admin-clients.js
+msgid "%d visits"
+msgstr ""
+
+#: assets/js/admin-clients.js
+msgid "%s% booking discount"
+msgstr ""
+
+#: assets/js/admin-clients.js
+msgid "Active membership"
+msgstr ""
+
+#: assets/js/admin-clients.js
+msgid "No active wallet items."
+msgstr ""
+
+#: assets/js/admin-clients.js includes/class-yatoon-customer-wallet.php
+msgid "Gift card"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Drop on an available time"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Loading times…"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Drag here to load times."
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "No available times."
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Move this booking to %1$s at %2$s?"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Move this booking to %s at the same time?"
 msgstr ""

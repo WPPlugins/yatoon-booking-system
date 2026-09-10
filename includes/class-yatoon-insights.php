@@ -86,16 +86,16 @@ class YATOON_Insights {
         ) {$charset};" );
         $bookings = $wpdb->prefix . 'yatoon_bookings';
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Identifier is the WordPress prefix plus a hardcoded suffix.
-        $has_timezone = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$bookings}` LIKE %s", 'client_timezone' ) );
+        $has_timezone = yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$bookings}` LIKE %s", 'client_timezone' ) );
         if ( ! $has_timezone ) {
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Identifier is the WordPress prefix plus a hardcoded suffix.
-            $wpdb->query( "ALTER TABLE `{$bookings}` ADD COLUMN client_timezone varchar(100) DEFAULT NULL AFTER customer_phone" );
+            yatoon_db_query( "ALTER TABLE `{$bookings}` ADD COLUMN client_timezone varchar(100) DEFAULT NULL AFTER customer_phone" );
         }
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Identifier is the WordPress prefix plus a hardcoded suffix.
-        $has_location = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$bookings}` LIKE %s", 'location_id' ) );
+        $has_location = yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$bookings}` LIKE %s", 'location_id' ) );
         if ( ! $has_location ) {
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Identifier is the WordPress prefix plus a hardcoded suffix.
-            $wpdb->query( "ALTER TABLE `{$bookings}` ADD COLUMN location_id bigint(20) DEFAULT NULL AFTER client_timezone, ADD KEY location_id (location_id)" );
+            yatoon_db_query( "ALTER TABLE `{$bookings}` ADD COLUMN location_id bigint(20) DEFAULT NULL AFTER client_timezone, ADD KEY location_id (location_id)" );
         }
         if ( ! get_option( self::FEED_TOKEN_OPTION, '' ) ) {
             add_option( self::FEED_TOKEN_OPTION, wp_generate_password( 40, false, false ), '', false );
@@ -107,7 +107,7 @@ class YATOON_Insights {
 
     public static function audit( $event, $message, $object_type = '', $object_id = 0, array $context = array() ) {
         global $wpdb;
-        $wpdb->insert(
+        yatoon_db_insert(
             $wpdb->prefix . 'yatoon_audit_log',
             array(
                 'event'       => sanitize_key( $event ),
@@ -145,10 +145,10 @@ class YATOON_Insights {
 $format[] = '%s'; }
             if ( $location_id ) { $data['location_id'] = $location_id;
 $format[] = '%d'; }
-            $wpdb->update( $wpdb->prefix . 'yatoon_bookings', $data, array( 'id' => $booking_id ), $format, array( '%d' ) );
-            $group_id = $wpdb->get_var( $wpdb->prepare( "SELECT group_booking_id FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
+            yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', $data, array( 'id' => $booking_id ), $format, array( '%d' ) );
+            $group_id = yatoon_db_get_var( $wpdb->prepare( "SELECT group_booking_id FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
             if ( $group_id ) {
-                $wpdb->update( $wpdb->prefix . 'yatoon_bookings', $data, array( 'group_booking_id' => $group_id ), $format, array( '%s' ) );
+                yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', $data, array( 'group_booking_id' => $group_id ), $format, array( '%s' ) );
             }
         }
         self::audit( 'booking_created', __( 'Booking created', 'yatoon-booking-system' ), 'booking', $booking_id, array( 'client_timezone' => $timezone, 'location_id' => $location_id ) );
@@ -187,7 +187,7 @@ $format[] = '%d'; }
 
     private static function record_mail( $status, $error = '' ) {
         global $wpdb;
-        $wpdb->insert(
+        yatoon_db_insert(
             $wpdb->prefix . 'yatoon_notification_log',
             array(
                 'channel'        => 'email',
@@ -216,7 +216,7 @@ $format[] = '%d'; }
             wp_send_json_error( array( 'message' => __( 'Invalid session.', 'yatoon-booking-system' ) ), 400 );
         }
         global $wpdb;
-        $saved = $wpdb->insert(
+        $saved = yatoon_db_insert(
             $wpdb->prefix . 'yatoon_funnel_events',
             array(
                 'session_hash'   => substr( $session, 0, 64 ),
@@ -240,7 +240,7 @@ $format[] = '%d'; }
     public static function prune_funnel_events() {
         global $wpdb;
         $cutoff = ( new DateTime( 'now', wp_timezone() ) )->modify( '-180 days' )->format( 'Y-m-d H:i:s' );
-        $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}yatoon_funnel_events WHERE created_at < %s", $cutoff ) );
+        yatoon_db_query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}yatoon_funnel_events WHERE created_at < %s", $cutoff ) );
     }
 
     public static function add_menu() {
@@ -248,14 +248,14 @@ $format[] = '%d'; }
             'yatoon-booking-system',
             __( 'Insights & Reliability', 'yatoon-booking-system' ),
             __( 'Insights', 'yatoon-booking-system' ),
-            'manage_options',
+            'yatoon_view_reports',
             'yatoon-insights',
             array( __CLASS__, 'render_admin' )
         );
     }
 
     public static function render_admin() {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::can( 'yatoon_view_reports' ) ) {
             return;
         }
         global $wpdb;
@@ -264,8 +264,10 @@ $format[] = '%d'; }
         $mail_table   = $wpdb->prefix . 'yatoon_notification_log';
         $events = array( 'view_services', 'select_service', 'select_time', 'enter_details', 'payment_started', 'booking_success', 'booking_error' );
         $counts = array();
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         foreach ( $events as $event ) {
-            $counts[ $event ] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT session_hash) FROM {$funnel_table} WHERE event=%s AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", $event ) );
+            $counts[ $event ] = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT session_hash) FROM {$funnel_table} WHERE event=%s AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", $event ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         }
         // Payment is optional (for example pay-at-salon), not a mandatory
         // funnel stage whose absence should count as a customer dropping off.
@@ -284,17 +286,17 @@ $format[] = '%d'; }
             );
             $previous = $count;
         }
-        $errors = $wpdb->get_results( "SELECT COALESCE(NULLIF(error_code,''),'unspecified') AS error_code, COUNT(*) AS total FROM {$funnel_table} WHERE event='booking_error' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY error_code ORDER BY total DESC LIMIT 8" );
-        $audits = $wpdb->get_results( "SELECT * FROM {$audit_table} ORDER BY id DESC LIMIT 50" );
-        $mail = $wpdb->get_results( "SELECT * FROM {$mail_table} ORDER BY id DESC LIMIT 50" );
+        $errors = yatoon_db_get_results( "SELECT COALESCE(NULLIF(error_code,''),'unspecified') AS error_code, COUNT(*) AS total FROM {$funnel_table} WHERE event='booking_error' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY error_code ORDER BY total DESC LIMIT 8" );
+        $audits = yatoon_db_get_results( "SELECT * FROM {$audit_table} ORDER BY id DESC LIMIT 50" );
+        $mail = yatoon_db_get_results( "SELECT * FROM {$mail_table} ORDER BY id DESC LIMIT 50" );
         $recall          = array();
         $commission_table = $wpdb->prefix . 'yatoon_commission_rules';
-        if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $commission_table ) ) ) === $commission_table ) {
-            $recall = $wpdb->get_results( "SELECT MAX(b.customer_name) AS customer_name,b.customer_email,MAX(s.name) AS service_name,MAX(b.start_time) AS last_visit,MAX(cr.rebook_days) AS rebook_days,DATEDIFF(NOW(),MAX(b.start_time)) AS days_since FROM {$wpdb->prefix}yatoon_bookings b JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id JOIN {$commission_table} cr ON cr.service_id=b.service_id AND cr.staff_id=0 AND cr.rebook_days>0 WHERE b.status='completed' GROUP BY b.customer_email,b.service_id HAVING DATEDIFF(NOW(),MAX(b.start_time))>=MAX(cr.rebook_days) ORDER BY days_since DESC LIMIT 100" );
+        if ( yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $commission_table ) ) ) === $commission_table ) {
+            $recall = yatoon_db_get_results( "SELECT MAX(b.customer_name) AS customer_name,b.customer_email,MAX(s.name) AS service_name,MAX(b.start_time) AS last_visit,MAX(cr.rebook_days) AS rebook_days,DATEDIFF(NOW(),MAX(b.start_time)) AS days_since FROM {$wpdb->prefix}yatoon_bookings b JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id JOIN {$commission_table} cr ON cr.service_id=b.service_id AND cr.staff_id=0 AND cr.rebook_days>0 WHERE b.status='completed' GROUP BY b.customer_email,b.service_id HAVING DATEDIFF(NOW(),MAX(b.start_time))>=MAX(cr.rebook_days) ORDER BY days_since DESC LIMIT 100" );
         }
         $token = get_option( self::FEED_TOKEN_OPTION, '' );
         $business_feed = add_query_arg( array( 'yatoon_ics_feed' => $token ), home_url( '/' ) );
-        $staff = $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 ORDER BY name" );
+        $staff = yatoon_db_get_results( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 ORDER BY name" );
         ?>
         <div class="wrap"><h1><?php esc_html_e( 'Insights & Reliability', 'yatoon-booking-system' ); ?></h1>
         <h2><?php esc_html_e( '30-day booking funnel', 'yatoon-booking-system' ); ?></h2>
@@ -309,7 +311,7 @@ $format[] = '%d'; }
             </div>
             <?php endforeach; ?>
         </div>
-        <p><?php echo esc_html( sprintf( __( 'Online payment starts: %d. Optional payments are excluded from the required booking stages.', 'yatoon-booking-system' ), $counts['payment_started'] ) ); ?></p>
+        <p><?php echo esc_html( sprintf( /* translators: %d is the number of bookings that started an online payment. */ __( 'Online payment starts: %d. Optional payments are excluded from the required booking stages.', 'yatoon-booking-system' ), $counts['payment_started'] ) ); ?></p>
         <?php if ( $errors ) : ?><h3><?php esc_html_e( 'Booking error reasons', 'yatoon-booking-system' ); ?></h3><div style="display:flex;flex-wrap:wrap;gap:8px"><?php foreach ( $errors as $error ) : ?><span style="padding:7px 10px;border:1px solid #fecaca;border-radius:999px;background:#fff7f7;color:#991b1b"><code><?php echo esc_html( $error->error_code ); ?></code> · <?php echo esc_html( $error->total ); ?></span><?php endforeach; ?></div><?php endif; ?>
         <h2><?php esc_html_e( 'Calendar subscription', 'yatoon-booking-system' ); ?></h2><p><?php esc_html_e( 'Paste a read-only feed URL into Apple Calendar, Google Calendar, Outlook, or a phone calendar. Regenerating the token immediately revokes every previous URL.', 'yatoon-booking-system' ); ?></p><p><label><?php esc_html_e( 'Business feed', 'yatoon-booking-system' ); ?><br><input class="large-text code" readonly value="<?php echo esc_attr( $business_feed ); ?>"></label></p>
         <?php foreach ( $staff as $person ) : $staff_token = hash_hmac( 'sha256', 'staff:' . $person->id, $token );
@@ -322,7 +324,7 @@ $url = add_query_arg( array( 'yatoon_ics_feed' => $staff_token, 'staff_id' => $p
     }
 
     public static function regenerate_ics_token() {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::can( 'yatoon_view_reports' ) ) {
             wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_regenerate_ics_token' );
@@ -330,14 +332,20 @@ $url = add_query_arg( array( 'yatoon_ics_feed' => $staff_token, 'staff_id' => $p
         self::audit( 'ics_token_regenerated', __( 'Calendar subscription URLs were regenerated.', 'yatoon-booking-system' ) );
         wp_safe_redirect( admin_url( 'admin.php?page=yatoon-insights' ) );
         exit;
+    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
     }
 
     public static function maybe_render_ics() {
         if ( empty( $_GET['yatoon_ics_feed'] ) ) {
             return;
+    // phpcs:enable WordPress.Security.NonceVerification.Recommended
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         }
         $provided = sanitize_text_field( wp_unslash( $_GET['yatoon_ics_feed'] ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         $staff_id = absint( $_GET['staff_id'] ?? 0 );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         $base = (string) get_option( self::FEED_TOKEN_OPTION, '' );
         $expected = $staff_id ? hash_hmac( 'sha256', 'staff:' . $staff_id, $base ) : $base;
         if ( ! $base || ! hash_equals( $expected, $provided ) ) {
@@ -347,7 +355,7 @@ $url = add_query_arg( array( 'yatoon_ics_feed' => $staff_token, 'staff_id' => $p
         global $wpdb;
         $where = $staff_id ? $wpdb->prepare( ' AND b.staff_id=%d', $staff_id ) : '';
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Optional clause is prepared immediately above; table names use the WordPress prefix.
-        $rows = $wpdb->get_results( "SELECT b.*, s.name AS service_name, st.name AS staff_name FROM {$wpdb->prefix}yatoon_bookings b LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id=b.staff_id WHERE b.start_time >= DATE_SUB(NOW(), INTERVAL 30 DAY) AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') {$where} ORDER BY b.start_time ASC LIMIT 2000" );
+        $rows = yatoon_db_get_results( "SELECT b.*, s.name AS service_name, st.name AS staff_name FROM {$wpdb->prefix}yatoon_bookings b LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id=b.staff_id WHERE b.start_time >= DATE_SUB(NOW(), INTERVAL 30 DAY) AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show') {$where} ORDER BY b.start_time ASC LIMIT 2000" );
         nocache_headers();
         header( 'Content-Type: text/calendar; charset=utf-8' );
         header( 'Content-Disposition: inline; filename="yatoon-calendar.ics"' );

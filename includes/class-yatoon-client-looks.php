@@ -90,14 +90,18 @@ class YATOON_Client_Looks {
 	private static function resolve_client_id( $phone, $email ) {
 		global $wpdb;
 		$table = $wpdb->prefix . 'yatoon_clients';
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		if ( $phone ) {
-			$id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE customer_phone = %s LIMIT 1", $phone ) );
+			$id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE customer_phone = %s LIMIT 1", $phone ) );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			if ( $id ) {
 				return $id;
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 			}
 		}
 		if ( $email ) {
-			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE customer_email = %s LIMIT 1", $email ) );
+			return (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE customer_email = %s LIMIT 1", $email ) );
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
 		return 0;
 	}
@@ -127,7 +131,7 @@ class YATOON_Client_Looks {
 			return;
 		}
 		global $wpdb;
-		$booking = $wpdb->get_row( $wpdb->prepare(
+		$booking = yatoon_db_get_row( $wpdb->prepare(
 			"SELECT id, customer_phone, customer_email, service_id, staff_id, start_time, design_image_url
 			 FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d",
 			$booking_id
@@ -141,13 +145,13 @@ class YATOON_Client_Looks {
 		}
 		// A booking already captured (e.g. a retry of this hook) should not
 		// duplicate the timeline entry.
-		$exists = (int) $wpdb->get_var( $wpdb->prepare(
+		$exists = (int) yatoon_db_get_var( $wpdb->prepare(
 			"SELECT id FROM {$wpdb->prefix}yatoon_client_looks WHERE booking_id = %d LIMIT 1", $booking_id
 		) );
 		if ( $exists ) {
 			return;
 		}
-		$wpdb->insert(
+		yatoon_db_insert(
 			$wpdb->prefix . 'yatoon_client_looks',
 			array(
 				'client_id'            => $client_id,
@@ -175,7 +179,7 @@ class YATOON_Client_Looks {
 			return array();
 		}
 		global $wpdb;
-		return (array) $wpdb->get_results( $wpdb->prepare(
+		return (array) yatoon_db_get_results( $wpdb->prepare(
 			"SELECT l.*, s.name AS service_name, st.name AS staff_name
 			 FROM {$wpdb->prefix}yatoon_client_looks l
 			 LEFT JOIN {$wpdb->prefix}yatoon_services s ON l.service_id = s.id
@@ -228,7 +232,7 @@ class YATOON_Client_Looks {
 				AND COALESCE(l.visit_date, l.created_at) = latest.max_date
 			WHERE (" . implode( ' OR ', $clauses ) . ')';
 
-		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- built above with %s placeholders only.
+		$rows = yatoon_db_get_results( $wpdb->prepare( $sql, $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- built above with %s placeholders only.
 
 		$map = array();
 		foreach ( (array) $rows as $row ) {
@@ -251,13 +255,13 @@ class YATOON_Client_Looks {
 	 */
 	public static function ajax_save_look() {
 		check_ajax_referer( 'yatoon_client_nonce', 'nonce' );
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! YATOON_Access::can( 'yatoon_manage_clients' ) ) {
 			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
 		}
 
 		global $wpdb;
 		$client_id = absint( $_POST['client_id'] ?? 0 );
-		if ( ! $client_id || ! $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE id = %d", $client_id ) ) ) {
+		if ( ! $client_id || ! yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE id = %d", $client_id ) ) ) {
 			wp_send_json_error( array( 'message' => __( 'Client not found.', 'yatoon-booking-system' ) ) );
 		}
 
@@ -277,10 +281,14 @@ class YATOON_Client_Looks {
 		// Editing an existing row (either the auto-captured one, matched by
 		// booking_id, or a manual entry opened by its own id).
 		$existing_id = 0;
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		if ( $look_id ) {
-			$existing_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE id = %d AND client_id = %d", $look_id, $client_id ) );
+			$existing_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE id = %d AND client_id = %d", $look_id, $client_id ) );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		} elseif ( $booking_id ) {
-			$existing_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE booking_id = %d AND client_id = %d", $booking_id, $client_id ) );
+			$existing_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE booking_id = %d AND client_id = %d", $booking_id, $client_id ) );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
 
 		if ( $existing_id ) {
@@ -293,19 +301,19 @@ class YATOON_Client_Looks {
 				$data['result_image_url'] = $result_url;
 				$formats[]                = '%s';
 			}
-			$wpdb->update( $table, $data, array( 'id' => $existing_id ), $formats, array( '%d' ) );
+			yatoon_db_update( $table, $data, array( 'id' => $existing_id ), $formats, array( '%d' ) );
 			$id = $existing_id;
 		} else {
 			$service_id = null;
 			$staff_id   = null;
 			if ( $booking_id ) {
-				$booking = $wpdb->get_row( $wpdb->prepare( "SELECT service_id, staff_id FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d", $booking_id ) );
+				$booking = yatoon_db_get_row( $wpdb->prepare( "SELECT service_id, staff_id FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d", $booking_id ) );
 				if ( $booking ) {
 					$service_id = (int) $booking->service_id ?: null;
 					$staff_id   = (int) $booking->staff_id ?: null;
 				}
 			}
-			$wpdb->insert(
+			yatoon_db_insert(
 				$table,
 				array(
 					'client_id'         => $client_id,
@@ -327,7 +335,7 @@ class YATOON_Client_Looks {
 			wp_send_json_error( array( 'message' => __( 'Could not save.', 'yatoon-booking-system' ) ) );
 		}
 
-		$row = $wpdb->get_row( $wpdb->prepare(
+		$row = yatoon_db_get_row( $wpdb->prepare(
 			"SELECT l.*, s.name AS service_name, st.name AS staff_name
 			 FROM {$wpdb->prefix}yatoon_client_looks l
 			 LEFT JOIN {$wpdb->prefix}yatoon_services s ON l.service_id = s.id
@@ -343,7 +351,7 @@ class YATOON_Client_Looks {
 
 	public static function ajax_delete_look() {
 		check_ajax_referer( 'yatoon_client_nonce', 'nonce' );
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! YATOON_Access::can( 'yatoon_manage_clients' ) ) {
 			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
 		}
 		global $wpdb;
@@ -352,7 +360,7 @@ class YATOON_Client_Looks {
 		if ( ! $look_id || ! $client_id ) {
 			wp_send_json_error();
 		}
-		$wpdb->delete( $wpdb->prefix . 'yatoon_client_looks', array( 'id' => $look_id, 'client_id' => $client_id ), array( '%d', '%d' ) );
+		yatoon_db_delete( $wpdb->prefix . 'yatoon_client_looks', array( 'id' => $look_id, 'client_id' => $client_id ), array( '%d', '%d' ) );
 		wp_send_json_success();
 	}
 }

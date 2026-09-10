@@ -20,7 +20,7 @@ if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true
     <section class="sbs-services-section">
         <h2 class="sbs-section-title"><?php esc_html_e('Services', 'yatoon-booking-system'); ?></h2>
 
-        <?php if ((!class_exists('YATOON_Feature_Modules') || YATOON_Feature_Modules::enabled('ai')) && get_option('yatoon_ai_service_helper_enabled', '0') === '1') : ?>
+        <?php if (get_option('yatoon_ai_service_helper_enabled', '0') === '1') : ?>
             <?php
             $yatoon_ai_available = class_exists('YATOON_AI') && YATOON_AI::is_text_available();
             $yatoon_ai_status    = class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system');
@@ -88,7 +88,7 @@ if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true
                 <?php foreach ($services as $service) :
                     $category = $service->category ?: 'Featured';
                     // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-                    $has_options = $wpdb->get_var($wpdb->prepare(
+                    $has_options = yatoon_db_get_var($wpdb->prepare(
                         "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_service_options WHERE service_id = %d",
                         $service->id
                     )) > 0;

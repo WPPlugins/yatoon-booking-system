@@ -73,9 +73,11 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
         <p class="description" style="margin:0 0 10px;"><?php esc_html_e( 'When several qualified employees are free, choose how Yatoon ranks them. Availability, service qualification, location, time off and booking conflicts are always checked first.', 'yatoon-booking-system' ); ?></p>
         <label for="sbs-any-staff-strategy" style="font-weight:600;margin-right:8px;"><?php esc_html_e( 'Assignment rule', 'yatoon-booking-system' ); ?></label>
         <select id="sbs-any-staff-strategy">
+            <?php // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- foreach targets local to this included template, not real globals. ?>
             <?php foreach ( array( 'service_order' => 'Staff priority order', 'round_robin' => 'Round robin', 'least_loaded' => 'Least loaded that day', 'preferred_staff' => 'Returning client preference', 'random' => 'Random' ) as $strategy_value => $strategy_label ) : ?>
                 <option value="<?php echo esc_attr( $strategy_value ); ?>" <?php selected( get_option( 'yatoon_assignment_strategy', 'service_order' ), $strategy_value ); ?>><?php echo esc_html( $strategy_label ); ?></option>
             <?php endforeach; ?>
+            <?php // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
         </select>
         <button type="button" id="sbs-save-assignment-strategy" class="button button-primary" style="margin-left:8px;"><?php esc_html_e( 'Save assignment rule', 'yatoon-booking-system' ); ?></button>
         <span id="sbs-assignment-strategy-status" style="margin-left:8px;"></span>
@@ -195,14 +197,14 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                     <td class="sbs-staff-services-cell">
                         <?php
                         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                        $service_count = $wpdb->get_var( $wpdb->prepare(
+                        $service_count = yatoon_db_get_var( $wpdb->prepare(
                             "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff_services WHERE staff_id = %d",
                             $member->id
                         ) );
                         ?>
                         <div class="sbs-staff-services-control">
                             <span class="sbs-staff-services-count"><?php echo esc_html( $service_count ); ?> <?php esc_html_e( 'services assigned', 'yatoon-booking-system' ); ?></span>
-                            <button type="button" class="button button-primary sbs-edit-services" data-staff-id="<?php echo esc_html( $member->id ); ?>" data-staff-name="<?php echo esc_attr($member->name); ?>" aria-label="<?php echo esc_attr( sprintf( __( 'Set services, time, and price for %s', 'yatoon-booking-system' ), $member->name ) ); ?>">
+                            <button type="button" class="button button-primary sbs-edit-services" data-staff-id="<?php echo esc_html( $member->id ); ?>" data-staff-name="<?php echo esc_attr($member->name); ?>" aria-label="<?php echo esc_attr( sprintf( /* translators: %s is the staff member name. */ __( 'Set services, time, and price for %s', 'yatoon-booking-system' ), $member->name ) ); ?>">
                                 <span class="dashicons dashicons-clock" aria-hidden="true"></span>
                                 <?php esc_html_e( 'Set Services', 'yatoon-booking-system' ); ?>
                             </button>
@@ -480,5 +482,4 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
         </div>
     </div>
 </div>
-
 

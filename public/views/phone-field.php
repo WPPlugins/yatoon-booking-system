@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 /** Shared phone field; remains usable when optional telephone widgets are unavailable. */
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 $phone_required = '1' === get_option( 'yatoon_phone_required', '1' );

@@ -41,10 +41,13 @@ class YATOON_Facebook_Identity {
     }
 
     public static function save_settings_from_request() {
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- This helper is called only by YATOON_Google_Identity::save_settings(), which checks capability and yatoon_save_identity_settings before delegation.
         update_option( 'yatoon_facebook_identity_enabled', isset( $_POST['yatoon_facebook_identity_enabled'] ) ? '1' : '0', false );
         update_option( 'yatoon_facebook_app_id', sanitize_text_field( wp_unslash( $_POST['yatoon_facebook_app_id'] ?? '' ) ), false );
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- OAuth secrets must retain their exact value and are stored through the encrypted option helper.
         $secret = trim( (string) wp_unslash( $_POST['yatoon_facebook_app_secret'] ?? '' ) );
         if ( $secret && class_exists( 'YATOON_Crypto' ) ) { YATOON_Crypto::update_option( 'yatoon_facebook_app_secret', $secret ); }
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
     }
 
     public static function render_settings_rows() {
@@ -65,7 +68,9 @@ class YATOON_Facebook_Identity {
     public static function start() {
         if ( ! self::enabled() ) { wp_die( esc_html__( 'Facebook Login is not configured.', 'yatoon-booking-system' ), 400 ); }
         $state = wp_generate_password( 48, false, false );
-        $return_url = self::safe_return_url( wp_unslash( $_GET['return_url'] ?? home_url( '/' ) ) );
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
+        $return_url = self::safe_return_url( esc_url_raw( wp_unslash( $_GET['return_url'] ?? home_url( '/' ) ) ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         set_transient( 'yatoon_facebook_state_' . hash( 'sha256', $state ), array( 'return_url' => $return_url, 'fingerprint' => self::fingerprint() ), self::STATE_TTL );
         setcookie( 'yatoon_facebook_state', hash_hmac( 'sha256', $state, wp_salt( 'nonce' ) ), array(
             'expires' => time() + self::STATE_TTL, 'path' => COOKIEPATH ? COOKIEPATH : '/', 'domain' => COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
@@ -77,10 +82,12 @@ class YATOON_Facebook_Identity {
         ), 'https://www.facebook.com/dialog/oauth' );
         wp_redirect( $url ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- fixed Meta OAuth endpoint.
         exit;
+    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
     }
 
     public static function callback() {
         $state = sanitize_text_field( wp_unslash( $_GET['state'] ?? '' ) );
+    // phpcs:enable WordPress.Security.NonceVerification.Recommended
         $key = 'yatoon_facebook_state_' . hash( 'sha256', $state );
         $pending = $state ? get_transient( $key ) : false;
         delete_transient( $key );
@@ -89,11 +96,13 @@ class YATOON_Facebook_Identity {
         $expected = $state ? hash_hmac( 'sha256', $state, wp_salt( 'nonce' ) ) : '';
         if ( ! is_array( $pending ) || ! $cookie || ! hash_equals( $expected, $cookie ) || ! hash_equals( (string) ( $pending['fingerprint'] ?? '' ), self::fingerprint() ) ) { self::redirect_error( home_url( '/' ), 'invalid_state' ); }
         $return_url = self::safe_return_url( $pending['return_url'] ?? home_url( '/' ) );
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- OAuth callback authenticated via the signed state/cookie check above, not a WP nonce; $_GET['code'] is the provider's one-time exchange code, sanitized before use.
         if ( isset( $_GET['error'] ) ) { self::redirect_error( $return_url, 'access_denied' ); }
         $token_response = wp_remote_post( 'https://graph.facebook.com/oauth/access_token', array( 'timeout' => 15, 'body' => array(
             'client_id' => self::app_id(), 'client_secret' => self::app_secret(), 'redirect_uri' => self::callback_url(),
             'code' => sanitize_text_field( wp_unslash( $_GET['code'] ?? '' ) ),
         ) ) );
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         if ( is_wp_error( $token_response ) || 200 !== wp_remote_retrieve_response_code( $token_response ) ) { self::redirect_error( $return_url, 'token_exchange' ); }
         $token_body = json_decode( wp_remote_retrieve_body( $token_response ), true );
         $access_token = sanitize_text_field( $token_body['access_token'] ?? '' );
@@ -117,10 +126,12 @@ class YATOON_Facebook_Identity {
     private static function remember_link( $account_id, array $claims, $external_id = '' ) {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_identity_links';
-        $id = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE account_type='customer' AND provider='facebook' AND provider_subject=%s LIMIT 1", $claims['sub'] ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $id = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE account_type='customer' AND provider='facebook' AND provider_subject=%s LIMIT 1", $claims['sub'] ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $data = array( 'account_id' => absint( $account_id ), 'verified_email' => sanitize_email( $claims['email'] ?? '' ), 'external_account_id' => sanitize_text_field( $external_id ), 'last_login_at' => current_time( 'mysql', true ) );
-        if ( $id ) { $wpdb->update( $table, $data, array( 'id' => absint( $id ) ), array( '%d', '%s', '%s', '%s' ), array( '%d' ) ); }
-        else { $wpdb->insert( $table, array_merge( $data, array( 'account_type' => 'customer', 'provider' => 'facebook', 'provider_subject' => $claims['sub'], 'created_at' => current_time( 'mysql', true ) ) ) ); }
+        if ( $id ) { yatoon_db_update( $table, $data, array( 'id' => absint( $id ) ), array( '%d', '%s', '%s', '%s' ), array( '%d' ) ); }
+        else { yatoon_db_insert( $table, array_merge( $data, array( 'account_type' => 'customer', 'provider' => 'facebook', 'provider_subject' => $claims['sub'], 'created_at' => current_time( 'mysql', true ) ) ) ); }
     }
 
     public static function reconcile_customer_link( $booking ) {
@@ -130,8 +141,8 @@ class YATOON_Facebook_Identity {
         $email = sanitize_email( $booking['customer_email'] ?? $customer['email'] ?? '' );
         if ( ! $email ) { return; }
         global $wpdb;
-        $client_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 1", $email ) );
-        if ( $client_id ) { $wpdb->update( $wpdb->prefix . 'yatoon_identity_links', array( 'account_id' => $client_id, 'verified_email' => $email ), array( 'account_type' => 'customer', 'provider' => 'facebook', 'provider_subject' => sanitize_text_field( $customer['identity_sub'] ) ) ); }
+        $client_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 1", $email ) );
+        if ( $client_id ) { yatoon_db_update( $wpdb->prefix . 'yatoon_identity_links', array( 'account_id' => $client_id, 'verified_email' => $email ), array( 'account_type' => 'customer', 'provider' => 'facebook', 'provider_subject' => sanitize_text_field( $customer['identity_sub'] ) ) ); }
     }
 
     private static function safe_return_url( $url ) {

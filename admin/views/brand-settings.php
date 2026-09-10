@@ -32,7 +32,7 @@ if (!is_array($yatoon_popular_selected_raw)) {
     $yatoon_popular_selected_raw = explode(',', (string) $yatoon_popular_selected_raw);
 }
 $yatoon_popular_selected_ids = array_values(array_filter(array_map('absint', $yatoon_popular_selected_raw)));
-$yatoon_popular_pick_services = $wpdb->get_results(
+$yatoon_popular_pick_services = yatoon_db_get_results(
     "SELECT id, name, category, is_featured FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 ORDER BY is_featured DESC, sort_order ASC, name ASC"
 );
 
@@ -408,7 +408,7 @@ foreach ($sbs_font_options as $val => $lbl) {
 <?php
 global $wpdb;
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-$all_cats = $wpdb->get_col("SELECT DISTINCT category FROM {$wpdb->prefix}yatoon_services WHERE category IS NOT NULL AND category != '' ORDER BY category");
+$all_cats = yatoon_db_get_col("SELECT DISTINCT category FROM {$wpdb->prefix}yatoon_services WHERE category IS NOT NULL AND category != '' ORDER BY category");
 $saved_order = get_option('yatoon_category_order', '');
 if (is_array($saved_order)) { $saved_order = implode('
 ', $saved_order); }

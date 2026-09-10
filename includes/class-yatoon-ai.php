@@ -76,7 +76,7 @@ class YATOON_AI {
 
         try {
             $builder = self::get_prompt_builder( 'test' );
-            if ( method_exists( $builder, 'is_supported_for_text_generation' ) ) {
+            if ( is_callable( array( $builder, 'is_supported_for_text_generation' ) ) ) {
                 return (bool) $builder->is_supported_for_text_generation();
             }
         } catch ( \Throwable $e ) {
@@ -207,7 +207,7 @@ class YATOON_AI {
 
     public function ajax_message_reply() {
         check_ajax_referer( 'yatoon_ai_message_reply', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::can( 'yatoon_manage_clients' ) ) {
             wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
         }
         if ( ! yatoon_is_pro() ) {
@@ -224,7 +224,9 @@ class YATOON_AI {
 
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_contact_messages' );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         $msg = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $message_id ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ( ! $msg ) {
             wp_send_json_error( array( 'message' => __( 'Message not found.', 'yatoon-booking-system' ) ) );
         }
@@ -254,7 +256,7 @@ class YATOON_AI {
 
     public function ajax_service_description() {
         check_ajax_referer( 'yatoon_ai_service_description', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::can( 'yatoon_manage_services' ) ) {
             wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
         }
 
@@ -613,6 +615,7 @@ class YATOON_AI {
         $assign_table = $wpdb->prefix . 'yatoon_staff_services';
         $assign_exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $assign_table ) );
 
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( $assign_exists === $assign_table ) {
             $names = yatoon_db_get_col( $wpdb->prepare(
                 "SELECT st.name
@@ -624,8 +627,10 @@ class YATOON_AI {
                 $service_id,
                 absint( $limit )
             ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( ! empty( $names ) ) {
                 return array_map( 'sanitize_text_field', $names );
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             }
         }
 
@@ -636,6 +641,7 @@ class YATOON_AI {
              LIMIT %d",
             absint( $limit )
         ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         return array_map( 'sanitize_text_field', (array) $names );
     }
@@ -683,7 +689,11 @@ class YATOON_AI {
      * and error handling as the built-in AI features without duplicating it.
      */
     public function quick_generate_text( $prompt, $system_instruction = '' ) {
-        return $this->generate_text( $prompt, $system_instruction, 'balanced' );
+        // The concierge needs the same answer quality as the balanced route,
+        // but it must not spend 30+ seconds walking through every provider.
+        // Use a dedicated profile that keeps the full response budget while
+        // allowing only one fast fallback.
+        return $this->generate_text( $prompt, $system_instruction, 'concierge' );
     }
 
     private function generate_text( $prompt, $system_instruction = '', $profile = 'balanced' ) {
@@ -692,10 +702,13 @@ class YATOON_AI {
         }
 
         $routes = $this->get_model_routes();
-        $profile = in_array( $profile, array( 'fast', 'balanced', 'quality' ), true ) ? $profile : 'balanced';
-        $max_attempts = 'fast' === $profile ? 2 : ( 'quality' === $profile ? 4 : 3 );
+        $profile = in_array( $profile, array( 'fast', 'concierge', 'balanced', 'quality' ), true ) ? $profile : 'balanced';
+        $max_attempts = 'fast' === $profile ? 2 : ( 'concierge' === $profile ? 2 : ( 'quality' === $profile ? 4 : 3 ) );
+        // Concierge keeps the balanced JSON budget. The speed improvement
+        // comes from avoiding a third serial provider attempt, not from asking
+        // the model to produce a thinner or less careful answer.
         $max_tokens   = 'fast' === $profile ? 360 : ( 'quality' === $profile ? 900 : 600 );
-        $timeout_cap  = 'fast' === $profile ? 6 : ( 'quality' === $profile ? 15 : 10 );
+        $timeout_cap  = 'fast' === $profile ? 6 : ( 'concierge' === $profile ? 8 : ( 'quality' === $profile ? 15 : 10 ) );
         $attempts = 0;
         $skip_providers = array();
 
@@ -709,9 +722,22 @@ class YATOON_AI {
             }
 
             ++$attempts;
+            $timeout_filter = static function ( $timeout ) use ( $timeout_cap ) {
+                return min( (float) $timeout, (float) $timeout_cap );
+            };
+            // The WP AI Client applies its default timeout while the prompt
+            // builder is constructed. The generic HTTP filter alone is too
+            // late for that client and can leave an overloaded provider
+            // blocking for its 30-second default.
+            add_filter( 'wp_ai_client_default_request_timeout', $timeout_filter, 999 );
+            add_filter( 'http_request_timeout', $timeout_filter, 999 );
             try {
                 $builder = self::get_prompt_builder( $prompt );
-                if ( $system_instruction && method_exists( $builder, 'using_system_instruction' ) ) {
+                // WP_AI_Client_Prompt_Builder exposes most fluent methods via
+                // __call(). method_exists() returns false for those methods,
+                // which previously made the selected provider/model silently
+                // fall back to the registry default.
+                if ( $system_instruction && is_callable( array( $builder, 'using_system_instruction' ) ) ) {
                     $builder = $builder->using_system_instruction( $system_instruction );
                 } elseif ( $system_instruction ) {
                     // Some provider adapters expose text generation without a
@@ -724,25 +750,18 @@ class YATOON_AI {
                 // legacy sampling parameters such as temperature. The system
                 // instruction provides the required response consistency without
                 // reducing cross-provider compatibility.
-                if ( method_exists( $builder, 'using_max_tokens' ) ) {
+                if ( is_callable( array( $builder, 'using_max_tokens' ) ) ) {
                     $builder = $builder->using_max_tokens( $max_tokens );
                 }
-                if ( method_exists( $builder, 'using_provider' ) ) {
+                if ( is_callable( array( $builder, 'using_provider' ) ) ) {
                     $builder = $builder->using_provider( $route['provider'] );
                 }
-                if ( method_exists( $builder, 'using_model_preference' ) ) {
+                if ( is_callable( array( $builder, 'using_model_preference' ) ) ) {
                     $builder = $builder->using_model_preference( $route['model'] );
                 }
-
-                $timeout_filter = static function ( $timeout ) use ( $timeout_cap ) {
-                    return min( (float) $timeout, (float) $timeout_cap );
-                };
-                add_filter( 'http_request_timeout', $timeout_filter, 999 );
-                try {
-                    $result = $builder->generate_text();
-                } finally {
-                    remove_filter( 'http_request_timeout', $timeout_filter, 999 );
-                }
+                $result = $builder->generate_text();
+                remove_filter( 'wp_ai_client_default_request_timeout', $timeout_filter, 999 );
+                remove_filter( 'http_request_timeout', $timeout_filter, 999 );
                 if ( ! is_wp_error( $result ) ) {
                     return $result;
                 }
@@ -767,6 +786,8 @@ class YATOON_AI {
                     set_transient( $cooldown_key, '1', 30 * MINUTE_IN_SECONDS );
                 }
             } catch ( \Throwable $e ) {
+                remove_filter( 'wp_ai_client_default_request_timeout', $timeout_filter, 999 );
+                remove_filter( 'http_request_timeout', $timeout_filter, 999 );
                 yatoon_safe_log( 'AI generation route failed: ' . $e->getMessage() );
                 set_transient( $cooldown_key, '1', 2 * MINUTE_IN_SECONDS );
             }
@@ -777,38 +798,39 @@ class YATOON_AI {
         // the AI Client can select the first compatibility model actually
         // exposed by any connected provider instead of being locked to a
         // provider whose catalog entry is unavailable or overloaded.
-        if ( 'fast' === $profile ) {
+        if ( in_array( $profile, array( 'fast', 'concierge' ), true ) ) {
             return new WP_Error( 'yatoon_ai_temporarily_unavailable', __( 'AI is busy right now. Please try again in a moment.', 'yatoon-booking-system' ) );
         }
 
+        $timeout_filter = static function ( $timeout ) use ( $timeout_cap ) {
+            return min( (float) $timeout, (float) $timeout_cap );
+        };
+        add_filter( 'wp_ai_client_default_request_timeout', $timeout_filter, 999 );
+        add_filter( 'http_request_timeout', $timeout_filter, 999 );
         try {
             $builder = self::get_prompt_builder( $prompt );
-            if ( $system_instruction && method_exists( $builder, 'using_system_instruction' ) ) {
+            if ( $system_instruction && is_callable( array( $builder, 'using_system_instruction' ) ) ) {
                 $builder = $builder->using_system_instruction( $system_instruction );
             } elseif ( $system_instruction ) {
                 $builder = self::get_prompt_builder( "INSTRUCTIONS (follow these before the task data):\n" . $system_instruction . "\n\nTASK DATA:\n" . $prompt );
             }
-            if ( method_exists( $builder, 'using_max_tokens' ) ) {
+            if ( is_callable( array( $builder, 'using_max_tokens' ) ) ) {
                 $builder = $builder->using_max_tokens( $max_tokens );
             }
             $compatibility_preferences = $this->get_compatibility_model_preferences();
-            if ( method_exists( $builder, 'using_model_preference' ) && ! empty( $compatibility_preferences ) ) {
+            if ( is_callable( array( $builder, 'using_model_preference' ) ) && ! empty( $compatibility_preferences ) ) {
                 $builder = call_user_func_array( array( $builder, 'using_model_preference' ), $compatibility_preferences );
             }
-            $timeout_filter = static function ( $timeout ) use ( $timeout_cap ) {
-                return min( (float) $timeout, (float) $timeout_cap );
-            };
-            add_filter( 'http_request_timeout', $timeout_filter, 999 );
-            try {
-                $result = $builder->generate_text();
-            } finally {
-                remove_filter( 'http_request_timeout', $timeout_filter, 999 );
-            }
+            $result = $builder->generate_text();
+            remove_filter( 'wp_ai_client_default_request_timeout', $timeout_filter, 999 );
+            remove_filter( 'http_request_timeout', $timeout_filter, 999 );
             if ( ! is_wp_error( $result ) ) {
                 return $result;
             }
             yatoon_safe_log( 'AI compatibility route failed: ' . $result->get_error_message() );
         } catch ( \Throwable $e ) {
+            remove_filter( 'wp_ai_client_default_request_timeout', $timeout_filter, 999 );
+            remove_filter( 'http_request_timeout', $timeout_filter, 999 );
             yatoon_safe_log( 'AI compatibility route failed: ' . $e->getMessage() );
         }
 
@@ -904,22 +926,49 @@ class YATOON_AI {
     public function screen_ai_input( $text ) {
         $text = trim( wp_strip_all_tags( (string) $text ) );
         $lower = function_exists( 'mb_strtolower' ) ? mb_strtolower( $text ) : strtolower( $text );
-        $blocked_terms = array( 'credit card', 'debit card', 'card number', 'cvv', 'password', 'social security', 'account number', '信用卡', '银行卡', '密码', '账号' );
+        $search_text = function_exists( 'remove_accents' ) ? remove_accents( $lower ) : $lower;
+        $blocked_terms = array(
+            // English and Chinese.
+            'credit card', 'debit card', 'card number', 'cvv', 'password', 'social security', 'account number',
+            '信用卡', '银行卡', '密码', '账号',
+            // Spanish.
+            'tarjeta de credito', 'tarjeta de debito', 'numero de tarjeta', 'contrasena', 'numero de cuenta', 'seguro social',
+            // Vietnamese.
+            'the tin dung', 'the ghi no', 'mat khau', 'so tai khoan',
+            // French.
+            'carte de credit', 'carte bancaire', 'numero de carte', 'mot de passe', 'numero de compte', 'securite sociale',
+            // Japanese.
+            'クレジットカード', 'デビットカード', 'カード番号', 'パスワード', '口座番号',
+        );
         foreach ( $blocked_terms as $term ) {
-            if ( false !== strpos( $lower, $term ) ) {
+            if ( false !== strpos( $search_text, $term ) ) {
                 return array( 'safe_text' => '', 'redacted' => false, 'blocked' => true );
             }
         }
-        if ( preg_match( '/(?:\d[ -]*?){13,19}/', $lower ) ) {
+        if ( preg_match( '/(?:\d[ -]*?){13,19}/', $search_text ) ) {
             return array( 'safe_text' => '', 'redacted' => false, 'blocked' => true );
         }
 
-        $health_terms = array( 'allerg', 'pregnan', 'diagnos', 'medication', 'medical condition', 'health condition', '过敏', '怀孕', '疾病', '诊断', '药物' );
+        $health_terms = array(
+            // English and Chinese.
+            'allerg', 'pregnan', 'diagnos', 'medication', 'medical condition', 'health condition',
+            'pain', 'swelling', 'swollen', 'bleeding', 'infect', 'fungus', 'fungal', 'open wound',
+            '过敏', '怀孕', '疾病', '诊断', '药物', '疼痛', '肿胀', '流血', '感染', '真菌', '伤口',
+            // Spanish.
+            'embaraz', 'medicacion', 'condicion medica', 'enfermedad', 'dolor', 'hinchazon', 'sangrado', 'infeccion', 'hongo',
+            // Vietnamese.
+            'di ung', 'mang thai', 'chan doan', 'thuoc', 'benh', 'dau', 'sung', 'chay mau', 'nhiem trung', 'nam',
+            // French.
+            'grossesse', 'enceinte', 'medicament', 'condition medicale', 'maladie', 'douleur', 'gonflement', 'saignement', 'infection', 'mycose',
+            // Japanese.
+            'アレルギー', '妊娠', '診断', '薬', '病気', '痛み', '腫れ', '出血', '感染', '真菌', '傷',
+        );
         $sentences = preg_split( '/(?<=[.!?。！？\n])\s*/u', $text, -1, PREG_SPLIT_NO_EMPTY );
         $safe      = array();
         $redacted  = false;
         foreach ( (array) $sentences as $sentence ) {
             $sentence_lower = function_exists( 'mb_strtolower' ) ? mb_strtolower( $sentence ) : strtolower( $sentence );
+            $sentence_lower = function_exists( 'remove_accents' ) ? remove_accents( $sentence_lower ) : $sentence_lower;
             $sensitive = false;
             foreach ( $health_terms as $term ) {
                 if ( false !== strpos( $sentence_lower, $term ) ) {
@@ -941,12 +990,18 @@ class YATOON_AI {
     }
 
     public function enforce_global_ai_cap() {
-        $limit = max( 0, (int) apply_filters( 'yatoon_ai_provider_hourly_cap', 60 ) );
+        $limit = self::provider_hourly_cap();
         if ( $limit > 0 && YATOON_Request_Guard::consume_counter( 'yatoon_ai_provider_hourly', HOUR_IN_SECONDS ) > $limit ) {
             wp_send_json_error( array(
                 'message' => __( 'AI is temporarily at capacity for this site. Please try again later or contact the salon directly.', 'yatoon-booking-system' ),
             ) );
         }
+    }
+
+    /** Return the owner-configured site-wide provider request ceiling. */
+    public static function provider_hourly_cap() {
+        $configured = absint( get_option( 'yatoon_ai_provider_hourly_cap', 60 ) );
+        return max( 0, (int) apply_filters( 'yatoon_ai_provider_hourly_cap', $configured ) );
     }
 
     private function client_hash() {

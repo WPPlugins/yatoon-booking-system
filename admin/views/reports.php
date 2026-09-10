@@ -173,6 +173,8 @@ if ( function_exists( 'wp_script_is' ) && wp_script_is( 'yatoon-reports-charts',
         <?php endforeach; ?>
     </div>
 
+    <?php if ( class_exists( 'YATOON_Share_Booking' ) ) { YATOON_Share_Booking::render_report_panel(); } ?>
+
     <section class="yr-panel" style="margin-bottom:16px;">
         <h2><?php esc_html_e('Growth, Retention & Forecast', 'yatoon-booking-system'); ?></h2>
         <div class="yr-cards" style="padding:14px 16px;margin:0;">

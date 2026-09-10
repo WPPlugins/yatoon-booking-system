@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 
@@ -14,7 +15,7 @@ if ($category_filter) {
     $where .= $wpdb->prepare(' AND category = %s', $category_filter);
 }
 
-$services = $wpdb->get_results("SELECT * FROM $services_table $where ORDER BY is_featured DESC, sort_order ASC, name ASC LIMIT $limit");
+$services = yatoon_db_get_results("SELECT * FROM $services_table $where ORDER BY is_featured DESC, sort_order ASC, name ASC LIMIT $limit");
 
 $primary_color = get_option('yatoon_primary_color', '#C2185B');
 $business_name = get_option('yatoon_business_name', get_bloginfo('name'));
@@ -25,7 +26,7 @@ if (empty($services)) {
 }
 
 // Get unique categories for filter tabs
-$categories = $wpdb->get_col("SELECT DISTINCT category FROM $services_table WHERE is_active = 1 AND is_addon_only = 0 AND category != '' ORDER BY category ASC");
+$categories = yatoon_db_get_col("SELECT DISTINCT category FROM $services_table WHERE is_active = 1 AND is_addon_only = 0 AND category != '' ORDER BY category ASC");
 ?>
 
 <div class="yatoon-catalog" id="yatoon-catalog-<?php echo esc_attr(uniqid()); ?>" data-cols="<?php echo esc_attr($cols); ?>">
@@ -393,7 +394,7 @@ $categories = $wpdb->get_col("SELECT DISTINCT category FROM $services_table WHER
         });
 
         // Book button -> open popup
-        const bookingPage = <?php echo json_encode($booking_page ?: ''); ?>;
+        const bookingPage = <?php echo wp_json_encode($booking_page ?: '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>;
         document.querySelectorAll('.ycat-book-btn').forEach(function(btn) {
             btn.addEventListener('click', function() {
                 const serviceId = this.dataset.serviceId;

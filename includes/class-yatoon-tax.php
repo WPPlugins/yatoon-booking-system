@@ -87,7 +87,7 @@ class YATOON_Tax {
             global $wpdb;
             // Column is added by the 4.4.3 migration; guard for the window
             // between plugin update and migration run.
-            $override = $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $override = yatoon_db_get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 "SELECT tax_rate FROM {$wpdb->prefix}yatoon_services WHERE id = %d",
                 $service_id
             ) );
@@ -200,7 +200,7 @@ class YATOON_Tax {
         }
 
         global $wpdb;
-        $exists = (bool) $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        $exists = (bool) yatoon_db_get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             "SHOW COLUMNS FROM {$wpdb->prefix}yatoon_bookings LIKE %s",
             'tax_amount'
         ) );

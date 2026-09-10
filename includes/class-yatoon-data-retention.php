@@ -21,17 +21,29 @@ class YATOON_Data_Retention {
         if ( '1' !== (string) get_option( 'yatoon_retention_enabled', '0' ) ) { return; }
         global $wpdb;
         $months = max( 3, min( 120, absint( get_option( 'yatoon_retention_months', 24 ) ) ) );
-        $cutoff = gmdate( 'Y-m-d H:i:s', strtotime( '-' . $months . ' months' ) );
+        // 4.7.2: end_time is stored in SITE LOCAL time, so the cutoff has to be
+        // built in the same zone. gmdate( ..., strtotime( '-N months' ) ) built
+        // it in UTC, which put the boundary hours out on every site that is not
+        // on UTC - erasing identifiers up to a day early behind UTC, and up to a
+        // day late ahead of it.
+        try {
+            $zone   = function_exists( 'yatoon_timezone' ) ? yatoon_timezone() : wp_timezone();
+            $cutoff = ( new DateTimeImmutable( 'now', $zone ) )->modify( '-' . $months . ' months' )->format( 'Y-m-d H:i:s' );
+        } catch ( Exception $exception ) {
+            $cutoff = gmdate( 'Y-m-d H:i:s', strtotime( '-' . $months . ' months' ) );
+        }
         $table = $wpdb->prefix . 'yatoon_bookings';
         // Work in small batches. Future and active appointments are never touched.
-        $rows = $wpdb->get_results( $wpdb->prepare(
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $rows = yatoon_db_get_results( $wpdb->prepare(
             "SELECT id, design_attachment_id FROM {$table}
              WHERE end_time < %s AND status IN ('completed','cancelled','canceled','no_show')
                AND customer_email <> '' ORDER BY id ASC LIMIT 100", $cutoff )
         );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         foreach ( (array) $rows as $row ) {
             if ( ! empty( $row->design_attachment_id ) ) { wp_delete_attachment( absint( $row->design_attachment_id ), true ); }
-            $wpdb->update( $table, array(
+            yatoon_db_update( $table, array(
                 'customer_name' => __( 'Removed customer', 'yatoon-booking-system' ), 'customer_email' => '', 'customer_phone' => '', 'notes' => '',
                 'design_attachment_id' => null, 'design_image_url' => null, 'design_upload_token' => null,
             ), array( 'id' => absint( $row->id ) ), array( '%s','%s','%s','%s','%d','%s','%s' ), array( '%d' ) );

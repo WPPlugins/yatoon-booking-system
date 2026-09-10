@@ -125,7 +125,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
         <!-- Step 1: Select Service -->
         <div class="sbs-form-step sbs-step-1 active">
             <h3><?php esc_html_e('Select a Service', 'yatoon-booking-system'); ?></h3>
-            <?php if ((!class_exists('YATOON_Feature_Modules') || YATOON_Feature_Modules::enabled('ai')) && get_option('yatoon_ai_service_helper_enabled', '0') === '1') : ?>
+            <?php if (get_option('yatoon_ai_service_helper_enabled', '0') === '1') : ?>
                 <?php
                 $yatoon_ai_available = class_exists('YATOON_AI') && YATOON_AI::is_text_available();
                 $yatoon_ai_status    = class_exists('YATOON_AI') ? YATOON_AI::status_message() : __('AI requires WordPress 7.0 or newer.', 'yatoon-booking-system');

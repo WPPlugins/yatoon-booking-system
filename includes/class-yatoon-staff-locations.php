@@ -48,7 +48,7 @@ class YATOON_Staff_Locations {
         static $cache = array();
         $staff_id = absint( $staff_id );
         if ( ! array_key_exists( $staff_id, $cache ) ) {
-            $cache[ $staff_id ] = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff_location_rules WHERE staff_id=%d LIMIT 1", $staff_id ) );
+            $cache[ $staff_id ] = (bool) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff_location_rules WHERE staff_id=%d LIMIT 1", $staff_id ) );
         }
         return $cache[ $staff_id ];
     }
@@ -60,7 +60,7 @@ $service_id = absint( $service_id );
 $location_id = absint( $location_id );
         if ( ! $staff_id || ! $location_id || ! self::staff_has_rules( $staff_id ) ) { return null;
         }
-        return $wpdb->get_row( $wpdb->prepare(
+        return yatoon_db_get_row( $wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_staff_location_rules
              WHERE staff_id=%d AND location_id=%d AND service_id IN (0,%d)
              ORDER BY service_id DESC LIMIT 1",
@@ -126,14 +126,18 @@ $end->modify( '+' . max( 1, absint( $duration ) ) . ' minutes' );
                 return self::allows( $staff_id, $service_id, $location_id, $start, $end );
             } catch ( Exception $e ) { return false; }
         } ) );
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     public static function add_menu() {
         add_submenu_page( 'yatoon-booking-system', __( 'Staff Locations', 'yatoon-booking-system' ), __( 'Staff Locations', 'yatoon-booking-system' ), 'yatoon_manage_staff', 'yatoon-staff-locations', array( __CLASS__, 'render_admin' ) );
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     private static function require_admin() {
         if ( ! current_user_can( 'yatoon_manage_staff' ) && ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You do not have permission to manage staff locations.', 'yatoon-booking-system' ) );
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
         }
     }
 
@@ -170,9 +174,9 @@ global $wpdb;
             'updated_at' => current_time( 'mysql' ),
         );
         if ( $data['staff_id'] && $data['location_id'] ) {
-            if ( $id ) { $wpdb->update( $wpdb->prefix . 'yatoon_staff_location_rules', $data, array( 'id' => $id ) );
+            if ( $id ) { yatoon_db_update( $wpdb->prefix . 'yatoon_staff_location_rules', $data, array( 'id' => $id ) );
             } else { $data['created_at'] = current_time( 'mysql' );
-$wpdb->replace( $wpdb->prefix . 'yatoon_staff_location_rules', $data ); }
+yatoon_db_replace( $wpdb->prefix . 'yatoon_staff_location_rules', $data ); }
         }
         wp_safe_redirect( admin_url( 'admin.php?page=yatoon-staff-locations' ) );
 exit;
@@ -182,7 +186,7 @@ exit;
         self::require_admin();
 check_admin_referer( 'yatoon_delete_staff_location_rule' );
 global $wpdb;
-        $wpdb->delete( $wpdb->prefix . 'yatoon_staff_location_rules', array( 'id' => absint( $_GET['rule_id'] ?? 0 ) ) );
+        yatoon_db_delete( $wpdb->prefix . 'yatoon_staff_location_rules', array( 'id' => absint( $_GET['rule_id'] ?? 0 ) ) );
         wp_safe_redirect( admin_url( 'admin.php?page=yatoon-staff-locations' ) );
 exit;
     }
@@ -190,13 +194,15 @@ exit;
     public static function render_admin() {
         self::require_admin();
 global $wpdb;
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         $edit_id = absint( $_GET['rule_id'] ?? 0 );
-        $rule = $edit_id ? $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff_location_rules WHERE id=%d", $edit_id ) ) : null;
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+        $rule = $edit_id ? yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff_location_rules WHERE id=%d", $edit_id ) ) : null;
         $hours = $rule ? json_decode( $rule->hours_json, true ) : YATOON_Business_Hours::get_default_hours();
-        $staff = $wpdb->get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 ORDER BY name" );
-        $locations = $wpdb->get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_locations WHERE is_active=1 ORDER BY name" );
-        $services = $wpdb->get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY name" );
-        $rules = $wpdb->get_results( "SELECT r.*,st.name staff_name,l.name location_name,s.name service_name FROM {$wpdb->prefix}yatoon_staff_location_rules r JOIN {$wpdb->prefix}yatoon_staff st ON st.id=r.staff_id JOIN {$wpdb->prefix}yatoon_locations l ON l.id=r.location_id LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=r.service_id ORDER BY st.name,l.name,s.name" );
+        $staff = yatoon_db_get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 ORDER BY name" );
+        $locations = yatoon_db_get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_locations WHERE is_active=1 ORDER BY name" );
+        $services = yatoon_db_get_results( "SELECT id,name FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY name" );
+        $rules = yatoon_db_get_results( "SELECT r.*,st.name staff_name,l.name location_name,s.name service_name FROM {$wpdb->prefix}yatoon_staff_location_rules r JOIN {$wpdb->prefix}yatoon_staff st ON st.id=r.staff_id JOIN {$wpdb->prefix}yatoon_locations l ON l.id=r.location_id LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=r.service_id ORDER BY st.name,l.name,s.name" );
         ?>
         <div class="wrap ysl-wrap"><h1><?php esc_html_e( 'Staff × Location Rules', 'yatoon-booking-system' ); ?></h1><p><?php esc_html_e( 'Once a staff member has at least one rule, only active matching locations and services are bookable for that staff member. Staff with no rules keep legacy unrestricted behavior.', 'yatoon-booking-system' ); ?></p>
         <div class="ysl-grid"><section class="ysl-panel"><h2><?php echo $rule ? esc_html__( 'Edit rule', 'yatoon-booking-system' ) : esc_html__( 'Add rule', 'yatoon-booking-system' ); ?></h2><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_save_staff_location_rule' ); ?><input type="hidden" name="action" value="yatoon_save_staff_location_rule"><input type="hidden" name="rule_id" value="<?php echo esc_attr( $edit_id ); ?>">

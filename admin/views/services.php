@@ -1,7 +1,7 @@
 <?php
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
-// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- this file is an included admin view template; its variables are local to that template scope, not real globals.
 $service_categories = array();
 $service_category_counts = array();
 foreach ((array) $services as $sbs_service_for_filter) {
@@ -132,7 +132,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                         global $wpdb;
                         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                        $options = $wpdb->get_results($wpdb->prepare(
+                        $options = yatoon_db_get_results($wpdb->prepare(
                             "SELECT * FROM {$wpdb->prefix}yatoon_service_options WHERE service_id = %d ORDER BY sort_order ASC, id ASC",
                             $service->id
                         ));

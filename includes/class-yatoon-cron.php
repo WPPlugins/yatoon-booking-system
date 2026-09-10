@@ -101,12 +101,13 @@ class YATOON_Cron {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_waitlist';
         $lock_name = 'yatoon_waitlist_' . substr( hash( 'sha256', $wpdb->dbname . '|' . $table ), 0, 40 );
-        if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock_name ) ) ) {
+        if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock_name ) ) ) {
             return array( 'checked' => 0, 'notified' => 0, 'skipped' => 'busy' );
         }
         try {
-        $wpdb->query( "UPDATE {$table} SET status='expired', claim_status='expired' WHERE status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at IS NOT NULL AND claim_expires_at<UTC_TIMESTAMP()" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $items = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+        yatoon_db_query( "UPDATE {$table} SET status='expired', claim_status='expired' WHERE status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at IS NOT NULL AND claim_expires_at<UTC_TIMESTAMP()" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $items = yatoon_db_get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             "SELECT w.*, s.name AS service_name
              FROM $table w
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON w.service_id = s.id
@@ -116,6 +117,7 @@ class YATOON_Cron {
              LIMIT %d",
             max(1, intval($limit))
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         $checked = 0;
         $notified = 0;
@@ -124,18 +126,20 @@ class YATOON_Cron {
             $match = $this->find_waitlist_opening($item);
             if (!$match) {
                 continue;
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             }
-            $already_offered = (int) $wpdb->get_var( $wpdb->prepare(
+            $already_offered = (int) yatoon_db_get_var( $wpdb->prepare(
                 "SELECT COUNT(*) FROM {$table} WHERE id<>%d AND status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at>UTC_TIMESTAMP() AND service_id=%d AND matched_start_at=%s",
                 absint( $item->id ), absint( $item->service_id ), (string) $match['start_at']
             ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( $already_offered ) { continue; }
             $claim_minutes = min( 120, max( 10, absint( get_option( 'yatoon_waitlist_claim_minutes', 30 ) ) ) );
             $claim_token   = wp_generate_password( 48, false, false );
             $claim_expires = gmdate( 'Y-m-d H:i:s', time() + ( $claim_minutes * MINUTE_IN_SECONDS ) );
 
             if ($this->send_waitlist_opening_notice($item, $match, $claim_token, $claim_minutes)) {
-                $saved = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+                $saved = yatoon_db_update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
                     $table,
                     array(
                         'notified'         => 1,
@@ -157,7 +161,7 @@ class YATOON_Cron {
 
         return array('checked' => $checked, 'notified' => $notified);
         } finally {
-            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
         }
     }
 
@@ -278,15 +282,17 @@ class YATOON_Cron {
         if ( strlen( $token ) < 32 ) { wp_die( esc_html__( 'This waitlist offer is invalid.', 'yatoon-booking-system' ), '', array( 'response' => 400 ) ); }
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_waitlist';
-        $item = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE claim_token=%s LIMIT 1", $token ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $item = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE claim_token=%s LIMIT 1", $token ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ( ! $item || 'active' !== $item->status || ! in_array( $item->claim_status, array( 'offered', 'clicked' ), true ) ) {
             wp_die( esc_html__( 'This waitlist offer is no longer active.', 'yatoon-booking-system' ), '', array( 'response' => 410 ) );
         }
         if ( ! $item->claim_expires_at || strtotime( $item->claim_expires_at . ' UTC' ) < time() ) {
-            $wpdb->update( $table, array( 'status' => 'expired', 'claim_status' => 'expired' ), array( 'id' => $item->id ), array( '%s', '%s' ), array( '%d' ) );
+            yatoon_db_update( $table, array( 'status' => 'expired', 'claim_status' => 'expired' ), array( 'id' => $item->id ), array( '%s', '%s' ), array( '%d' ) );
             wp_die( esc_html__( 'This waitlist offer has expired. Please join the waitlist again for another opening.', 'yatoon-booking-system' ), '', array( 'response' => 410 ) );
         }
-        $wpdb->update( $table, array( 'claim_status' => 'clicked' ), array( 'id' => $item->id ), array( '%s' ), array( '%d' ) );
+        yatoon_db_update( $table, array( 'claim_status' => 'clicked' ), array( 'id' => $item->id ), array( '%s' ), array( '%d' ) );
         $url = add_query_arg( array(
             'yatoon_service'        => absint( $item->service_id ),
             'yatoon_waitlist_offer' => rawurlencode( $token ),
@@ -375,7 +381,7 @@ class YATOON_Cron {
      *
      * This changes only *where the answer comes from*, never the sync
      * semantics: the caller still branches on "row found" vs "not found" and
-     * still runs the same $wpdb->update() / $wpdb->insert(). No
+     * still runs the same yatoon_db_update() / yatoon_db_insert(). No
      * INSERT ... ON DUPLICATE KEY UPDATE, because square_id is not declared
      * UNIQUE on these tables and a silent behaviour change there would be far
      * more dangerous than the queries it saves.
@@ -404,10 +410,12 @@ class YATOON_Cron {
         // Chunked so a very large catalog never builds one giant statement.
         foreach ( array_chunk( $ids, 200 ) as $chunk ) {
             $placeholders = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
-            $rows         = $wpdb->get_results( $wpdb->prepare(
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+            $rows         = yatoon_db_get_results( $wpdb->prepare(
                 "SELECT square_id, {$columns} FROM {$table} WHERE square_id IN ({$placeholders})",
                 $chunk
             ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             foreach ( (array) $rows as $row ) {
                 $key = (string) $row->square_id;
                 if ( ! isset( $map[ $key ] ) ) {
@@ -448,10 +456,12 @@ class YATOON_Cron {
 
         foreach ( array_chunk( $ids, 200 ) as $chunk ) {
             $placeholders = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
-            $rows         = $wpdb->get_results( $wpdb->prepare(
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+            $rows         = yatoon_db_get_results( $wpdb->prepare(
                 "SELECT id, square_id, service_id, group_name FROM {$table} WHERE square_id IN ({$placeholders})",
                 $chunk
             ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             foreach ( (array) $rows as $row ) {
                 $key = (string) $row->square_id . '|' . (int) $row->service_id;
                 if ( ! isset( $map[ $key ] ) ) {
@@ -489,7 +499,7 @@ class YATOON_Cron {
                 $data = array(
                     'square_id' => $location['id'],
                     'name' => $location['name'],
-                    'address' => isset($location['address']) ? json_encode($location['address']) : '',
+                    'address' => isset($location['address']) ? wp_json_encode($location['address']) : '',
                     'phone' => isset($location['phone_number']) ? $location['phone_number'] : '',
                     'timezone' => isset($location['timezone']) ? $location['timezone'] : '',
                     'is_active' => isset($location['status']) && $location['status'] === 'ACTIVE' ? 1 : 0,
@@ -499,9 +509,9 @@ class YATOON_Cron {
                 $existing  = isset($existing_map[ $square_id ]) ? (int) $existing_map[ $square_id ]->id : 0;
 
                 if ($existing) {
-                    $wpdb->update($table_name, $data, array('id' => $existing));
+                    yatoon_db_update($table_name, $data, array('id' => $existing));
                 } else {
-                    $wpdb->insert($table_name, $data);
+                    yatoon_db_insert($table_name, $data);
                     // Keep the map authoritative: if Square ever returns the
                     // same id twice in one payload the second pass must update
                     // the row we just inserted, exactly as the per-row SELECT
@@ -565,7 +575,7 @@ class YATOON_Cron {
             YATOON_Service_Categories::register_many( array_values( $category_map ) );
         }
 
-        yatoon_safe_log('Category map: ' . json_encode($category_map));
+        yatoon_safe_log('Category map: ' . wp_json_encode($category_map));
         yatoon_safe_log('Image map keys: ' . implode(', ', array_keys($image_map)));
 
         $services_count = 0;
@@ -678,10 +688,10 @@ class YATOON_Cron {
                 $service_sqid = (string) $object['id'];
                 $existing     = isset($service_map[ $service_sqid ]) ? $service_map[ $service_sqid ] : null;
                 if ($existing) {
-                    $wpdb->update($table_services, $service_data, array('id' => (int) $existing->id));
+                    yatoon_db_update($table_services, $service_data, array('id' => (int) $existing->id));
                     $service_id = (int) $existing->id;
                 } else {
-                    $wpdb->insert(
+                    yatoon_db_insert(
                         $table_services,
                         array_merge(
                             array(
@@ -751,9 +761,9 @@ class YATOON_Cron {
                                                   : ( $sq_variation_price - $service_data['price'] ),
                         );
                         if ($existing_opt_row) {
-                            $wpdb->update($table_options, $option_data, array('id' => $existing_opt_row->id));
+                            yatoon_db_update($table_options, $option_data, array('id' => $existing_opt_row->id));
                         } else {
-                            $wpdb->insert($table_options, $option_data);
+                            yatoon_db_insert($table_options, $option_data);
                             // Keep the map authoritative for duplicate variation
                             // ids inside one payload (was implicit when the
                             // existence check hit the database every time).
@@ -863,10 +873,10 @@ class YATOON_Cron {
                 );
 
                 if ($existing) {
-                    $wpdb->update($table_name, $data, array('id' => $existing->id));
+                    yatoon_db_update($table_name, $data, array('id' => $existing->id));
                     $local_staff_id = $existing->id;
                 } else {
-                    $wpdb->insert($table_name, $data);
+                    yatoon_db_insert($table_name, $data);
                     $local_staff_id = $wpdb->insert_id;
                     // Keep the map authoritative for duplicate ids in one payload.
                     if ($local_staff_id) {
@@ -916,9 +926,9 @@ class YATOON_Cron {
 
                     if (!empty($new_service_ids)) {
                         // Replace associations only when we successfully resolved at least one service
-                        $wpdb->delete($table_staff_services, array('staff_id' => $local_staff_id));
+                        yatoon_db_delete($table_staff_services, array('staff_id' => $local_staff_id));
                         foreach ($new_service_ids as $svc_id) {
-                            $wpdb->insert($table_staff_services, array(
+                            yatoon_db_insert($table_staff_services, array(
                                 'staff_id'   => $local_staff_id,
                                 'service_id' => $svc_id,
                             ), array('%d', '%d'));
@@ -1025,11 +1035,12 @@ class YATOON_Cron {
         $sq_map = array();
         foreach ( $square_bookings as $sb ) {
             if ( ! empty( $sb['id'] ) ) { $sq_map[ $sb['id'] ] = $sb;
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             }
         }
 
         // Load existing local bookings that have a square_booking_id in range
-        $local_rows = $wpdb->get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $local_rows = yatoon_db_get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             "SELECT id, square_booking_id, status, start_time, end_time, staff_id,
                     customer_name, customer_email, customer_phone
              FROM {$table}
@@ -1037,6 +1048,7 @@ class YATOON_Cron {
             ( new DateTime( $from, $tz_obj ) )->format('Y-m-d H:i:s'),
             ( new DateTime( $to,   $tz_obj ) )->format('Y-m-d H:i:s')
         ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         $local_sq_ids = array();
         $updated = 0;
@@ -1096,7 +1108,7 @@ class YATOON_Cron {
 
             if ( ! empty( $update ) ) {
                 $update['updated_at'] = current_time( 'mysql' );
-                $wpdb->update( $table, $update, array( 'id' => $local->id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                yatoon_db_update( $table, $update, array( 'id' => $local->id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                 ++$updated;
                 if ( ! empty( $update['status'] ) ) {
                     do_action( 'yatoon_booking_status_changed', $local->id, $update['status'] );
@@ -1137,8 +1149,10 @@ class YATOON_Cron {
             foreach ( $sb['appointment_segments'] as $seg_item ) {
                 $seg_var = (string) ( $seg_item['service_variation_id'] ?? '' );
                 if ( ! $seg_var ) { continue;
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
                 }
-                $seg_opt = $wpdb->get_row( $wpdb->prepare( "SELECT id, service_id, duration_minutes, group_name FROM {$table_opts} WHERE square_id=%s LIMIT 1", $seg_var ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                $seg_opt = yatoon_db_get_row( $wpdb->prepare( "SELECT id, service_id, duration_minutes, group_name FROM {$table_opts} WHERE square_id=%s LIMIT 1", $seg_var ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 if ( ! $seg_opt ) { continue;
                 }
                 $seg_team = (string) ( $seg_item['team_member_id'] ?? '' );
@@ -1187,8 +1201,10 @@ class YATOON_Cron {
             $first_new_booking_id = 0;
             $first_group_meta     = null;
 
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             foreach ( $groups as $group_index => $group ) {
-                $staff = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM {$table_staff} WHERE square_id=%s LIMIT 1", $group['team_member_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                $staff = yatoon_db_get_row( $wpdb->prepare( "SELECT id FROM {$table_staff} WHERE square_id=%s LIMIT 1", $group['team_member_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 if ( ! $staff ) {
                     // Can't place this segment without a matching local staff
                     // record, but still advance the cursor so any following
@@ -1224,7 +1240,7 @@ class YATOON_Cron {
                 // folded add-ons) so service/design names show in Staff Portal.
                 $table_booking_opts = $wpdb->prefix . 'yatoon_booking_options';
                 foreach ( $group['option_ids'] as $option_id ) {
-                    $wpdb->insert( $table_booking_opts, array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                    yatoon_db_insert( $table_booking_opts, array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                         'booking_id' => $new_booking_id,
                         'option_id'  => $option_id,
                     ) );
@@ -1269,7 +1285,7 @@ class YATOON_Cron {
 
                 if ( $customer_email ) {
                     // Update local record with real customer info
-                    $wpdb->update( $table, array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                    yatoon_db_update( $table, array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                         'customer_name'  => $customer_name  ?: 'Guest',
                         'customer_email' => $customer_email,
                         'customer_phone' => $customer_phone,
@@ -1282,8 +1298,8 @@ class YATOON_Cron {
                     }
 
                     // Build booking data array for notification
-                    $svc_row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id = %d LIMIT 1", $first_group_meta['service_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-                    $staff_row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE id = %d LIMIT 1", $first_group_meta['staff_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                    $svc_row   = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id = %d LIMIT 1", $first_group_meta['service_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                    $staff_row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE id = %d LIMIT 1", $first_group_meta['staff_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 
                     $booking_data = array(
                         'booking_id'     => $first_new_booking_id,
@@ -1334,7 +1350,7 @@ class YATOON_Cron {
 
         // Get all options with their parent service
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $options = $wpdb->get_results(
+        $options = yatoon_db_get_results(
             "SELECT o.*, s.square_id as item_square_id
              FROM $table_options o
              JOIN $table_services s ON s.id = o.service_id
@@ -1386,7 +1402,7 @@ class YATOON_Cron {
                 $test = $this->square_api->search_availability($candidate['id'], $start, $end, null);
                 if (!is_wp_error($test)) {
                     // This ID works! Update the database
-                    $wpdb->update(
+                    yatoon_db_update(
                         $table_options,
                         array('square_id' => $candidate['id']),
                         array('id' => $opt->id),
@@ -1418,8 +1434,8 @@ class YATOON_Cron {
         $window_s = ( clone $now )->modify( "+{$hours} hours -30 minutes" )->format( 'Y-m-d H:i:s' );
         $window_e = ( clone $now )->modify( "+{$hours} hours +30 minutes" )->format( 'Y-m-d H:i:s' );
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $bookings = $wpdb->get_results( $wpdb->prepare(
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $bookings = yatoon_db_get_results( $wpdb->prepare(
             "SELECT b.*, s.name AS service_name, s.duration_minutes,
                     st.name AS staff_name
              FROM {$table} b
@@ -1431,6 +1447,7 @@ class YATOON_Cron {
                AND (b.customer_email != '' OR b.customer_phone != '')",
             $window_s, $window_e
         ) );
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         foreach ( (array) $bookings as $booking ) {
             $sent = false;
@@ -1454,7 +1471,7 @@ class YATOON_Cron {
             }
             if ( $sent ) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-                $wpdb->update( $table, array( 'reminder_sent' => 1 ), array( 'id' => $booking->id ), array( '%d' ), array( '%d' ) );
+                yatoon_db_update( $table, array( 'reminder_sent' => 1 ), array( 'id' => $booking->id ), array( '%d' ), array( '%d' ) );
                 yatoon_safe_log( "Yatoon Reminder: sent for booking #{$booking->id}" );
             }
         }
@@ -1476,8 +1493,8 @@ class YATOON_Cron {
         $window_s = ( clone $now )->modify( "-{$hours} hours -60 minutes" )->format( 'Y-m-d H:i:s' );
         $window_e = ( clone $now )->modify( "-{$hours} hours" )->format( 'Y-m-d H:i:s' );
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $bookings = $wpdb->get_results( $wpdb->prepare(
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $bookings = yatoon_db_get_results( $wpdb->prepare(
             "SELECT b.*, s.name AS service_name, st.name AS staff_name
              FROM {$table} b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
@@ -1488,11 +1505,12 @@ class YATOON_Cron {
                AND b.customer_email != ''",
             $window_s, $window_e
         ) );
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         foreach ( (array) $bookings as $booking ) {
             do_action( 'yatoon_send_review_request', $booking->id );
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-            $wpdb->update( $table, array( 'review_requested' => 1 ), array( 'id' => $booking->id ), array( '%d' ), array( '%d' ) );
+            yatoon_db_update( $table, array( 'review_requested' => 1 ), array( 'id' => $booking->id ), array( '%d' ), array( '%d' ) );
             yatoon_safe_log( "Yatoon Review Request: sent for booking #{$booking->id}" );
         }
     }

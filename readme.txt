@@ -4,11 +4,11 @@ Tags: booking, appointments, salon, spa, beauty
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.7.2
+Stable tag: 4.7.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Salon booking for WordPress with unlimited staff, Square synchronization, online payments, reminders, and customer self-service.
+Salon booking for WordPress with local scheduling, reminders, and customer self-service.
 
 == Description ==
 
@@ -20,18 +20,23 @@ Yatoon gives salons a polished booking experience for clients and a practical lo
 
 **Watch the complete mobile booking demo:**
 
-https://youtu.be/QFeTBgVERaE
+https://www.youtube.com/watch?v=QFeTBgVERaE
 
 Built for nail salons, hair salons, barbershops, spas, beauty studios, and other appointment-based businesses. Yatoon has also been used for daily bookings at a real nail salon for more than a year.
 
-**Production-proven Square workflow (Pro):** A live nail salon has used Yatoon in Square-connected mode for more than a year. Customers book on the WordPress site, appointments and changes synchronize with Square, and staff continue to take payment in Square POS when the customer arrives.
+**Local-first workflow:** Free keeps scheduling, availability, customer records, and bookings inside WordPress. External payment, calendar, messaging, and platform connections are Pro features.
 
 = What Free includes =
 
+* Local WordPress scheduling, availability checks, customer records, notifications, and booking management
 * Mobile booking for services, options, professionals, dates, times, customer details, and confirmation
-* Local WordPress scheduling, staff records, customer records, notifications, and self-service
-* Optional booking-form AI Style Assistant when WordPress AI Client and a provider are connected and the administrator enables it
-* Booking blocks, Elementor, and shortcodes for adding booking to public pages
+* Customer self-service for reviewing, rescheduling, cancelling, and rebooking appointments
+* Staff calendar workflows with mobile rescheduling, temporary breaks, shared-resource checks, and capability-based Yatoon roles
+* Services, categories, images, variations, add-ons, pricing, staff qualifications, schedules, breaks, and closed dates
+* Waitlist, service menu, customer portal, staff portal, booking blocks, Elementor, and shortcode integrations
+* Customer-facing AI Chat when WordPress AI Client and a provider are connected and Chat is enabled by an administrator
+
+Third-party integrations are optional and require their own accounts, credentials, supported regions, and provider terms. Local mode continues to work inside WordPress when an external provider is unavailable.
 
 = What customers experience =
 
@@ -43,10 +48,10 @@ Built for nail salons, hair salons, barbershops, spas, beauty studios, and other
 
 = What your team manages =
 
-* Services, categories, images, variations, add-ons, pricing, employee-specific durations, and staff qualifications
-* Business hours, staff schedules, breaks, time off, closed dates, and local availability rules
-* Appointment calendar, client records, notes, notifications, and customer self-service
-* Upgrade-safe database diagnostics and privacy-safe support information; Pro adds Square operations and recovery tools
+* Services, categories, images, variations, add-ons, pricing, staff qualifications, and schedules
+* Business hours, staff schedules, breaks, time off, closed dates, and availability rules
+* Appointment calendar, client records, notes, reports, notifications, and waitlist
+* Mobile-friendly rescheduling, temporary break controls, shared-resource checks, and role-specific staff workspaces
 
 Before a booking or sensitive change is saved, Yatoon rechecks staff qualification, schedules, breaks, closed dates, existing appointments, shared resources, and relevant external availability. If a time is taken during checkout, the customer keeps their details and gets a clear recovery path.
 
@@ -59,8 +64,6 @@ Use the native block, Elementor widget, or one of these shortcodes:
 * `[yatoon_customer_portal]` - customer self-service portal
 * `[yatoon_staff_portal]` - mobile staff schedule portal
 * `[yatoon_discovery]` - discovery storefront and booking entry points
-* `[yatoon_growth_storefront]` - packages and memberships
-* `[yatoon_group_appointments]` - classes and group reservations
 
 == Installation ==
 
@@ -69,7 +72,7 @@ Use the native block, Elementor widget, or one of these shortcodes:
 3. Add your services, prices, durations, staff, schedules, business hours, breaks, and closed dates.
 4. Connect only the payment, calendar, messaging, or platform integrations your workflow needs.
 5. Add the booking block, Elementor widget, builder element, or `[yatoon_booking]` shortcode to a public page.
-6. Run a test booking, payment, refund, synchronization, customer self-service, and staff workflow before launch.
+6. Run a test booking, customer self-service, and staff workflow before launch.
 7. Exclude booking and portal pages from full-page caching and delayed JavaScript optimization.
 
 == Screenshots ==
@@ -83,7 +86,7 @@ Use the native block, Elementor widget, or one of these shortcodes:
 7. Mobile Staff Portal with a practical day schedule.
 8. Admin calendar, service catalog, customer records, and appointment management.
 9. Booking confirmation with services, times, prices, directions, and calendar actions.
-10. Customer self-service and mobile booking screens.
+10. Customer self-service and mobile staff booking screens.
 
 == Frequently Asked Questions ==
 
@@ -95,9 +98,13 @@ Pro adds unlimited staff, two-way Square Appointments synchronization, one-way V
 
 No. Yatoon Free runs in Local mode inside WordPress. Square, Vagaro, Stripe, PayPal, Twilio, Google Calendar, and Outlook Calendar are optional integrations.
 
+= How does AI Chat connect, and how fast is it? =
+
+AI Chat uses the WordPress AI Client and the provider connections configured by the site owner. It does not use a separate AI Relay or expose provider credentials in the browser. The chat keeps the complete provider response and shows a clear sending state; it does not use fake character-by-character playback. The current public WordPress AI Client returns a complete text result rather than exposing a stable token-stream API to plugins, so this release does not claim token-by-token streaming.
+
 = Are AI features enabled automatically? =
 
-No. New installations keep customer-facing AI off until an administrator connects a provider and deliberately enables the booking-form Style Assistant. Connecting a provider or entering an API key does not publish an AI feature by itself. Existing sites keep their saved settings when updating.
+No. New installations keep Chat Concierge, the booking-form Style Assistant, natural-language rescheduling, and reply drafts off until an administrator enables each feature. Connecting a provider or entering an API key does not publish an AI widget by itself. Existing sites keep their saved settings when updating.
 
 = What does the Square integration cover? =
 
@@ -155,41 +162,30 @@ Every external service Yatoon can contact is listed below with what is sent, whe
 
 **Provider integrations.** Each service below is contacted only when an administrator has configured its credentials and switched the corresponding feature on, and only while performing the action that needs it. Provider credentials are stored encrypted in WordPress; Yatoon diagnostics must not include them.
 
-* Square - `connect.squareup.com`, `web.squarecdn.com` (booking synchronization, payments, refunds, webhooks). [Privacy](https://squareup.com/us/en/legal/general/privacy) - [Terms](https://squareup.com/us/en/legal/general/ua)
-* Vagaro - `api.vagaro.com` (service, staff, and availability import; booking creation). [Privacy](https://www.vagaro.com/privacy) - [Terms](https://www.vagaro.com/terms)
-* Stripe - `api.stripe.com`, `js.stripe.com` (deposits, prepayment, refunds, cards on file). [Privacy](https://stripe.com/privacy) - [Terms](https://stripe.com/legal/ssa)
-* PayPal - `api-m.paypal.com`, `www.paypal.com` (deposits and prepayment). [Privacy](https://www.paypal.com/us/legalhub/privacy-full) - [Terms](https://www.paypal.com/us/legalhub/useragreement-full)
-* Twilio - `api.twilio.com`, `lookups.twilio.com` (SMS reminders and phone lookup). [Privacy](https://www.twilio.com/en-us/legal/privacy) - [Terms](https://www.twilio.com/en-us/legal/tos)
-* Google - `oauth2.googleapis.com`, `www.googleapis.com`, `accounts.google.com` (Calendar sync and customer/staff sign-in). [Privacy](https://policies.google.com/privacy) - [Terms](https://policies.google.com/terms)
-* Google Gemini - `generativelanguage.googleapis.com` (optional AI assistant). [Privacy](https://policies.google.com/privacy) - [Terms](https://ai.google.dev/gemini-api/terms)
-* OpenAI - `api.openai.com` (optional AI assistant). [Privacy](https://openai.com/policies/privacy-policy/) - [Terms](https://openai.com/policies/business-terms/)
-* Anthropic - `api.anthropic.com` (optional AI assistant). [Privacy](https://www.anthropic.com/legal/privacy) - [Terms](https://www.anthropic.com/legal/commercial-terms)
-* Microsoft - `graph.microsoft.com`, `login.microsoftonline.com` (Outlook Calendar). [Privacy](https://privacy.microsoft.com/privacystatement) - [Terms](https://www.microsoft.com/servicesagreement)
-* Meta - `graph.facebook.com`, `www.facebook.com` (WhatsApp Cloud API messaging and Facebook sign-in). [Privacy](https://www.facebook.com/privacy/policy/) - [Terms](https://www.whatsapp.com/legal/business-terms)
-* Apple - `appleid.apple.com` (Sign in with Apple). [Privacy](https://www.apple.com/legal/privacy/) - [Terms](https://developer.apple.com/terms/)
-* Cloudflare Turnstile - `challenges.cloudflare.com` (optional booking-form bot check). [Privacy](https://www.cloudflare.com/privacypolicy/) - [Terms](https://www.cloudflare.com/website-terms/)
-* Zoom - `api.zoom.us`, `zoom.us` (optional virtual appointments). [Privacy](https://www.zoom.com/en/trust/privacy/) - [Terms](https://www.zoom.com/en/trust/terms/)
+**Free package providers.** Free can use the following optional services when the site owner enables them:
 
-Before any customer text can reach an AI provider, an administrator must enable the relevant AI feature, and Yatoon requires explicit one-time customer consent and screens the message for sensitive data. Customer-facing AI is off by default on new installations; connecting a provider alone does not publish it.
+* Google Maps - `www.google.com/maps` (confirmation-page directions map)
+* OpenAI - `api.openai.com` (optional AI assistant)
+* Anthropic - `api.anthropic.com` (optional AI assistant)
+* Google Gemini - `generativelanguage.googleapis.com` (optional AI assistant)
+* Cloudflare Turnstile - `challenges.cloudflare.com` (optional booking-form bot check)
+
+Before any customer text can reach an AI provider, an administrator must enable the relevant AI feature, and Yatoon requires explicit one-time customer consent and screens the message for sensitive data. Customer-facing AI is off by default on new installations, and connecting a provider alone does not publish it.
 
 Site owners are responsible for obtaining required consent, publishing an accurate privacy notice, configuring retention, and complying with the rules of their region and chosen providers.
 
 == Changelog ==
 
+= 4.7.3 =
+* Restored the customer-facing AI Chat as a shared Free and Pro feature. Both packages now load one canonical Concierge class and six shared traits; customer chat remains available in Free when an administrator connects a provider and enables it.
+* Kept customers inside AI Concierge when final contact validation rejects a phone number, email address, or customer name. The editable contact form now reopens with the entered details preserved.
+* Fixed typed chat messages being accepted before the AI consent box was checked. The consent gate now covers every typed message before it is added to the conversation.
+* Improved multi-person chat booking so shared services, guest names, selected options, prices, durations, and professionals remain correct through review and confirmation.
+* Improved the mobile chat control, service and option selection, running visit summary, and recovery when a customer changes a service, professional, date, or time.
+* Added clearer local booking workflows for mobile staff rescheduling, temporary breaks, shared-resource checks, and capability-based Yatoon roles.
+* Completed the 4.7.3 release metadata and asset-manifest updates, and removed obsolete Concierge build artifacts from both release packages.
+
 = 4.7.2 =
-* Made customer-facing AI opt-in for new installations while preserving upgraded-site settings, and consolidated all AI choices on one page.
-* Clarified synchronization status, recovery links, Free/Pro feature boundaries, and production Square workflow documentation.
-* Improved booking, availability, payment, refund, notification, and cache reliability.
-* Added a customer-facing AI chat concierge that uses real services and openings and never books without confirmation.
-* Refined the mobile booking experience, accessibility, translations, and frontend performance.
-* Improved Free/Pro compatibility and release package validation.
-
-= 4.7.1 =
-* Added employee-specific service durations and stronger availability checks.
-* Improved booking summaries, database upgrades, frontend caching, and diagnostics.
-
-= 4.7.0 =
-* Added booking horizon, client time zones, signed webhooks, and automation foundations.
-* Improved booking reliability, integrations, responsive layouts, validation, permissions, and rate limiting.
-
-Older release notes are preserved in the project release archive.
+* Added the customer-facing AI Chat to Free and Pro as an opt-in feature. Customers can describe what they want, review real services and availability, and continue through the existing booking flow.
+* Hardened AI chat input, consent handling, sensitive-data screening, bounded requests, multilingual responses, and provider rate limits.
+* Improved customer self-service, responsive booking layouts, availability checks, notifications, and local booking reliability.

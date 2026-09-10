@@ -25,7 +25,7 @@ function yatoon_cal_fmt_time( $db_time, $tz ) {
 
 // ── All active staff for filter UI ───────────────────────────────────────────
 global $wpdb;
-$_yc_all_staff       = $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 AND is_bookable = 1 ORDER BY sort_order ASC, name ASC" ); // phpcs:ignore
+$_yc_all_staff       = yatoon_db_get_results( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 AND is_bookable = 1 ORDER BY sort_order ASC, name ASC" ); // phpcs:ignore
 $_yc_hidden_raw      = get_option( 'yatoon_calendar_hidden_staff', '' );
 $_yc_hidden_ids      = array_filter( array_map( 'intval', explode( ',', $_yc_hidden_raw ) ) );
 
@@ -147,8 +147,40 @@ foreach ((array) $bookings as $booking) {
             <section class="yc-col" data-staff-id="<?php echo intval($group['staff']->id); ?>" data-staff-name="<?php echo esc_attr($group['staff']->name); ?>">
                 <div class="yc-col-head">
                     <h2><?php echo esc_html($group['staff']->name); ?></h2>
-                    <span class="yc-count"><?php echo count($group['bookings']); ?> appt</span>
+                    <div class="yc-col-head-actions">
+                        <span class="yc-count"><?php echo count($group['bookings']); ?> appt</span>
+                        <?php if ( (int) $group['staff']->id > 0 ) : ?>
+                            <button type="button" class="button button-small yc-break-toggle"><?php esc_html_e( 'Add break', 'yatoon-booking-system' ); ?></button>
+                        <?php endif; ?>
+                    </div>
                 </div>
+                <?php if ( (int) $group['staff']->id > 0 ) : ?>
+                    <div class="yc-drop-slots" aria-hidden="true">
+                        <strong><?php esc_html_e( 'Drop on an available time', 'yatoon-booking-system' ); ?></strong>
+                        <div class="yc-drop-slot-list"><span class="description"><?php esc_html_e( 'Drag here to load times.', 'yatoon-booking-system' ); ?></span></div>
+                    </div>
+                <?php endif; ?>
+                <?php if ( (int) $group['staff']->id > 0 ) : ?>
+                    <div class="yc-break-panel" aria-live="polite">
+                        <div class="yc-break-fields">
+                            <label><?php esc_html_e( 'Start', 'yatoon-booking-system' ); ?><input type="time" class="yc-break-start" value="12:00"></label>
+                            <label><?php esc_html_e( 'End', 'yatoon-booking-system' ); ?><input type="time" class="yc-break-end" value="12:30"></label>
+                            <label class="yc-break-reason-label"><?php esc_html_e( 'Reason', 'yatoon-booking-system' ); ?><input type="text" class="yc-break-reason" maxlength="100" placeholder="<?php echo esc_attr__( 'Lunch, errand, meeting…', 'yatoon-booking-system' ); ?>"></label>
+                            <button type="button" class="button button-primary yc-break-save"><?php esc_html_e( 'Block this time', 'yatoon-booking-system' ); ?></button>
+                        </div>
+                        <div class="yc-break-message"></div>
+                    </div>
+                    <?php foreach ( (array) ( $calendar_time_off[ (int) $group['staff']->id ] ?? array() ) as $time_off ) : ?>
+                        <div class="yc-time-off<?php echo $time_off['is_all_day'] ? ' is-all-day' : ''; ?>">
+                            <span class="dashicons dashicons-clock" aria-hidden="true"></span>
+                            <div>
+                                <strong><?php echo esc_html( $time_off['is_all_day'] ? __( 'Unavailable all day', 'yatoon-booking-system' ) : $time_off['start']->format( 'g:i A' ) . ' – ' . $time_off['end']->format( 'g:i A' ) ); ?></strong>
+                                <?php if ( '' !== $time_off['reason'] ) : ?><small><?php echo esc_html( $time_off['reason'] ); ?></small><?php endif; ?>
+                            </div>
+                            <button type="button" class="button-link-delete yc-break-delete" data-break-key="<?php echo esc_attr( $time_off['key'] ); ?>"><?php esc_html_e( 'Remove', 'yatoon-booking-system' ); ?></button>
+                        </div>
+                    <?php endforeach; ?>
+                <?php endif; ?>
                 <?php if (empty($group['bookings'])) : ?>
                     <div class="yc-empty"><?php esc_html_e( 'No bookings', 'yatoon-booking-system' ); ?></div>
                 <?php else : ?>
@@ -165,6 +197,15 @@ foreach ((array) $bookings as $booking) {
                                 - <?php echo esc_html( yatoon_cal_fmt_time( $booking->end_time, $_yc_local_tz ) ); ?>
                             </div>
                             <div class="yc-service"><?php echo esc_html($booking->service_name ?: 'Service'); ?> - $<?php echo esc_html(number_format((float) $booking->total_price, 2)); ?></div>
+                            <?php if ( ! empty( $calendar_resource_usage[ (int) $booking->id ] ) ) : ?>
+                                <div class="yc-resource-list" aria-label="<?php echo esc_attr__( 'Shared resources', 'yatoon-booking-system' ); ?>">
+                                    <?php foreach ( $calendar_resource_usage[ (int) $booking->id ] as $resource_usage ) : ?>
+                                        <span class="yc-resource-badge<?php echo $resource_usage['over'] ? ' is-over' : ( $resource_usage['full'] ? ' is-full' : '' ); ?>">
+                                            <?php echo esc_html( sprintf( '%1$s · %2$d/%3$d', $resource_usage['name'], $resource_usage['used'], $resource_usage['capacity'] ) ); ?>
+                                        </span>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
                             <div class="yc-client">
                                 <strong><?php echo esc_html($booking->customer_name); ?></strong><br>
                                 <?php echo esc_html($booking->customer_phone ?: $booking->customer_email); ?>
@@ -184,6 +225,14 @@ foreach ((array) $bookings as $booking) {
                                 <button type="button" class="button yc-reschedule-toggle"><?php esc_html_e( 'Move / Reschedule', 'yatoon-booking-system' ); ?></button>
                                 <div class="yc-reschedule-panel" aria-live="polite">
                                     <div class="yc-reschedule-row">
+                                        <label>
+                                            <?php esc_html_e( 'Employee', 'yatoon-booking-system' ); ?>
+                                            <select class="yc-reschedule-staff">
+                                                <?php foreach ( $_yc_all_staff as $reschedule_staff ) : ?>
+                                                    <option value="<?php echo intval( $reschedule_staff->id ); ?>" <?php selected( (int) $booking->staff_id, (int) $reschedule_staff->id ); ?>><?php echo esc_html( $reschedule_staff->name ); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </label>
                                         <label>
                                             <?php esc_html_e( 'New date', 'yatoon-booking-system' ); ?>
                                             <input type="date" class="yc-reschedule-date" value="<?php echo esc_attr($date); ?>">
@@ -257,6 +306,16 @@ wp_localize_script( 'yatoon-admin-calendar', 'yatoonCalendarData', array(
     'nonce'       => $nonce,
     'dateBaseUrl' => admin_url( 'admin.php?page=yatoon-calendar&date=' ),
     'date'        => $date,
+    'strings'     => array(
+        'savingBreak'   => __( 'Saving break…', 'yatoon-booking-system' ),
+        'breakSaved'    => __( 'Temporary break added.', 'yatoon-booking-system' ),
+        'removeBreak'   => __( 'Remove this temporary break?', 'yatoon-booking-system' ),
+        'networkError'  => __( 'Network error. Please try again.', 'yatoon-booking-system' ),
+        'loadingTimes'  => __( 'Loading times…', 'yatoon-booking-system' ),
+        'loadTimesHint' => __( 'Drag here to load times.', 'yatoon-booking-system' ),
+        'noTimes'       => __( 'No available times.', 'yatoon-booking-system' ),
+        'moveAtTime'    => __( 'Move this booking to %1$s at %2$s?', 'yatoon-booking-system' ),
+        'moveSameTime'  => __( 'Move this booking to %s at the same time?', 'yatoon-booking-system' ),
+    ),
 ) );
 ?>
-

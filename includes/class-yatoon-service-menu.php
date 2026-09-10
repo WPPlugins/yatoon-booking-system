@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 class YATOON_Service_Menu {
 
     private function can_manage_services() {
-        return current_user_can( 'yatoon_manage_services' ) || current_user_can( 'manage_options' );
+        return current_user_can( 'yatoon_manage_services' ) || current_user_can( 'manage_options' ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     public function __construct() {
@@ -60,6 +60,10 @@ class YATOON_Service_Menu {
             ),
         ) );
 
+        if ( class_exists( 'YATOON_Share_Booking' ) ) {
+            YATOON_Share_Booking::enqueue_assets( 'yatoon-design-system' );
+        }
+
         // Inject background color settings as inline CSS
         $page_bg = get_option( 'yatoon_page_bg_color', '' );
         $card_bg = get_option( 'yatoon_card_bg_color', '' );
@@ -86,14 +90,14 @@ class YATOON_Service_Menu {
     /* -- Fetch data ------------------------------------------------- */
     private function get_services() {
         global $wpdb;
-        return $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        return yatoon_db_get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_addon_only = 0 ORDER BY sort_order ASC, name ASC"
         );
     }
 
     private function get_featured() {
         global $wpdb;
-        return $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        return yatoon_db_get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_addon_only = 0 AND is_featured = 1 ORDER BY sort_order ASC LIMIT 12"
         );
     }
@@ -242,6 +246,7 @@ class YATOON_Service_Menu {
                         ?>
                         <li class="ysm-item"
                             style="border-top:none!important;border-left:none!important;border-right:none!important;border-bottom:1px solid #f0f0f0!important;box-shadow:none!important;"
+                            data-service-id="<?php echo esc_attr( $svc->id ); ?>"
                             data-name="<?php echo esc_attr( strtolower( $svc->name ) ); ?>"
                             data-desc="<?php echo esc_attr( strtolower( $svc->description ?? '' ) ); ?>">
                             <a class="ysm-item-link" href="<?php echo esc_url( $this->get_booking_url( $svc->id ) ); ?>" aria-label="<?php echo esc_attr( $ysm_item_book_label ); ?>">
@@ -286,7 +291,7 @@ class YATOON_Service_Menu {
         global $wpdb;
         $id  = absint( $_POST['service_id'] ?? 0 );
         $val = absint( $_POST['featured'] ?? 0 );
-        $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        yatoon_db_update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             $wpdb->prefix . 'yatoon_services',
             array( 'is_featured' => $val ? 1 : 0 ),
             array( 'id' => $id ),

@@ -3,7 +3,7 @@
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
  * Description: Salon booking with unlimited staff, Square and Vagaro workflows, online payments, reminders, and customer self-service.
- * Version:     4.7.2
+ * Version:     4.7.3
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -33,7 +33,8 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.7.2' );
+define( 'YATOON_VERSION', '4.7.3' );
+define( 'YATOON_CAPABILITY_SCHEMA_VERSION', '3' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
 // Free/Pro 3.3.20 on any Pro site whose stored yatoon_schema_version option
@@ -180,6 +181,7 @@ function yatoon_save_service_image_crop( $service_id, $crop ) {
  * Priority 0 in both cases, ahead of anything that renders a string.
  */
 function yatoon_load_textdomain() {
+    // phpcs:ignore PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound -- Needed for the declared WordPress 5.8-6.6 support range; WordPress 6.7+ runs this on init.
     load_plugin_textdomain(
         'yatoon-booking-system',
         false,
@@ -449,7 +451,7 @@ if ( ! function_exists( 'yatoon_cleanup_site_after_uninstall' ) ) {
         $transient_prefixes = array( '_transient_yatoon_', '_transient_timeout_yatoon_', '_site_transient_yatoon_', '_site_transient_timeout_yatoon_' );
         $transient_patterns = array_map( static function ( $prefix ) use ( $wpdb ) { return $wpdb->esc_like( $prefix ) . '%'; }, $transient_prefixes );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- uninstall must remove plugin-owned runtime state directly.
-        $wpdb->query( $wpdb->prepare(
+        yatoon_db_query( $wpdb->prepare(
             "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
             $transient_patterns[0],
             $transient_patterns[1],
@@ -463,16 +465,16 @@ if ( ! function_exists( 'yatoon_cleanup_site_after_uninstall' ) ) {
 
         $table_pattern = $wpdb->esc_like( $wpdb->prefix . 'yatoon_' ) . '%';
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- uninstall must enumerate plugin-owned tables.
-        $tables = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_pattern ) );
+        $tables = yatoon_db_get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_pattern ) );
         foreach ( (array) $tables as $table ) {
             if ( 0 === strpos( $table, $wpdb->prefix . 'yatoon_' ) ) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.PreparedSQL.NotPrepared -- table name is constrained to the current site's Yatoon prefix.
-                $wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( $table ) . '`' );
+                yatoon_db_query( 'DROP TABLE IF EXISTS `' . esc_sql( $table ) . '`' );
             }
         }
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.PreparedSQL.NotPrepared -- fixed plugin-owned prefix.
-        $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'yatoon\\_%'" );
+        yatoon_db_query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'yatoon\\_%'" );
 
         // sbs_ predates the Yatoon name and is not an exclusive namespace.
         // Delete only legacy keys this plugin actually owned instead of
@@ -673,6 +675,7 @@ add_action( 'init', function () {
 }, 1 );
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-crypto.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-phone.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-access.php';
 // 4.7.1: the one description of the database. Loaded before the activator
 // because both activation and the versioned batch reconcile against it.
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-schema-manifest.php';
@@ -695,12 +698,19 @@ add_action( 'admin_init', array( 'YATOON_Activator', 'migrate_large_option_autol
  * is why 4.7.2's two changed frontend assets ship under new file names.
  */
 function yatoon_purge_frontend_caches() {
-    // LiteSpeed Cache, WP Rocket, W3 Total Cache, Autoptimize, SG Optimizer,
-    // Cache Enabler. Each is a no-op when that plugin is not installed.
+    // Page and asset caches. Each call is a no-op when that plugin is absent.
+    // LiteSpeed, WP Rocket, Autoptimize, Cache Enabler, Nginx Helper, Breeze,
+    // Swift/Hummingbird and the Cloudflare plugin all listen on their own hook.
     do_action( 'litespeed_purge_all' );
     do_action( 'rocket_purge_cache' );
     do_action( 'autoptimize_action_cachepurged' );
     do_action( 'cache_enabler_clear_complete_cache' );
+    do_action( 'rt_nginx_helper_purge_all' );
+    do_action( 'breeze_clear_all_cache' );
+    do_action( 'swift_performance_after_clear_all_cache' );
+    do_action( 'wphb_clear_page_cache' );
+    do_action( 'cloudflare_purge_everything' );
+
     if ( function_exists( 'w3tc_flush_all' ) ) {
         w3tc_flush_all();
     }
@@ -710,16 +720,47 @@ function yatoon_purge_frontend_caches() {
     if ( function_exists( 'sg_cachepress_purge_cache' ) ) {
         sg_cachepress_purge_cache();
     }
-    if ( function_exists( 'wp_cache_flush' ) ) {
-        wp_cache_flush();
+    if ( function_exists( 'wpfc_clear_all_cache' ) ) {
+        wpfc_clear_all_cache( true );
     }
+    // Kinsta and WP Engine expose their own object, not a hook.
+    if ( class_exists( 'Kinsta\\Cache' ) && isset( $GLOBALS['kinsta_cache'] ) && is_object( $GLOBALS['kinsta_cache'] )
+        && isset( $GLOBALS['kinsta_cache']->kinsta_cache_purge ) && method_exists( $GLOBALS['kinsta_cache']->kinsta_cache_purge, 'purge_complete_caches' ) ) {
+        $GLOBALS['kinsta_cache']->kinsta_cache_purge->purge_complete_caches();
+    }
+    if ( class_exists( 'WpeCommon' ) ) {
+        if ( method_exists( 'WpeCommon', 'purge_varnish_cache' ) ) {
+            WpeCommon::purge_varnish_cache();
+        }
+        if ( method_exists( 'WpeCommon', 'purge_memcached' ) ) {
+            WpeCommon::purge_memcached();
+        }
+    }
+
+    /**
+     * Last hook for anything this list does not know about - a CDN worker, a
+     * reverse proxy, or a host-specific purge command.
+     *
+     * @since 4.7.2
+     */
+    do_action( 'yatoon_purge_frontend_caches' );
+
+    // update_option() and delete_transient() invalidate their exact object-cache
+    // keys. Never flush shared WordPress groups here: those groups also contain
+    // WooCommerce, theme and unrelated plugin state on Redis/Memcached sites.
 }
 function yatoon_purge_caches_on_build_change() {
-    $build = YATOON_VERSION . '-4748';
+    $build = YATOON_VERSION . '-4763';
     if ( get_option( 'yatoon_asset_build' ) === $build ) {
         return;
     }
     update_option( 'yatoon_asset_build', $build, false );
+    // Republish fingerprinted assets from the files this build actually ships.
+    // Without this an update that changed a stylesheet would keep serving the
+    // previous published copy until something else happened to stat the source.
+    if ( class_exists( 'YATOON_Asset_Fingerprint' ) ) {
+        YATOON_Asset_Fingerprint::flush();
+    }
     yatoon_purge_frontend_caches();
 }
 add_action( 'admin_init', 'yatoon_purge_caches_on_build_change', 6 );
@@ -750,6 +791,7 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-invoice.php';
 if ( YATOON_Feature_Modules::enabled( 'notifications' ) ) { require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-notifications.php'; }
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-growth-modules.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-growth-storefront.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-customer-wallet.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-change-service-safety.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-service-categories.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-manage-service-catalog.php';
@@ -761,13 +803,16 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-reviews.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-discovery.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-locations.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-staff-portal.php';
-// The customer-facing AI Chat is available in Free as well as Pro. Load the
-// shared AI client unconditionally; individual helpers still check their own
-// settings and provider availability before doing any work.
-require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ai.php';
-require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ai-concierge.php';
+if ( YATOON_Feature_Modules::enabled( 'ai' ) ) {
+    // Customer-facing AI Chat is a shared Free/Pro feature. Keep one canonical
+    // class and load it beside the shared AI provider client so neither package
+    // can silently lose the widget or declare YATOON_AI_Concierge twice.
+    require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ai.php';
+    require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ai-concierge.php';
+}
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-admin.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-app-shell.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-asset-fingerprint.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-frontend.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-request-guard.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-share-booking.php';
@@ -1030,6 +1075,15 @@ function yatoon_load_feature_classes() {
         if ( yatoon_should_load_optional_integration( 'webhooks' ) && file_exists( YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-webhooks.php' ) ) {
             require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-webhooks.php';
         }
+        // The Zapier / Make / n8n connection layer. It registers REST routes
+        // and API keys only, and loads independently of the 'webhooks'
+        // integration switch: that switch governs hand-built endpoints, and
+        // turning it off should not silently break every Zap the merchant is
+        // already running. The routes themselves load the delivery engine on
+        // demand.
+        if ( file_exists( YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-zapier.php' ) ) {
+            require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-zapier.php';
+        }
         if ( yatoon_should_load_optional_integration( 'zoom' ) && file_exists( YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-zoom.php' ) ) {
             require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-zoom.php';
         }
@@ -1127,10 +1181,14 @@ function yatoon_run_migrations() {
     $legacy_repair_option     = 'yatoon_legacy_schema_repairs_443_complete';
     $installed_schema_version = (string) get_option( 'yatoon_schema_version', '0' );
     $capability_version       = (string) get_option( 'yatoon_capability_version', '0' );
+    $capability_schema        = (string) get_option( 'yatoon_capability_schema_version', '0' );
+    $schema_migration_needed  = yatoon_should_run_schema_migration( $installed_schema_version, YATOON_DB_VERSION );
+    $legacy_repairs_done      = '1' === get_option( $legacy_repair_option, '0' );
     if (
-        ! yatoon_should_run_schema_migration( $installed_schema_version, YATOON_DB_VERSION )
-        && '1' === get_option( $legacy_repair_option, '0' )
+        ! $schema_migration_needed
+        && $legacy_repairs_done
         && YATOON_VERSION === $capability_version
+        && YATOON_CAPABILITY_SCHEMA_VERSION === $capability_schema
     ) {
         return;
     }
@@ -1139,6 +1197,10 @@ function yatoon_run_migrations() {
     // here as well; add_cap only writes when a capability is actually missing.
     YATOON_Activator::ensure_default_capabilities();
     update_option( 'yatoon_capability_version', YATOON_VERSION, true );
+    update_option( 'yatoon_capability_schema_version', YATOON_CAPABILITY_SCHEMA_VERSION, true );
+    if ( ! $schema_migration_needed && $legacy_repairs_done ) {
+        return;
+    }
     // These three repairs pre-date the versioned migration and must remain
     // independently recoverable when an older package stored a schema version
     // too early. Once every required column has been confirmed, however, do
@@ -1149,12 +1211,16 @@ function yatoon_run_migrations() {
         // Repair the service upload column even if an older package stored an
         // unexpected schema-version value and skipped the normal migration path.
         $design_service_table = $wpdb->prefix . 'yatoon_services';
-        $design_service_table_exists = (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $design_service_table ) );
+        $design_service_table_exists = (bool) yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $design_service_table ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( $design_service_table_exists ) {
-            $design_upload_column_exists = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$design_service_table}` LIKE %s", 'allow_design_upload' ) );
+            $design_upload_column_exists = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$design_service_table}` LIKE %s", 'allow_design_upload' ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( !$design_upload_column_exists ) {
-                $wpdb->query( "ALTER TABLE `{$design_service_table}`\n                 ADD COLUMN allow_design_upload tinyint(1) DEFAULT 0 AFTER allow_staff_select" );
-                $design_upload_column_exists = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$design_service_table}` LIKE %s", 'allow_design_upload' ) );
+                yatoon_db_query( "ALTER TABLE `{$design_service_table}`\n                 ADD COLUMN allow_design_upload tinyint(1) DEFAULT 0 AFTER allow_staff_select" );
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+                $design_upload_column_exists = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$design_service_table}` LIKE %s", 'allow_design_upload' ) );
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             }
         } else {
             $design_upload_column_exists = false;
@@ -1169,12 +1235,16 @@ function yatoon_run_migrations() {
     // already recorded a newer schema_version would otherwise never pick
     // this up.
         $bookings_table = $wpdb->prefix . 'yatoon_bookings';
-        $bookings_table_exists = (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $bookings_table ) );
+        $bookings_table_exists = (bool) yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $bookings_table ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( $bookings_table_exists ) {
-            $design_token_column_exists = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$bookings_table}` LIKE %s", 'design_upload_token' ) );
+            $design_token_column_exists = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$bookings_table}` LIKE %s", 'design_upload_token' ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( !$design_token_column_exists ) {
-                $wpdb->query( "ALTER TABLE `{$bookings_table}`\n                 ADD COLUMN design_upload_token varchar(64) DEFAULT NULL AFTER design_image_url" );
-                $design_token_column_exists = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$bookings_table}` LIKE %s", 'design_upload_token' ) );
+                yatoon_db_query( "ALTER TABLE `{$bookings_table}`\n                 ADD COLUMN design_upload_token varchar(64) DEFAULT NULL AFTER design_image_url" );
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+                $design_token_column_exists = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$bookings_table}` LIKE %s", 'design_upload_token' ) );
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             }
         } else {
             $design_token_column_exists = false;
@@ -1190,12 +1260,16 @@ function yatoon_run_migrations() {
     // then just returned an empty result with no visible error, which looked
     // like every service simply had no options to reuse.
         $service_options_table = $wpdb->prefix . 'yatoon_service_options';
-        $service_options_table_exists = (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $service_options_table ) );
+        $service_options_table_exists = (bool) yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $service_options_table ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( $service_options_table_exists ) {
-            $square_version_column_exists = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$service_options_table}` LIKE %s", 'square_version' ) );
+            $square_version_column_exists = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$service_options_table}` LIKE %s", 'square_version' ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( !$square_version_column_exists ) {
-                $wpdb->query( "ALTER TABLE `{$service_options_table}` ADD COLUMN square_version bigint(20) DEFAULT NULL" );
-                $square_version_column_exists = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$service_options_table}` LIKE %s", 'square_version' ) );
+                yatoon_db_query( "ALTER TABLE `{$service_options_table}` ADD COLUMN square_version bigint(20) DEFAULT NULL" );
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+                $square_version_column_exists = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$service_options_table}` LIKE %s", 'square_version' ) );
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             }
         } else {
             $square_version_column_exists = false;
@@ -1215,15 +1289,17 @@ function yatoon_run_migrations() {
     }
     $table_exists = static function ( $table_name ) use ( $wpdb ) {
         $table_name = sanitize_key( $table_name );
-        return (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . $table_name ) );
+        return (bool) yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . $table_name ) );
     };
     $column_exists = static function ( $table_name, $column_name ) use ( $wpdb, $table_exists ) {
         $table_name = sanitize_key( $table_name );
         $column_name = sanitize_key( $column_name );
         if ( !$table_exists( $table_name ) ) {
             return false;
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
-        return (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$wpdb->prefix}{$table_name}` LIKE %s", $column_name ) );
+        return (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$wpdb->prefix}{$table_name}` LIKE %s", $column_name ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     };
     // -- v2.96: Rename sbs_ tables -- yatoon_ tables -----------------------
     // Only run once -- check if old tables still exist
@@ -1241,19 +1317,19 @@ function yatoon_run_migrations() {
     foreach ( $tables_to_rename as $old_table => $new_table ) {
         $old_table = sanitize_key( $old_table );
         $new_table = sanitize_key( $new_table );
-        $old_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . $old_table ) );
+        $old_exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . $old_table ) );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-        $new_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . $new_table ) );
+        $new_exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . $new_table ) );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $old_exists && !$new_exists ) {
-            $wpdb->query( "RENAME TABLE `{$wpdb->prefix}{$old_table}` TO `{$wpdb->prefix}{$new_table}`" );
+            yatoon_db_query( "RENAME TABLE `{$wpdb->prefix}{$old_table}` TO `{$wpdb->prefix}{$new_table}`" );
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
     // -- v2.96: Migrate sbs_ WP options -- yatoon_ options ----------------
     // Only if migration hasn't run yet
     if ( !get_option( 'yatoon_v296_options_migrated' ) ) {
-        $all_options = $wpdb->get_results(
+        $all_options = yatoon_db_get_results(
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             "SELECT option_name, option_value FROM {$wpdb->prefix}options WHERE option_name LIKE 'sbs_%'"
          );
@@ -1271,7 +1347,7 @@ function yatoon_run_migrations() {
     $col = $column_exists( 'yatoon_service_options', 'group_name' );
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery
     if ( $table_exists( 'yatoon_service_options' ) && !$col ) {
-        $wpdb->query( "ALTER TABLE {$wpdb->prefix}yatoon_service_options ADD COLUMN group_name varchar(100) DEFAULT NULL AFTER is_required" );
+        yatoon_db_query( "ALTER TABLE {$wpdb->prefix}yatoon_service_options ADD COLUMN group_name varchar(100) DEFAULT NULL AFTER is_required" );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
     }
     // v3.0.2: optional consent / waiver signature fields.
@@ -1283,7 +1359,7 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_bookings', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $table_exists( 'yatoon_bookings' ) && !$exists ) {
-            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
+            yatoon_db_query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
@@ -1303,13 +1379,13 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_services', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $table_exists( 'yatoon_services' ) && !$exists ) {
-            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
+            yatoon_db_query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
     if ( $table_exists( 'yatoon_services' ) && !get_option( 'yatoon_design_upload_services_initialized' ) ) {
         // Enable the new per-service setting for existing custom-design services.
-        $wpdb->query( "UPDATE {$wpdb->prefix}yatoon_services\n             SET allow_design_upload = 1\n             WHERE LOWER(name) LIKE '%custom design%'\n                OR LOWER(name) LIKE '%nail art%'" );
+        yatoon_db_query( "UPDATE {$wpdb->prefix}yatoon_services\n             SET allow_design_upload = 1\n             WHERE LOWER(name) LIKE '%custom design%'\n                OR LOWER(name) LIKE '%nail art%'" );
         update_option( 'yatoon_design_upload_services_initialized', '1' );
     }
     $staff_columns = array(
@@ -1320,12 +1396,12 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_staff', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $table_exists( 'yatoon_staff' ) && !$exists ) {
-            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
+            yatoon_db_query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
     if ( $table_exists( 'yatoon_staff' ) && !get_option( 'yatoon_staff_roles_360_initialized' ) ) {
-        $staff_rows = $wpdb->get_results( "SELECT id, portal_permissions FROM {$wpdb->prefix}yatoon_staff" );
+        $staff_rows = yatoon_db_get_results( "SELECT id, portal_permissions FROM {$wpdb->prefix}yatoon_staff" );
         foreach ( $staff_rows as $staff_row ) {
             $permissions = ( function_exists( 'yatoon_normalize_staff_portal_permissions' ) ? explode( ',', yatoon_normalize_staff_portal_permissions( $staff_row->portal_permissions ) ) : array_filter( array_map( 'trim', explode( ',', (string) $staff_row->portal_permissions ) ) ) );
             $role = ( in_array( 'view_all_schedules', $permissions, true ) || in_array( 'manage_clients', $permissions, true ) ? 'manager' : 'staff' );
@@ -1333,7 +1409,7 @@ function yatoon_run_migrations() {
             if ( $role === 'manager' ) {
                 $permissions[] = 'approve_time_off';
             }
-            $wpdb->update(
+            yatoon_db_update(
                 $wpdb->prefix . 'yatoon_staff',
                 array(
                     'portal_role'        => $role,
@@ -1367,7 +1443,7 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_clients', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $clients_exists && !$exists ) {
-            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
+            yatoon_db_query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }
@@ -1381,7 +1457,7 @@ function yatoon_run_migrations() {
         $exists = $column_exists( 'yatoon_waitlist', $column );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         if ( $table_exists( 'yatoon_waitlist' ) && !$exists ) {
-            $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
+            yatoon_db_query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is assembled from fixed schema definitions.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
     }

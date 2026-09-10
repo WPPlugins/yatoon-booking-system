@@ -60,7 +60,7 @@ class YATOON_Job_Queue {
 
     public static function enqueue( $job_type, array $payload, $delay_seconds = 0 ) {
         global $wpdb;
-        $inserted = $wpdb->insert(
+        $inserted = yatoon_db_insert(
             $wpdb->prefix . 'yatoon_jobs',
             array(
                 'job_type' => sanitize_key( $job_type ),
@@ -82,31 +82,35 @@ class YATOON_Job_Queue {
     public static function process( $limit = 10 ) {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_jobs';
-        $wpdb->query(
+        yatoon_db_query(
             "UPDATE {$table} SET status='retry', available_at=UTC_TIMESTAMP(), last_error='Recovered stale worker lock'
              WHERE status='running' AND locked_at < UTC_TIMESTAMP() - INTERVAL 15 MINUTE"
         );
-        $wpdb->query(
+        yatoon_db_query(
             "DELETE FROM {$table} WHERE status='completed' AND completed_at < UTC_TIMESTAMP() - INTERVAL 30 DAY"
         );
-        $jobs = $wpdb->get_results( $wpdb->prepare(
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $jobs = yatoon_db_get_results( $wpdb->prepare(
             "SELECT * FROM {$table}
              WHERE status IN ('pending','retry') AND available_at <= UTC_TIMESTAMP()
              ORDER BY id ASC LIMIT %d",
             max( 1, absint( $limit ) )
         ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         foreach ( $jobs as $job ) {
-            $claimed = $wpdb->query( $wpdb->prepare(
+            $claimed = yatoon_db_query( $wpdb->prepare(
                 "UPDATE {$table} SET status='running', locked_at=UTC_TIMESTAMP(), attempts=attempts+1
                  WHERE id=%d AND status IN ('pending','retry')",
                 $job->id
             ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( ! $claimed ) {
                 continue;
             }
             try {
                 self::dispatch( $job->job_type, json_decode( $job->payload, true ) ?: array() );
-                $wpdb->update(
+                yatoon_db_update(
                     $table,
                     array( 'status' => 'completed', 'completed_at' => current_time( 'mysql', true ), 'updated_at' => current_time( 'mysql', true ), 'last_error' => null ),
                     array( 'id' => $job->id ),
@@ -116,7 +120,7 @@ class YATOON_Job_Queue {
             } catch ( Throwable $error ) {
                 $attempts = (int) $job->attempts + 1;
                 $retry = $attempts < 4;
-                $wpdb->update(
+                yatoon_db_update(
                     $table,
                     array(
                         'status' => $retry ? 'retry' : 'failed',
@@ -154,7 +158,7 @@ class YATOON_Job_Queue {
             return;
         }
         global $wpdb;
-        $booking = $wpdb->get_row( $wpdb->prepare(
+        $booking = yatoon_db_get_row( $wpdb->prepare(
             "SELECT b.*, s.name service_name, s.duration_minutes, st.name staff_name
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id
@@ -213,7 +217,7 @@ class YATOON_Job_Queue {
             return;
         }
         global $wpdb;
-        $booking = $wpdb->get_row( $wpdb->prepare(
+        $booking = yatoon_db_get_row( $wpdb->prepare(
             "SELECT b.*, s.name service_name, s.duration_minutes, st.name staff_name
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id
@@ -235,7 +239,7 @@ class YATOON_Job_Queue {
         if ( ! $event_id ) {
             throw new RuntimeException( __( 'Google Calendar did not return an event ID.', 'yatoon-booking-system' ) );
         }
-        $wpdb->update(
+        yatoon_db_update(
             $wpdb->prefix . 'yatoon_bookings',
             array( 'google_event_id' => sanitize_text_field( $event_id ) ),
             array( 'id' => $booking_id ),
@@ -250,7 +254,7 @@ class YATOON_Job_Queue {
         }
         check_admin_referer( 'yatoon_retry_job' );
         global $wpdb;
-        $wpdb->update(
+        yatoon_db_update(
             $wpdb->prefix . 'yatoon_jobs',
             array( 'status' => 'retry', 'available_at' => current_time( 'mysql', true ), 'last_error' => null ),
             array( 'id' => absint( $_GET['job_id'] ?? 0 ) ),

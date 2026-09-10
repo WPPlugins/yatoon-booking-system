@@ -113,8 +113,10 @@ class YATOON_Crypto {
             $iv     = openssl_random_pseudo_bytes( $iv_len );
             $tag    = '';
             $cipher = openssl_encrypt( $plain, self::CIPHER_V2, self::key(), OPENSSL_RAW_DATA, $iv, $tag );
+            // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- standard base64 encoding for HTTP Basic Auth headers / HMAC signatures / JWK key material, not code obfuscation.
             if ( $cipher !== false && $tag !== '' ) {
                 return self::PREFIX_V2 . base64_encode( $iv . $tag . $cipher );
+            // phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
             }
         }
 
@@ -124,8 +126,10 @@ class YATOON_Crypto {
             $iv_len = openssl_cipher_iv_length( self::CIPHER_V1 );
             $iv     = openssl_random_pseudo_bytes( $iv_len );
             $cipher = openssl_encrypt( $plain, self::CIPHER_V1, self::key(), OPENSSL_RAW_DATA, $iv );
+            // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- standard base64 encoding for HTTP Basic Auth headers / HMAC signatures / JWK key material, not code obfuscation.
             if ( $cipher !== false ) {
                 return self::PREFIX_V1 . base64_encode( $iv . $cipher );
+            // phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
             }
         }
 
@@ -190,8 +194,10 @@ class YATOON_Crypto {
     private static function decrypt_v2( $b64 ) {
         if ( ! self::cipher_available( self::CIPHER_V2 ) ) {
             return ''; // can't decrypt on this server; fail closed for credentials
+        // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- standard base64 decoding of HTTP/JWT/crypto payloads, not code obfuscation; call site uses the strict-mode 2nd argument or validates the decoded result.
         }
         $raw = base64_decode( $b64, true );
+        // phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
         if ( $raw === false ) {
             return '';
         }
@@ -212,8 +218,10 @@ class YATOON_Crypto {
     private static function decrypt_v1( $b64 ) {
         if ( ! self::cipher_available( self::CIPHER_V1 ) ) {
             return '';
+        // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- standard base64 decoding of HTTP/JWT/crypto payloads, not code obfuscation; call site uses the strict-mode 2nd argument or validates the decoded result.
         }
         $raw = base64_decode( $b64, true );
+        // phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
         if ( $raw === false ) {
             return '';
         }

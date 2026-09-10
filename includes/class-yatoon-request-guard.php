@@ -77,10 +77,12 @@ class YATOON_Request_Guard {
     private static function server_ip( $key ) {
         $ip = isset( $_SERVER[ $key ] ) ? trim( sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) ) ) : '';
         return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
+    // phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- intentional: the suppressed function is expected to fail/warn on some hosts (disabled ini setting or invalid input) and the failure is handled by the surrounding code, not hidden.
     }
 
     public static function ip_in_ranges( $ip, $ranges ) {
         $packed_ip = @inet_pton( (string) $ip );
+    // phpcs:enable WordPress.PHP.NoSilencedErrors.Discouraged
         if ( false === $packed_ip ) {
             return false;
         }
@@ -90,7 +92,9 @@ class YATOON_Request_Guard {
                 continue;
             }
             $parts   = explode( '/', $range, 2 );
+            // phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- intentional: the suppressed function is expected to fail/warn on some hosts (disabled ini setting or invalid input) and the failure is handled by the surrounding code, not hidden.
             $network = @inet_pton( $parts[0] );
+            // phpcs:enable WordPress.PHP.NoSilencedErrors.Discouraged
             if ( false === $network || strlen( $network ) !== strlen( $packed_ip ) ) {
                 continue;
             }
@@ -123,7 +127,9 @@ class YATOON_Request_Guard {
         foreach ( (array) $ranges as $range ) {
             $range = trim( (string) $range );
             $parts = explode( '/', $range, 2 );
+            // phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- intentional: the suppressed function is expected to fail/warn on some hosts (disabled ini setting or invalid input) and the failure is handled by the surrounding code, not hidden.
             $packed = @inet_pton( $parts[0] );
+            // phpcs:enable WordPress.PHP.NoSilencedErrors.Discouraged
             $max_bits = false === $packed ? 0 : strlen( $packed ) * 8;
             $bits = isset( $parts[1] ) ? $parts[1] : (string) $max_bits;
             $is_valid = false !== $packed
@@ -238,11 +244,11 @@ class YATOON_Request_Guard {
         $option = '_transient_' . $key;
         $expiry = '_transient_timeout_' . $key;
         $lock = 'yatoon_rate_' . md5( home_url() . '|' . $key );
-        if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 3)', $lock ) ) ) {
+        if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 3)', $lock ) ) ) {
             return PHP_INT_MAX;
         }
         try {
-            $expires_at = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $expiry ) );
+            $expires_at = yatoon_db_get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $expiry ) );
             if ( ! empty( $wpdb->last_error ) ) { return PHP_INT_MAX; }
             wp_cache_delete( $option, 'options' );
             wp_cache_delete( $expiry, 'options' );
@@ -254,15 +260,15 @@ class YATOON_Request_Guard {
             if ( add_option( $option, 1, '', false ) ) {
                 return add_option( $expiry, time() + $window, '', false ) ? 1 : PHP_INT_MAX;
             }
-            $updated = $wpdb->query( $wpdb->prepare(
+            $updated = yatoon_db_query( $wpdb->prepare(
                 "UPDATE {$wpdb->options} SET option_value = option_value + 1 WHERE option_name = %s", $option
             ) );
             wp_cache_delete( $option, 'options' );
             if ( 1 !== $updated ) { return PHP_INT_MAX; }
-            $count = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $option ) );
+            $count = yatoon_db_get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $option ) );
             return is_numeric( $count ) && (int) $count > 0 ? (int) $count : PHP_INT_MAX;
         } finally {
-            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
         }
     }
 

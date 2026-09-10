@@ -29,7 +29,7 @@ class YATOON_Locations {
             'yatoon-booking-system',
             __( 'Locations', 'yatoon-booking-system' ),
             __( 'Locations', 'yatoon-booking-system' ),
-            'manage_options',
+            'yatoon_manage_staff',
             'yatoon-locations',
             array( __CLASS__, 'render_admin_page' )
         );
@@ -46,7 +46,7 @@ class YATOON_Locations {
     public static function maybe_upgrade_table() {
         global $wpdb;
         $table = self::get_table();
-        $cols  = $wpdb->get_col( "DESCRIBE {$table}", 0 ); // phpcs:ignore
+        $cols  = yatoon_db_get_col( "DESCRIBE {$table}", 0 ); // phpcs:ignore
         $add   = array(
             'slug'         => "varchar(255) NOT NULL DEFAULT ''",
             'email'        => "varchar(255) NOT NULL DEFAULT ''",
@@ -56,7 +56,7 @@ class YATOON_Locations {
         );
         foreach ( $add as $col => $def ) {
             if ( ! in_array( $col, $cols, true ) ) {
-                $wpdb->query( "ALTER TABLE {$table} ADD COLUMN `{$col}` {$def}" ); // phpcs:ignore
+                yatoon_db_query( "ALTER TABLE {$table} ADD COLUMN `{$col}` {$def}" ); // phpcs:ignore
             }
         }
     }
@@ -70,32 +70,32 @@ class YATOON_Locations {
         $table = self::get_table();
 
         if ( $attr === '' || $attr === null ) {
-            $loc = $wpdb->get_row( "SELECT * FROM {$table} WHERE is_active = 1 AND is_default = 1 LIMIT 1" ); // phpcs:ignore
+            $loc = yatoon_db_get_row( "SELECT * FROM {$table} WHERE is_active = 1 AND is_default = 1 LIMIT 1" ); // phpcs:ignore
             if ( ! $loc ) {
-                $loc = $wpdb->get_row( "SELECT * FROM {$table} WHERE is_active = 1 ORDER BY id ASC LIMIT 1" ); // phpcs:ignore
+                $loc = yatoon_db_get_row( "SELECT * FROM {$table} WHERE is_active = 1 ORDER BY id ASC LIMIT 1" ); // phpcs:ignore
             }
             return $loc;
         }
 
         if ( is_numeric( $attr ) ) {
-            return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d AND is_active = 1 LIMIT 1", (int) $attr ) ); // phpcs:ignore
+            return yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d AND is_active = 1 LIMIT 1", (int) $attr ) ); // phpcs:ignore
         }
 
-        return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE slug = %s AND is_active = 1 LIMIT 1", sanitize_title( $attr ) ) ); // phpcs:ignore
+        return yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE slug = %s AND is_active = 1 LIMIT 1", sanitize_title( $attr ) ) ); // phpcs:ignore
     }
 
     public static function get_all( $active_only = false ) {
         global $wpdb;
         $table = self::get_table();
         $where = $active_only ? 'WHERE is_active = 1' : '';
-        return $wpdb->get_results( "SELECT * FROM {$table} {$where} ORDER BY is_default DESC, name ASC" ); // phpcs:ignore
+        return yatoon_db_get_results( "SELECT * FROM {$table} {$where} ORDER BY is_default DESC, name ASC" ); // phpcs:ignore
     }
 
     // -- AJAX ------------------------------------------------------------------
 
     public static function ajax_save_location() {
         check_ajax_referer( 'yatoon_locations_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
+        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
         }
 
         global $wpdb;
@@ -121,7 +121,7 @@ class YATOON_Locations {
         }
 
         if ( $is_default ) {
-            $wpdb->update( $table, array( 'is_default' => 0 ), array( 'is_default' => 1 ), array( '%d' ), array( '%d' ) ); // phpcs:ignore
+            yatoon_db_update( $table, array( 'is_default' => 0 ), array( 'is_default' => 1 ), array( '%d' ), array( '%d' ) ); // phpcs:ignore
         }
 
         $data = array(
@@ -134,33 +134,33 @@ class YATOON_Locations {
         $fmt = array( '%s','%s','%s','%s','%s','%s','%s','%s','%d','%d','%s' );
 
         if ( $id > 0 ) {
-            $wpdb->update( $table, $data, array( 'id' => $id ), $fmt, array( '%d' ) ); // phpcs:ignore
+            yatoon_db_update( $table, $data, array( 'id' => $id ), $fmt, array( '%d' ) ); // phpcs:ignore
             wp_send_json_success( array( 'message' => __( 'Location updated.', 'yatoon-booking-system' ), 'id' => $id ) );
         } else {
-            $wpdb->insert( $table, $data, $fmt ); // phpcs:ignore
+            yatoon_db_insert( $table, $data, $fmt ); // phpcs:ignore
             wp_send_json_success( array( 'message' => __( 'Location created.', 'yatoon-booking-system' ), 'id' => $wpdb->insert_id ) );
         }
     }
 
     public static function ajax_delete_location() {
         check_ajax_referer( 'yatoon_locations_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error();
         }
         global $wpdb;
         $id = absint( $_POST['id'] ?? 0 );
         if ( ! $id ) { wp_send_json_error( array( 'message' => __( 'Invalid ID.', 'yatoon-booking-system' ) ) );
         }
-        $wpdb->delete( self::get_table(), array( 'id' => $id ), array( '%d' ) ); // phpcs:ignore
+        yatoon_db_delete( self::get_table(), array( 'id' => $id ), array( '%d' ) ); // phpcs:ignore
         wp_send_json_success( array( 'message' => __( 'Location deleted.', 'yatoon-booking-system' ) ) );
     }
 
     public static function ajax_get_location() {
         check_ajax_referer( 'yatoon_locations_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error();
         }
         global $wpdb;
         $id  = absint( $_POST['id'] ?? 0 );
-        $loc = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_locations WHERE id = %d LIMIT 1", $id ) ); // phpcs:ignore
+        $loc = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_locations WHERE id = %d LIMIT 1", $id ) ); // phpcs:ignore
         if ( $loc ) { wp_send_json_success( $loc );
         } else {        wp_send_json_error( array( 'message' => __( 'Not found.', 'yatoon-booking-system' ) ) );
         }
@@ -169,7 +169,7 @@ class YATOON_Locations {
     // -- Admin page ------------------------------------------------------------
 
     public static function render_admin_page() {
-        if ( ! current_user_can( 'manage_options' ) ) { return;
+        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { return;
         }
         $locations = self::get_all();
         $nonce     = wp_create_nonce( 'yatoon_locations_nonce' );

@@ -25,7 +25,7 @@ class YATOON_Service_Categories {
     public static function all( $assigned = null ) {
         if ( null === $assigned ) {
             global $wpdb;
-            $assigned = $wpdb->get_col( "SELECT DISTINCT category FROM {$wpdb->prefix}yatoon_services WHERE category IS NOT NULL AND category <> '' ORDER BY category ASC" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared
+            $assigned = yatoon_db_get_col( "SELECT DISTINCT category FROM {$wpdb->prefix}yatoon_services WHERE category IS NOT NULL AND category <> '' ORDER BY category ASC" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared
         }
 
         // Assigned values come first so their exact casing remains canonical

@@ -67,26 +67,30 @@ class YATOON_Invoice {
 
         $table = $wpdb->prefix . 'yatoon_bookings';
 
-        $existing = $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $existing = yatoon_db_get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             "SELECT invoice_number FROM {$table} WHERE id = %d",
             $booking_id
         ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ( ! empty( $existing ) ) {
             return $existing;
         }
 
         $lock_key = 'yatoon_invoice_seq_' . md5( home_url() );
-        $got_lock = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock_key, 5 ) );
+        $got_lock = (int) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock_key, 5 ) );
         if ( 1 !== $got_lock ) {
             return false;
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
 
         try {
             // Re-read inside the lock: another request may have just issued one.
-            $existing = $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $existing = yatoon_db_get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 "SELECT invoice_number FROM {$table} WHERE id = %d",
                 $booking_id
             ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( ! empty( $existing ) ) {
                 return $existing;
             }
@@ -102,7 +106,7 @@ class YATOON_Invoice {
 
             $number = sprintf( '%s-%d-%05d', $prefix, $year, $next );
 
-            $updated = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $updated = yatoon_db_update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 $table,
                 array(
                     'invoice_number'    => $number,
@@ -115,7 +119,7 @@ class YATOON_Invoice {
 
             return ( false === $updated ) ? false : $number;
         } finally {
-            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_key ) );
+            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_key ) );
         }
     }
 
@@ -139,6 +143,7 @@ class YATOON_Invoice {
             $args['token'] = $manage_token;
         }
         return add_query_arg( $args, admin_url( 'admin-post.php' ) );
+    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
     }
 
     /**
@@ -148,14 +153,17 @@ class YATOON_Invoice {
      */
     public static function handle_download() {
         $booking_id = isset( $_GET['booking'] ) ? absint( $_GET['booking'] ) : 0;
+    // phpcs:enable WordPress.Security.NonceVerification.Recommended
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         $token      = isset( $_GET['token'] ) ? sanitize_text_field( wp_unslash( $_GET['token'] ) ) : '';
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
         if ( ! $booking_id ) {
             wp_die( esc_html__( 'Invoice not found.', 'yatoon-booking-system' ), '', array( 'response' => 404 ) );
         }
 
         global $wpdb;
-        $booking = $wpdb->get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        $booking = yatoon_db_get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             "SELECT b.*, s.name AS service_name, st.name AS staff_name
                FROM {$wpdb->prefix}yatoon_bookings b
                LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id

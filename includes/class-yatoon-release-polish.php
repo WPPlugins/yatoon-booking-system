@@ -49,7 +49,7 @@ class YATOON_Release_Polish {
             return false;
         }
         global $wpdb;
-        $completed = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE status='completed'" );
+        $completed = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE status='completed'" );
         return $completed >= 20;
     }
 

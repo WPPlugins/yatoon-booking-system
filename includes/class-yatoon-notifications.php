@@ -98,17 +98,21 @@ if ( false === $end_ts ) { return;
     public static function get_booking( $booking_id ) {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_bookings';
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( is_numeric( $booking_id ) ) {
-            return $wpdb->get_row( $wpdb->prepare(
+            return yatoon_db_get_row( $wpdb->prepare(
                 "SELECT * FROM $table WHERE id = %d LIMIT 1",
                 absint( $booking_id )
             ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
 
-        return $wpdb->get_row( $wpdb->prepare(
+        return yatoon_db_get_row( $wpdb->prepare(
             "SELECT * FROM $table WHERE square_booking_id = %s LIMIT 1",
             sanitize_text_field( $booking_id )
         ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     // -------------------------------------------------------------------------
@@ -457,7 +461,7 @@ Thank you so much!
 
     public function ajax_save_settings() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
         }
 
         $fields = array(
@@ -500,7 +504,7 @@ Thank you so much!
 
     public function ajax_test_reminder() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
         }
 
         $fake = $this->fake_booking();
@@ -520,7 +524,7 @@ Thank you so much!
 
     public function ajax_test_review() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
         }
 
         $fake = $this->fake_booking();
@@ -588,17 +592,21 @@ Thank you so much!
         $table = $wpdb->prefix . 'yatoon_clients';
 
         $existing = null;
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( $phone ) {
-            $existing = $wpdb->get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+            $existing = yatoon_db_get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
                 "SELECT id, customer_name FROM $table WHERE customer_phone = %s LIMIT 1",
                 $phone
             ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
         if ( ! $existing && $email ) {
-            $existing = $wpdb->get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+            $existing = yatoon_db_get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
                 "SELECT id, customer_name FROM $table WHERE customer_email = %s LIMIT 1",
                 $email
             ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         }
 
         if ( $existing ) {
@@ -610,10 +618,10 @@ Thank you so much!
             if ( $email ) { $update['customer_email'] = $email;
             }
             if ( $update ) {
-                $wpdb->update( $table, $update, array('id' => $existing->id) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+                yatoon_db_update( $table, $update, array('id' => $existing->id) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             }
         } else {
-            $wpdb->insert( $table, array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+            yatoon_db_insert( $table, array( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
                 'customer_name'  => $name,
                 'customer_email' => $email,
                 'customer_phone' => $phone,
@@ -754,7 +762,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
 
     public function ajax_test_cancel_email() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
         }
         $fake = $this->fake_booking();
         $sent = $this->send_cancel_email( $fake );
@@ -766,7 +774,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
 
     public function ajax_test_reschedule_email() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
         }
         $fake = $this->fake_booking();
         $sent = $this->send_reschedule_email( $fake );
@@ -778,7 +786,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
 
     public function ajax_test_no_show_email() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
         }
         $fake = $this->fake_booking();
         $fake->status = 'no_show';

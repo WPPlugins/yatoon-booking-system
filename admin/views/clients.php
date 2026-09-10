@@ -1,15 +1,18 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 global $wpdb;
 
 // -- Pagination & Search ---------------------------------------------------
+// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list pagination/search/sort for an admin-only screen; no state is changed by these GET params.
 $per_page = 30;
 $page     = isset( $_GET['paged'] ) ? max( 1, intval( $_GET['paged'] ) ) : 1;
 $offset   = ( $page - 1 ) * $per_page;
 $search   = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
 $orderby  = isset( $_GET['orderby'] ) ? sanitize_key( wp_unslash( $_GET['orderby'] ) ) : 'last_visit';
 $order    = isset( $_GET['order'] ) && 'asc' === strtolower( sanitize_text_field( wp_unslash( $_GET['order'] ) ) ) ? 'asc' : 'desc';
+// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 $sortable_columns = array(
     'name'       => array( 'label' => 'Name',        'default_order' => 'asc' ),
@@ -35,7 +38,7 @@ if ( $search ) {
 }
 
 $total_sql = "SELECT COUNT(*) FROM $table c $where";
-$total     = $args ? $wpdb->get_var( $wpdb->prepare( $total_sql, $args ) ) : $wpdb->get_var( $total_sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Table and clauses are internal; arguments are prepared when present.
+$total     = $args ? yatoon_db_get_var( $wpdb->prepare( $total_sql, $args ) ) : yatoon_db_get_var( $total_sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Table and clauses are internal; arguments are prepared when present.
 $pages     = ceil( $total / $per_page );
 
 // 4.6.1 V2 -- this list was empty on every install, for everyone.
@@ -49,7 +52,7 @@ $pages     = ceil( $total / $per_page );
 //   ORDER BY c.loyalty_points         -> Unknown column (added by a later migration)
 //
 // last_visit is the DEFAULT sort, so the query failed on first page load,
-// $wpdb->get_results() returned an empty array, and the page rendered
+// yatoon_db_get_results() returned an empty array, and the page rendered
 // "No clients yet" directly underneath a heading that said "262 total".
 // Repeating the aggregate expression is what MySQL actually supports.
 $last_visit_expr  = 'MAX(CASE WHEN b.start_time < NOW() THEN b.start_time ELSE NULL END)';
@@ -57,7 +60,7 @@ $total_spent_expr = 'SUM(b.total_price)';
 
 // loyalty_points arrives via yatoon_clients_loyalty_points_migration(); a site
 // that has not run it yet must not be handed a query naming a missing column.
-$has_loyalty_column = (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'loyalty_points' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$has_loyalty_column = (bool) yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'loyalty_points' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table is $wpdb->prefix + a fixed suffix, never request input.
 if ( 'loyalty' === $orderby && ! $has_loyalty_column ) {
     $orderby = 'last_visit';
 }
@@ -94,7 +97,7 @@ ORDER BY $order_sql
 LIMIT %d OFFSET %d";
 
 $query_args = $args ? array_merge( $args, array( $per_page, $offset ) ) : array( $per_page, $offset );
-$clients    = $wpdb->get_results( $wpdb->prepare( $select_sql, $query_args ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Query uses placeholders and prepared arguments. // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Table and clauses are internal; arguments are prepared when present.
+$clients    = yatoon_db_get_results( $wpdb->prepare( $select_sql, $query_args ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Query uses placeholders and prepared arguments. // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Table and clauses are internal; arguments are prepared when present.
 
 // A failed query and a salon with no customers both produce an empty array.
 // Telling them apart matters: one is a normal empty state, the other is a bug
@@ -288,6 +291,23 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
                     <div class="yc-stat"><strong id="yc-stats-noshow">0</strong><span><?php esc_html_e( 'No Shows', 'yatoon-booking-system' ); ?></span></div>
                     <div class="yc-stat"><strong id="yc-stats-unpaid">0</strong><span><?php esc_html_e( 'Unpaid', 'yatoon-booking-system' ); ?></span></div>
                 </div>
+
+				<section class="yc-wallet" aria-labelledby="yc-wallet-title">
+					<div class="yc-wallet-head">
+						<div>
+							<h3 id="yc-wallet-title"><?php esc_html_e( 'Customer Wallet', 'yatoon-booking-system' ); ?></h3>
+							<p><?php esc_html_e( 'Gift balance, package visits, memberships, and loyalty in one place.', 'yatoon-booking-system' ); ?></p>
+						</div>
+						<span class="yc-wallet-live"><?php esc_html_e( 'Live balance', 'yatoon-booking-system' ); ?></span>
+					</div>
+					<div class="yc-wallet-summary">
+						<div><strong id="yc-wallet-balance">--</strong><span><?php esc_html_e( 'Gift balance', 'yatoon-booking-system' ); ?></span></div>
+						<div><strong id="yc-wallet-visits">0</strong><span><?php esc_html_e( 'Package visits', 'yatoon-booking-system' ); ?></span></div>
+						<div><strong id="yc-wallet-memberships">0</strong><span><?php esc_html_e( 'Memberships', 'yatoon-booking-system' ); ?></span></div>
+						<div><strong id="yc-wallet-points">0</strong><span><?php esc_html_e( 'Loyalty points', 'yatoon-booking-system' ); ?></span></div>
+					</div>
+					<div id="yc-wallet-assets" class="yc-wallet-assets"></div>
+				</section>
 
                 <!-- Look history -->
                 <div class="yc-looks-section">

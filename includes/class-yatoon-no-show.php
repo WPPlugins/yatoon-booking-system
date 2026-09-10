@@ -367,6 +367,7 @@ class YATOON_No_Show {
             return $required;
         }
         return true;
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     // -- Admin ---------------------------------------------------------------
@@ -374,6 +375,7 @@ class YATOON_No_Show {
     private static function authorize() {
         if ( ! current_user_can( 'yatoon_manage_settings' ) && ! current_user_can( 'manage_options' ) ) {
             wp_die( esc_html__( 'You do not have permission to change no-show settings.', 'yatoon-booking-system' ) );
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
         }
         if ( ! self::is_pro() ) {
             wp_die( esc_html__( 'No-show tracking requires an active Pro license.', 'yatoon-booking-system' ) );
@@ -413,7 +415,7 @@ class YATOON_No_Show {
         $email     = isset( $_POST['contact_email'] ) ? sanitize_email( wp_unslash( $_POST['contact_email'] ) ) : '';
         $phone     = isset( $_POST['contact_phone'] ) ? sanitize_text_field( wp_unslash( $_POST['contact_phone'] ) ) : '';
         $client_id = isset( $_POST['client_id'] ) ? absint( wp_unslash( $_POST['client_id'] ) ) : 0;
-        $exempt    = isset( $_POST['exempt'] ) && '1' === (string) wp_unslash( $_POST['exempt'] );
+        $exempt    = '1' === sanitize_key( wp_unslash( $_POST['exempt'] ?? '' ) );
 
         self::set_exempt( $email, $phone, $client_id, $exempt );
         self::flush_notice_cache();
@@ -433,9 +435,11 @@ class YATOON_No_Show {
     public static function maybe_render_admin_notice() {
         if ( ! function_exists( 'yatoon_is_plugin_admin_request' ) || ! yatoon_is_plugin_admin_request() ) {
             return;
+        // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
         }
         if ( ! current_user_can( 'yatoon_manage_settings' ) && ! current_user_can( 'manage_options' ) ) {
             return;
+        // phpcs:enable WordPress.WP.Capabilities.Unknown
         }
         $page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen routing, no state change.
         if ( 'yatoon-noshow-pro' === $page ) {

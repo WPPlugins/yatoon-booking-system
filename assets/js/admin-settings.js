@@ -611,3 +611,85 @@ jQuery(function($) {
         }
     });
 });
+
+/*
+ * Automation API keys (4.7.2).
+ *
+ * The created key is rendered once and never re-fetched: the server only ever
+ * stores its SHA-256 hash, so there is nothing to show on a later page load.
+ */
+jQuery(function($) {
+    const keyNonce = yatoonSettingsData.adminNonce;
+    const keyAjaxUrl = yatoonSettingsData.ajaxUrl;
+
+    $('#yatoon-api-key-create').on('click', function() {
+        const $button = $(this);
+        const $status = $('#yatoon-api-key-status');
+        const label = $('#yatoon-api-key-label').val() || '';
+
+        $button.prop('disabled', true);
+        $status.css('color', '#64748b').text('Creating...');
+
+        $.post(keyAjaxUrl, {
+            action: 'yatoon_api_key_create',
+            nonce: keyNonce,
+            label: label
+        }).done(function(response) {
+            if (!response || !response.success || !response.data) {
+                const message = response && response.data && response.data.message
+                    ? response.data.message
+                    : 'The key could not be created.';
+                $status.css('color', '#b91c1c').text(message);
+                return;
+            }
+            $('#yatoon-api-key-value').val(response.data.secret);
+            $('#yatoon-api-key-created').show();
+            $('#yatoon-api-key-rows .yatoon-api-key-empty').remove();
+
+            const $row = $('<tr>').attr('data-key-id', response.data.id);
+            $('<td>').text(response.data.label).appendTo($row);
+            $('<td>').append($('<code>').text(response.data.prefix + '\u2026')).appendTo($row);
+            $('<td>').text('Never').appendTo($row);
+            $('<td>').append(
+                $('<button type="button" class="button-link yatoon-api-key-revoke">')
+                    .css('color', '#b32d2e')
+                    .text('Revoke')
+            ).appendTo($row);
+            $('#yatoon-api-key-rows').append($row);
+
+            $('#yatoon-api-key-label').val('');
+            $status.css('color', '#15803d').text('Key created.');
+        }).fail(function() {
+            $status.css('color', '#b91c1c').text('Network error.');
+        }).always(function() {
+            $button.prop('disabled', false);
+        });
+    });
+
+    $(document).on('click', '.yatoon-api-key-revoke', function() {
+        if (!window.confirm('Revoke this key? Anything using it stops working immediately.')) {
+            return;
+        }
+        const $row = $(this).closest('tr');
+        const $status = $('#yatoon-api-key-status');
+        $status.css('color', '#64748b').text('Revoking...');
+
+        $.post(keyAjaxUrl, {
+            action: 'yatoon_api_key_revoke',
+            nonce: keyNonce,
+            key_id: $row.data('key-id')
+        }).done(function(response) {
+            if (response && response.success) {
+                $row.fadeOut(200, function() { $(this).remove(); });
+                $status.css('color', '#15803d').text('Key revoked.');
+            } else {
+                const message = response && response.data && response.data.message
+                    ? response.data.message
+                    : 'The key could not be revoked.';
+                $status.css('color', '#b91c1c').text(message);
+            }
+        }).fail(function() {
+            $status.css('color', '#b91c1c').text('Network error.');
+        });
+    });
+});

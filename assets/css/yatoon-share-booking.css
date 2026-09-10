@@ -18,4 +18,3 @@
 .yatoon-share-notice{position:fixed;z-index:2147483640;inset-inline-start:50%;inset-block-end:24px;max-width:min(420px,calc(100vw - 32px));padding:12px 16px;border-radius:12px;background:#172033;color:#fff;box-shadow:0 10px 30px rgba(15,23,42,.25);font:600 14px/1.4 inherit;opacity:0;pointer-events:none;transform:translate(-50%,14px);transition:.2s ease}.yatoon-share-notice.is-visible{opacity:1;transform:translate(-50%,0)}.yatoon-share-notice.is-error{background:#991b1b}.yatoon-share-open{overflow:hidden!important}
 @media(max-width:600px){.yatoon-share-page-actions{justify-content:stretch!important;margin:0 0 16px!important}.yatoon-share-page-actions .yatoon-share-pill{width:100%!important}.yatoon-share-dialog{padding:22px 18px;border-radius:20px}.yatoon-share-help{margin-inline-end:28px!important}.yatoon-share-banner{margin-inline:10px}}
 @media(prefers-reduced-motion:reduce){.yatoon-share-notice{transition:none!important}}
-

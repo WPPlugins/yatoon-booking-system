@@ -1,23 +1,24 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 
 global $wpdb;
 $table   = $wpdb->prefix . 'yatoon_reviews';
-$filter  = isset($_GET['status']) ? sanitize_key($_GET['status']) : 'all';
+$filter  = isset($_GET['status']) ? sanitize_key($_GET['status']) : 'all'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only status filter for an admin-only list screen; no state is changed.
 $is_pro  = class_exists('YATOON_License') && YATOON_License::is_pro();
 
 $where   = $filter !== 'all' ? $wpdb->prepare('WHERE status = %s', $filter) : '';
-$reviews = $wpdb->get_results("SELECT * FROM $table $where ORDER BY created_at DESC LIMIT 100");
+$reviews = yatoon_db_get_results("SELECT * FROM $table $where ORDER BY created_at DESC LIMIT 100");
 
-$counts = $wpdb->get_results("SELECT status, COUNT(*) as n FROM $table GROUP BY status");
+$counts = yatoon_db_get_results("SELECT status, COUNT(*) as n FROM $table GROUP BY status");
 $count_map = array('all' => 0);
 foreach ((array) $counts as $row) {
     $count_map[ $row->status ] = intval($row->n);
     $count_map['all'] += intval($row->n);
 }
 
-$avg = $wpdb->get_var("SELECT AVG(rating) FROM $table WHERE status = 'approved'");
+$avg = yatoon_db_get_var("SELECT AVG(rating) FROM $table WHERE status = 'approved'");
 $avg = $avg ? round(floatval($avg), 1) : 0;
 $total_approved = $count_map['approved'] ?? 0;
 

@@ -27,7 +27,7 @@ class YATOON_Growth_Modules {
             'yatoon-booking-system',
             'Coupons, Packages & Memberships',
             'Growth Modules',
-            'manage_options',
+            'yatoon_manage_marketing',
             'yatoon-growth-modules',
             array( __CLASS__, 'render_page' )
         );
@@ -156,7 +156,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $schema_complete = true;
         foreach ( $required_tables as $required_table ) {
             $full_table = $wpdb->prefix . $required_table;
-            if ( $full_table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full_table ) ) ) {
+            if ( $full_table !== yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full_table ) ) ) {
                 $schema_complete = false;
                 break;
             }
@@ -168,7 +168,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         }
     }
     public static function handle_save() {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::can( 'yatoon_manage_marketing' ) ) {
             wp_die( esc_html__( 'Permission denied', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_growth_save' );
@@ -221,7 +221,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             'expires_at'    => sanitize_text_field( wp_unslash( $_POST['coupon_expires_at'] ?? '' ) ) ?: null,
             'is_active'     => ! empty( $_POST['coupon_is_active'] ) ? 1 : 0,
         );
-        $wpdb->replace( $wpdb->prefix . 'yatoon_coupons', $data );
+        yatoon_db_replace( $wpdb->prefix . 'yatoon_coupons', $data );
     }
 
     private static function save_package() {
@@ -229,7 +229,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $name = sanitize_text_field( wp_unslash( $_POST['package_name'] ?? '' ) );
         if ( $name === '' ) { return;
         }
-        $wpdb->insert( $wpdb->prefix . 'yatoon_packages', array(
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_packages', array(
             'name'            => $name,
             'description'     => sanitize_textarea_field( wp_unslash( $_POST['package_description'] ?? '' ) ),
             'included_visits' => max( 1, intval( $_POST['package_visits'] ?? 1 ) ),
@@ -245,7 +245,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         if ( $name === '' ) { return;
         }
         $period = in_array( $_POST['membership_period'] ?? '', array( 'monthly', 'yearly' ), true ) ? sanitize_key( $_POST['membership_period'] ) : 'monthly';
-        $wpdb->insert( $wpdb->prefix . 'yatoon_memberships', array(
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_memberships', array(
             'name'                     => $name,
             'description'              => sanitize_textarea_field( wp_unslash( $_POST['membership_description'] ?? '' ) ),
             'billing_period'           => $period,
@@ -258,7 +258,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     private static function grant_package() {
         global $wpdb;
         $package_id = absint( $_POST['customer_package_id'] ?? 0 );
-        $package = $package_id ? $wpdb->get_row( $wpdb->prepare(
+        $package = $package_id ? yatoon_db_get_row( $wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_packages WHERE id = %d AND is_active = 1",
             $package_id
         ) ) : null;
@@ -274,7 +274,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             $expires = gmdate( 'Y-m-d', strtotime( $starts . ' +' . max( 1, intval( $package->validity_days ) ) . ' days' ) );
         }
 
-        $wpdb->insert( $wpdb->prefix . 'yatoon_customer_packages', array(
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_customer_packages', array(
             'package_id'       => $package_id,
             'customer_name'    => sanitize_text_field( wp_unslash( $_POST['customer_name'] ?? '' ) ),
             'customer_email'   => sanitize_email( wp_unslash( $_POST['customer_email'] ?? '' ) ),
@@ -292,7 +292,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     private static function grant_membership() {
         global $wpdb;
         $membership_id = absint( $_POST['customer_membership_id'] ?? 0 );
-        $membership = $membership_id ? $wpdb->get_row( $wpdb->prepare(
+        $membership = $membership_id ? yatoon_db_get_row( $wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_memberships WHERE id = %d AND is_active = 1",
             $membership_id
         ) ) : null;
@@ -308,7 +308,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             $expires = gmdate( 'Y-m-d', strtotime( $starts . ' +' . $days . ' days' ) );
         }
 
-        $wpdb->insert( $wpdb->prefix . 'yatoon_customer_memberships', array(
+        yatoon_db_insert( $wpdb->prefix . 'yatoon_customer_memberships', array(
             'membership_id'  => $membership_id,
             'customer_name'  => sanitize_text_field( wp_unslash( $_POST['customer_name'] ?? '' ) ),
             'customer_email' => sanitize_email( wp_unslash( $_POST['customer_email'] ?? '' ) ),
@@ -326,7 +326,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             return array( 'valid' => false, 'discount' => 0, 'message' => '' );
         }
         global $wpdb;
-        $coupon = $wpdb->get_row( $wpdb->prepare(
+        $coupon = yatoon_db_get_row( $wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_coupons WHERE code = %s AND is_active = 1",
             strtoupper( $code )
         ) );
@@ -376,7 +376,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
         // Atomic: only increment if active AND in date window AND under limit.
         // affected_rows === 1 proves we hold a single, reserved use.
-        $rows = $wpdb->query( $wpdb->prepare(
+        $rows = yatoon_db_query( $wpdb->prepare(
             "UPDATE {$wpdb->prefix}yatoon_coupons
              SET used_count = used_count + 1
              WHERE code = %s
@@ -389,7 +389,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         if ( intval( $rows ) !== 1 ) {
             return null;
         }
-        return $wpdb->get_row( $wpdb->prepare(
+        return yatoon_db_get_row( $wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_coupons WHERE code = %s",
             $code
         ) );
@@ -403,7 +403,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         if ( $code === '' ) { return;
         }
         global $wpdb;
-        $wpdb->query( $wpdb->prepare(
+        yatoon_db_query( $wpdb->prepare(
             "UPDATE {$wpdb->prefix}yatoon_coupons
              SET used_count = GREATEST( used_count - 1, 0 )
              WHERE code = %s",
@@ -494,7 +494,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
                 ORDER BY cp.expires_at ASC, cp.id ASC
                 LIMIT 1";
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
-        return $wpdb->get_row( $wpdb->prepare( $sql, array_merge( $match['values'], array( $today, $today ) ) ) );
+        return yatoon_db_get_row( $wpdb->prepare( $sql, array_merge( $match['values'], array( $today, $today ) ) ) );
     }
 
     public static function get_active_customer_membership( $email, $phone ) {
@@ -515,7 +515,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
                 ORDER BY cm.expires_at DESC, cm.id DESC
                 LIMIT 1";
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
-        return $wpdb->get_row( $wpdb->prepare( $sql, array_merge( $match['values'], array( $today, $today ) ) ) );
+        return yatoon_db_get_row( $wpdb->prepare( $sql, array_merge( $match['values'], array( $today, $today ) ) ) );
     }
 
     /**
@@ -538,7 +538,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $package = self::get_active_customer_package( $email, $phone );
         if ( $package ) {
             // Atomic reserve: only succeed if there is still a visit to consume.
-            $reserved = $wpdb->query( $wpdb->prepare(
+            $reserved = yatoon_db_query( $wpdb->prepare(
                 "UPDATE {$wpdb->prefix}yatoon_customer_packages
                  SET remaining_visits = remaining_visits - 1, updated_at = %s
                  WHERE id = %d AND remaining_visits > 0 AND status = 'active'
@@ -591,7 +591,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             return;
         }
         global $wpdb;
-        $wpdb->query( $wpdb->prepare(
+        yatoon_db_query( $wpdb->prepare(
             "UPDATE {$wpdb->prefix}yatoon_customer_packages
              SET remaining_visits = remaining_visits + 1, updated_at = %s
              WHERE id = %d",
@@ -611,7 +611,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         }
         global $wpdb;
         if ( $benefit['type'] === 'package' && ! empty( $benefit['package_id'] ) ) {
-            $wpdb->insert( $wpdb->prefix . 'yatoon_growth_redemptions', array(
+            yatoon_db_insert( $wpdb->prefix . 'yatoon_growth_redemptions', array(
                 'booking_id'           => intval( $booking_id ),
                 'module_type'          => 'package',
                 'customer_package_id'  => intval( $benefit['package_id'] ),
@@ -619,7 +619,7 @@ require_once ABSPATH . 'wp-admin/includes/upgrade.php';
                 'visits_used'          => 1,
             ) );
         } elseif ( $benefit['type'] === 'membership' && ! empty( $benefit['membership_id'] ) ) {
-            $wpdb->insert( $wpdb->prefix . 'yatoon_growth_redemptions', array(
+            yatoon_db_insert( $wpdb->prefix . 'yatoon_growth_redemptions', array(
                 'booking_id'              => intval( $booking_id ),
                 'module_type'             => 'membership',
                 'customer_membership_id'  => intval( $benefit['membership_id'] ),
@@ -675,7 +675,7 @@ if ( empty( $result['valid'] ) ) {
     }
 
     public static function render_page() {
-        if ( ! current_user_can( 'manage_options' ) ) { return;
+        if ( ! YATOON_Access::can( 'yatoon_manage_marketing' ) ) { return;
         }
 
         if ( ! self::is_pro_feature_available() ) {
@@ -691,20 +691,20 @@ if ( empty( $result['valid'] ) ) {
         }
 
         global $wpdb;
-        $coupons = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_coupons ORDER BY id DESC LIMIT 20" );
-        $packages = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_packages ORDER BY id DESC LIMIT 20" );
-        $memberships = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_memberships ORDER BY id DESC LIMIT 20" );
-        $customer_packages = $wpdb->get_results( "SELECT cp.*, p.name AS package_name FROM {$wpdb->prefix}yatoon_customer_packages cp LEFT JOIN {$wpdb->prefix}yatoon_packages p ON cp.package_id = p.id ORDER BY cp.id DESC LIMIT 20" );
-        $customer_memberships = $wpdb->get_results( "SELECT cm.*, m.name AS membership_name FROM {$wpdb->prefix}yatoon_customer_memberships cm LEFT JOIN {$wpdb->prefix}yatoon_memberships m ON cm.membership_id = m.id ORDER BY cm.id DESC LIMIT 20" );
+        $coupons = yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_coupons ORDER BY id DESC LIMIT 20" );
+        $packages = yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_packages ORDER BY id DESC LIMIT 20" );
+        $memberships = yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_memberships ORDER BY id DESC LIMIT 20" );
+        $customer_packages = yatoon_db_get_results( "SELECT cp.*, p.name AS package_name FROM {$wpdb->prefix}yatoon_customer_packages cp LEFT JOIN {$wpdb->prefix}yatoon_packages p ON cp.package_id = p.id ORDER BY cp.id DESC LIMIT 20" );
+        $customer_memberships = yatoon_db_get_results( "SELECT cm.*, m.name AS membership_name FROM {$wpdb->prefix}yatoon_customer_memberships cm LEFT JOIN {$wpdb->prefix}yatoon_memberships m ON cm.membership_id = m.id ORDER BY cm.id DESC LIMIT 20" );
 
         // Pending storefront purchases (admin needs to manually mark active in
         // request-mode, or just see them in Stripe-mode for traceability).
-        $pending_packages = $wpdb->get_results(
+        $pending_packages = yatoon_db_get_results(
             "SELECT cp.*, p.name AS package_name FROM {$wpdb->prefix}yatoon_customer_packages cp
              LEFT JOIN {$wpdb->prefix}yatoon_packages p ON cp.package_id = p.id
              WHERE cp.status = 'pending' ORDER BY cp.id DESC LIMIT 10"
         );
-        $pending_memberships = $wpdb->get_results(
+        $pending_memberships = yatoon_db_get_results(
             "SELECT cm.*, m.name AS membership_name FROM {$wpdb->prefix}yatoon_customer_memberships cm
              LEFT JOIN {$wpdb->prefix}yatoon_memberships m ON cm.membership_id = m.id
              WHERE cm.status = 'pending' ORDER BY cm.id DESC LIMIT 10"
@@ -841,22 +841,22 @@ if ( empty( $result['valid'] ) ) {
         $month0 = current_time( 'Y-m-01' );
 
         // KPI: package revenue (active+expired+refunded all count toward sold).
-        $pkg_revenue_total = floatval( $wpdb->get_var(
+        $pkg_revenue_total = floatval( yatoon_db_get_var(
             "SELECT COALESCE(SUM(paid_amount),0) FROM {$wpdb->prefix}yatoon_customer_packages WHERE status IN ('active','expired')"
         ) );
-        $pkg_revenue_month = floatval( $wpdb->get_var( $wpdb->prepare(
+        $pkg_revenue_month = floatval( yatoon_db_get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(paid_amount),0) FROM {$wpdb->prefix}yatoon_customer_packages WHERE status IN ('active','expired') AND created_at >= %s",
             $month0 . ' 00:00:00'
         ) ) );
-        $pkg_visits_sold = intval( $wpdb->get_var( "SELECT COALESCE(SUM(purchased_visits),0) FROM {$wpdb->prefix}yatoon_customer_packages WHERE status IN ('active','expired')" ) );
-        $pkg_visits_left = intval( $wpdb->get_var( "SELECT COALESCE(SUM(remaining_visits),0) FROM {$wpdb->prefix}yatoon_customer_packages WHERE status = 'active'" ) );
+        $pkg_visits_sold = intval( yatoon_db_get_var( "SELECT COALESCE(SUM(purchased_visits),0) FROM {$wpdb->prefix}yatoon_customer_packages WHERE status IN ('active','expired')" ) );
+        $pkg_visits_left = intval( yatoon_db_get_var( "SELECT COALESCE(SUM(remaining_visits),0) FROM {$wpdb->prefix}yatoon_customer_packages WHERE status = 'active'" ) );
 
         // KPI: membership active count + monthly recurring revenue.
-        $mbr_active_count = intval( $wpdb->get_var( $wpdb->prepare(
+        $mbr_active_count = intval( yatoon_db_get_var( $wpdb->prepare(
             "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_customer_memberships WHERE status = 'active' AND ( expires_at IS NULL OR expires_at >= %s )",
             $today
         ) ) );
-        $mbr_mrr_rows = $wpdb->get_results( $wpdb->prepare(
+        $mbr_mrr_rows = yatoon_db_get_results( $wpdb->prepare(
             "SELECT cm.paid_amount, m.billing_period
              FROM {$wpdb->prefix}yatoon_customer_memberships cm
              LEFT JOIN {$wpdb->prefix}yatoon_memberships m ON cm.membership_id = m.id
@@ -868,28 +868,28 @@ if ( empty( $result['valid'] ) ) {
             $amt = floatval( $r->paid_amount );
             $mrr += ( $r->billing_period === 'yearly' ) ? ( $amt / 12.0 ) : $amt;
         }
-        $mbr_revenue_month = floatval( $wpdb->get_var( $wpdb->prepare(
+        $mbr_revenue_month = floatval( yatoon_db_get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(paid_amount),0) FROM {$wpdb->prefix}yatoon_customer_memberships WHERE status IN ('active','expired') AND created_at >= %s",
             $month0 . ' 00:00:00'
         ) ) );
 
         // KPI: redemptions and discount given.
-        $red_total_count = intval( $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_growth_redemptions" ) );
-        $red_month_count = intval( $wpdb->get_var( $wpdb->prepare(
+        $red_total_count = intval( yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_growth_redemptions" ) );
+        $red_month_count = intval( yatoon_db_get_var( $wpdb->prepare(
             "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_growth_redemptions WHERE created_at >= %s",
             $month0 . ' 00:00:00'
         ) ) );
-        $red_discount_total = floatval( $wpdb->get_var( "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_growth_redemptions" ) );
+        $red_discount_total = floatval( yatoon_db_get_var( "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_growth_redemptions" ) );
 
         // KPI: coupons used count.
-        $coupon_uses = intval( $wpdb->get_var( "SELECT COALESCE(SUM(used_count),0) FROM {$wpdb->prefix}yatoon_coupons" ) );
+        $coupon_uses = intval( yatoon_db_get_var( "SELECT COALESCE(SUM(used_count),0) FROM {$wpdb->prefix}yatoon_coupons" ) );
 
         // Lists.
-        $top_coupons = $wpdb->get_results(
+        $top_coupons = yatoon_db_get_results(
             "SELECT code, used_count, discount_type, amount FROM {$wpdb->prefix}yatoon_coupons
              WHERE used_count > 0 ORDER BY used_count DESC, id DESC LIMIT 5"
         );
-        $expiring_pkgs = $wpdb->get_results( $wpdb->prepare(
+        $expiring_pkgs = yatoon_db_get_results( $wpdb->prepare(
             "SELECT cp.customer_name, cp.customer_email, cp.remaining_visits, cp.expires_at, p.name AS package_name
              FROM {$wpdb->prefix}yatoon_customer_packages cp
              LEFT JOIN {$wpdb->prefix}yatoon_packages p ON cp.package_id = p.id
@@ -898,7 +898,7 @@ if ( empty( $result['valid'] ) ) {
              ORDER BY cp.expires_at ASC LIMIT 8",
             $today, gmdate( 'Y-m-d', strtotime( $today . ' +14 days' ) )
         ) );
-        $recent_redemptions = $wpdb->get_results(
+        $recent_redemptions = yatoon_db_get_results(
             "SELECT r.module_type, r.amount, r.visits_used, r.created_at, b.customer_name, b.customer_email
              FROM {$wpdb->prefix}yatoon_growth_redemptions r
              LEFT JOIN {$wpdb->prefix}yatoon_bookings b ON r.booking_id = b.id
@@ -1059,7 +1059,7 @@ $rows[] = $r; }
     }
 
     public static function handle_activate_purchase() {
-        if ( ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'Permission denied', 'yatoon-booking-system' ) );
+        if ( ! YATOON_Access::can( 'yatoon_manage_marketing' ) ) { wp_die( esc_html__( 'Permission denied', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_growth_activate' );
         global $wpdb;
@@ -1071,7 +1071,7 @@ $rows[] = $r; }
         if ( $type === 'membership' ) { $tbl = $wpdb->prefix . 'yatoon_customer_memberships';
         }
         if ( $tbl && $id ) {
-            $wpdb->update( $tbl,
+            yatoon_db_update( $tbl,
                 array( 'status' => 'active', 'updated_at' => current_time( 'mysql' ) ),
                 array( 'id' => $id, 'status' => 'pending' ),
                 array( '%s', '%s' ),

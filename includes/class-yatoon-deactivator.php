@@ -7,6 +7,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 class YATOON_Deactivator {
 
     public static function deactivate() {
+        // Published asset copies are a cache, not data. Leaving them in uploads
+        // after the plugin is switched off would be litter the site owner never
+        // asked for and would have no way to know about.
+        if ( class_exists( 'YATOON_Asset_Fingerprint' ) ) {
+            YATOON_Asset_Fingerprint::flush();
+        }
+
         // Unschedule tasks
         $timestamp = wp_next_scheduled('yatoon_sync_square_data');
         if ($timestamp) {

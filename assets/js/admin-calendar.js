@@ -8,6 +8,11 @@
 /* global jQuery, ajaxurl, yatoonCalendarData */
 jQuery(function($){
     const nonce = yatoonCalendarData.nonce;
+    const calendarStrings = yatoonCalendarData.strings || {};
+
+    function formatMovePrompt(template, staffName, time) {
+        return String(template || '').replace('%1$s', staffName).replace('%2$s', time).replace('%s', staffName);
+    }
 
     function showCardMessage($card, message, isError) {
         const $msg = $card.find('.yc-reschedule-msg').first();
@@ -42,7 +47,7 @@ jQuery(function($){
     function loadRescheduleSlots($card) {
         const $panel = $card.find('.yc-reschedule-panel');
         const date = $panel.find('.yc-reschedule-date').val();
-        const staffId = $card.data('staff-id') || $card.closest('.yc-col').data('staff-id');
+        const staffId = $panel.find('.yc-reschedule-staff').val() || $card.data('staff-id') || $card.closest('.yc-col').data('staff-id');
         const $slots = $panel.find('.yc-slot-list');
         const $save = $panel.find('.yc-reschedule-save');
 
@@ -59,7 +64,7 @@ jQuery(function($){
         }, function(res) {
             if (!res.success) {
                 const msg = res.data && res.data.message ? res.data.message : 'Could not load times.';
-                $slots.html('<span class="description">' + msg + '</span>');
+                $slots.html('<span class="description">' + ycEscapeHTML(msg) + '</span>');
                 return;
             }
             const slots = (res.data && res.data.slots) ? res.data.slots : [];
@@ -68,7 +73,7 @@ jQuery(function($){
                 return;
             }
             $slots.html(slots.map(function(slot) {
-                return '<button type="button" class="yc-slot-chip" data-start-at="' + String(slot.datetime || '').replace(/"/g, '&quot;') + '">' + String(slot.display || '') + '</button>';
+                return '<button type="button" class="yc-slot-chip" data-start-at="' + ycEscapeHTML(slot.datetime || '') + '">' + ycEscapeHTML(slot.display || '') + '</button>';
             }).join(''));
         }).fail(function() {
             $slots.html('<span class="description">Network error while loading times.</span>');
@@ -76,16 +81,66 @@ jQuery(function($){
     }
 
     let draggedCard = null;
+    let dragLoadSequence = 0;
+
+    function closeDragSlots() {
+        dragLoadSequence += 1;
+        $('.yc-drop-slots').removeClass('is-open').attr('aria-hidden', 'true').removeData('booking-id loading');
+        $('.yc-drop-slot').removeClass('is-target');
+    }
+
+    function openDragSlots() {
+        dragLoadSequence += 1;
+        $('.yc-drop-slots').addClass('is-open').attr('aria-hidden', 'false').removeData('booking-id loading')
+            .find('.yc-drop-slot-list').html('<span class="description">' + ycEscapeHTML(calendarStrings.loadTimesHint || 'Drag here to load times.') + '</span>');
+    }
+
+    function loadDragSlots($card, $column) {
+        const sequence = dragLoadSequence;
+        const staffId = Number($column.data('staff-id'));
+        const bookingId = Number($card.data('booking-id'));
+        const $zone = $column.find('.yc-drop-slots').first();
+        if (!staffId || !$zone.length || $zone.data('loading') || Number($zone.data('booking-id')) === bookingId) return;
+
+        const $list = $zone.data('loading', true).data('booking-id', bookingId).find('.yc-drop-slot-list');
+        $list.html('<span class="description">' + ycEscapeHTML(calendarStrings.loadingTimes || 'Loading times…') + '</span>');
+        $.post(ajaxurl, {
+            action: 'yatoon_get_admin_reschedule_slots',
+            nonce,
+            booking_id: bookingId,
+            staff_id: staffId,
+            date: yatoonCalendarData.date
+        }, function(res) {
+            if (sequence !== dragLoadSequence || draggedCard !== $card.get(0)) return;
+            const slots = res && res.success && res.data && res.data.slots ? res.data.slots : [];
+            $zone.data('booking-id', bookingId);
+            if (!slots.length) {
+                $list.html('<span class="description">' + ycEscapeHTML(calendarStrings.noTimes || 'No available times.') + '</span>');
+                return;
+            }
+            $list.html(slots.map(function(slot) {
+                return '<button type="button" class="yc-drop-slot" draggable="false" data-start-at="' + ycEscapeHTML(slot.datetime || '') + '">' + ycEscapeHTML(slot.display || '') + '</button>';
+            }).join(''));
+        }).fail(function() {
+            if (sequence !== dragLoadSequence || draggedCard !== $card.get(0)) return;
+            $list.html('<span class="description">' + ycEscapeHTML(calendarStrings.networkError || 'Network error. Please try again.') + '</span>');
+        }).always(function() {
+            $zone.removeData('loading');
+        });
+    }
+
     $(document).on('dragstart', '.yc-card[draggable="true"]', function(e) {
         draggedCard = this;
         $(this).addClass('is-dragging');
         e.originalEvent.dataTransfer.effectAllowed = 'move';
         e.originalEvent.dataTransfer.setData('text/plain', $(this).data('booking-id'));
+        openDragSlots();
     });
 
     $(document).on('dragend', '.yc-card[draggable="true"]', function() {
         $(this).removeClass('is-dragging');
         $('.yc-col').removeClass('is-drop-target');
+        closeDragSlots();
         draggedCard = null;
     });
 
@@ -94,6 +149,9 @@ jQuery(function($){
         e.preventDefault();
         $('.yc-col').removeClass('is-drop-target');
         $(this).addClass('is-drop-target');
+        loadDragSlots($(draggedCard), $(this));
+        $('.yc-drop-slot').removeClass('is-target');
+        $(e.target).closest('.yc-drop-slot').addClass('is-target');
     });
 
     $(document).on('drop', '.yc-col', function(e) {
@@ -101,13 +159,20 @@ jQuery(function($){
         e.preventDefault();
         const $card = $(draggedCard);
         const staffId = $(this).data('staff-id');
-        if (!staffId || Number(staffId) === Number($card.data('staff-id'))) return;
+        const $slot = $(e.target).closest('.yc-drop-slot');
+        const startAt = $slot.length ? $slot.data('start-at') : $card.data('start-time');
+        const sameStaff = Number(staffId) === Number($card.data('staff-id'));
+        const sameTime = String(startAt || '') === String($card.data('start-time') || '');
+        if (!staffId || (sameStaff && sameTime)) return;
         const staffName = $(this).data('staff-name') || 'this staff member';
-        if (!window.confirm('Move this booking to ' + staffName + ' at the same time?')) return;
+        const prompt = $slot.length
+            ? formatMovePrompt(calendarStrings.moveAtTime || 'Move this booking to %1$s at %2$s?', staffName, $slot.text())
+            : formatMovePrompt(calendarStrings.moveSameTime || 'Move this booking to %s at the same time?', staffName, '');
+        if (!window.confirm(prompt)) return;
         window.yatoonPromptNotifyMethod({
             title: 'Notify the customer about this move?'
         }, function(method) {
-            moveBooking($card, staffId, $card.data('start-time'), method);
+            moveBooking($card, staffId, startAt, method);
         });
     });
 
@@ -155,7 +220,7 @@ jQuery(function($){
         if ($panel.hasClass('is-open')) loadRescheduleSlots($card);
     });
 
-    $(document).on('change', '.yc-reschedule-date', function() {
+    $(document).on('change', '.yc-reschedule-date, .yc-reschedule-staff', function() {
         loadRescheduleSlots($(this).closest('.yc-card'));
     });
 
@@ -170,7 +235,7 @@ jQuery(function($){
     $(document).on('click', '.yc-reschedule-save', function() {
         const $btn = $(this);
         const $card = $btn.closest('.yc-card');
-        const staffId = $card.data('staff-id') || $card.closest('.yc-col').data('staff-id');
+        const staffId = $card.find('.yc-reschedule-staff').val() || $card.data('staff-id') || $card.closest('.yc-col').data('staff-id');
         const startAt = $btn.data('start-at');
         if (!startAt) return;
         window.yatoonPromptNotifyMethod({
@@ -261,6 +326,68 @@ jQuery(function($){
         $target.get(0).scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     $('[data-calendar-staff-target]').first().addClass('is-active');
+
+    // ── Temporary staff breaks ───────────────────────────────────────────────
+    $(document).on('click', '.yc-break-toggle', function() {
+        const $panel = $(this).closest('.yc-col').find('.yc-break-panel').first();
+        $('.yc-break-panel').not($panel).removeClass('is-open');
+        $panel.toggleClass('is-open');
+        if ($panel.hasClass('is-open')) $panel.find('.yc-break-start').trigger('focus');
+    });
+
+    $(document).on('click', '.yc-break-save', function() {
+        const $button = $(this);
+        const $column = $button.closest('.yc-col');
+        const $panel = $button.closest('.yc-break-panel');
+        const $message = $panel.find('.yc-break-message');
+        $button.prop('disabled', true);
+        $message.removeClass('is-error').text(calendarStrings.savingBreak || 'Saving break…');
+        $.post(ajaxurl, {
+            action: 'yatoon_add_calendar_break',
+            nonce,
+            staff_id: $column.data('staff-id'),
+            date: yatoonCalendarData.date,
+            start_time: $panel.find('.yc-break-start').val(),
+            end_time: $panel.find('.yc-break-end').val(),
+            reason: $panel.find('.yc-break-reason').val()
+        }, function(res) {
+            if (!res.success) {
+                const msg = res.data && res.data.message ? res.data.message : 'Could not save the break.';
+                $message.addClass('is-error').text(msg);
+                return;
+            }
+            $message.text(calendarStrings.breakSaved || 'Temporary break added.');
+            location.reload();
+        }).fail(function() {
+            $message.addClass('is-error').text(calendarStrings.networkError || 'Network error. Please try again.');
+        }).always(function() {
+            $button.prop('disabled', false);
+        });
+    });
+
+    $(document).on('click', '.yc-break-delete', function() {
+        if (!window.confirm(calendarStrings.removeBreak || 'Remove this temporary break?')) return;
+        const $button = $(this);
+        const $column = $button.closest('.yc-col');
+        $button.prop('disabled', true);
+        $.post(ajaxurl, {
+            action: 'yatoon_delete_calendar_break',
+            nonce,
+            staff_id: $column.data('staff-id'),
+            break_key: $button.data('break-key')
+        }, function(res) {
+            if (res.success) {
+                $button.closest('.yc-time-off').remove();
+                return;
+            }
+            const msg = res.data && res.data.message ? res.data.message : 'Could not remove the break.';
+            window.alert(msg);
+            $button.prop('disabled', false);
+        }).fail(function() {
+            window.alert(calendarStrings.networkError || 'Network error. Please try again.');
+            $button.prop('disabled', false);
+        });
+    });
 
     // ── Booking detail modal ─────────────────────────────────────────────────
     function ycEscapeHTML(str) {

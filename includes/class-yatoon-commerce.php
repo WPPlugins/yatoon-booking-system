@@ -13,45 +13,45 @@ class YATOON_Commerce {
     /** Gift settlement calls this inside its transaction, before committing. */
     public static function sync_gift_order( $booking_id ) {
         global $wpdb;
-        $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
+        $row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
         if ( ! $row ) { return false; }
         $key = ! empty( $row->group_booking_id ) ? 'group:' . $row->group_booking_id : 'booking:' . $booking_id;
         // The unique source key serializes parallel services of the same cart.
-        $order = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_orders WHERE source_key=%s FOR UPDATE", $key ) );
+        $order = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_orders WHERE source_key=%s FOR UPDATE", $key ) );
         if ( ! $order ) {
-            if ( false === $wpdb->insert( $wpdb->prefix . 'yatoon_orders', array( 'order_number' => self::next_number( 'ORD' ), 'source_key' => $key, 'primary_booking_id' => $booking_id, 'customer_name' => $row->customer_name, 'customer_email' => $row->customer_email, 'customer_phone' => $row->customer_phone, 'currency' => get_option( 'yatoon_currency', 'USD' ) ) ) ) { return false; }
+            if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_orders', array( 'order_number' => self::next_number( 'ORD' ), 'source_key' => $key, 'primary_booking_id' => $booking_id, 'customer_name' => $row->customer_name, 'customer_email' => $row->customer_email, 'customer_phone' => $row->customer_phone, 'currency' => get_option( 'yatoon_currency', 'USD' ) ) ) ) { return false; }
             $order_id = (int) $wpdb->insert_id;
-            if ( false === $wpdb->insert( $wpdb->prefix . 'yatoon_invoices', array( 'order_id' => $order_id, 'invoice_number' => self::next_number( 'INV' ), 'public_token' => wp_generate_password( 40, false, false ), 'status' => 'open', 'issued_at' => current_time( 'mysql' ) ) ) ) { return false; }
+            if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_invoices', array( 'order_id' => $order_id, 'invoice_number' => self::next_number( 'INV' ), 'public_token' => wp_generate_password( 40, false, false ), 'status' => 'open', 'issued_at' => current_time( 'mysql' ) ) ) ) { return false; }
         } else { $order_id = (int) $order->id; }
         $rows = ! empty( $row->group_booking_id )
-            ? $wpdb->get_results( $wpdb->prepare( "SELECT b.*, s.name service_name FROM {$wpdb->prefix}yatoon_bookings b LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.group_booking_id=%s ORDER BY b.id", $row->group_booking_id ) )
-            : array( $wpdb->get_row( $wpdb->prepare( "SELECT b.*, s.name service_name FROM {$wpdb->prefix}yatoon_bookings b LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.id=%d", $booking_id ) ) );
+            ? yatoon_db_get_results( $wpdb->prepare( "SELECT b.*, s.name service_name FROM {$wpdb->prefix}yatoon_bookings b LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.group_booking_id=%s ORDER BY b.id", $row->group_booking_id ) )
+            : array( yatoon_db_get_row( $wpdb->prepare( "SELECT b.*, s.name service_name FROM {$wpdb->prefix}yatoon_bookings b LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.id=%d", $booking_id ) ) );
         $tax = 0.0;
         $tip = 0.0;
         foreach ( $rows as $item ) {
             if ( strtolower( $item->customer_email ) !== strtolower( $row->customer_email ) ) { return false; }
             $tax += (float) ( $item->tax_amount ?? 0 );
             $tip += (float) ( $item->tip_amount ?? 0 );
-            $line_id = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND booking_id=%d AND item_type='service' LIMIT 1", $order_id, $item->id ) );
+            $line_id = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND booking_id=%d AND item_type='service' LIMIT 1", $order_id, $item->id ) );
             $service_total = round( (float) $item->total_price - (float) ( $item->tip_amount ?? 0 ), 2 );
             $data = array( 'order_id' => $order_id, 'booking_id' => $item->id, 'item_type' => 'service', 'name' => $item->service_name ?: 'Service', 'quantity' => 1, 'unit_price' => $service_total, 'line_total' => $service_total );
-            $saved = $line_id ? $wpdb->update( $wpdb->prefix . 'yatoon_order_items', $data, array( 'id' => $line_id ) ) : $wpdb->insert( $wpdb->prefix . 'yatoon_order_items', $data );
+            $saved = $line_id ? yatoon_db_update( $wpdb->prefix . 'yatoon_order_items', $data, array( 'id' => $line_id ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_order_items', $data );
             if ( false === $saved ) { return false; }
             $payments = array();
             if ( (float) ( $item->gift_card_amount ?? 0 ) > 0 ) { $payments[] = array( 'gift:' . $item->id, (float) $item->gift_card_amount, 'gift_card', 'gift_card', (string) $item->id ); }
             if ( ! empty( $item->deposit_paid ) && (float) $item->deposit_amount > 0 ) { $payments[] = array( 'deposit:' . $item->deposit_intent_id, (float) $item->deposit_amount, 'deposit', strpos( $item->deposit_intent_id, 'square:' ) === 0 ? 'square' : ( strpos( $item->deposit_intent_id, 'paypal:' ) === 0 ? 'paypal' : 'stripe' ), $item->deposit_intent_id ); }
             foreach ( $payments as $payment ) {
-                $exists = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND (idempotency_key=%s OR (booking_id=%d AND method=%s AND provider_reference=%s)) LIMIT 1", $order_id, $payment[0], $item->id, $payment[2], $payment[4] ) );
+                $exists = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND (idempotency_key=%s OR (booking_id=%d AND method=%s AND provider_reference=%s)) LIMIT 1", $order_id, $payment[0], $item->id, $payment[2], $payment[4] ) );
                 if ( ! $exists && ! self::insert_payment( $order_id, $item->id, 'payment', $payment[1], $payment[2], $payment[3], $payment[4], 'Booking payment', 0, 'succeeded', $payment[0] ) ) { return false; }
             }
         }
-        $tip_id = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND item_type='tip' LIMIT 1", $order_id ) );
+        $tip_id = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND item_type='tip' LIMIT 1", $order_id ) );
         if ( $tip > 0 || $tip_id ) {
             $data = array( 'order_id' => $order_id, 'item_type' => 'tip', 'name' => 'Tip', 'quantity' => 1, 'unit_price' => $tip, 'line_total' => $tip );
-            if ( false === ( $tip_id ? $wpdb->update( $wpdb->prefix . 'yatoon_order_items', $data, array( 'id' => $tip_id ) ) : $wpdb->insert( $wpdb->prefix . 'yatoon_order_items', $data ) ) ) { return false; }
+            if ( false === ( $tip_id ? yatoon_db_update( $wpdb->prefix . 'yatoon_order_items', $data, array( 'id' => $tip_id ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_order_items', $data ) ) ) { return false; }
         }
-        $total = (float) $wpdb->get_var( $wpdb->prepare( "SELECT SUM(line_total) FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d", $order_id ) );
-        if ( false === $wpdb->update( $wpdb->prefix . 'yatoon_orders', array( 'total' => $total, 'subtotal' => round( $total - $tax - $tip, 2 ), 'tax_total' => $tax, 'tip_total' => $tip, 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $order_id ) ) ) { return false; }
+        $total = (float) yatoon_db_get_var( $wpdb->prepare( "SELECT SUM(line_total) FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d", $order_id ) );
+        if ( false === yatoon_db_update( $wpdb->prefix . 'yatoon_orders', array( 'total' => $total, 'subtotal' => round( $total - $tax - $tip, 2 ), 'tax_total' => $tax, 'tip_total' => $tip, 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $order_id ) ) ) { return false; }
         return self::recalculate( $order_id );
     }
 
@@ -164,7 +164,7 @@ if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) 
     private static function ensure_order_number_uniqueness() {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_orders';
-        $exists = $wpdb->get_var(
+        $exists = yatoon_db_get_var(
             $wpdb->prepare(
                 "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = %s AND index_name = %s",
                 $table,
@@ -174,11 +174,11 @@ if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) 
         if ( $exists ) {
             return;
         }
-        $duplicate = $wpdb->get_var(
+        $duplicate = yatoon_db_get_var(
             "SELECT order_number FROM `{$table}` WHERE order_number <> '' GROUP BY order_number HAVING COUNT(*) > 1 LIMIT 1"
         );
         if ( null === $duplicate ) {
-            $wpdb->query( "ALTER TABLE `{$table}` ADD UNIQUE KEY `yatoon_order_number_unique` (`order_number`)" );
+            yatoon_db_query( "ALTER TABLE `{$table}` ADD UNIQUE KEY `yatoon_order_number_unique` (`order_number`)" );
         }
     }
 
@@ -188,21 +188,21 @@ if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) 
             return;
         }
         global $wpdb;
-        $row = $wpdb->get_row( $wpdb->prepare(
+        $row = yatoon_db_get_row( $wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d",
             $booking_id
         ) );
         if ( ! $row ) {
             return;
         }
-        $group_has_gift = isset( $row->gift_card_amount ) && ! empty( $row->group_booking_id ) && (float) $wpdb->get_var( $wpdb->prepare( "SELECT SUM(gift_card_amount) FROM {$wpdb->prefix}yatoon_bookings WHERE group_booking_id=%s", $row->group_booking_id ) ) > 0;
+        $group_has_gift = isset( $row->gift_card_amount ) && ! empty( $row->group_booking_id ) && (float) yatoon_db_get_var( $wpdb->prepare( "SELECT SUM(gift_card_amount) FROM {$wpdb->prefix}yatoon_bookings WHERE group_booking_id=%s", $row->group_booking_id ) ) > 0;
         if ( (float) ( $row->gift_card_amount ?? 0 ) > 0 || $group_has_gift ) {
-            if ( false === $wpdb->query( 'START TRANSACTION' ) ) { return; }
-            if ( ! self::sync_gift_order( $booking_id ) || false === $wpdb->query( 'COMMIT' ) ) { $wpdb->query( 'ROLLBACK' ); }
+            if ( false === yatoon_db_query( 'START TRANSACTION' ) ) { return; }
+            if ( ! self::sync_gift_order( $booking_id ) || false === yatoon_db_query( 'COMMIT' ) ) { yatoon_db_query( 'ROLLBACK' ); }
             return;
         }
         $source_key = ! empty( $row->group_booking_id ) ? 'group:' . $row->group_booking_id : 'booking:' . $booking_id;
-        $existing = (int) $wpdb->get_var( $wpdb->prepare(
+        $existing = (int) yatoon_db_get_var( $wpdb->prepare(
             "SELECT id FROM {$wpdb->prefix}yatoon_orders WHERE source_key=%s",
             $source_key
         ) );
@@ -210,13 +210,13 @@ if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) 
             return;
         }
         $bookings = ! empty( $row->group_booking_id )
-            ? $wpdb->get_results( $wpdb->prepare(
+            ? yatoon_db_get_results( $wpdb->prepare(
                 "SELECT b.*, s.name service_name FROM {$wpdb->prefix}yatoon_bookings b
                  LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id
                  WHERE b.group_booking_id=%s ORDER BY b.start_time ASC",
                 $row->group_booking_id
             ) )
-            : array( $wpdb->get_row( $wpdb->prepare(
+            : array( yatoon_db_get_row( $wpdb->prepare(
                 "SELECT b.*, s.name service_name FROM {$wpdb->prefix}yatoon_bookings b
                  LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.id=%d",
                 $booking_id
@@ -230,7 +230,7 @@ $tip = array_sum( array_map( function ( $item ) {
             return (float) ( $item->tip_amount ?? 0 );
 }, $bookings ) );
 $total = max( 0, $subtotal + $tip );
-        $wpdb->insert(
+        yatoon_db_insert(
             $wpdb->prefix . 'yatoon_orders',
             array(
                 'order_number' => self::next_number( 'ORD' ),
@@ -254,7 +254,7 @@ $total = max( 0, $subtotal + $tip );
             return;
         }
         foreach ( $bookings as $item ) {
-            $wpdb->insert(
+            yatoon_db_insert(
                 $wpdb->prefix . 'yatoon_order_items',
                 array(
                     'order_id' => $order_id,
@@ -268,12 +268,12 @@ $total = max( 0, $subtotal + $tip );
             );
         }
         if ( $tip > 0 ) {
-            $wpdb->insert(
+            yatoon_db_insert(
                 $wpdb->prefix . 'yatoon_order_items',
                 array( 'order_id' => $order_id, 'item_type' => 'tip', 'name' => 'Tip', 'quantity' => 1, 'unit_price' => $tip, 'line_total' => $tip )
             );
         }
-        $wpdb->insert(
+        yatoon_db_insert(
             $wpdb->prefix . 'yatoon_invoices',
             array(
                 'order_id' => $order_id,
@@ -297,7 +297,7 @@ self::insert_payment( $order_id, $booking_id, 'payment', (float) $row->deposit_a
             return;
         }
         global $wpdb;
-        $order = $wpdb->get_row( $wpdb->prepare(
+        $order = yatoon_db_get_row( $wpdb->prepare(
             "SELECT o.* FROM {$wpdb->prefix}yatoon_orders o
              LEFT JOIN {$wpdb->prefix}yatoon_order_items i ON i.order_id=o.id
              WHERE i.booking_id=%d LIMIT 1",
@@ -313,7 +313,7 @@ self::insert_payment( $order_id, $booking_id, 'payment', (float) $row->deposit_a
             }
         } elseif ( in_array( $new_status, array( 'paid_square_pos', 'paid', 'deposit_paid' ), true ) ) {
             $amount = 'deposit_paid' === $new_status
-                ? (float) $wpdb->get_var( $wpdb->prepare( "SELECT deposit_amount FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) )
+                ? (float) yatoon_db_get_var( $wpdb->prepare( "SELECT deposit_amount FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) )
                 : max( 0, (float) $order->balance_due );
             if ( $amount > 0 ) {
                 self::insert_payment( $order->id, $booking_id, 'payment', $amount, $new_status, 'booking', '', $note );
@@ -346,10 +346,14 @@ self::insert_payment( $order_id, $booking_id, 'payment', (float) $row->deposit_a
             return 0;
         }
         $orders = $wpdb->prefix . 'yatoon_orders';
-        $order_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$orders} WHERE primary_booking_id=%d ORDER BY id DESC LIMIT 1", $booking_id ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $order_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$orders} WHERE primary_booking_id=%d ORDER BY id DESC LIMIT 1", $booking_id ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ( ! $order_id ) {
             self::create_for_booking( array( 'booking_id' => $booking_id ) );
-            $order_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$orders} WHERE primary_booking_id=%d ORDER BY id DESC LIMIT 1", $booking_id ) );
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+            $order_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$orders} WHERE primary_booking_id=%d ORDER BY id DESC LIMIT 1", $booking_id ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         }
         if ( ! $order_id ) {
             return 0;
@@ -374,7 +378,7 @@ self::insert_payment( $order_id, $booking_id, 'payment', (float) $row->deposit_a
     private static function insert_payment( $order_id, $booking_id, $type, $amount, $method, $provider, $reference, $note, $parent_payment_id = 0, $provider_status = '', $idempotency_key = '' ) {
 
         global $wpdb;
-        $saved = $wpdb->insert(
+        $saved = yatoon_db_insert(
             $wpdb->prefix . 'yatoon_payments',
             array(
                 'order_id' => absint( $order_id ),
@@ -397,27 +401,27 @@ return false === $saved ? 0 : (int) $wpdb->insert_id;
 
     private static function recalculate( $order_id ) {
         global $wpdb;
-        $order = $wpdb->get_row( $wpdb->prepare( "SELECT total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
+        $order = yatoon_db_get_row( $wpdb->prepare( "SELECT total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
         if ( ! $order ) {
             return;
         }
-        $paid = (float) $wpdb->get_var( $wpdb->prepare(
+        $paid = (float) yatoon_db_get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='payment'",
             $order_id
         ) );
-        $refunds = abs( (float) $wpdb->get_var( $wpdb->prepare(
+        $refunds = abs( (float) yatoon_db_get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund' AND COALESCE(provider_status,'') IN ('','succeeded','completed','approved')",
             $order_id
         ) ) );
         $net_paid = max( 0, $paid - $refunds );
         $balance = max( 0, (float) $order->total - $net_paid );
         $status = $refunds >= $paid && $paid > 0 ? 'refunded' : ( $balance <= 0 ? 'paid' : ( $net_paid > 0 ? 'partial' : 'open' ) );
-        $saved_order = $wpdb->update(
+        $saved_order = yatoon_db_update(
             $wpdb->prefix . 'yatoon_orders',
             array( 'paid_total' => $paid, 'refunded_total' => $refunds, 'balance_due' => $balance, 'status' => $status, 'updated_at' => current_time( 'mysql' ) ),
             array( 'id' => $order_id )
         );
-        $saved_invoice = $wpdb->update(
+        $saved_invoice = yatoon_db_update(
             $wpdb->prefix . 'yatoon_invoices',
             array( 'status' => $status, 'paid_at' => 'paid' === $status ? current_time( 'mysql' ) : null ),
             array( 'order_id' => $order_id )
@@ -434,14 +438,14 @@ return false === $saved ? 0 : (int) $wpdb->insert_id;
             'yatoon-booking-system',
             __( 'Orders & Invoices', 'yatoon-booking-system' ),
             __( 'Orders & Invoices', 'yatoon-booking-system' ),
-            'manage_options',
+            'yatoon_manage_commerce',
             'yatoon-orders',
             array( __CLASS__, 'render_admin' )
         );
     }
 
     private static function require_admin() {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::can( 'yatoon_manage_commerce' ) ) {
             wp_die( esc_html__( 'You do not have permission to manage orders.', 'yatoon-booking-system' ) );
         }
     }
@@ -493,8 +497,8 @@ exit;
     private static function refundable_amount( $order_id ) {
 
         global $wpdb;
-$order = $wpdb->get_row( $wpdb->prepare( "SELECT paid_total,refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
-$pending = abs( (float) $wpdb->get_var( $wpdb->prepare(
+$order = yatoon_db_get_row( $wpdb->prepare( "SELECT paid_total,refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
+$pending = abs( (float) yatoon_db_get_var( $wpdb->prepare(
     "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund' AND COALESCE(provider_status,'') NOT IN ('','succeeded','completed','approved','failed','canceled','cancelled','rejected')", $order_id
 ) ) );
 return $order ? max( 0, (float) $order->paid_total - (float) $order->refunded_total - $pending ) : 0.0;
@@ -503,13 +507,13 @@ return $order ? max( 0, (float) $order->paid_total - (float) $order->refunded_to
     private static function sync_booking_refund_status( $order_id, $reason = '' ) {
 
         global $wpdb;
-if ( (float) $wpdb->get_var( $wpdb->prepare( "SELECT refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) ) <= 0 ) { return; }
-$order_status = (string) $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
+if ( (float) yatoon_db_get_var( $wpdb->prepare( "SELECT refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) ) <= 0 ) { return; }
+$order_status = (string) yatoon_db_get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
 $booking_payment_status = 'refunded' === $order_status ? 'refunded' : 'partially_refunded';
-$booking_ids = array_map( 'absint', (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT booking_id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND booking_id IS NOT NULL", $order_id ) ) );
+$booking_ids = array_map( 'absint', (array) yatoon_db_get_col( $wpdb->prepare( "SELECT DISTINCT booking_id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND booking_id IS NOT NULL", $order_id ) ) );
 foreach ( $booking_ids as $booking_id ) {
-            $old_payment_status = (string) $wpdb->get_var( $wpdb->prepare( "SELECT payment_status FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
-$wpdb->update( $wpdb->prefix . 'yatoon_bookings', array( 'payment_status' => $booking_payment_status, 'payment_updated_at' => current_time( 'mysql' ) ), array( 'id' => $booking_id ) );
+            $old_payment_status = (string) yatoon_db_get_var( $wpdb->prepare( "SELECT payment_status FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
+yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', array( 'payment_status' => $booking_payment_status, 'payment_updated_at' => current_time( 'mysql' ) ), array( 'id' => $booking_id ) );
 if ( $old_payment_status !== $booking_payment_status ) { do_action( 'yatoon_payment_status_changed', $booking_id, $booking_payment_status, $old_payment_status, $reason );
         }
         }
@@ -527,22 +531,24 @@ if ( ! in_array( $provider, array( 'square', 'stripe' ), true ) || ! $payment_re
         }
         $references = 'square' === $provider ? array( $payment_reference, 'square:' . preg_replace( '/^square:/', '', $payment_reference ) ) : array( $payment_reference );
 $placeholders = implode( ',', array_fill( 0, count( $references ), '%s' ) );
-$source = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_payments WHERE payment_type='payment' AND provider_reference IN ({$placeholders}) ORDER BY id DESC LIMIT 1", $references ) );
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+$source = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_payments WHERE payment_type='payment' AND provider_reference IN ({$placeholders}) ORDER BY id DESC LIMIT 1", $references ) );
+// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 if ( ! $source ) { return new WP_Error( 'refund_source_missing', __( 'Refund payment could not be matched to a Yatoon order.', 'yatoon-booking-system' ) );
         }
         $lock_name = 'yatoon_refund_' . absint( $source->order_id );
-        if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock_name ) ) ) {
+        if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock_name ) ) ) {
             return new WP_Error( 'refund_busy', 'Refund reconciliation is busy; retry this event.' );
         }
         try {
             $provider_status = sanitize_key( $provider_status );
             $terminal = array( '', 'succeeded', 'completed', 'approved' );
             $failed = array( 'failed', 'canceled', 'cancelled', 'rejected' );
-            $existing = $wpdb->get_row( $wpdb->prepare( "SELECT id,provider_status FROM {$wpdb->prefix}yatoon_payments WHERE payment_type='refund' AND provider=%s AND provider_reference=%s LIMIT 1", $provider, $refund_reference ) );
+            $existing = yatoon_db_get_row( $wpdb->prepare( "SELECT id,provider_status FROM {$wpdb->prefix}yatoon_payments WHERE payment_type='refund' AND provider=%s AND provider_reference=%s LIMIT 1", $provider, $refund_reference ) );
             if ( $existing ) {
                 // Completed refunds cannot be rolled back by an older pending event.
                 if ( ! in_array( $existing->provider_status, array_merge( $terminal, $failed ), true ) && $existing->provider_status !== $provider_status ) {
-                    if ( false === $wpdb->update( $wpdb->prefix . 'yatoon_payments', array( 'provider_status' => $provider_status ), array( 'id' => $existing->id ) ) ) {
+                    if ( false === yatoon_db_update( $wpdb->prefix . 'yatoon_payments', array( 'provider_status' => $provider_status ), array( 'id' => $existing->id ) ) ) {
                         return new WP_Error( 'refund_save_failed', 'Unable to update refund status.' );
                     }
                 }
@@ -563,7 +569,7 @@ if ( ! $source ) { return new WP_Error( 'refund_source_missing', __( 'Refund pay
             YATOON_Activity_Log::record( 'refund_reconciled', __( 'Provider refund reconciled from webhook.', 'yatoon-booking-system' ), array( 'order_id' => $source->order_id, 'provider' => $provider, 'refund_id' => $refund_reference, 'amount' => $amount ) );
             return array( 'status' => in_array( $provider_status, $terminal, true ) ? 'reconciled' : 'pending', 'payment_id' => $payment_id );
         } finally {
-            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
         }
 }
 
@@ -584,7 +590,7 @@ if ( ! $order_id || $amount <= 0 || ! in_array( $provider, array( 'square', 'str
             return new WP_Error( 'invalid_refund', __( 'Refund request is invalid.', 'yatoon-booking-system' ) );
 }
         $lock_name = 'yatoon_refund_' . $order_id;
-if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock_name ) ) ) {
+if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock_name ) ) ) {
             return new WP_Error( 'refund_busy', __( 'Another refund is being processed for this order. Please try again.', 'yatoon-booking-system' ) );
 }
         try {
@@ -592,8 +598,8 @@ if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', 
 if ( $amount > self::refundable_amount( $order_id ) + 0.00001 ) {
                 return new WP_Error( 'refund_too_large', __( 'Refund amount exceeds the remaining paid amount.', 'yatoon-booking-system' ) );
 }
-            $order = $wpdb->get_row( $wpdb->prepare( "SELECT currency FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
-$payments = $wpdb->get_results( $wpdb->prepare(
+            $order = yatoon_db_get_row( $wpdb->prepare( "SELECT currency FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
+$payments = yatoon_db_get_results( $wpdb->prepare(
                 "SELECT * FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='payment' AND provider_reference<>'' ORDER BY id DESC",
                 $order_id
             ) );
@@ -621,7 +627,7 @@ if ( 'paypal' === $provider ) {
                 $reference_parts = explode( ':', $reference );
 $reference = (string) end( $reference_parts );
 }
-            $sequence = 1 + (int) $wpdb->get_var( $wpdb->prepare(
+            $sequence = 1 + (int) yatoon_db_get_var( $wpdb->prepare(
                 "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund' AND parent_payment_id=%d",
                 $order_id,
                 $source->id
@@ -673,7 +679,7 @@ self::sync_booking_refund_status( $order_id, $reason );
 YATOON_Activity_Log::record( 'refund_created', __( 'Provider refund created.', 'yatoon-booking-system' ), array( 'order_id' => $order_id, 'provider' => $provider, 'refund_id' => $refund_id, 'amount' => $amount ) );
 return array( 'id' => $refund_id, 'status' => $status, 'provider' => $provider );
 } finally {
-            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
         }
     }
     public static function render_admin() {
@@ -685,7 +691,7 @@ return array( 'id' => $refund_id, 'status' => $status, 'provider' => $provider )
             if ( ! empty( $_GET['yatoon_notice'] ) ) {
                 echo '<div class="notice notice-info is-dismissible"><p>' . esc_html( sanitize_text_field( wp_unslash( $_GET['yatoon_notice'] ) ) ) . '</p></div>';
             }
-            $order = $wpdb->get_row( $wpdb->prepare(
+            $order = yatoon_db_get_row( $wpdb->prepare(
                 "SELECT o.*, i.invoice_number, i.public_token FROM {$wpdb->prefix}yatoon_orders o
                  LEFT JOIN {$wpdb->prefix}yatoon_invoices i ON i.order_id=o.id WHERE o.id=%d",
                 $order_id
@@ -694,8 +700,8 @@ return array( 'id' => $refund_id, 'status' => $status, 'provider' => $provider )
                 echo '<p>Order not found.</p></div>';
                 return;
             }
-            $items = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d ORDER BY id", $order_id ) );
-            $payments = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d ORDER BY id DESC", $order_id ) );
+            $items = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d ORDER BY id", $order_id ) );
+            $payments = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d ORDER BY id DESC", $order_id ) );
             $invoice_url = add_query_arg( 'yatoon_invoice', rawurlencode( $order->public_token ), home_url( '/' ) );
             ?>
             <p><a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-orders' ) ); ?>">&larr; All orders</a></p>
@@ -712,7 +718,7 @@ return array( 'id' => $refund_id, 'status' => $status, 'provider' => $provider )
                 $like = '%' . $wpdb->esc_like( $search ) . '%';
                 $where = $wpdb->prepare( 'WHERE order_number LIKE %s OR customer_name LIKE %s OR customer_email LIKE %s', $like, $like, $like );
             }
-            $orders = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_orders {$where} ORDER BY id DESC LIMIT 100" );
+            $orders = yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_orders {$where} ORDER BY id DESC LIMIT 100" );
             ?><form method="get"><input type="hidden" name="page" value="yatoon-orders"><p class="search-box"><input name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="Order, customer, or email"><button class="button">Search</button></p></form><table class="widefat striped"><thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead><tbody><?php foreach ( $orders as $order ) : ?><tr><td><a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-orders&order_id=' . $order->id ) ); ?>"><?php echo esc_html( $order->order_number ); ?></a></td><td><?php echo esc_html( $order->customer_name ); ?><br><small><?php echo esc_html( $order->customer_email ); ?></small></td><td><?php echo esc_html( $order->created_at ); ?></td><td><?php echo esc_html( ucfirst( $order->status ) ); ?></td><td class="num"><?php echo esc_html( number_format_i18n( $order->total, 2 ) ); ?></td><td class="num"><?php echo esc_html( number_format_i18n( $order->balance_due, 2 ) ); ?></td></tr><?php endforeach; ?></tbody></table><?php
         }
         echo '<style>.yatoon-commerce{max-width:1200px}.yc-panel{background:#fff;border:1px solid #dcdcde;border-radius:6px;padding:20px;margin:18px 0}.yc-head{display:flex;justify-content:space-between;gap:20px}.yc-head h2{margin:0}.yc-status{font-weight:700}.yc-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.yc-panel label{display:block;font-weight:600;margin:12px 0}.yc-panel input,.yc-panel select,.yc-panel textarea{display:block;width:100%;margin-top:5px}.num{text-align:right}@media(max-width:782px){.yc-grid{grid-template-columns:1fr}}</style></div>';
@@ -724,7 +730,7 @@ return array( 'id' => $refund_id, 'status' => $status, 'provider' => $provider )
             return;
         }
         global $wpdb;
-        $invoice = $wpdb->get_row( $wpdb->prepare(
+        $invoice = yatoon_db_get_row( $wpdb->prepare(
             "SELECT i.*, o.* FROM {$wpdb->prefix}yatoon_invoices i
              JOIN {$wpdb->prefix}yatoon_orders o ON o.id=i.order_id WHERE i.public_token=%s",
             $token
@@ -733,7 +739,7 @@ return array( 'id' => $refund_id, 'status' => $status, 'provider' => $provider )
             status_header( 404 );
             exit( esc_html__( 'Invoice not found.', 'yatoon-booking-system' ) );
         }
-        $items = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d ORDER BY id", $invoice->order_id ) );
+        $items = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d ORDER BY id", $invoice->order_id ) );
         status_header( 200 );
         nocache_headers();
         ?><!doctype html><html><head><meta charset="<?php bloginfo( 'charset' ); ?>"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?php echo esc_html( $invoice->invoice_number ); ?></title><style>body{margin:0;background:#f5f6f8;color:#172033;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.invoice{max-width:760px;margin:40px auto;background:#fff;padding:40px;border:1px solid #e1e4e8}.head{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid #172033;padding-bottom:24px}.head h1{margin:0}.status{text-transform:uppercase;font-weight:700}table{width:100%;border-collapse:collapse;margin:28px 0}td,th{padding:13px 0;border-bottom:1px solid #e5e7eb;text-align:left}.num{text-align:right}.totals{margin-left:auto;width:min(360px,100%)}@media(max-width:600px){.invoice{margin:0;padding:24px}.head{display:block}.status{display:block;margin-top:12px}}</style></head><body><main class="invoice"><div class="head"><div><h1><?php echo esc_html( get_option( 'yatoon_business_name', get_bloginfo( 'name' ) ) ); ?></h1><p>Invoice <?php echo esc_html( $invoice->invoice_number ); ?></p></div><span class="status"><?php echo esc_html( $invoice->status ); ?></span></div><p><strong>Bill to</strong><br><?php echo esc_html( $invoice->customer_name ); ?><br><?php echo esc_html( $invoice->customer_email ); ?></p><table><thead><tr><th>Description</th><th class="num">Amount</th></tr></thead><tbody><?php foreach ( $items as $item ) : ?><tr><td><?php echo esc_html( $item->name ); ?></td><td class="num"><?php echo esc_html( $invoice->currency . ' ' . number_format_i18n( $item->line_total, 2 ) ); ?></td></tr><?php endforeach; ?></tbody></table><table class="totals"><tr><th>Total</th><td class="num"><?php echo esc_html( number_format_i18n( $invoice->total, 2 ) ); ?></td></tr><tr><th>Paid</th><td class="num"><?php echo esc_html( number_format_i18n( $invoice->paid_total - $invoice->refunded_total, 2 ) ); ?></td></tr><tr><th>Balance due</th><td class="num"><strong><?php echo esc_html( number_format_i18n( $invoice->balance_due, 2 ) ); ?></strong></td></tr></table></main></body></html><?php

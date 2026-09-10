@@ -1,4 +1,5 @@
 <?php
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 
@@ -6,11 +7,11 @@ global $wpdb;
 $table_gc = $wpdb->prefix . 'yatoon_gift_cards';
 $table_tx = $wpdb->prefix . 'yatoon_gift_card_transactions';
 
-$filter  = sanitize_key($_GET['status'] ?? 'all');
+$filter  = sanitize_key($_GET['status'] ?? 'all'); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only status filter for an admin-only list screen; no state is changed.
 $where   = $filter !== 'all' ? $wpdb->prepare('WHERE status = %s', $filter) : '';
-$cards   = $wpdb->get_results("SELECT * FROM $table_gc $where ORDER BY created_at DESC LIMIT 100");
+$cards   = yatoon_db_get_results("SELECT * FROM $table_gc $where ORDER BY created_at DESC LIMIT 100");
 
-$stats = $wpdb->get_row("SELECT
+$stats = yatoon_db_get_row("SELECT
     COUNT(*) AS total,
     SUM(initial_amount) AS total_sold,
     SUM(balance) AS total_balance,

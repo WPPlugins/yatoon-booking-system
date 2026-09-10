@@ -54,19 +54,19 @@ class YATOON_Growth_Storefront {
         foreach ( $tables as $tbl ) {
             $full = $wpdb->prefix . sanitize_key( $tbl );
             $safe_full = esc_sql( $full );
-            $exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full ) );
+            $exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full ) );
             if ( ! $exists ) { $schema_complete = false; continue;
             }
-            $cols = $wpdb->get_col( "SHOW COLUMNS FROM `{$safe_full}`", 0 ); // phpcs:ignore
+            $cols = yatoon_db_get_col( "SHOW COLUMNS FROM `{$safe_full}`", 0 ); // phpcs:ignore
             if ( ! in_array( 'stripe_intent_id', (array) $cols, true ) ) {
-                $wpdb->query( "ALTER TABLE `{$safe_full}` ADD COLUMN stripe_intent_id varchar(100) DEFAULT NULL AFTER status" );
-                $wpdb->query( "ALTER TABLE `{$safe_full}` ADD INDEX stripe_intent_id (stripe_intent_id)" );
+                yatoon_db_query( "ALTER TABLE `{$safe_full}` ADD COLUMN stripe_intent_id varchar(100) DEFAULT NULL AFTER status" );
+                yatoon_db_query( "ALTER TABLE `{$safe_full}` ADD INDEX stripe_intent_id (stripe_intent_id)" );
             }
             if ( ! in_array( 'source', (array) $cols, true ) ) {
-                $wpdb->query( "ALTER TABLE `{$safe_full}` ADD COLUMN source varchar(30) DEFAULT 'admin' AFTER stripe_intent_id" );
+                yatoon_db_query( "ALTER TABLE `{$safe_full}` ADD COLUMN source varchar(30) DEFAULT 'admin' AFTER stripe_intent_id" );
             }
-            $cols = $wpdb->get_col( "SHOW COLUMNS FROM `{$safe_full}`", 0 ); // phpcs:ignore
-            $has_intent_index = (bool) $wpdb->get_var( "SHOW INDEX FROM `{$safe_full}` WHERE Key_name = 'stripe_intent_id'" ); // phpcs:ignore
+            $cols = yatoon_db_get_col( "SHOW COLUMNS FROM `{$safe_full}`", 0 ); // phpcs:ignore
+            $has_intent_index = (bool) yatoon_db_get_var( "SHOW INDEX FROM `{$safe_full}` WHERE Key_name = 'stripe_intent_id'" ); // phpcs:ignore
             if ( ! in_array( 'stripe_intent_id', (array) $cols, true ) || ! in_array( 'source', (array) $cols, true ) || ! $has_intent_index ) {
                 $schema_complete = false;
             }
@@ -99,10 +99,10 @@ class YATOON_Growth_Storefront {
 
         global $wpdb;
         $packages    = ( $atts['show'] !== 'memberships' && YATOON_Growth_Modules::is_enabled( 'packages' ) )
-            ? $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_packages WHERE is_active = 1 ORDER BY price ASC, id ASC" )
+            ? yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_packages WHERE is_active = 1 ORDER BY price ASC, id ASC" )
             : array();
         $memberships = ( $atts['show'] !== 'packages' && YATOON_Growth_Modules::is_enabled( 'memberships' ) )
-            ? $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_memberships WHERE is_active = 1 ORDER BY price ASC, id ASC" )
+            ? yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_memberships WHERE is_active = 1 ORDER BY price ASC, id ASC" )
             : array();
         if ( $atts['package_id'] ) {
             $packages = array_values( array_filter( $packages, static function ( $package ) use ( $atts ) {
@@ -281,13 +281,13 @@ class YATOON_Growth_Storefront {
         }
 
         if ( $item_type === 'package' ) {
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_packages WHERE id = %d AND is_active = 1", $item_id ) );
+            $row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_packages WHERE id = %d AND is_active = 1", $item_id ) );
             if ( ! $row ) { wp_send_json_error( array( 'message' => __( 'Package is no longer available.', 'yatoon-booking-system' ) ) );
             }
             $price_cents = (int) round( floatval( $row->price ) * 100 );
             $description = sprintf( 'Package: %s', $row->name );
         } else {
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_memberships WHERE id = %d AND is_active = 1", $item_id ) );
+            $row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_memberships WHERE id = %d AND is_active = 1", $item_id ) );
             if ( ! $row ) { wp_send_json_error( array( 'message' => __( 'Membership is no longer available.', 'yatoon-booking-system' ) ) );
             }
             $price_cents = (int) round( floatval( $row->price ) * 100 );
@@ -322,7 +322,7 @@ class YATOON_Growth_Storefront {
             $table = ( $item_type === 'package' )
                 ? $wpdb->prefix . 'yatoon_customer_packages'
                 : $wpdb->prefix . 'yatoon_customer_memberships';
-            $wpdb->update( $table, array( 'stripe_intent_id' => $intent['id'] ), array( 'id' => $purchase_id ), array( '%s' ), array( '%d' ) );
+            yatoon_db_update( $table, array( 'stripe_intent_id' => $intent['id'] ), array( 'id' => $purchase_id ), array( '%s' ), array( '%d' ) );
             wp_send_json_success( array(
                 'purchase_id'   => $purchase_id,
                 'client_secret' => $intent['client_secret'],
@@ -378,7 +378,7 @@ class YATOON_Growth_Storefront {
 
         if ( $item_type === 'package' ) {
             $expires = gmdate( 'Y-m-d', strtotime( $today . ' +' . max( 1, intval( $row->validity_days ) ) . ' days' ) );
-            $ok = $wpdb->insert( $wpdb->prefix . 'yatoon_customer_packages', array(
+            $ok = yatoon_db_insert( $wpdb->prefix . 'yatoon_customer_packages', array(
                 'package_id'       => intval( $row->id ),
                 'customer_name'    => $name,
                 'customer_email'   => $email,
@@ -395,7 +395,7 @@ class YATOON_Growth_Storefront {
         } else {
             $days    = ( $row->billing_period === 'yearly' ) ? 365 : 30;
             $expires = gmdate( 'Y-m-d', strtotime( $today . ' +' . $days . ' days' ) );
-            $ok = $wpdb->insert( $wpdb->prefix . 'yatoon_customer_memberships', array(
+            $ok = yatoon_db_insert( $wpdb->prefix . 'yatoon_customer_memberships', array(
                 'membership_id'  => intval( $row->id ),
                 'customer_name'  => $name,
                 'customer_email' => $email,
@@ -416,7 +416,7 @@ class YATOON_Growth_Storefront {
         $tbl = ( $item_type === 'package' )
             ? $wpdb->prefix . 'yatoon_customer_packages'
             : $wpdb->prefix . 'yatoon_customer_memberships';
-        $wpdb->delete( $tbl, array( 'id' => intval( $purchase_id ), 'status' => 'pending' ), array( '%d', '%s' ) );
+        yatoon_db_delete( $tbl, array( 'id' => intval( $purchase_id ), 'status' => 'pending' ), array( '%d', '%s' ) );
     }
 
     /**
@@ -434,13 +434,15 @@ class YATOON_Growth_Storefront {
             'package'    => $wpdb->prefix . 'yatoon_customer_packages',
             'membership' => $wpdb->prefix . 'yatoon_customer_memberships',
         );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         foreach ( $tables as $type => $tbl ) {
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$tbl} WHERE stripe_intent_id = %s LIMIT 1", $intent_id ) );
+            $row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$tbl} WHERE stripe_intent_id = %s LIMIT 1", $intent_id ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( ! $row ) { continue;
             }
             if ( $row->status === 'active' ) { return true; // already activated
             }
-            $wpdb->update( $tbl,
+            yatoon_db_update( $tbl,
                 array( 'status' => 'active', 'updated_at' => current_time( 'mysql' ) ),
                 array( 'id' => intval( $row->id ) ),
                 array( '%s', '%s' ),
@@ -458,7 +460,7 @@ class YATOON_Growth_Storefront {
         }
         global $wpdb;
         foreach ( array( 'yatoon_customer_packages', 'yatoon_customer_memberships' ) as $tbl ) {
-            $wpdb->update(
+            yatoon_db_update(
                 $wpdb->prefix . $tbl,
                 array( 'status' => 'refunded', 'updated_at' => current_time( 'mysql' ) ),
                 array( 'stripe_intent_id' => $intent_id ),

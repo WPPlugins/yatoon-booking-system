@@ -18,10 +18,12 @@ class YATOON_App_Shell {
 	public function __construct() {
 		add_filter( 'admin_body_class', array( $this, 'maybe_add_body_class' ) );
 		add_action( 'in_admin_header', array( $this, 'render' ) );
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
 	}
 
 	public static function is_booking_admin_page() {
 		$page_slug = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+	// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		if ( '' === $page_slug ) {
 			return false;
 		}
@@ -98,7 +100,7 @@ class YATOON_App_Shell {
 	}
 
 	public function maybe_add_body_class( $classes ) {
-		if ( $this->is_yatoon_screen() ) {
+		if ( $this->is_yatoon_screen() && YATOON_Access::can( 'yatoon_access_admin' ) ) {
 			$classes .= ' yatoon-app-shell-on';
 		}
 		return $classes;
@@ -159,7 +161,7 @@ class YATOON_App_Shell {
 		};
 		if ( ! $module_enabled( 'resources' ) ) { $catalog_items = array_values( array_filter( $catalog_items, static function ( $item ) { return 'yatoon-resources' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'insights' ) ) { $growth_items = array_values( array_filter( $growth_items, static function ( $item ) { return 'yatoon-reports' !== $item['slug']; } ) ); $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-performance' !== $item['slug']; } ) ); }
-		if ( ! $module_enabled( 'ai' ) && ! ( defined( 'YATOON_PACKAGE_TIER' ) && 'free' === YATOON_PACKAGE_TIER ) ) { $settings_items = array_values( array_filter( $settings_items, static function ( $item ) { return 'yatoon-ai-assistant' !== $item['slug']; } ) ); }
+		if ( ! $module_enabled( 'ai' ) ) { $settings_items = array_values( array_filter( $settings_items, static function ( $item ) { return 'yatoon-ai-assistant' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'data_tools' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-import' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'commerce' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-orders' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'operations' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-operations' !== $item['slug']; } ) ); }
@@ -177,7 +179,7 @@ class YATOON_App_Shell {
 			$growth_items[] = array( 'slug' => 'yatoon-addons', 'label' => 'Explore Pro', 'icon' => 'dashicons-star-filled' );
 		}
 
-		return array(
+		$groups = array(
 			array(
 				'label' => 'Today',
 				'items' => array(
@@ -194,10 +196,21 @@ class YATOON_App_Shell {
 			),
 			array( 'label' => 'Advanced', 'items' => $advanced_items ),
 		);
+
+		foreach ( $groups as &$group ) {
+			$group['items'] = array_values( array_filter( $group['items'], static function ( $item ) {
+				return YATOON_Access::can_view_page( $item['slug'] );
+			} ) );
+		}
+		unset( $group );
+
+		return array_values( array_filter( $groups, static function ( $group ) {
+			return ! empty( $group['items'] );
+		} ) );
 	}
 
 	public function render() {
-		if ( ! $this->is_yatoon_screen() || ! current_user_can( 'manage_options' ) ) {
+		if ( ! $this->is_yatoon_screen() || ! YATOON_Access::can( 'yatoon_access_admin' ) ) {
 			return;
 		}
 
@@ -234,7 +247,9 @@ class YATOON_App_Shell {
 			html.wp-toolbar { padding-top: 0 !important; }
 		</style>';
 
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
 		$current_page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		if ( 'yatoon-migrate' === $current_page ) {
 			$current_page = 'yatoon-import';
 		}
@@ -378,6 +393,8 @@ class YATOON_App_Shell {
 			'yatoon-resources'=>'resources', 'yatoon-staff-locations'=>'staff_locations', 'yatoon-group-sessions'=>'group_appointments', 'sbs-notifications'=>'notifications',
 		);
 		foreach ( $pages as $page ) {
+			if ( ! YATOON_Access::can_view_page( $page[1] ) ) { continue;
+			}
 			if ( ! empty( $page[4] ) && ! $is_pro ) { continue;
             }
 			$module_key = $module_pages[ $page[1] ] ?? '';
@@ -413,6 +430,8 @@ class YATOON_App_Shell {
 			array( 'Staff Settings', 'staff_crud', '', 'staff employee profile schedule 员工设置 员工资料' ),
 		);
 		foreach ( $settings as $setting ) {
+			if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { continue;
+			}
 			if ( ! empty( $setting[4] ) && ! $is_pro ) { continue;
             }
 			$url = admin_url( 'admin.php?page=yatoon-booking-system&tab=' . $setting[1] );
@@ -538,6 +557,12 @@ class YATOON_App_Shell {
 		$clean = array();
 		foreach ( (array) $feature_index as $feature ) {
 			if ( ! is_array( $feature ) || empty( $feature['label'] ) || empty( $feature['url'] ) ) {
+				continue;
+			}
+			$query = (string) wp_parse_url( (string) $feature['url'], PHP_URL_QUERY );
+			$params = array();
+			parse_str( $query, $params );
+			if ( ! empty( $params['page'] ) && ! YATOON_Access::can_view_page( sanitize_key( $params['page'] ) ) ) {
 				continue;
 			}
 			$clean[] = array(

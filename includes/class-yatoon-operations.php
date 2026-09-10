@@ -42,7 +42,7 @@ class YATOON_Operations {
         }
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_finance_ledger';
-        $exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+        $exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
         if ( $exists === $table ) {
             update_option( 'yatoon_operations_schema_version', YATOON_DB_VERSION, false );
             return;
@@ -64,8 +64,9 @@ class YATOON_Operations {
             KEY entry_type (entry_type),
             KEY created_at (created_at)
         ) {$charset};" );
-        if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
+        if ( yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
             update_option( 'yatoon_operations_schema_version', YATOON_DB_VERSION, false );
+        // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
         }
     }
 
@@ -78,11 +79,14 @@ class YATOON_Operations {
             'yatoon-operations',
             array( __CLASS__, 'render_page' )
         );
+        // phpcs:enable WordPress.WP.Capabilities.Unknown
+    // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
     private static function require_admin() {
         if ( ! current_user_can( 'yatoon_manage_bookings' ) ) {
             wp_die( esc_html__( 'You do not have permission to manage Yatoon operations.', 'yatoon-booking-system' ) );
+    // phpcs:enable WordPress.WP.Capabilities.Unknown
         }
     }
 
@@ -126,7 +130,7 @@ class YATOON_Operations {
         );
         if ( $booking_id && 'refund' === $type ) {
             global $wpdb;
-            $wpdb->update(
+            yatoon_db_update(
                 $wpdb->prefix . 'yatoon_bookings',
                 array( 'payment_status' => 'refunded', 'payment_updated_at' => current_time( 'mysql' ) ),
                 array( 'id' => $booking_id ),
@@ -139,7 +143,7 @@ class YATOON_Operations {
 
     public static function record_ledger( $booking_id, $type, $amount, $method = '', $reference = '', $note = '' ) {
         global $wpdb;
-        return $wpdb->insert(
+        return yatoon_db_insert(
             $wpdb->prefix . 'yatoon_finance_ledger',
             array(
                 'booking_id' => $booking_id ?: null,
@@ -208,7 +212,7 @@ class YATOON_Operations {
             return;
         }
         global $wpdb;
-        $booking = $wpdb->get_row( $wpdb->prepare(
+        $booking = yatoon_db_get_row( $wpdb->prepare(
             "SELECT total_price, deposit_amount FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d",
             $booking_id
         ) );
@@ -264,7 +268,7 @@ class YATOON_Operations {
         $condition = sanitize_key( $payload['condition'] ?? '' );
         $booking_id = absint( $payload['booking_id'] ?? 0 );
         global $wpdb;
-        $booking = $booking_id ? $wpdb->get_row( $wpdb->prepare(
+        $booking = $booking_id ? yatoon_db_get_row( $wpdb->prepare(
             "SELECT b.*, s.name service_name, st.name staff_name
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id
@@ -302,7 +306,7 @@ class YATOON_Operations {
             }
         } elseif ( 'internal_note' === $workflow['action'] && $booking_id ) {
             $existing = trim( (string) ( $booking['notes'] ?? '' ) );
-            $wpdb->update(
+            yatoon_db_update(
                 $wpdb->prefix . 'yatoon_bookings',
                 array( 'notes' => trim( $existing . "\n" . $message ) ),
                 array( 'id' => $booking_id ),
@@ -319,8 +323,8 @@ class YATOON_Operations {
         $add = function ( $key, $label, $ok, $detail ) use ( &$checks ) {
             $checks[] = compact( 'key', 'label', 'ok', 'detail' );
         };
-        $add( 'services', 'Services', (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active=1" ) > 0, 'At least one active service' );
-        $add( 'staff', 'Bookable team', (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 AND is_bookable=1" ) > 0, 'At least one bookable employee' );
+        $add( 'services', 'Services', (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active=1" ) > 0, 'At least one active service' );
+        $add( 'staff', 'Bookable team', (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 AND is_bookable=1" ) > 0, 'At least one bookable employee' );
         $add( 'reminders', 'Reminder scheduler', (bool) wp_next_scheduled( 'yatoon_send_reminders' ), 'WordPress Cron reminder event' );
         $add( 'waitlist', 'Waitlist scheduler', (bool) wp_next_scheduled( 'yatoon_check_waitlist_availability' ), 'Opening checks every 15 minutes' );
 
@@ -446,7 +450,7 @@ class YATOON_Operations {
         $failed = false;
         foreach ( $required_tables as $name ) {
             $table = $wpdb->prefix . $name;
-            $exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
+            $exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
             $exists ? \WP_CLI::success( "Table {$name}" ) : \WP_CLI::warning( "Missing table {$name}" );
             $failed = $failed || ! $exists;
         }
@@ -484,8 +488,8 @@ class YATOON_Operations {
         }
         global $wpdb;
         foreach ( $ids as $id ) {
-            $old = (string) $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id ) );
-            $wpdb->update( $wpdb->prefix . 'yatoon_bookings', array( 'status' => $status ), array( 'id' => $id ), array( '%s' ), array( '%d' ) );
+            $old = (string) yatoon_db_get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id ) );
+            yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', array( 'status' => $status ), array( 'id' => $id ), array( '%s' ), array( '%d' ) );
             do_action( 'yatoon_booking_status_changed', $id, $status, $old );
         }
         wp_send_json_success( array( 'message' => sprintf( '%d bookings updated.', count( $ids ) ) ) );
@@ -495,7 +499,7 @@ class YATOON_Operations {
         self::require_admin();
         check_admin_referer( 'yatoon_export_ledger' );
         global $wpdb;
-        $rows = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_finance_ledger ORDER BY created_at DESC", ARRAY_A );
+        $rows = yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_finance_ledger ORDER BY created_at DESC", ARRAY_A );
         nocache_headers();
         header( 'Content-Type: text/csv; charset=utf-8' );
         header( 'Content-Disposition: attachment; filename=yatoon-finance-ledger-' . gmdate( 'Y-m-d' ) . '.csv' );
@@ -514,7 +518,7 @@ class YATOON_Operations {
         check_admin_referer( 'yatoon_print_invoice' );
         global $wpdb;
         $id = absint( $_GET['booking_id'] ?? 0 );
-        $booking = $wpdb->get_row( $wpdb->prepare(
+        $booking = yatoon_db_get_row( $wpdb->prepare(
             "SELECT b.*, s.name service_name, st.name staff_name FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id
              LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id=b.staff_id WHERE b.id=%d",
@@ -579,7 +583,7 @@ class YATOON_Operations {
         $backups = (array) get_option( 'yatoon_upgrade_backups_v1', array() );
         $trend = class_exists( 'YATOON_Health_History' ) ? YATOON_Health_History::summary( 7 ) : array( 'total' => 0, 'success' => 0, 'failed' => 0, 'retry' => 0, 'average_ms' => 0 );
         $technical_summary = class_exists( 'YATOON_Health_History' ) ? YATOON_Health_History::technical_summary( $checks ) : '';
-        $failed_jobs = $wpdb->get_results( "SELECT id,job_type,status,attempts,last_error,available_at FROM {$wpdb->prefix}yatoon_jobs WHERE status IN ('failed','retry') ORDER BY id DESC LIMIT 10" );
+        $failed_jobs = yatoon_db_get_results( "SELECT id,job_type,status,attempts,last_error,available_at FROM {$wpdb->prefix}yatoon_jobs WHERE status IN ('failed','retry') ORDER BY id DESC LIMIT 10" );
         $square_mode = 'square' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) );
         $square_snapshot = array(
             'unsynced_future'  => 0,
@@ -589,14 +593,14 @@ class YATOON_Operations {
         );
         if ( $square_mode ) {
             $now = current_time( 'mysql' );
-            $square_snapshot['unsynced_future'] = (int) $wpdb->get_var( $wpdb->prepare(
+            $square_snapshot['unsynced_future'] = (int) yatoon_db_get_var( $wpdb->prepare(
                 "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE start_time >= %s AND status IN ('confirmed','ACCEPTED') AND (square_booking_id IS NULL OR square_booking_id='' OR square_synced=0)",
                 $now
             ) );
-            $square_snapshot['local_services'] = (int) $wpdb->get_var(
+            $square_snapshot['local_services'] = (int) yatoon_db_get_var(
                 "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 AND (square_id='' OR square_id LIKE 'local-%')"
             );
-            $square_snapshot['local_staff'] = (int) $wpdb->get_var(
+            $square_snapshot['local_staff'] = (int) yatoon_db_get_var(
                 "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 AND is_bookable=1 AND (square_id='' OR square_id LIKE 'local-%')"
             );
             foreach ( $failed_jobs as $square_failed_job ) {
@@ -630,7 +634,7 @@ class YATOON_Operations {
     }
 
     private static function render_recovery_grid( $wpdb, $failed_jobs, $migration ) {
-        $stuck_payments = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE status<>'cancelled' AND payment_status IN ('pending','processing','failed') AND created_at < UTC_TIMESTAMP() - INTERVAL 15 MINUTE" );
+        $stuck_payments = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE status<>'cancelled' AND payment_status IN ('pending','processing','failed') AND created_at < UTC_TIMESTAMP() - INTERVAL 15 MINUTE" );
         $failed_sync = 0;
         $failed_notifications = 0;
         foreach ( $failed_jobs as $failed_job ) {
@@ -655,11 +659,11 @@ class YATOON_Operations {
     }
 
     private static function render_finance( $wpdb ) {
-        $stats = $wpdb->get_row( "SELECT COALESCE(SUM(total_price),0) scheduled,
+        $stats = yatoon_db_get_row( "SELECT COALESCE(SUM(total_price),0) scheduled,
             COALESCE(SUM(CASE WHEN payment_status IN ('unpaid','') OR payment_status IS NULL THEN total_price ELSE 0 END),0) outstanding,
             COALESCE(SUM(CASE WHEN payment_status IN ('paid_square_pos','deposit_paid') THEN total_price ELSE 0 END),0) recorded
             FROM {$wpdb->prefix}yatoon_bookings WHERE status <> 'cancelled'" );
-        $ledger = $wpdb->get_results( "SELECT l.*, b.customer_name FROM {$wpdb->prefix}yatoon_finance_ledger l LEFT JOIN {$wpdb->prefix}yatoon_bookings b ON b.id=l.booking_id ORDER BY l.created_at DESC LIMIT 100" );
+        $ledger = yatoon_db_get_results( "SELECT l.*, b.customer_name FROM {$wpdb->prefix}yatoon_finance_ledger l LEFT JOIN {$wpdb->prefix}yatoon_bookings b ON b.id=l.booking_id ORDER BY l.created_at DESC LIMIT 100" );
         ?>
         <div class="yatoon-ops-kpis"><div><strong>$<?php echo esc_html( number_format( (float) $stats->scheduled, 2 ) ); ?></strong><span>scheduled value</span></div><div><strong>$<?php echo esc_html( number_format( (float) $stats->outstanding, 2 ) ); ?></strong><span>outstanding</span></div><div><strong>$<?php echo esc_html( number_format( (float) $stats->recorded, 2 ) ); ?></strong><span>marked paid/deposit</span></div></div>
         <div class="yatoon-ops-grid"><section class="yatoon-ops-panel"><h2>Invoice defaults</h2><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><?php wp_nonce_field( 'yatoon_finance_settings' ); ?><input type="hidden" name="action" value="yatoon_save_finance_settings"><label>Invoice prefix<input name="invoice_prefix" value="<?php echo esc_attr( get_option( 'yatoon_invoice_prefix', 'YTN' ) ); ?>"></label><label>Default tax rate (%)<input type="number" step="0.01" min="0" max="100" name="tax_rate" value="<?php echo esc_attr( get_option( 'yatoon_tax_rate', 0 ) ); ?>"></label><p>Tax labels, inclusive pricing, registration details, and service overrides are managed in Settings → Tax / VAT.</p><button class="button button-primary">Save defaults</button></form></section>
