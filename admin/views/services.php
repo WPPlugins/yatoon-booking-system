@@ -22,7 +22,6 @@ if (class_exists('YATOON_Service_Categories')) {
         }
     }
 }
-sort($service_categories, SORT_NATURAL | SORT_FLAG_CASE);
 $is_pro = class_exists( 'YATOON_License' ) ? YATOON_License::is_pro() : false;
 $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 ?>
@@ -271,9 +270,9 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
 
 <!-- Category Manager Modal -->
 <div id="sbs-category-modal" style="display:none; position:fixed; z-index:100001; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5);">
-    <div style="background:white; margin:80px auto; padding:28px; max-width:560px; border-radius:8px; max-height:80vh; overflow-y:auto;">
+    <div style="background:white; width:calc(100% - 48px); margin:24px auto; padding:28px; max-width:1100px; border-radius:10px; max-height:calc(100vh - 48px); box-sizing:border-box; overflow:auto;">
         <h3 style="margin-top:0;"><?php esc_html_e( 'Manage Categories', 'yatoon-booking-system' ); ?></h3>
-        <p class="description" style="margin-top:0;"><?php esc_html_e( 'Create categories here before assigning services. Renaming updates every service using the category; deleting clears the category from those services without deleting the services.', 'yatoon-booking-system' ); ?></p>
+        <p class="description" style="margin-top:0;"><?php esc_html_e( 'Drag categories into the order customers see on both the booking form and service menu. Renaming updates every service using the category; deleting clears the category from those services without deleting the services.', 'yatoon-booking-system' ); ?></p>
         <div class="sbs-category-add-row" style="display:flex;gap:8px;margin:16px 0;">
             <input type="text" id="sbs-new-category-name" class="regular-text" placeholder="<?php echo esc_attr__( 'New category name', 'yatoon-booking-system' ); ?>">
             <button type="button" id="sbs-add-category" class="button button-primary"><?php esc_html_e( 'Add Category', 'yatoon-booking-system' ); ?></button>
@@ -282,8 +281,10 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
             <?php if (empty($service_categories)) : ?>
                 <p style="color:#666;"><?php esc_html_e( 'No categories yet. Add the first category above.', 'yatoon-booking-system' ); ?></p>
             <?php else : ?>
-                <?php foreach ($service_categories as $category_name) : ?>
+                <?php foreach ($service_categories as $category_index => $category_name) : ?>
                     <div class="sbs-category-manager-row" data-category="<?php echo esc_attr($category_name); ?>">
+                        <button type="button" class="button-link sbs-category-drag-handle" title="<?php esc_attr_e( 'Drag to reorder', 'yatoon-booking-system' ); ?>" aria-label="<?php esc_attr_e( 'Drag to reorder category', 'yatoon-booking-system' ); ?>">&#9776;</button>
+                        <span class="sbs-category-order" aria-label="<?php esc_attr_e( 'Category order', 'yatoon-booking-system' ); ?>"><?php echo esc_html( $category_index ); ?></span>
                         <input type="text" class="regular-text sbs-category-name-input" value="<?php echo esc_attr($category_name); ?>">
                         <span class="sbs-category-count"><?php echo esc_html((int) ( $service_category_counts[ $category_name ] ?? 0 )); ?> services</span>
                         <button type="button" class="button button-small sbs-manage-category-services"><?php esc_html_e( 'Manage Services', 'yatoon-booking-system' ); ?></button>
@@ -302,7 +303,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
 
 <!-- Category Service Membership Modal -->
 <div id="sbs-category-services-modal" style="display:none; position:fixed; z-index:100002; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.55);">
-    <div style="background:white; margin:60px auto; padding:28px; max-width:680px; border-radius:8px; max-height:82vh; overflow-y:auto;">
+    <div style="background:white; width:calc(100% - 48px); margin:24px auto; padding:28px; max-width:1000px; border-radius:10px; max-height:calc(100vh - 48px); box-sizing:border-box; overflow:auto;">
         <h3 style="margin-top:0;"><?php esc_html_e( 'Manage Services in', 'yatoon-booking-system' ); ?> <span id="sbs-category-services-name"></span></h3>
         <p class="description" style="margin-top:0;"><?php esc_html_e( 'Checked services will belong to this category. Unchecking a service removes it from this category; checking a service from another category moves it here. No services are deleted.', 'yatoon-booking-system' ); ?></p>
         <input type="search" id="sbs-category-service-search" class="regular-text" autocomplete="off" placeholder="<?php echo esc_attr__( 'Search services', 'yatoon-booking-system' ); ?>" style="width:100%;margin:12px 0;">

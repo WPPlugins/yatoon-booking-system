@@ -31,6 +31,20 @@ $no_show_subject       = get_option( 'yatoon_no_show_followup_subject', 'We miss
 $no_show_template      = get_option( 'yatoon_no_show_followup_template', $notif->default_no_show_followup_template() );
 
 $nonce = wp_create_nonce( 'yatoon_notifications_nonce' );
+$delivery_logs = YATOON_Notifications::recent_delivery_logs( 50 );
+$notification_failed_jobs = array();
+if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_exist( array( 'yatoon_jobs' ) ) ) {
+    global $wpdb;
+    $notification_failed_jobs = yatoon_db_get_results(
+        $wpdb->prepare(
+            "SELECT id, status, attempts, available_at, last_error
+             FROM {$wpdb->prefix}yatoon_jobs
+             WHERE job_type = %s AND status IN ('retry','failed')
+             ORDER BY id DESC LIMIT 10",
+            'booking_notifications'
+        )
+    );
+}
 ?>
 <div class="wrap" id="yatoon-notif-wrap">
 <h1 style="display:flex;align-items:center;gap:10px;">
@@ -327,6 +341,72 @@ $nonce = wp_create_nonce( 'yatoon_notifications_nonce' );
 </div>
 </form>
 
+<div class="yn-card" style="max-width:1100px;">
+    <h2><?php esc_html_e( 'Delivery activity', 'yatoon-booking-system' ); ?></h2>
+    <p style="color:#666;font-size:13px;margin-top:-8px;">
+        <?php esc_html_e( 'Recent WordPress email outcomes are recorded here without storing message bodies. “Sent” means WordPress accepted the message; it does not guarantee inbox delivery.', 'yatoon-booking-system' ); ?>
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-operations&tab=reliability' ) ); ?>">
+            <?php esc_html_e( 'Review background jobs and retry failed queued work →', 'yatoon-booking-system' ); ?>
+        </a>
+    </p>
+    <div style="overflow:auto;">
+        <table class="widefat striped" style="min-width:760px;">
+            <thead><tr>
+                <th><?php esc_html_e( 'Time', 'yatoon-booking-system' ); ?></th>
+                <th><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th>
+                <th><?php esc_html_e( 'Recipient', 'yatoon-booking-system' ); ?></th>
+                <th><?php esc_html_e( 'Subject', 'yatoon-booking-system' ); ?></th>
+                <th><?php esc_html_e( 'Failure reason', 'yatoon-booking-system' ); ?></th>
+            </tr></thead>
+            <tbody>
+                <?php if ( empty( $delivery_logs ) ) : ?>
+                    <tr><td colspan="5" style="color:#666;"><?php esc_html_e( 'No email delivery attempts recorded yet.', 'yatoon-booking-system' ); ?></td></tr>
+                <?php else : ?>
+                    <?php foreach ( $delivery_logs as $delivery_log ) : ?>
+                        <tr>
+                            <td><?php echo esc_html( $delivery_log['time'] ?? '' ); ?></td>
+                            <td><strong style="color:<?php echo 'sent' === ( $delivery_log['status'] ?? '' ) ? '#2e7d32' : '#c62828'; ?>;">
+                                <?php echo esc_html( 'sent' === ( $delivery_log['status'] ?? '' ) ? __( 'Sent', 'yatoon-booking-system' ) : __( 'Failed', 'yatoon-booking-system' ) ); ?>
+                            </strong></td>
+                            <td><?php echo esc_html( $delivery_log['to'] ?? '' ); ?></td>
+                            <td><?php echo esc_html( $delivery_log['subject'] ?? '' ); ?></td>
+                            <td><?php echo esc_html( $delivery_log['reason'] ?? '' ); ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php if ( ! empty( $notification_failed_jobs ) ) : ?>
+        <h3 style="margin:24px 0 8px;"><?php esc_html_e( 'Queued notification retries', 'yatoon-booking-system' ); ?></h3>
+        <p style="color:#666;font-size:13px;"><?php esc_html_e( 'These background notification jobs are waiting for another attempt or have reached the retry limit.', 'yatoon-booking-system' ); ?></p>
+        <div style="overflow:auto;">
+            <table class="widefat striped" style="min-width:700px;">
+                <thead><tr>
+                    <th><?php esc_html_e( 'Job', 'yatoon-booking-system' ); ?></th>
+                    <th><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th>
+                    <th><?php esc_html_e( 'Attempts', 'yatoon-booking-system' ); ?></th>
+                    <th><?php esc_html_e( 'Next try', 'yatoon-booking-system' ); ?></th>
+                    <th><?php esc_html_e( 'Failure reason', 'yatoon-booking-system' ); ?></th>
+                    <th></th>
+                </tr></thead>
+                <tbody>
+                    <?php foreach ( $notification_failed_jobs as $notification_job ) : ?>
+                        <tr>
+                            <td>#<?php echo absint( $notification_job->id ); ?></td>
+                            <td><?php echo esc_html( $notification_job->status ); ?></td>
+                            <td><?php echo absint( $notification_job->attempts ); ?></td>
+                            <td><?php echo esc_html( $notification_job->available_at ); ?></td>
+                            <td><?php echo esc_html( $notification_job->last_error ); ?></td>
+                            <td><a class="button button-small" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_retry_job&job_id=' . absint( $notification_job->id ) ), 'yatoon_retry_job' ) ); ?>"><?php esc_html_e( 'Retry', 'yatoon-booking-system' ); ?></a></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</div>
+
 <script>
 (function($){
     // Toggle section enabled/disabled
@@ -348,28 +428,38 @@ $nonce = wp_create_nonce( 'yatoon_notifications_nonce' );
         var data = $(this).serializeArray();
         data.push({name:'action', value:'yatoon_save_notifications'});
         $.post(ajaxurl, data, function(res){
-            $btn.text('💾 Save Notification Settings').prop('disabled', false);
-            if(res.success){
+            if(res && res.success){
                 $('#yn-save-msg').text('OK Saved!').css('color','#2e7d32');
             } else {
-                $('#yn-save-msg').text('❌ Error saving.').css('color','#c62828');
+                $('#yn-save-msg').text('❌ ' + (res.data && res.data.message ? res.data.message : 'Error saving.')).css('color','#c62828');
             }
             setTimeout(function(){ $('#yn-save-msg').text(''); }, 3000);
+        }).fail(function(){
+            $('#yn-save-msg').text('❌ Network error. Please try again.').css('color','#c62828');
+        }).always(function(){
+            $btn.text('💾 Save Notification Settings').prop('disabled', false);
         });
     });
 
     // Test buttons
     function testEmail(action, msgId){
-        $(msgId).text('Sending...');
+        var $msg = $(msgId);
+        var $btn = $msg.closest('.yn-actions').find('.btn-test').first();
+        $btn.prop('disabled', true);
+        $msg.text('Sending...').css('color','#555');
         $.post(ajaxurl, {
             action: action,
             nonce: $('[name=nonce]').val()
         }, function(res){
-            if(res.success){
-                $(msgId).text('OK ' + res.data.message).css('color','#2e7d32');
+            if(res && res.success){
+                $msg.text('OK ' + res.data.message).css('color','#2e7d32');
             } else {
-                $(msgId).text('❌ ' + (res.data ? res.data.message : 'Error')).css('color','#c62828');
+                $msg.text('❌ ' + (res.data ? res.data.message : 'Error')).css('color','#c62828');
             }
+        }).fail(function(){
+            $msg.text('❌ Network error. Please try again.').css('color','#c62828');
+        }).always(function(){
+            $btn.prop('disabled', false);
         });
     }
 

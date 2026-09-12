@@ -16,6 +16,13 @@ jQuery(document).ready(function($) {
     const staffServicesNonce = yatoonStaffData.staffServicesNonce;
     const adminNonce = yatoonStaffData.adminNonce;
 
+    function setStaffStatus(message, isError) {
+        $('<span>')
+            .css({ color: isError ? '#dc2626' : '#10B981', fontWeight: isError ? '' : '600' })
+            .text(message == null ? '' : String(message))
+            .appendTo($('#sbs-staff-save-status').empty());
+    }
+
     function setStaffServicesDirty(dirty) {
         staffServicesDirty = !!dirty;
         $('#sbs-staff-services-dirty').text(staffServicesDirty ? 'Unsaved changes' : '');
@@ -50,7 +57,10 @@ jQuery(document).ready(function($) {
     }
 
     $('#sbs-select-all-staff').on('change', function() {
-        $('.sbs-staff-row-checkbox').prop('checked', $(this).is(':checked'));
+        // Bulk actions follow the current filtered view. Selecting all while
+        // a search is active must not silently include staff rows the manager
+        // cannot see.
+        $('#sbs-staff-table tbody tr:visible .sbs-staff-row-checkbox').prop('checked', $(this).is(':checked'));
         updateSelectedStaffState();
     });
 
@@ -76,8 +86,13 @@ jQuery(document).ready(function($) {
             const matchesText = !q || String($row.data('search') || '').indexOf(q) !== -1;
             const matchesStatus = !status || String($row.data('status') || '') === status;
             const matchesOnline = !online || String($row.data('online') || '') === online;
-            $row.toggle(matchesText && matchesStatus && matchesOnline);
+            const visible = matchesText && matchesStatus && matchesOnline;
+            $row.toggle(visible);
+            // Do not carry a selection into a hidden filtered result; this
+            // keeps the subsequent bulk action explicit and predictable.
+            if (!visible) $row.find('.sbs-staff-row-checkbox').prop('checked', false);
         });
+        updateSelectedStaffState();
     }
 
     $('#sbs-staff-search, #sbs-staff-status-filter, #sbs-staff-online-filter').on('input change', applyStaffFilters);
@@ -145,7 +160,7 @@ jQuery(document).ready(function($) {
                 showStaffServicesNotice('Error: ' + (resp.data && resp.data.message ? resp.data.message : 'Rebuild failed'), true);
             }
         }).fail(function() {
-                showStaffServicesNotice('Error: ' + (resp.data && resp.data.message ? resp.data.message : 'Rebuild failed'), true);
+            showStaffServicesNotice('Error: Could not reach the server. Please try again.', true);
         }).always(function() {
             $btn.prop('disabled', false).text('Rebuild Service Assignments');
         });
@@ -356,7 +371,7 @@ jQuery(document).ready(function($) {
                 renderPinState();
                 $('#sbs-staff-save-status').html('<span style="color:#10B981;font-weight:600;">PIN removed.</span>');
             } else {
-                $('#sbs-staff-save-status').html('<span style="color:#dc2626;">' + ((resp && resp.data && resp.data.message) || 'Could not remove the PIN.') + '</span>');
+                setStaffStatus((resp && resp.data && resp.data.message) || 'Could not remove the PIN.', true);
             }
         }).fail(function() {
             $btn.prop('disabled', false);
@@ -386,7 +401,7 @@ jQuery(document).ready(function($) {
                 if (window.yatoonStaffPin) { window.yatoonStaffPin.applyLength(length); }
             } else {
                 $radios.filter('[value="' + previous + '"]').prop('checked', true);
-                $('#sbs-staff-save-status').html('<span style="color:#dc2626;">' + ((resp && resp.data && resp.data.message) || 'Could not change the PIN length.') + '</span>');
+                setStaffStatus((resp && resp.data && resp.data.message) || 'Could not change the PIN length.', true);
             }
         }).fail(function() {
             $radios.prop('disabled', false).filter('[value="' + previous + '"]').prop('checked', true);
@@ -516,7 +531,7 @@ jQuery(document).ready(function($) {
                 $('#sbs-staff-save-status').html('<span style="color:#10B981;font-weight:600;">Saved.</span>');
                 setTimeout(function() { location.reload(); }, 600);
             } else {
-                $('#sbs-staff-save-status').html('<span style="color:#dc2626;">' + (resp.data && resp.data.message ? resp.data.message : 'Error') + '</span>');
+                setStaffStatus(resp.data && resp.data.message ? resp.data.message : 'Error', true);
             }
         }).fail(function() {
             $btn.prop('disabled', false).text('Save');

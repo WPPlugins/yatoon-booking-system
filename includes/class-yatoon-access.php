@@ -52,6 +52,69 @@ final class YATOON_Access {
 	}
 
 	/**
+	 * Whether a user should receive the Front Desk workspace.
+	 *
+	 * This is deliberately role-based rather than capability-based: managers
+	 * also manage bookings, clients, and commerce, but retain the full admin
+	 * workspace. A user with a Front Desk role plus an elevated role or
+	 * capability likewise keeps the full workspace.
+	 *
+	 * @param WP_User|int|null $user User object or ID. Defaults to the current user.
+	 * @return bool
+	 */
+	public static function is_front_desk( $user = null ) {
+		if ( null === $user ) {
+			$user = wp_get_current_user();
+		} elseif ( ! ( $user instanceof WP_User ) ) {
+			$user = is_numeric( $user ) ? get_userdata( $user ) : false;
+		}
+
+		if ( ! ( $user instanceof WP_User ) || ! $user->exists() || ! in_array( 'yatoon_receptionist', (array) $user->roles, true ) ) {
+			return false;
+		}
+
+		$elevated_roles = array( 'administrator', 'yatoon_manager' );
+		if ( array_intersect( $elevated_roles, (array) $user->roles ) ) {
+			return false;
+		}
+
+		$elevated_capabilities = array(
+			'manage_options',
+			'yatoon_manage_settings',
+			'yatoon_manage_services',
+			'yatoon_manage_staff',
+			'yatoon_manage_marketing',
+			'yatoon_view_reports',
+		);
+		foreach ( $elevated_capabilities as $capability ) {
+			if ( user_can( $user, $capability ) ) { // phpcs:ignore WordPress.WP.Capabilities.Unknown -- Yatoon owns and provisions these custom capabilities.
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Send a Front Desk user to the daily workspace after a normal login.
+	 *
+	 * Explicit redirect targets are preserved for bookmarked pages, password
+	 * flows, and other plugins that supply their own destination.
+	 *
+	 * @param string  $redirect_to           Validated redirect destination.
+	 * @param string  $requested_redirect_to Requested redirect destination.
+	 * @param WP_User $user                  Logged-in user.
+	 * @return string
+	 */
+	public static function front_desk_login_redirect( $redirect_to, $requested_redirect_to, $user ) {
+		if ( ! self::is_front_desk( $user ) || ! empty( $requested_redirect_to ) ) {
+			return $redirect_to;
+		}
+
+		return admin_url( 'admin.php?page=yatoon-dashboard' );
+	}
+
+	/**
 	 * Return the capability required by a Yatoon admin page.
 	 *
 	 * @param string $page_slug Admin page slug.
@@ -109,3 +172,4 @@ final class YATOON_Access {
 }
 
 add_filter( 'user_has_cap', array( 'YATOON_Access', 'grant_manage_options_fallback' ), 10, 2 );
+add_filter( 'login_redirect', array( 'YATOON_Access', 'front_desk_login_redirect' ), 20, 3 );

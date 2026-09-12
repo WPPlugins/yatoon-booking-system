@@ -118,6 +118,12 @@ CSS;
                     array( 'yatoon-design-system' ),
                     SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $css_rel )
                 );
+                if ( 'services' === $screen_css ) {
+                    wp_add_inline_style(
+                        'yatoon-admin-services',
+                        '#sbs-category-list{display:grid;gap:8px}.sbs-category-add-row{flex-wrap:wrap}.sbs-category-add-row input{flex:1 1 260px;min-width:0;width:auto!important}.sbs-category-manager-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:9px;border:1px solid #dcdcde;border-radius:6px;background:#fff}.sbs-category-drag-handle{cursor:grab!important;color:#646970;text-decoration:none;flex:0 0 auto}.sbs-category-order{display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:999px;background:#f0f0f1;color:#50575e;font-weight:600;font-variant-numeric:tabular-nums;flex:0 0 auto}.sbs-category-name-input{flex:1 1 260px!important;min-width:180px!important;width:auto!important}.sbs-category-count{flex:0 0 auto;min-width:74px}.sbs-category-manager-row .button{flex:0 0 auto}.sbs-category-manager-row.ui-sortable-helper{box-shadow:0 8px 20px rgba(0,0,0,.16)}.sbs-category-manager-row.ui-sortable-placeholder{visibility:visible!important;border:1px dashed #2271b1;background:#f0f6fc}'
+                    );
+                }
             }
         }
 
@@ -149,21 +155,31 @@ CSS;
             'yatoon-noshow-pro'     => 'settings',
             'yatoon-waitlist-pro'   => 'settings',
         );
+        if ( 'yatoon-dashboard' === $page_slug && YATOON_Access::is_front_desk() ) {
+            $screen_scripts[ $page_slug ] = 'bookings';
+        }
         // Calendar and Clients appear in the map but get no wp_localize_script
         // here: their data is only known once the view has run its queries, so
         // they localize from inside the view. The script is in the footer, so
         // that still lands before it executes -- the same pattern Reports uses.
         if ( isset( $screen_scripts[ $page_slug ] ) ) {
             $screen  = $screen_scripts[ $page_slug ];
-            $rel     = 'assets/js/admin-' . $screen . YATOON_ASSET_SUFFIX . '.js';
+            // The category manager is edited as readable source in this build;
+            // use that file on Services so its drag/drop behaviour is never
+            // hidden behind a stale pre-minified asset.
+            $rel     = 'assets/js/admin-' . $screen . ( 'services' === $screen ? '' : YATOON_ASSET_SUFFIX ) . '.js';
             if ( ! file_exists( SBS_PLUGIN_DIR . $rel ) ) {
                 $rel = 'assets/js/admin-' . $screen . '.js';
             }
             $handle  = 'yatoon-admin-' . $screen;
+            $script_dependencies = array( 'jquery', 'sbs-admin-js' );
+            if ( 'services' === $screen ) {
+                $script_dependencies[] = 'jquery-ui-sortable';
+            }
             wp_enqueue_script(
                 $handle,
                 SBS_PLUGIN_URL . $rel,
-                array( 'jquery', 'sbs-admin-js' ),
+                $script_dependencies,
                 SBS_VERSION . '.' . ( file_exists( SBS_PLUGIN_DIR . $rel ) ? filemtime( SBS_PLUGIN_DIR . $rel ) : '0' ),
                 true
             );

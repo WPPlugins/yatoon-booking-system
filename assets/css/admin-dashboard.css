@@ -22,6 +22,8 @@
 #yatoon-dashboard-wrap .yd-panel-head a{font-size:12px;color:#6b7280;text-decoration:none;}
 #yatoon-dashboard-wrap .yd-panel-head a:hover{color:#111827;}
 #yatoon-dashboard-wrap table{width:100%;border-collapse:collapse;}
+#yatoon-dashboard-wrap .yd-table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+#yatoon-dashboard-wrap .yd-table-scroll table{min-width:720px;}
 #yatoon-dashboard-wrap th,#yatoon-dashboard-wrap td{padding:10px 18px;text-align:left;font-size:13px;border-bottom:1px solid #f9fafb;}
 #yatoon-dashboard-wrap th{background:#f9fafb;color:#6b7280;font-size:11px;text-transform:uppercase;letter-spacing:.04em;font-weight:600;}
 #yatoon-dashboard-wrap tr:last-child td{border-bottom:none;}

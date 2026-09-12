@@ -208,12 +208,16 @@ trait Yatoon_Manage_Services {
                 );
             }
             $available = array();
+            $window_variation = (string) ( $service->selected_option_square_id ?? '' );
             foreach ( (array) $staff_rows as $staff ) {
-                if ( ! $this->staff_window_available( absint( $staff->id ), $item_start, $end, $rows ) ) { continue;
+                // The Square context makes this list agree with what
+                // ajax_change_services() will accept: an employee who is not
+                // on shift, or who has an Event block, is never offered.
+                if ( ! $this->staff_window_available( absint( $staff->id ), $item_start, $end, $rows, $this->square_window_context( $staff, $window_variation, 'square' === $platform ) ) ) { continue;
                 }
                 if ( 'square' === $platform ) {
                     $sq_staff = (string) ( $staff->square_id ?? '' );
-                    $variation = (string) ( $service->selected_option_square_id ?? '' );
+                    $variation = $window_variation;
                     if ( ! $sq_staff || ! $variation ) { continue;
                     }
                     // Older/limited Square booking-profile responses can omit
@@ -634,7 +638,7 @@ break; }
                 return array();
             }
             $preferred = $candidates[0];
-            return $this->staff_window_available( intval( $preferred->id ), $start, $end, $group_rows ) ? array( $preferred ) : array();
+            return $this->staff_window_available( intval( $preferred->id ), $start, $end, $group_rows, $this->square_window_context( $preferred, $variation_id, $allow_square_preferred ) ) ? array( $preferred ) : array();
         }
 
         $assigned = yatoon_db_get_results( $wpdb->prepare(
@@ -666,7 +670,7 @@ break; }
                 continue;
             }
             $seen[ intval( $staff->id ) ] = true;
-            if ( $this->staff_window_available( intval( $staff->id ), $start, $end, $group_rows ) ) {
+            if ( $this->staff_window_available( intval( $staff->id ), $start, $end, $group_rows, $this->square_window_context( $staff, $variation_id, $allow_square_preferred ) ) ) {
                 $available[] = $staff;
             }
         }
@@ -696,6 +700,9 @@ break; }
                 (string) ( $service->selected_option_square_id ?? '' )
             );
             if ( empty( $candidates ) ) {
+                if ( $square_mode && $this->square_openings_lookup_failed ) {
+                    return new WP_Error( 'square_availability_check_failed', __( 'Square could not confirm employee availability right now, so nothing was changed. Please try again in a moment.', 'yatoon-booking-system' ) );
+                }
                 return new WP_Error( 'no_staff_for_service', sprintf(
                     /* translators: %s: Service name. */
                     __( 'No available staff can take %s at the current appointment time. Please reschedule first or contact us for help.', 'yatoon-booking-system' ),
@@ -726,7 +733,176 @@ break; }
         return (bool) $assigned;
     }
 
-    private function staff_window_available( $staff_id, DateTime $start, DateTime $end, array $group_rows ) {
+    /** One Square client per request so SearchAvailability answers are reused. */
+    private $manage_square_api_instance = null;
+
+    /** variation|Y-m-d => [team_member_id => [[startTs, endTs], ...]] (null = Square could not answer). */
+    private $square_day_openings_cache = array();
+
+    /** True once a Square openings lookup failed, so callers can say so instead of "nobody is free". */
+    private $square_openings_lookup_failed = false;
+
+    private function manage_square_api() {
+        if ( ! class_exists( 'YATOON_Square_API' ) ) {
+            return null;
+        }
+        if ( null === $this->manage_square_api_instance ) {
+            $this->manage_square_api_instance = new YATOON_Square_API();
+        }
+        return $this->manage_square_api_instance;
+    }
+
+    /** Build the Square context staff_window_available() needs, or null outside Square mode. */
+    private function square_window_context( $staff, $variation_id, $square_mode ) {
+        if ( ! $square_mode ) {
+            return null;
+        }
+        return array(
+            'staff_square_id' => (string) ( $staff->square_id ?? '' ),
+            'variation_id'    => (string) $variation_id,
+        );
+    }
+
+    /**
+     * Openings Square itself would offer for one service variation across the
+     * local day, grouped by team member.
+     *
+     * This is the only source that knows a team member's Square working hours
+     * and their personal "Event" / blocked-time entries. ListBookings - which
+     * this path relied on before - returns appointments only, so an employee
+     * whose shift starts in the afternoon, or who blocked the day out, looked
+     * completely free and could be handed a service. That is how a second
+     * service on one appointment ended up on an employee who was not working
+     * yet.
+     *
+     * @param string   $variation_id Square service variation (catalog) ID.
+     * @param DateTime $day_local    Any moment inside the local day to inspect.
+     * @return array<string,array<int,array{0:int,1:int}>>|null Null when Square could not answer.
+     */
+    private function square_variation_day_openings( $variation_id, DateTime $day_local ) {
+        $variation_id = (string) $variation_id;
+        if ( '' === $variation_id ) {
+            return null;
+        }
+        $cache_key = $variation_id . '|' . $day_local->format( 'Y-m-d' );
+        if ( array_key_exists( $cache_key, $this->square_day_openings_cache ) ) {
+            return $this->square_day_openings_cache[ $cache_key ];
+        }
+
+        $api = $this->manage_square_api();
+        if ( ! $api ) {
+            $this->square_day_openings_cache[ $cache_key ] = null;
+            return null;
+        }
+
+        $day_start = ( clone $day_local )->setTime( 0, 0, 0 );
+        $day_end   = ( clone $day_local )->setTime( 23, 59, 59 );
+        $response  = $api->search_availability(
+            $variation_id,
+            $day_start->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s\Z' ),
+            $day_end->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s\Z' )
+        );
+        if ( is_wp_error( $response ) || ! isset( $response['availabilities'] ) || ! empty( $response['errors'] ) ) {
+            $this->square_openings_lookup_failed           = true;
+            $this->square_day_openings_cache[ $cache_key ] = null;
+            if ( function_exists( 'yatoon_safe_log' ) ) {
+                yatoon_safe_log( 'Yatoon manage: Square openings lookup failed for variation ' . $variation_id . ' on ' . $day_local->format( 'Y-m-d' ) );
+            }
+            return null;
+        }
+
+        $openings = array();
+        foreach ( (array) $response['availabilities'] as $availability ) {
+            if ( empty( $availability['start_at'] ) ) {
+                continue;
+            }
+            try {
+                $segment_start = new DateTimeImmutable( $availability['start_at'] );
+            } catch ( Exception $e ) {
+                continue;
+            }
+            // Square reports an opening once per candidate employee together
+            // with the segment chain it would create, so walk the chain and
+            // record the window each employee would actually occupy.
+            foreach ( (array) ( $availability['appointment_segments'] ?? array() ) as $segment ) {
+                $duration    = max( 1, absint( $segment['duration_minutes'] ?? 0 ) );
+                $segment_end = $segment_start->modify( "+{$duration} minutes" );
+                $team_member = (string) ( $segment['team_member_id'] ?? '' );
+                if ( '' !== $team_member ) {
+                    $openings[ $team_member ][] = array( $segment_start->getTimestamp(), $segment_end->getTimestamp() );
+                }
+                $segment_start = $segment_end;
+            }
+        }
+
+        $this->square_day_openings_cache[ $cache_key ] = $openings;
+        return $openings;
+    }
+
+    /**
+     * Whether Square would actually let this employee work this exact window.
+     *
+     * Square hides the opening the customer's own appointment is sitting on, so
+     * the windows this booking group already holds for the same employee are
+     * added back before the coverage test. That keeps "swap my service, same
+     * employee" working while still refusing an employee who is off shift or
+     * has blocked the time out in Square.
+     */
+    private function square_staff_window_is_workable( $staff_id, $staff_square_id, $variation_id, DateTime $start, DateTime $end, array $group_rows ) {
+        $staff_square_id = (string) $staff_square_id;
+        $variation_id    = (string) $variation_id;
+        if ( '' === $staff_square_id || '' === $variation_id ) {
+            // Nothing to verify against. Keep the previous behaviour rather
+            // than rejecting every candidate over missing Square metadata;
+            // creation still refuses a service with no Square variation.
+            return true;
+        }
+
+        $openings = $this->square_variation_day_openings( $variation_id, $start );
+        if ( null === $openings ) {
+            return false;
+        }
+
+        $windows = isset( $openings[ $staff_square_id ] ) ? $openings[ $staff_square_id ] : array();
+        foreach ( $group_rows as $row ) {
+            if ( intval( $row->staff_id ?? 0 ) !== intval( $staff_id ) ) {
+                continue;
+            }
+            $own_start = $this->parse_booking_datetime( (string) ( $row->start_time ?? '' ), $start->getTimezone() );
+            $own_end   = $this->parse_booking_datetime( (string) ( $row->end_time ?? '' ), $start->getTimezone() );
+            if ( $own_start && $own_end ) {
+                $windows[] = array( $own_start->getTimestamp(), $own_end->getTimestamp() );
+            }
+        }
+
+        return self::square_openings_cover_window( $windows, $start->getTimestamp(), $end->getTimestamp() );
+    }
+
+    /** Whether overlapping/adjacent windows cover the requested interval with no gap. */
+    private static function square_openings_cover_window( array $windows, $required_start, $required_end ) {
+        if ( empty( $windows ) || $required_end <= $required_start ) {
+            return false;
+        }
+        usort( $windows, static function ( $left, $right ) {
+            return $left[0] <=> $right[0];
+        } );
+        $covered_until = $required_start;
+        foreach ( $windows as $window ) {
+            if ( ! isset( $window[0], $window[1] ) || $window[1] <= $covered_until ) {
+                continue;
+            }
+            if ( $window[0] > $covered_until ) {
+                break;
+            }
+            $covered_until = max( $covered_until, $window[1] );
+            if ( $covered_until >= $required_end ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function staff_window_available( $staff_id, DateTime $start, DateTime $end, array $group_rows, $square_ctx = null ) {
         global $wpdb;
         $group_ids = array_map( static function ( $row ) {
             return intval( $row->id );
@@ -766,6 +942,21 @@ break; }
             if ( YATOON_Business_Hours::has_staff_time_off_conflict( $staff_id, $start, $end, $local_tz ) ) {
                 return false;
             }
+        }
+
+        // In Square mode Square owns the calendar: shift hours and personal
+        // "Event" blocks live there and none of the checks above can see them.
+        // Without this an employee who is off shift passes every local test
+        // (no local booking, no local time-off rule) and still gets the service.
+        if ( is_array( $square_ctx ) && ! $this->square_staff_window_is_workable(
+            $staff_id,
+            $square_ctx['staff_square_id'] ?? '',
+            $square_ctx['variation_id'] ?? '',
+            $start,
+            $end,
+            $group_rows
+        ) ) {
+            return false;
         }
 
         return true;

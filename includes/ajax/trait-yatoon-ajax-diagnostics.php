@@ -161,6 +161,8 @@ trait YATOON_Ajax_Diagnostics {
         $timezone  = yatoon_timezone_string();
         $tz_obj    = new DateTimeZone($timezone);
         $tz_utc    = new DateTimeZone('UTC');
+		$date_start = $date . ' 00:00:00';
+		$date_end   = ( new DateTimeImmutable( $date, $tz_obj ) )->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
 
         // All bookings on this date (not cancelled/no_show)
         // Show ALL records regardless of status - this reveals "confirmed" records
@@ -172,9 +174,10 @@ trait YATOON_Ajax_Diagnostics {
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s  ON b.service_id = s.id
              LEFT JOIN {$wpdb->prefix}yatoon_staff   st ON b.staff_id   = st.id
-             WHERE DATE(b.start_time) = %s
+             WHERE b.start_time >= %s AND b.start_time < %s
              ORDER BY b.status ASC, b.start_time ASC",
-            $date
+            $date_start,
+			$date_end
         ));
 
         $result = array();

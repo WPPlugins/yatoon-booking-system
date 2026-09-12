@@ -177,14 +177,9 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 }
             }
 
-            // Sort categories by admin-configured order
-            $co_saved = get_option('yatoon_category_order', array()); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-            if (!empty($co_saved) && is_array($co_saved)) {
-                usort($categories, function ( $a, $b ) use ( $co_saved ) {
-                    $ia = isset($co_saved[ $a ]) ? intval($co_saved[ $a ]) : 999;
-                    $ib = isset($co_saved[ $b ]) ? intval($co_saved[ $b ]) : 999;
-                    return $ia - $ib;
-                });
+            // Use the same shared order as the category manager and service menu.
+            if ( class_exists( 'YATOON_Service_Categories' ) ) {
+                $categories = YATOON_Service_Categories::ordered( $categories );
             }
 
             // If categories exist, show category tabs

@@ -338,15 +338,102 @@ class YATOON_Business_Hours {
      * @param string $date  Y-m-d
      * @return array|false  false = closed
      */
-    public static function get_day_hours( $date ) {
+    public static function get_day_hours( $date, $tz = null ) {
+        if ( self::is_closed_date( $date ) ) {
+            return false;
+        }
         $hours    = self::get_hours();
-        $local_tz = yatoon_timezone();
+        $local_tz = $tz instanceof DateTimeZone ? $tz : yatoon_timezone();
         $day_dt   = new DateTimeImmutable($date . ' 12:00:00', $local_tz);
         $day_key  = strtolower($day_dt->format('D')); // mon/tue/...
         $day_data = $hours[ $day_key ] ?? null;
         if (!$day_data || empty($day_data['open'])) { return false;
         }
         return $day_data;
+    }
+
+    /** Return whether an explicit site-wide closure contains this local date. */
+    public static function is_closed_date( $date ) {
+        $date = trim( (string) $date );
+        if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
+            return false;
+        }
+        $closed = preg_split( '/[\s,]+/', (string) get_option( 'yatoon_closed_dates', '' ) );
+        return in_array( $date, array_filter( array_map( 'trim', (array) $closed ) ), true );
+    }
+
+    /** Parse a local wall-clock value without silently normalizing DST gaps/folds. */
+    public static function parse_strict_local_datetime( $value, DateTimeZone $tz ) {
+        $value = (string) $value;
+        if ( ! preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $value ) ) {
+            return false;
+        }
+        if ( '00' !== substr( $value, -2 ) ) {
+            return false;
+        }
+        try {
+            $dt = new DateTime( $value, $tz );
+            if ( $dt->format( 'Y-m-d H:i:s' ) !== $value ) {
+                return false;
+            }
+            $wall = ( new DateTimeImmutable( $value, new DateTimeZone( 'UTC' ) ) )->getTimestamp();
+            $transitions = $tz->getTransitions( $dt->getTimestamp() - 86400, $dt->getTimestamp() + 86400 );
+            foreach ( is_array( $transitions ) ? $transitions : array() as $index => $transition ) {
+                if ( 0 === $index ) {
+                    continue;
+                }
+                $previous = $transitions[ $index - 1 ];
+                if ( (int) $transition['offset'] < (int) $previous['offset'] ) {
+                    $fold_start = (int) $transition['ts'] + (int) $transition['offset'];
+                    $fold_end   = (int) $transition['ts'] + (int) $previous['offset'];
+                    if ( $wall >= $fold_start && $wall < $fold_end ) {
+                        return false;
+                    }
+                }
+            }
+            return $dt;
+        } catch ( Exception $exception ) {
+            return false;
+        }
+    }
+
+    /** Return the continuous open segments used by availability and the grid. */
+    public static function get_day_segments( $date, $tz = null ) {
+        $tz = $tz instanceof DateTimeZone ? $tz : yatoon_timezone();
+        $day = self::get_day_hours( $date, $tz );
+        return $day ? self::build_segments( $day, $date, $tz ) : array();
+    }
+
+    /** Check that a named employee may perform a service in this window. */
+    public static function staff_can_perform_service( $service_id, $staff_id, $start = null, $end = null, $location_id = 0 ) {
+        global $wpdb;
+        static $staff_cache = array();
+        static $service_staff_cache = array();
+        $service_id  = absint( $service_id );
+        $staff_id    = absint( $staff_id );
+        $location_id = absint( $location_id );
+        if ( ! $service_id || ! $staff_id ) {
+            return false;
+        }
+        if ( ! array_key_exists( $staff_id, $staff_cache ) ) {
+            $staff_cache[ $staff_id ] = (bool) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1 LIMIT 1", $staff_id ) );
+        }
+        if ( ! $staff_cache[ $staff_id ] ) {
+            return false;
+        }
+        if ( ! array_key_exists( $service_id, $service_staff_cache ) ) {
+            $service_staff_cache[ $service_id ] = array_map(
+                'absint',
+                (array) yatoon_db_get_col( $wpdb->prepare( "SELECT staff_id FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id=%d", $service_id ) )
+            );
+        }
+        if ( $service_staff_cache[ $service_id ] && ! in_array( $staff_id, $service_staff_cache[ $service_id ], true ) ) {
+            return false;
+        }
+        if ( $location_id && class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $staff_id, $service_id, $location_id, $start, $end ) ) {
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -725,27 +812,35 @@ class YATOON_Business_Hours {
     /**
      * Check whether a specific time falls within business hours (used when creating bookings)
      */
-    public static function is_valid_slot( $start_at, $service_id, $staff_id = 0, $exclude_booking_id = null, $local_tz = null ) {
+    public static function is_valid_slot( $start_at, $service_id, $staff_id = 0, $exclude_booking_id = null, $local_tz = null, $duration_override = null, $location_id = 0 ) {
         $tz = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
-        $dt       = new DateTime($start_at, $tz);
-        $date     = $dt->format('Y-m-d');
-        $time     = $dt->format('H:i');
+        $dt = self::parse_strict_local_datetime( $start_at, $tz );
+        if ( ! $dt ) {
+            return false;
+        }
+        $date  = $dt->format( 'Y-m-d' );
+        $rules = self::get_service_scheduling_rules( $service_id );
+        $end   = clone $dt;
+        $end->setTimestamp( $dt->getTimestamp() + ( max( 1, absint( $duration_override ?: $rules['duration'] ) ) * 60 ) );
+        if ( ! self::staff_can_perform_service( $service_id, $staff_id, $dt, $end, $location_id ) ) {
+            return false;
+        }
 
         // When rescheduling, check the expanded slot list that excludes the current booking
         if ( $exclude_booking_id ) {
-            $slots = self::get_available_slots_for_date( $date, $service_id, $staff_id, $exclude_booking_id, $tz );
+            $slots = self::get_available_slots_for_date( $date, $service_id, $staff_id, $exclude_booking_id, $tz, $duration_override, $location_id );
             foreach ( $slots as $s ) {
                 // $s['datetime'] is 'Y-m-d H:i:s' in local TZ
-                $slot_time = ( new DateTime( $s['datetime'], $tz ) )->format('H:i');
-                if ( $slot_time === $time ) { return true;
+                if ( (string) ( $s['datetime'] ?? '' ) === $dt->format( 'Y-m-d H:i:s' ) ) {
+                    return true;
                 }
             }
             return false;
         }
 
-        $slots = self::generate_slots($date, $service_id, $staff_id);
+        $slots = self::generate_slots($date, $service_id, $staff_id, $duration_override);
         foreach ($slots as $s) {
-            if ($s['time'] === $time) { return true;
+            if (($s['start_at'] ?? '') === $dt->format( 'c' )) { return true;
             }
         }
         return false;
@@ -763,7 +858,7 @@ class YATOON_Business_Hours {
             $day = $start_dt->modify("+$i days");
             $d   = $day->format('Y-m-d');
             $key = strtolower($day->format('D'));
-            $status[ $d ] = !empty($hours[ $key ]['open']);
+            $status[ $d ] = ! self::is_closed_date( $d ) && !empty($hours[ $key ]['open']);
         }
         return $status;
     }
@@ -1191,7 +1286,7 @@ class YATOON_Business_Hours {
      * @param DateTimeZone|null $local_tz Optional booking/location timezone snapshot.
      * @return array  Array of ['display' => '9:00 AM', 'datetime' => 'Y-m-d H:i:s' (local TZ)]
      */
-    public static function get_available_slots_for_date( $date, $service_id, $staff_id, $exclude_booking_id = null, $local_tz = null, $duration_override = null ) {
+    public static function get_available_slots_for_date( $date, $service_id, $staff_id, $exclude_booking_id = null, $local_tz = null, $duration_override = null, $location_id = 0 ) {
         global $wpdb;
 
         $local_tz = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
@@ -1203,7 +1298,7 @@ class YATOON_Business_Hours {
         if ( self::violates_booking_horizon( $requested_day, $local_tz ) ) {
             return array();
         }
-        $day_hours = self::get_day_hours( $date );
+        $day_hours = self::get_day_hours( $date, $local_tz );
         if ( ! $day_hours ) {
             return array();
         }
@@ -1216,8 +1311,7 @@ class YATOON_Business_Hours {
 
         // Service duration plus its own buffers and lead time.
         $rules        = self::get_service_scheduling_rules( $service_id );
-        $duration_min = $duration_override ? absint( $duration_override ) : $rules['duration'];
-        $duration_min = self::get_staff_service_duration( $service_id, $staff_id, $duration_min ?: 60 );
+        $duration_min = null !== $duration_override ? max( 1, absint( $duration_override ) ) : self::get_staff_service_duration( $service_id, $staff_id, $rules['duration'] ?: 60 );
         $pad_before   = (int) $rules['buffer_before'];
         $pad_after    = (int) $rules['buffer_after'];
 
@@ -1282,6 +1376,10 @@ class YATOON_Business_Hours {
             );
         }
 
+        if ( ! self::staff_can_perform_service( $service_id, $staff_id, null, null, $location_id ) ) {
+            return array();
+        }
+
         $group_busy = array();
         if ( absint( $staff_id ) && class_exists( 'YATOON_Feature_Modules' ) && YATOON_Feature_Modules::enabled( 'group_appointments' ) ) {
             $group_rows = yatoon_db_get_results( $wpdb->prepare(
@@ -1293,10 +1391,13 @@ class YATOON_Business_Hours {
                 $window_start->format( 'Y-m-d H:i:s' )
             ) );
             foreach ( (array) $group_rows as $row ) {
-                $group_busy[] = array(
-                    'start' => strtotime( $row->start_time ),
-                    'end'   => strtotime( $row->end_time ),
-                );
+                try {
+                    $group_start = new DateTime( $row->start_time, $local_tz );
+                    $group_end   = new DateTime( $row->end_time, $local_tz );
+                    $group_busy[] = array( 'start' => $group_start->getTimestamp(), 'end' => $group_end->getTimestamp() );
+                } catch ( Exception $exception ) {
+                    continue;
+                }
             }
         }
 
@@ -1305,17 +1406,19 @@ class YATOON_Business_Hours {
             $external_dates = array( $date, ( clone $day_start_local )->modify( '+1 day' )->format( 'Y-m-d' ) );
             foreach ( array_unique( $external_dates ) as $external_date ) {
                 foreach ( self::get_external_busy_slots( $external_date, absint( $staff_id ) ) as $window ) {
-                    $start_ts = strtotime( $window->start_time );
-                    $end_ts   = strtotime( $window->end_time );
-                    if ( $start_ts && $end_ts ) {
-                        $external_busy[] = array( 'start' => $start_ts, 'end' => $end_ts );
+                    try {
+                        $external_start = new DateTime( $window->start_time, $local_tz );
+                        $external_end   = new DateTime( $window->end_time, $local_tz );
+                        $external_busy[] = array( 'start' => $external_start->getTimestamp(), 'end' => $external_end->getTimestamp() );
+                    } catch ( Exception $exception ) {
+                        continue;
                     }
                 }
             }
         }
 
         $resource_plan = class_exists( 'YATOON_Resources' )
-            ? YATOON_Resources::day_planner( $service_id, $window_start, $window_end, $exclude_ids )
+            ? YATOON_Resources::day_planner( $service_id, $window_start, $window_end, $exclude_ids, $location_id )
             : null;
 
         $blocking = array_merge( $busy, $time_off, $group_busy, $external_busy );
@@ -1326,7 +1429,8 @@ class YATOON_Business_Hours {
             $close_dt = $availability_segment['end'];
 
             while ( true ) {
-            $slot_end = ( clone $current )->modify( "+{$duration_min} minutes" );
+            $slot_end = clone $current;
+            $slot_end->setTimestamp( $current->getTimestamp() + ( $duration_min * 60 ) );
             if ( $slot_end > $close_dt ) { break;
             }
 
@@ -1350,10 +1454,19 @@ class YATOON_Business_Hours {
                     $conflict = true;
                 }
 
+                if ( ! $conflict && $location_id && class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $staff_id, $service_id, $location_id, $current, $slot_end ) ) {
+                    $conflict = true;
+                }
+
                 if ( ! $conflict ) {
+                    $canonical = self::parse_strict_local_datetime( $current->format( 'Y-m-d H:i:s' ), $local_tz );
+                    if ( ! $canonical ) {
+                        $current->modify( "+{$interval_min} minutes" );
+                        continue;
+                    }
                     $slots[] = array(
-                        'display'  => $current->format( 'g:i A' ),
-                        'datetime' => $current->format( 'Y-m-d H:i:s' ),
+                        'display'  => $canonical->format( 'g:i A' ),
+                        'datetime' => $canonical->format( 'Y-m-d H:i:s' ),
                     );
                 }
             }

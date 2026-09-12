@@ -27,6 +27,9 @@ if (empty($services)) {
 
 // Get unique categories for filter tabs
 $categories = yatoon_db_get_col("SELECT DISTINCT category FROM $services_table WHERE is_active = 1 AND is_addon_only = 0 AND category != '' ORDER BY category ASC");
+if ( class_exists( 'YATOON_Service_Categories' ) ) {
+    $categories = YATOON_Service_Categories::ordered( $categories );
+}
 ?>
 
 <div class="yatoon-catalog" id="yatoon-catalog-<?php echo esc_attr(uniqid()); ?>" data-cols="<?php echo esc_attr($cols); ?>">

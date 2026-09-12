@@ -11,6 +11,12 @@ jQuery(function($) {
     const nonce = yatoonSettingsData.adminNonce;
     const ajaxUrl = yatoonSettingsData.ajaxUrl;
 
+    function setInlineStatus($target, message, color, strong) {
+        const $span = $('<span>').css('color', color || '').text(message == null ? '' : String(message));
+        if (strong) $span.css('font-weight', '600');
+        $target.empty().append($span);
+    }
+
     // Color picker hex input sync
     $('input[type="color"]').on('input', function() {
         $(this).siblings('.color-hex-input, .code').val($(this).val());
@@ -116,9 +122,9 @@ jQuery(function($) {
         $.post(ajaxUrl, {action: 'yatoon_twilio_test', nonce: nonce, test_phone: phone}, function(resp) {
             $btn.prop('disabled', false).text('Send Test SMS');
             if (resp.success) {
-                $res.html('<span style="color:#10b981;font-weight:600;">' + resp.data.message + '</span>');
+                setInlineStatus($res, resp.data.message, '#10b981', true);
             } else {
-                $res.html('<span style="color:#dc2626;">' + (resp.data && resp.data.message ? resp.data.message : 'Error') + '</span>');
+                setInlineStatus($res, resp.data && resp.data.message ? resp.data.message : 'Error', '#dc2626');
             }
         }).fail(function() { $btn.prop('disabled', false).text('Send Test SMS'); $res.html('<span style="color:#dc2626;">Network error</span>'); });
     });
@@ -176,7 +182,7 @@ jQuery(function($) {
                 $('#sbs-staff-save-status').html('<span style="color:#10b981;font-weight:600;">Saved!</span>');
                 setTimeout(function() { location.reload(); }, 800);
             } else {
-                $('#sbs-staff-save-status').html('<span style="color:#dc2626;">' + (resp.data && resp.data.message ? resp.data.message : 'Error') + '</span>');
+                setInlineStatus($('#sbs-staff-save-status'), resp.data && resp.data.message ? resp.data.message : 'Error', '#dc2626');
             }
         }).fail(function() { $btn.prop('disabled', false).text('Save'); alert('Network error.'); });
     });
@@ -220,7 +226,7 @@ jQuery(function($) {
     }
 
     function submitSettingsFallback($form, $msg, detail) {
-        $msg.html('<span style="color:#6b7280;">' + (detail || 'Saving with WordPress fallback...') + '</span>');
+        setInlineStatus($msg, detail || 'Saving with WordPress fallback...', '#6b7280');
         if ($form.length && $form[0]) {
             $form[0].submit();
         }
@@ -241,7 +247,7 @@ jQuery(function($) {
                 if (onSuccess) onSuccess();
                 setTimeout(function() { $msg.html(''); }, 3000);
             } else {
-                $msg.html('<span style="color:#ef4444;">' + (resp.data && resp.data.message ? resp.data.message : 'Save failed') + '</span>');
+                setInlineStatus($msg, resp.data && resp.data.message ? resp.data.message : 'Save failed', '#ef4444');
             }
         }).fail(function() {
             submitSettingsFallback($form, $msg, 'Network error. Saving with WordPress fallback...');
@@ -273,7 +279,7 @@ jQuery(function($) {
                 $msg.html('<span class="yatoon-inline-status"><span aria-hidden="true">&#10003;</span> Saved</span>');
                 setTimeout(function() { $msg.html(''); }, 3000);
             } else {
-                $msg.html('<span style="color:#ef4444;">' + (resp.data && resp.data.message ? resp.data.message : 'Save failed') + '</span>');
+                setInlineStatus($msg, resp.data && resp.data.message ? resp.data.message : 'Save failed', '#ef4444');
             }
         }).fail(function() {
             $msg.html('<span style="color:#ef4444;">Network error - please try again.</span>');
@@ -330,7 +336,7 @@ jQuery(function($) {
                 $('#sbs-connection-status').html('<span class="yatoon-inline-status"><span aria-hidden="true">&#10003;</span> Saved</span>');
                 setTimeout(() => $('#sbs-connection-status').html(''), 3000);
             } else {
-                $('#sbs-connection-status').html('<span style="color:#dc2626;">Save failed: ' + (resp.data?.message || 'Unknown error') + '</span>');
+                setInlineStatus($('#sbs-connection-status'), 'Save failed: ' + (resp.data?.message || 'Unknown error'), '#dc2626');
             }
         }).fail(function() {
             $btn.prop('disabled', false).text('Save Square API');
@@ -455,10 +461,17 @@ jQuery(function($){
             if (resp && resp.success && resp.data) {
                 const viewUrl = resp.data.view_url || '#';
                 const editUrl = resp.data.edit_url || '#';
-                $msg.css('color', '#166534').html(
-                    resp.data.message + ' <a href="' + viewUrl + '" target="_blank" rel="noopener noreferrer">Open</a>' +
-                    ' &middot; <a href="' + editUrl + '" target="_blank" rel="noopener noreferrer">Edit</a>'
-                );
+                const safeUrl = function(raw) {
+                    try {
+                        const url = new URL(String(raw || ''), window.location.href);
+                        return /^(https?:)$/.test(url.protocol) ? url.href : '#';
+                    } catch (e) { return '#'; }
+                };
+                $msg.css('color', '#166534').empty()
+                    .append(document.createTextNode(String(resp.data.message || '') + ' '))
+                    .append($('<a>').attr({ href: safeUrl(viewUrl), target: '_blank', rel: 'noopener noreferrer' }).text('Open'))
+                    .append(document.createTextNode(' · '))
+                    .append($('<a>').attr({ href: safeUrl(editUrl), target: '_blank', rel: 'noopener noreferrer' }).text('Edit'));
                 $btn.text('Check Staff Portal Page');
             } else {
                 $msg.css('color', '#b91c1c').text((resp && resp.data && resp.data.message) ? resp.data.message : 'Could not create Staff Portal page.');
@@ -514,9 +527,11 @@ jQuery(function($) {
         const $btn = $(this).prop('disabled', true).text('Testing...');
         const $st  = $('#sbs-vagaro-connection-status').html('<span style="color:#6b7280;">Connecting...</span>');
         $.post(ajaxUrl, {action:'yatoon_test_vagaro_connection', nonce:nonce}, function(r) {
-            $st.html(r.success
-                ? '<span style="color:#10b981;font-weight:600;">' + (r.data.message||'Connected!') + '</span>'
-                : '<span style="color:#ef4444;">' + ((r.data&&r.data.message)||'Connection failed') + '</span>');
+            const success = !!(r && r.success);
+            $('<span>')
+                .css({ color: success ? '#10b981' : '#ef4444', fontWeight: success ? '600' : '' })
+                .text(success ? ((r.data && r.data.message) || 'Connected!') : ((r && r.data && r.data.message) || 'Connection failed'))
+                .appendTo($st.empty());
         }).fail(function() {
             $st.html('<span style="color:#ef4444;">Request failed</span>');
         }).always(function() {

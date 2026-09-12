@@ -856,3 +856,88 @@ body #sbs-next-openings .sbs-next-opening-chip strong { margin: 0 !important; fo
     body #sbs-mobile-cart-bar #sbs-cart-info #sbs-cart-avatar { width: 30px !important; }
     body #sbs-mobile-cart-bar #sbs-cart-info #sbs-cart-name { font-size: 12px !important; }
 }
+
+/* 4.7.4 mobile polish: keep the final week card fully reachable without
+   changing the seven-day layout or its date-selection behaviour. */
+@media (max-width: 768px) {
+    .sbs-booking-container .sbs-form-step.sbs-step-4 .sbs-week-days {
+        box-sizing: border-box;
+        padding-inline: 12px 20px !important;
+        scroll-padding-inline: 12px 20px;
+    }
+}
+
+/* 4.7.4 option hierarchy: labels communicate selection responsibility while
+   leaving the existing option rules, prices and durations untouched. */
+.sbs-booking-container .sbs-option-section .sbs-option-group-rule {
+    display: inline-flex;
+    align-items: center;
+    min-height: 20px;
+    padding: 3px 8px;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    background: #f8fafc;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 750;
+    line-height: 1.2;
+    white-space: nowrap;
+    max-width: 100%;
+}
+
+.sbs-booking-container .sbs-option-section.is-required .sbs-option-group-rule {
+    border-color: #fbcfe8;
+    background: #fff7fb;
+    color: #9d174d;
+}
+
+.sbs-booking-container .sbs-option-section.sbs-option-section-addon.is-optional .sbs-option-group-rule {
+    border-color: #bbf7d0;
+    background: #f0fdf4;
+    color: #166534;
+}
+
+.sbs-booking-container .sbs-option-section.sbs-option-group-invalid .sbs-option-group-rule {
+    border-color: #fdba74;
+    background: #fff7ed;
+    color: #9a3412;
+}
+
+.sbs-booking-container .sbs-option-badge {
+    min-height: 20px;
+    margin-bottom: 7px;
+    padding: 3px 8px;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: .02em;
+    line-height: 1.1;
+}
+
+.sbs-booking-container .sbs-option-section-addon .sbs-option-badge-recommended {
+    border-color: #bbf7d0 !important;
+    background: #f0fdf4 !important;
+    color: #166534 !important;
+}
+
+.sbs-booking-container .sbs-option-section-addon .sbs-option-badge-popular {
+    border-color: #bfdbfe !important;
+    background: #eff6ff !important;
+    color: #1d4ed8 !important;
+}
+
+.sbs-booking-container .sbs-option-section-addon .sbs-option-badge-addon {
+    border-color: #e2e8f0 !important;
+    background: #f8fafc !important;
+    color: #475569 !important;
+}
+
+.sbs-booking-container .sbs-option-section-addon .sbs-option-duration {
+    color: #166534;
+    font-weight: 700;
+}
+
+.sbs-booking-container .sbs-option-section-addon .sbs-option-duration::before {
+    content: '+ ';
+}

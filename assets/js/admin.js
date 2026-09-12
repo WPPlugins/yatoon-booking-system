@@ -34,14 +34,16 @@
 
         var html = '<div id="yatoon-notify-method-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;">' +
             '<div style="background:#fff;border-radius:10px;max-width:360px;width:100%;box-shadow:0 12px 30px rgba(0,0,0,.25);padding:24px;">' +
-            '<h3 style="margin:0 0 8px;font-size:17px;">' + title + '</h3>' +
-            (message ? '<p style="margin:0 0 16px;color:#555;font-size:13px;">' + message + '</p>' : '') +
+            '<h3 class="yatoon-notify-title" style="margin:0 0 8px;font-size:17px;"></h3>' +
+            (message ? '<p class="yatoon-notify-message" style="margin:0 0 16px;color:#555;font-size:13px;"></p>' : '') +
             '<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">' + buttons + '</div>' +
             '<div style="text-align:right;margin-top:16px;">' +
             '<button type="button" class="button" id="yatoon-notify-cancel">Cancel</button>' +
             '</div></div></div>';
 
         var $modal = $(html);
+        $modal.find('.yatoon-notify-title').text(title);
+        $modal.find('.yatoon-notify-message').text(message);
         $('body').append($modal);
 
         $modal.on('click', function(e) { if (e.target === this) { $modal.remove(); } });
@@ -100,23 +102,21 @@
                     nonce: sbsAdmin.nonce
                 },
                 success: function(response) {
-                    if (response.success) {
-                        let message = response.data.message;
+                    if (response && response.success && response.data) {
+                        const message = response.data.message || '';
+                        $status.removeClass('loading error').addClass('success').empty().append(document.createTextNode(message));
                         if (response.data.locations && response.data.locations.length > 0) {
-                            message += '<br><small>Locations found: ';
-                            response.data.locations.forEach(function(loc, index) {
-                                if (index > 0) message += ', ';
-                                message += loc.name + ' (' + loc.id + ')';
-                            });
-                            message += '</small>';
+                            const locationText = response.data.locations.map(function(loc) {
+                                return String(loc.name || '') + ' (' + String(loc.id || '') + ')';
+                            }).join(', ');
+                            $status.append('<br>').append($('<small>').text('Locations found: ' + locationText));
                         }
-                        $status.removeClass('loading error').addClass('success').html(message);
                     } else {
-                        let errorMsg = 'No ' + response.data.message;
-                        if (response.data.details) {
-                            errorMsg += '<br><small>Error code: ' + response.data.details + '</small>';
+                        const errorMsg = 'No ' + (response && response.data && response.data.message ? response.data.message : 'Connection test failed');
+                        $status.removeClass('loading success').addClass('error').empty().append(document.createTextNode(errorMsg));
+                        if (response && response.data && response.data.details) {
+                            $status.append('<br>').append($('<small>').text('Error code: ' + response.data.details));
                         }
-                        $status.removeClass('loading success').addClass('error').html(errorMsg);
                     }
                 },
                 error: function(xhr, status, error) {
@@ -124,7 +124,10 @@
                     if (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) {
                         errorMsg = 'No ' + xhr.responseJSON.data.message;
                     }
-                    $status.removeClass('loading success').addClass('error').html(errorMsg + '<br><small>Network error: ' + error + '</small>');
+                    $status.removeClass('loading success').addClass('error').empty()
+                        .append(document.createTextNode(errorMsg))
+                        .append('<br>')
+                        .append($('<small>').text('Network error: ' + error));
                 },
                 complete: function() {
                     $button.prop('disabled', false).text('Test Connection');
@@ -418,7 +421,8 @@
         // Helper function to show admin notices
         function showNotice(type, message) {
             const noticeClass = type === 'success' ? 'notice-success' : 'notice-error';
-            const $notice = $('<div class="notice ' + noticeClass + ' is-dismissible sbs-notice"><p>' + message + '</p></div>');
+            const $notice = $('<div class="notice ' + noticeClass + ' is-dismissible sbs-notice"><p></p></div>');
+            $notice.find('p').text(message == null ? '' : String(message));
             
             $('.wrap h1').after($notice);
             

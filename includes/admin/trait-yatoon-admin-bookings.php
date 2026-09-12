@@ -18,6 +18,80 @@ if ( ! defined( 'ABSPATH' ) ) {
 trait YATOON_Admin_Bookings {
 
     /**
+     * AJAX: load the next page of today's Front Desk appointments.
+     * The dashboard renders only the first 20 rows server-side so large salons
+     * do not pay the cost of rendering the entire day on initial load.
+     */
+    public function ajax_front_desk_load_more() {
+        check_ajax_referer( 'yatoon_admin_nonce', 'nonce' );
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied', 'yatoon-booking-system' ) ) );
+        }
+
+        $offset = isset( $_POST['offset'] ) ? absint( $_POST['offset'] ) : 0;
+        $limit  = isset( $_POST['limit'] ) ? min( 50, max( 1, absint( $_POST['limit'] ) ) ) : 20;
+        global $wpdb;
+        $bookings_table = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
+        $services_table = esc_sql( $wpdb->prefix . 'yatoon_services' );
+        $staff_table    = esc_sql( $wpdb->prefix . 'yatoon_staff' );
+        $today          = current_time( 'Y-m-d' );
+        $today_start    = $today . ' 00:00:00';
+        $today_end      = ( new DateTimeImmutable( $today, yatoon_timezone() ) )->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
+        $total          = (int) yatoon_db_get_var( $wpdb->prepare(
+            'SELECT COUNT(id) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $bookings_table . ' WHERE start_time >= %s AND start_time < %s',
+            $today_start,
+            $today_end
+        ) );
+        $today_bookings = yatoon_db_get_results( $wpdb->prepare(
+            'SELECT b.*, s.name AS service_name, st.name AS staff_name
+             FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $bookings_table . ' b
+             LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $services_table . ' s ON b.service_id = s.id
+             LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $staff_table . ' st ON b.staff_id = st.id
+             WHERE b.start_time >= %s AND b.start_time < %s
+             ORDER BY b.start_time ASC, b.id ASC
+             LIMIT %d OFFSET %d',
+            $today_start,
+            $today_end,
+            $limit,
+            $offset
+        ) );
+
+        $front_desk_statuses = array(
+            'pending'   => __( 'Pending', 'yatoon-booking-system' ),
+            'confirmed' => __( 'Confirmed', 'yatoon-booking-system' ),
+            'arrived'   => __( 'Checked in', 'yatoon-booking-system' ),
+            'completed' => __( 'Completed', 'yatoon-booking-system' ),
+            'no_show'   => __( 'No-show', 'yatoon-booking-system' ),
+            'cancelled' => __( 'Cancelled', 'yatoon-booking-system' ),
+        );
+        $front_desk_payment_statuses = array(
+            'unpaid'              => __( 'Unpaid', 'yatoon-booking-system' ),
+            'paid'                => __( 'Paid', 'yatoon-booking-system' ),
+            'paid_square_pos'     => __( 'Paid in Square POS', 'yatoon-booking-system' ),
+            'deposit_paid'        => __( 'Deposit paid', 'yatoon-booking-system' ),
+            'no_show_fee_charged' => __( 'No-show fee charged', 'yatoon-booking-system' ),
+            'no_show_fee_waived'  => __( 'No-show fee waived', 'yatoon-booking-system' ),
+            'partially_refunded'  => __( 'Partially refunded', 'yatoon-booking-system' ),
+            'refunded'            => __( 'Refunded', 'yatoon-booking-system' ),
+            'waived'              => __( 'Waived', 'yatoon-booking-system' ),
+        );
+        $front_desk_can_manage_commerce = YATOON_Access::can( 'yatoon_manage_commerce' );
+        $front_desk_row_offset          = $offset;
+        ob_start();
+        include SBS_PLUGIN_DIR . 'admin/views/partials/front-desk-booking-rows.php';
+        $html  = ob_get_clean();
+        $loaded = count( (array) $today_bookings );
+        $shown  = min( $total, $offset + $loaded );
+        wp_send_json_success( array(
+            'html'        => $html,
+            'total'       => $total,
+            'shown'       => $shown,
+            'next_offset' => $offset + $loaded,
+            'has_more'    => ( $offset + $loaded ) < $total,
+        ) );
+    }
+
+    /**
      * AJAX: bulk delete bookings
      */
     public function ajax_delete_bookings() {
@@ -111,7 +185,7 @@ trait YATOON_Admin_Bookings {
 
         $id = isset($_POST['booking_id']) ? intval($_POST['booking_id']) : 0;
         $status = isset($_POST['status']) ? sanitize_key(wp_unslash($_POST['status'])) : '';
-        $allowed = array('pending', 'confirmed', 'completed', 'no_show', 'cancelled');
+        $allowed = array('pending', 'confirmed', 'arrived', 'completed', 'no_show', 'cancelled');
         if (!$id || !in_array($status, $allowed, true)) {
             wp_send_json_error(__( 'Invalid booking status', 'yatoon-booking-system' ));
         }
@@ -196,22 +270,46 @@ trait YATOON_Admin_Bookings {
 
         global $wpdb;
         $booking = yatoon_db_get_row($wpdb->prepare(
-            "SELECT id, service_id FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d LIMIT 1",
+            "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d LIMIT 1",
             $booking_id
         ));
         if (!$booking) {
             wp_send_json_error(array('message' => __( 'Booking not found.', 'yatoon-booking-system' )));
         }
 
+        if ( ! empty( $booking->group_booking_id ) ) {
+            wp_send_json_error( array( 'message' => __( 'Grouped appointments must be moved as one visit.', 'yatoon-booking-system' ) ) );
+        }
+        $location_id = absint( $booking->location_id ?? 0 );
+        try {
+            $local_tz = ! empty( $booking->booking_timezone )
+                ? new DateTimeZone( $booking->booking_timezone )
+                : yatoon_timezone( $location_id ?: null );
+            $original_start = new DateTime( $booking->start_time, $local_tz );
+            $original_end   = new DateTime( $booking->end_time, $local_tz );
+            $duration_min   = max( 1, (int) round( ( $original_end->getTimestamp() - $original_start->getTimestamp() ) / 60 ) );
+        } catch ( Exception $exception ) {
+            wp_send_json_error( array( 'message' => __( 'The existing booking time is invalid.', 'yatoon-booking-system' ) ) );
+        }
         $slots = class_exists('YATOON_Business_Hours')
-            ? YATOON_Business_Hours::get_available_slots_for_date($date, intval($booking->service_id), $staff_id, $booking_id)
+            ? YATOON_Business_Hours::get_available_slots_for_date($date, intval($booking->service_id), $staff_id, $booking_id, $local_tz, $duration_min, $location_id)
             : array();
 
+        $grid_day_start = new DateTime( $date . ' 00:00:00', $local_tz );
         wp_send_json_success(array(
-            'slots' => array_map(function ( $slot ) {
+            'slots' => array_map(function ( $slot ) use ( $local_tz, $grid_day_start ) {
+                $grid_minute = null;
+                try {
+                    $slot_start  = new DateTime( $slot['datetime'] ?? '', $local_tz );
+                    $grid_minute = (int) round( ( $slot_start->getTimestamp() - $grid_day_start->getTimestamp() ) / 60 );
+                } catch ( Exception $exception ) {
+                    // Keep the slot usable by the Move fallback even if one
+                    // malformed display coordinate cannot be calculated.
+                }
                 return array(
-                    'display'  => $slot['display'] ?? '',
-                    'datetime' => $slot['datetime'] ?? '',
+                    'display'     => $slot['display'] ?? '',
+                    'datetime'    => $slot['datetime'] ?? '',
+                    'grid_minute' => $grid_minute,
                 );
             }, (array) $slots),
         ));
@@ -249,27 +347,63 @@ trait YATOON_Admin_Bookings {
         if (!$booking) {
             wp_send_json_error(array('message' => __( 'Booking not found.', 'yatoon-booking-system' )));
         }
+        if ( ! class_exists( 'YATOON_Business_Hours' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Availability validation is unavailable.', 'yatoon-booking-system' ) ) );
+        }
 
         try {
-            $tz       = yatoon_timezone();
-            $start_dt = new DateTime($start_raw, $tz);
+            $tz = ! empty( $booking->booking_timezone )
+                ? new DateTimeZone( $booking->booking_timezone )
+                : yatoon_timezone( absint( $booking->location_id ?? 0 ) ?: null );
+            $start_dt = YATOON_Business_Hours::parse_strict_local_datetime( $start_raw, $tz );
+            if ( ! $start_dt ) {
+                throw new Exception( 'invalid local time' );
+            }
         } catch (Exception $e) {
             wp_send_json_error(array('message' => __( 'Invalid date or time.', 'yatoon-booking-system' )));
         }
 
-        $duration_min = max(1, intval(( strtotime($booking->end_time) - strtotime($booking->start_time) ) / 60));
+        // Booking datetimes are stored as site-local wall time. Parse both in
+        // that same timezone so a reschedule preserves the real duration when
+        // the selected day or the original booking crosses a DST transition.
+        try {
+            $original_start = new DateTime( $booking->start_time, $tz );
+            $original_end   = new DateTime( $booking->end_time, $tz );
+            $duration_min   = max( 1, (int) round( ( $original_end->getTimestamp() - $original_start->getTimestamp() ) / 60 ) );
+        } catch ( Exception $exception ) {
+            wp_send_json_error( array( 'message' => __( 'The existing booking duration is invalid.', 'yatoon-booking-system' ) ) );
+        }
         $end_dt       = clone $start_dt;
-        $end_dt->modify("+{$duration_min} minutes");
+        $end_dt->setTimestamp( $start_dt->getTimestamp() + ( $duration_min * MINUTE_IN_SECONDS ) );
 
+        if ( ! empty( $booking->group_booking_id ) ) {
+            wp_send_json_error( array( 'message' => __( 'Grouped appointments must be moved as one visit.', 'yatoon-booking-system' ) ) );
+        }
+        $location_id = absint( $booking->location_id ?? 0 );
+        $booking_locks = class_exists( 'YATOON_Booking_Lock' ) ? YATOON_Booking_Lock::acquire( $start_dt, $end_dt ) : false;
+        if ( false === $booking_locks ) {
+            wp_send_json_error( array( 'message' => __( 'The calendar is busy. Please try the move again.', 'yatoon-booking-system' ) ) );
+        }
+        register_shutdown_function( static function () use ( $booking_locks ) {
+            if ( class_exists( 'YATOON_Booking_Lock' ) ) {
+                YATOON_Booking_Lock::release( $booking_locks );
+            }
+        } );
         if (!class_exists('YATOON_Business_Hours') || !YATOON_Business_Hours::is_valid_slot(
             $start_dt->format('Y-m-d H:i:s'),
             intval($booking->service_id),
             $staff_id,
-            $booking_id
+            $booking_id,
+            $tz,
+            $duration_min,
+            $location_id
         )) {
             wp_send_json_error(array('message' => __( 'That time is no longer available for this staff member.', 'yatoon-booking-system' )));
         }
 
+        if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Could not start the reschedule transaction.', 'yatoon-booking-system' ) ) );
+        }
         $updated = yatoon_db_update(
             $wpdb->prefix . 'yatoon_bookings',
             array(
@@ -284,7 +418,8 @@ trait YATOON_Admin_Bookings {
             array('%d')
         );
 
-        if ($updated === false) {
+        if ($updated === false || false === yatoon_db_query( 'COMMIT' ) ) {
+            yatoon_db_query( 'ROLLBACK' );
             wp_send_json_error(array('message' => __( 'Could not reschedule booking.', 'yatoon-booking-system' )));
         }
 
@@ -345,8 +480,12 @@ trait YATOON_Admin_Bookings {
         }
 
         try {
-            $start_dt = new DateTime( $date . ' ' . $start, yatoon_timezone() );
-            $end_dt   = new DateTime( $date . ' ' . $end, yatoon_timezone() );
+            $break_tz = yatoon_timezone();
+            $start_dt = YATOON_Business_Hours::parse_strict_local_datetime( $date . ' ' . $start . ':00', $break_tz );
+            $end_dt   = YATOON_Business_Hours::parse_strict_local_datetime( $date . ' ' . $end . ':00', $break_tz );
+            if ( ! $start_dt || ! $end_dt ) {
+                throw new Exception( 'invalid local time' );
+            }
         } catch ( Exception $e ) {
             wp_send_json_error( array( 'message' => __( 'The break time is invalid.', 'yatoon-booking-system' ) ) );
         }
@@ -393,7 +532,7 @@ trait YATOON_Admin_Bookings {
     /** Remove one staff time-off rule from the operations calendar. */
     public function ajax_delete_calendar_break() {
         check_ajax_referer( 'yatoon_admin_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
             wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ), 403 );
         }
 

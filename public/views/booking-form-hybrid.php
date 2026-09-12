@@ -66,11 +66,16 @@ if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true
         <?php
         // Get all unique categories
         $categories = array('Featured');
+        $service_categories = array();
         foreach ($services as $service) {
-            if ($service->category && !in_array($service->category, $categories)) {
-                $categories[] = $service->category;
+            if ($service->category && !in_array($service->category, $service_categories, true)) {
+                $service_categories[] = $service->category;
             }
         }
+        if ( class_exists( 'YATOON_Service_Categories' ) ) {
+            $service_categories = YATOON_Service_Categories::ordered( $service_categories );
+        }
+        $categories = array_merge( $categories, $service_categories );
         ?>
         
         <div class="sbs-category-tabs">

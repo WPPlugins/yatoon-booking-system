@@ -42,6 +42,9 @@ var __ = (function () {
     let currentTab      = 'upcoming';
     let allData         = null;        // cached response from get_bookings
     let rescheduleBookingId = null;
+    let rescheduleSlotsRequest = 0;
+    let changeServiceOptionsRequest = 0;
+    let changeServiceSlotsRequest = 0;
 
     /* ── Helpers ──────────────────────────────────────────── */
     function ajax(action, data, done, fail) {
@@ -695,6 +698,7 @@ var __ = (function () {
 
         $('#sbs-modal-close, #sbs-reschedule-back, #sbs-reschedule-overlay').on('click', function (e) {
             if (e.target.id === 'sbs-reschedule-overlay' || e.target.id === 'sbs-modal-close' || e.target.id === 'sbs-reschedule-back') {
+                rescheduleSlotsRequest++;
                 $('#sbs-reschedule-overlay').remove();
             }
         });
@@ -858,29 +862,31 @@ var __ = (function () {
     }
 
     function loadRescheduleSlots(bookingId, date) {
+        const requestId = ++rescheduleSlotsRequest;
         $('#sbs-reschedule-slots').html('<div style="text-align:center;padding:16px;"><span class="sbs-portal-spinner" style="display:inline-block;"></span></div>');
 
         ajax('yatoon_portal_get_reschedule_slots', { booking_id: bookingId, date }, function (data) {
+            if (requestId !== rescheduleSlotsRequest || !$('#sbs-reschedule-overlay').length || String($('#sbs-reschedule-date').val() || '') !== String(date)) return;
             if (!data.slots.length) {
                 $('#sbs-reschedule-slots').html(`<p style="color:#9ca3af;font-size:13px;text-align:center;padding:12px 0;">${__('No available times on this date.')}</p>`);
                 return;
             }
             let html = '<div class="sbs-portal-slot-grid">';
             data.slots.forEach(function (s) {
-                html += `<div class="sbs-portal-slot" data-start="${s.start_at}" data-staff="${(s.staff_ids||[])[0]||''}">${s.display}</div>`;
+                html += `<button type="button" class="sbs-portal-slot" data-start="${escHtml(s.start_at)}" data-staff="${escHtml((s.staff_ids||[])[0]||'')}">${escHtml(s.display)}</button>`;
             });
             html += '</div>';
             html += `<div style="margin-top:16px;text-align:right;">
                 <button id="sbs-confirm-reschedule" class="sbs-portal-btn" style="width:auto;padding:10px 24px;" disabled>
-                    Confirm Reschedule
+                    ${__('Confirm Reschedule')}
                 </button>
             </div>`;
-            $('#sbs-reschedule-slots').html(html);
+            const $slotContainer = $('#sbs-reschedule-slots').html(html);
 
             // Slot selection
             let selectedStart = null, selectedStaff = null;
-            $(document).on('click', '.sbs-portal-slot', function () {
-                $('.sbs-portal-slot').removeClass('selected');
+            $slotContainer.off('click.sbsPortalSlot', '.sbs-portal-slot').on('click.sbsPortalSlot', '.sbs-portal-slot', function () {
+                $slotContainer.find('.sbs-portal-slot').removeClass('selected');
                 $(this).addClass('selected');
                 selectedStart = $(this).data('start');
                 selectedStaff = $(this).data('staff');
@@ -906,11 +912,13 @@ var __ = (function () {
                 });
             });
         }, function (d) {
-            $('#sbs-reschedule-slots').html('<p style="color:red;font-size:13px;text-align:center;">' + (d && d.message ? d.message : __('Error loading slots')) + '</p>');
+            if (requestId !== rescheduleSlotsRequest || !$('#sbs-reschedule-overlay').length || String($('#sbs-reschedule-date').val() || '') !== String(date)) return;
+            $('#sbs-reschedule-slots').html('<p style="color:red;font-size:13px;text-align:center;">' + escHtml(d && d.message ? d.message : __('Error loading slots')) + '</p>');
         });
     }
 
     function openChangeServiceModal(bookingId) {
+        const optionsRequestId = ++changeServiceOptionsRequest;
         const today = new Date().toISOString().split('T')[0];
         $('body').append(`
             <div class="sbs-portal-modal-overlay" id="sbs-change-service-overlay">
@@ -925,8 +933,15 @@ var __ = (function () {
                     <div class="sbs-portal-modal-footer"><button type="button" class="sbs-portal-btn-sm sbs-portal-btn-outline" id="sbs-change-service-back">← ${__('Back to appointments')}</button></div>
                 </div>
             </div>`);
-        $('#sbs-change-service-close, #sbs-change-service-back, #sbs-change-service-overlay').on('click', function (e) { if (e.target.id === 'sbs-change-service-overlay' || e.target.id === 'sbs-change-service-close' || e.target.id === 'sbs-change-service-back') $('#sbs-change-service-overlay').remove(); });
+        $('#sbs-change-service-close, #sbs-change-service-back, #sbs-change-service-overlay').on('click', function (e) {
+            if (e.target.id === 'sbs-change-service-overlay' || e.target.id === 'sbs-change-service-close' || e.target.id === 'sbs-change-service-back') {
+                changeServiceOptionsRequest++;
+                changeServiceSlotsRequest++;
+                $('#sbs-change-service-overlay').remove();
+            }
+        });
         ajax('yatoon_portal_get_change_service_options', { booking_id: bookingId }, function (data) {
+            if (optionsRequestId !== changeServiceOptionsRequest || !$('#sbs-change-service-overlay').length) return;
             const choices = data.choices || [];
             if (!choices.length) { $('#sbs-change-service-options').html(`<p>${__('No services are currently available for online changes.')}</p>`); return; }
             $('#sbs-change-service-options').html(`<div class="sbs-change-service-list">${choices.map(c => `<button type="button" class="sbs-change-service-choice" data-service="${c.service_id}" data-option="${c.option_id}" data-name="${escHtml(c.name)}"><strong>${escHtml(c.name)}</strong><span>${c.duration} min · ${escHtml(c.price_label)}</span></button>`).join('')}</div>`);
@@ -935,15 +950,20 @@ var __ = (function () {
                 $('#sbs-change-service-date').prop('disabled', false).trigger('change');
             });
             $('#sbs-change-service-date').on('change', function () { loadChangeServiceSlots(bookingId, $(this).val()); });
-        }, function (d) { $('#sbs-change-service-options').html(`<p style="color:#b91c1c;">${escHtml(d && d.message ? d.message : __('Could not load services.'))}</p>`); });
+        }, function (d) {
+            if (optionsRequestId !== changeServiceOptionsRequest || !$('#sbs-change-service-overlay').length) return;
+            $('#sbs-change-service-options').html(`<p style="color:#b91c1c;">${escHtml(d && d.message ? d.message : __('Could not load services.'))}</p>`);
+        });
     }
 
     function loadChangeServiceSlots(bookingId, date) {
         const $choice = $('.sbs-change-service-choice.selected');
         if (!$choice.length) return;
         const payload = { booking_id: bookingId, service_id: $choice.data('service'), option_id: $choice.data('option'), date };
+        const requestId = ++changeServiceSlotsRequest;
         $('#sbs-change-service-slots').html('<div style="text-align:center;padding:16px;"><span class="sbs-portal-spinner" style="display:inline-block;"></span></div>');
         ajax('yatoon_portal_get_change_service_slots', payload, function (data) {
+            if (requestId !== changeServiceSlotsRequest || !$('#sbs-change-service-overlay').length || String($('#sbs-change-service-date').val() || '') !== String(date)) return;
             if (!data.slots || !data.slots.length) { $('#sbs-change-service-slots').html(`<p>${__('No available times on this date.')}</p>`); return; }
             $('#sbs-change-service-slots').html(`<div class="sbs-portal-slot-grid">${data.slots.map(s => `<button type="button" class="sbs-portal-slot sbs-change-service-slot" data-start="${escHtml(s.start_at)}" data-staff="${escHtml((s.staff_ids || [])[0] || '')}">${escHtml(s.display)}</button>`).join('')}</div><div class="sbs-change-service-confirm"><p>${__('Changing service recalculates the duration and price and removes existing add-ons. Paid or multi-service appointments must be changed by the salon.')}</p><button type="button" id="sbs-change-service-confirm" class="sbs-portal-btn" disabled>${__('Confirm Service Change')}</button></div>`);
             $('.sbs-change-service-slot').on('click', function () { $('.sbs-change-service-slot').removeClass('selected'); $(this).addClass('selected'); $('#sbs-change-service-confirm').prop('disabled', false); });
@@ -952,14 +972,19 @@ var __ = (function () {
                 const $btn = $(this).prop('disabled', true).text(__('Updating...'));
                 ajax('yatoon_portal_change_booking_service', Object.assign({}, payload, { new_start_at: $slot.data('start'), staff_id: $slot.data('staff') }), function () { $('#sbs-change-service-overlay').remove(); loadDashboard(); }, function (d) { $btn.prop('disabled', false).text(__('Confirm Service Change')); showMsg($('#sbs-change-service-msg'), d && d.message ? d.message : __('Service change failed.'), 'error'); });
             });
-        }, function (d) { $('#sbs-change-service-slots').html(`<p style="color:#b91c1c;">${escHtml(d && d.message ? d.message : __('Could not load times.'))}</p>`); });
+        }, function (d) {
+            if (requestId !== changeServiceSlotsRequest || !$('#sbs-change-service-overlay').length || String($('#sbs-change-service-date').val() || '') !== String(date)) return;
+            $('#sbs-change-service-slots').html(`<p style="color:#b91c1c;">${escHtml(d && d.message ? d.message : __('Could not load times.'))}</p>`);
+        });
     }
 
     /* ══════════════════════════════════════════════════════
        SECURITY HELPER
     ══════════════════════════════════════════════════════ */
     function escHtml(str) {
-        return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        return String(str == null ? '' : str).replace(/[&<>"']/g, function(char) {
+            return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char];
+        });
     }
 
     /* ══════════════════════════════════════════════════════

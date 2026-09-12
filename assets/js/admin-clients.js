@@ -43,7 +43,12 @@ jQuery(function($){
     const initialClientId = new URLSearchParams(window.location.search).get('client_id') || '';
 
     function escapeHtml(value) {
-        return $('<div>').text(value || '').html();
+        return $('<div>').text(value == null ? '' : String(value)).html();
+    }
+
+    function safeClassToken(value, fallback) {
+        const token = String(value == null ? '' : value).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        return token || fallback;
     }
 
     function buildMetaPreview(tags, allergies, preferences, notes) {
@@ -131,7 +136,10 @@ jQuery(function($){
         $('#yc-modal-overlay').addClass('open');
 
         $.post(ajaxurl, { action: 'yatoon_get_client', nonce, id }, function(res){
-            if (!res.success) { $('#yc-modal-loading').text(__('Error loading client.')); return; }
+            if (!res || !res.success) {
+                $('#yc-modal-loading').text(res && res.data && res.data.message ? res.data.message : __('Error loading client.'));
+                return;
+            }
             const c  = res.data.client;
             const bk = res.data.bookings;
             const st = res.data.staff_list;
@@ -160,7 +168,7 @@ jQuery(function($){
             let staffOpts = '<option value="">' + escapeHtml(__('No preference')) + '</option>';
             st.forEach(s => {
                 const sel = c.preferred_staff == s.id ? ' selected' : '';
-                staffOpts += `<option value="${s.id}"${sel}>${s.name}</option>`;
+                staffOpts += `<option value="${escapeHtml(s.id)}"${sel}>${escapeHtml(s.name)}</option>`;
             });
             $('#yc-client-staff').html(staffOpts);
 
@@ -177,15 +185,16 @@ jQuery(function($){
                     // which is what the rest of the plugin does.
                     const dt   = b.start_time ? new Date(b.start_time).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : '-';
                     const time = b.start_time ? new Date(b.start_time).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}) : '';
-                    const st_cls = 'status-' + (b.status||'');
+                    const st_cls = 'status-' + safeClassToken(b.status, 'unknown');
+                    const paymentClass = 'payment-' + safeClassToken(b.payment_status, 'unpaid');
                     return `<tr>
-                        <td>${dt} ${time}</td>
-                        <td>${b.service_name||'-'}</td>
-                        <td>${b.staff_name||'-'}</td>
-                        <td class="${st_cls}">${b.status||'-'}</td>
-                        <td class="payment-${b.payment_status||'unpaid'}">${b.payment_status||'unpaid'}</td>
+                        <td>${escapeHtml(dt)} ${escapeHtml(time)}</td>
+                        <td>${escapeHtml(b.service_name || '-')}</td>
+                        <td>${escapeHtml(b.staff_name || '-')}</td>
+                        <td class="${st_cls}">${escapeHtml(b.status || '-')}</td>
+                        <td class="${paymentClass}">${escapeHtml(b.payment_status || 'unpaid')}</td>
                         <td>$${parseFloat(b.total_price||0).toFixed(2)}</td>
-                        <td style="color:#888;font-size:12px;">${b.notes||''}</td>
+                        <td style="color:#888;font-size:12px;">${escapeHtml(b.notes || '')}</td>
                     </tr>`;
                 }).join('');
                 $('#yc-history-wrap').html(`
@@ -198,6 +207,8 @@ jQuery(function($){
             $('#yc-modal-loading').hide();
             $('#yc-modal-content').show();
             $('#yc-save-msg').text('');
+        }).fail(function(){
+            $('#yc-modal-loading').text(__('Network error. Please try again.'));
         });
     });
 

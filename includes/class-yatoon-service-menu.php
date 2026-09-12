@@ -141,17 +141,10 @@ class YATOON_Service_Menu {
             $categories[ $cat ][] = $svc;
         }
 
-        // Apply saved category order
-        $saved_order = get_option( 'yatoon_menu_cat_order', array() );
-        if ( ! empty( $saved_order ) ) {
-            $ordered = array();
-            foreach ( $saved_order as $cat ) {
-                if ( isset( $categories[ $cat ] ) ) {
-                    $ordered[ $cat ] = $categories[ $cat ];
-                    unset( $categories[ $cat ] );
-                }
-            }
-            $categories = array_merge( $ordered, $categories );
+        // The category manager is the single source of order for every
+        // customer-facing list, including this standalone service menu.
+        if ( class_exists( 'YATOON_Service_Categories' ) ) {
+            $categories = YATOON_Service_Categories::ordered_groups( $categories );
         }
 
         ob_start();
@@ -308,7 +301,11 @@ class YATOON_Service_Menu {
         $order = json_decode( $json, true );
         if ( ! is_array( $order ) ) { wp_send_json_error( __( 'Invalid order data', 'yatoon-booking-system' ) ); }
         $order = array_map( 'sanitize_text_field', $order );
-        update_option( 'yatoon_menu_cat_order', $order );
+        if ( class_exists( 'YATOON_Service_Categories' ) ) {
+            YATOON_Service_Categories::set_order( $order );
+        } else {
+            update_option( 'yatoon_menu_cat_order', $order );
+        }
         wp_send_json_success();
     }
 

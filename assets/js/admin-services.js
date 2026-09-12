@@ -104,6 +104,8 @@ jQuery(function($){
         $list.find('p').remove();
         const safeCategory = escapeCategoryText(category);
         const $row = $(`<div class="sbs-category-manager-row" data-category="${safeCategory}">
+            <button type="button" class="button-link sbs-category-drag-handle" title="Drag to reorder" aria-label="Drag to reorder category">&#9776;</button>
+            <span class="sbs-category-order" aria-label="Category order"></span>
             <input type="text" class="regular-text sbs-category-name-input" value="${safeCategory}">
             <span class="sbs-category-count">${parseInt(count, 10) || 0} services</span>
             <button type="button" class="button button-small sbs-manage-category-services">Manage Services</button>
@@ -111,7 +113,77 @@ jQuery(function($){
             <button type="button" class="button button-small sbs-delete-category">Delete</button>
         </div>`);
         $list.append($row);
+        updateCategoryOrderLabels();
         return $row;
+    }
+
+    let categoryOrderSaving = false;
+    let categoryOrderQueued = false;
+
+    function updateCategoryOrderLabels() {
+        $('#sbs-category-list .sbs-category-manager-row').each(function(index) {
+            $(this).find('.sbs-category-order').text(index);
+        });
+    }
+
+    function syncCategorySelectOrder() {
+        const $select = $('#service-category-select');
+        const $newOption = $select.find('option[value="__new"]');
+        serviceCategories.forEach(function(category) {
+            $select.find('option').filter(function() {
+                return String($(this).val()).toLowerCase() === String(category).toLowerCase();
+            }).detach().insertBefore($newOption);
+        });
+    }
+
+    function saveCategoryOrder() {
+        if (categoryOrderSaving) {
+            categoryOrderQueued = true;
+            return;
+        }
+        const categories = $('#sbs-category-list .sbs-category-manager-row').map(function() {
+            return String($(this).data('category') || '');
+        }).get().filter(Boolean);
+        categoryOrderSaving = true;
+        showCategoryMessage('Saving category order…');
+        $.post(ajaxurl, {
+            action: 'yatoon_save_service_category_order',
+            nonce: categoryNonce,
+            categories: categories
+        }, function(resp) {
+            if (!resp || !resp.success) {
+                showCategoryMessage(categoryResponseMessage(resp, 'Failed to save category order.'), '#c00');
+                return;
+            }
+            const saved = resp.data && Array.isArray(resp.data.categories) ? resp.data.categories : categories;
+            serviceCategories.splice(0, serviceCategories.length, ...saved);
+            syncCategorySelectOrder();
+            updateCategoryOrderLabels();
+            showCategoryMessage('Category order saved.', '#008a20');
+        }).fail(function() {
+            showCategoryMessage('Failed to save category order.', '#c00');
+        }).always(function() {
+            categoryOrderSaving = false;
+            if (categoryOrderQueued) {
+                categoryOrderQueued = false;
+                saveCategoryOrder();
+            }
+        });
+    }
+
+    function initCategorySortable() {
+        const $list = $('#sbs-category-list');
+        if (!$list.length || !$.fn.sortable) return;
+        $list.sortable({
+            items: '> .sbs-category-manager-row',
+            handle: '.sbs-category-drag-handle',
+            axis: 'y',
+            update: function() {
+                updateCategoryOrderLabels();
+                saveCategoryOrder();
+            }
+        });
+        updateCategoryOrderLabels();
     }
 
     function setCategoryField(category) {
@@ -142,6 +214,7 @@ jQuery(function($){
 
     $('#sbs-manage-categories').on('click', function() {
         $('#sbs-category-msg').text('').css('color', '');
+        updateCategoryOrderLabels();
         $('#sbs-category-modal').show();
     });
 
@@ -235,6 +308,7 @@ jQuery(function($){
 
     function closeCategoryServicesModal() {
         $('#sbs-category-services-modal').hide();
+        $('#sbs-category-services-save').prop('disabled', false).text('Save Services');
         managedServiceCategory = '';
     }
 
@@ -278,6 +352,8 @@ jQuery(function($){
             $btn.prop('disabled', false).text('Save Services');
         });
     });
+
+    initCategorySortable();
 
     $(document).on('click', '.sbs-save-category', function() {
         const $row = $(this).closest('.sbs-category-manager-row');
@@ -338,6 +414,7 @@ jQuery(function($){
                 });
                 if (categoryIndex !== -1) serviceCategories.splice(categoryIndex, 1);
                 $row.remove();
+                updateCategoryOrderLabels();
                 removeCategorySelectOption(category);
                 updateServiceTableCategory(category, '');
                 if (!$('#sbs-category-list .sbs-category-manager-row').length) {

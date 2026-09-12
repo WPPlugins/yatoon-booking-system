@@ -168,6 +168,8 @@ trait YATOON_Admin_Exports {
         $bookings_table = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
         $services_table = esc_sql( $wpdb->prefix . 'yatoon_services' );
         $staff_table    = esc_sql( $wpdb->prefix . 'yatoon_staff' );
+        $range_start_mysql = $date_from . ' 00:00:00';
+        $range_end_mysql = ( new DateTimeImmutable( $date_to, yatoon_timezone() ) )->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
 
         // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- Report table names are derived from the fixed WordPress prefix.
         $summary = yatoon_db_get_row( $wpdb->prepare(
@@ -178,21 +180,21 @@ trait YATOON_Admin_Exports {
                     SUM(CASE WHEN payment_status IS NULL OR payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
                     SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS scheduled_revenue
              FROM " . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . '
-             WHERE DATE(start_time) BETWEEN %s AND %s',
-            $date_from,
-            $date_to
+             WHERE start_time >= %s AND start_time < %s',
+            $range_start_mysql,
+            $range_end_mysql
         ) );
 
         $top_services = yatoon_db_get_results( $wpdb->prepare(
             'SELECT s.name, COUNT(b.id) AS booking_count, SUM(b.total_price) AS total_revenue
              FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . ' b
              LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $services_table . ' s ON b.service_id = s.id
-             WHERE DATE(b.start_time) BETWEEN %s AND %s
+             WHERE b.start_time >= %s AND b.start_time < %s
              GROUP BY b.service_id, s.name
              ORDER BY booking_count DESC, total_revenue DESC
              LIMIT 50',
-            $date_from,
-            $date_to
+            $range_start_mysql,
+            $range_end_mysql
         ) );
 
 	        $staff_performance = yatoon_db_get_results( $wpdb->prepare(
@@ -201,12 +203,12 @@ trait YATOON_Admin_Exports {
                     SUM(b.total_price) AS total_revenue
              FROM " . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . ' b
              LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $staff_table . ' st ON b.staff_id = st.id
-             WHERE DATE(b.start_time) BETWEEN %s AND %s
+             WHERE b.start_time >= %s AND b.start_time < %s
              GROUP BY b.staff_id, st.name
              ORDER BY booking_count DESC, total_revenue DESC
              LIMIT 50',
-            $date_from,
-            $date_to
+            $range_start_mysql,
+            $range_end_mysql
 	        ) );
 	        $advanced = class_exists( 'YATOON_Reporting' ) ? YATOON_Reporting::collect( $date_from, $date_to ) : array();
 

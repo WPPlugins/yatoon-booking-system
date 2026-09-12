@@ -116,9 +116,13 @@ trait YATOON_Portal_Bookings {
     private function get_local_bookings_payload( array $customer, DateTimeZone $tz, DateTime $now ) {
         global $wpdb;
 
+        list( $where, $args ) = $this->local_customer_identity_clause( $customer, 'customer_email', 'customer_phone' );
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $rows = yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_bookings ORDER BY start_time DESC LIMIT 250");
+        $rows = yatoon_db_get_results( $this->prepare_local_customer_identity_query(
+            "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE {$where} ORDER BY start_time DESC, id DESC",
+            $args
+        ) );
 
         $upcoming = array();
         $past = array();
@@ -127,9 +131,7 @@ trait YATOON_Portal_Bookings {
 
         $groups = array();
         foreach ($rows as $row) {
-            $phone_match = !empty($customer['phone']) && $this->phones_match($row->customer_phone ?? '', $customer['phone']);
-            $email_match = !empty($customer['email']) && !empty($row->customer_email) && strtolower($row->customer_email) === strtolower($customer['email']);
-            if (!$phone_match && !$email_match) {
+            if ( ! $this->local_customer_row_matches( $row, $customer ) ) {
                 continue;
             }
 
@@ -167,7 +169,10 @@ trait YATOON_Portal_Bookings {
         return array(
             'customer'    => $customer,
             'upcoming'    => $upcoming,
-            'past'        => array_slice($past, 0, 50),
+            // Local records are already scoped by the verified session above.
+            // Do not silently discard older appointments after an arbitrary
+            // global batch; a customer must be able to see all of their history.
+            'past'        => $past,
             'total_spent' => '$' . number_format($total_spent, 2),
             'visit_count' => $visit_count,
             'wallet'      => $this->get_wallet_payload( $customer ),
@@ -175,6 +180,8 @@ trait YATOON_Portal_Bookings {
     }
 
     private function format_local_booking( array $bookings, DateTime $now ) {
+        static $service_name_cache = array();
+        static $staff_name_cache = array();
         if ( empty( $bookings ) ) { return null;
         }
         $booking = $bookings[0];
@@ -199,12 +206,20 @@ trait YATOON_Portal_Bookings {
         $staff_names = array();
         $price_raw = 0.0;
         foreach ( $bookings as $group_row ) {
-            $service_names[] = yatoon_db_get_var($wpdb->prepare(
-                "SELECT name FROM {$wpdb->prefix}yatoon_services WHERE id = %d LIMIT 1", intval($group_row->service_id)
-            )) ?: __('Appointment', 'yatoon-booking-system');
-            $staff_names[] = yatoon_db_get_var($wpdb->prepare(
-                "SELECT name FROM {$wpdb->prefix}yatoon_staff WHERE id = %d LIMIT 1", intval($group_row->staff_id)
-            )) ?: __('Any Staff', 'yatoon-booking-system');
+            $service_id = absint( $group_row->service_id );
+            $staff_id = absint( $group_row->staff_id );
+            if ( ! array_key_exists( $service_id, $service_name_cache ) ) {
+                $service_name_cache[ $service_id ] = yatoon_db_get_var( $wpdb->prepare(
+                    "SELECT name FROM {$wpdb->prefix}yatoon_services WHERE id = %d LIMIT 1", $service_id
+                ) ) ?: __( 'Appointment', 'yatoon-booking-system' );
+            }
+            if ( ! array_key_exists( $staff_id, $staff_name_cache ) ) {
+                $staff_name_cache[ $staff_id ] = yatoon_db_get_var( $wpdb->prepare(
+                    "SELECT name FROM {$wpdb->prefix}yatoon_staff WHERE id = %d LIMIT 1", $staff_id
+                ) ) ?: __( 'Any Staff', 'yatoon-booking-system' );
+            }
+            $service_names[] = $service_name_cache[ $service_id ];
+            $staff_names[] = $staff_name_cache[ $staff_id ];
             $price_raw += floatval( $group_row->total_price ?? 0 );
         }
         $service_name = implode( ' + ', array_unique( $service_names ) );

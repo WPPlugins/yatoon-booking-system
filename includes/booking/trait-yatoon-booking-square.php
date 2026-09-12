@@ -243,6 +243,7 @@ trait YATOON_Booking_Square {
             $assigned_staff_ids = array();
             $used_staff_sq_ids  = array();
             $is_any_staff_idx   = array(); // tracks which indices are "any staff" (staff_id = 0)
+            $map_preferred_sq_ids = array(); // idx => Square team member the browser suggests for an any-staff position
 
             // Pass 1: named staff
             $staff_map_json_initial = isset($_POST['staff_map_json']) ? wp_unslash($_POST['staff_map_json']) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON is decoded and staff IDs are normalized before use.
@@ -258,18 +259,16 @@ trait YATOON_Booking_Square {
                         $used_staff_sq_ids[]      = $stf_row->square_id;
                     }
                 } elseif (is_array($staff_map_initial) && !empty($staff_map_initial[ $idx ])) {
-                    $mapped_square_staff_id = sanitize_text_field($staff_map_initial[ $idx ]);
-                    // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-                    $stf_row = yatoon_db_get_row($wpdb->prepare(
-                        "SELECT * FROM $table_staff WHERE square_id = %s AND is_active = 1 AND is_bookable = 1 LIMIT 1",
-                        $mapped_square_staff_id
-                    ));
-                    // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    if ($stf_row) {
-                        $assigned_staff_ids[ $idx ] = $stf_row;
-                        $is_any_staff_idx[ $idx ]   = true;
-                        $used_staff_sq_ids[]      = $stf_row->square_id;
-                    }
+                    // staff_map is a HINT from the browser, never an assignment.
+                    // It is captured when the customer picks a time and can be
+                    // stale by checkout: services edited in the cart shift the
+                    // sequential offsets, and a shift or a personal event can
+                    // change in Square while the customer is still deciding.
+                    // Assigning straight from it skipped every availability
+                    // check and could put a service on an employee who was not
+                    // working. Pass 2 now tries this employee FIRST and keeps
+                    // them only if Square confirms the exact window.
+                    $map_preferred_sq_ids[ $idx ] = sanitize_text_field($staff_map_initial[ $idx ]);
                 }
             }
             // Pass 2: "Any staff" - assign staff using Square real-time availability API.
@@ -391,7 +390,10 @@ trait YATOON_Booking_Square {
                     // Get eligible staff for this service
                     $eligible = $get_eligible_for_service($svc_id);
 
-                    // Build candidate list: prefer unused staff first, then already-used
+                    // Build candidate list: the employee the browser suggested
+                    // first (still subject to the Square checks below), then
+                    // unused staff, then already-used staff.
+                    $map_hinted   = array();
                     $not_used     = array();
                     $already_used = array();
                     // Also exclude staff already assigned in THIS booking at overlapping times
@@ -412,7 +414,9 @@ break; // overlapping window - can't use same staff
                         }
                         if ($skip) { continue;
                         }
-                        if (in_array($cand->square_id, $used_staff_sq_ids, true)) {
+                        if (isset($map_preferred_sq_ids[ $idx ]) && (string) $cand->square_id === (string) $map_preferred_sq_ids[ $idx ]) {
+                            $map_hinted[] = $cand;
+                        } elseif (in_array($cand->square_id, $used_staff_sq_ids, true)) {
                             $already_used[] = $cand;
                         } else {
                             $not_used[] = $cand;
@@ -425,8 +429,15 @@ break; // overlapping window - can't use same staff
                     // This gives us a whitelist - only staff on this list can be assigned.
                     $svc_start_ts = $svc_start->getTimestamp();
                     $p2_any_resp  = $var_id ? $this->square_api->search_availability($var_id, $sq_s_iso, $sq_e_iso) : null;
+                    if ( ! $var_id || is_wp_error( $p2_any_resp ) || ! is_array( $p2_any_resp ) || ! empty( $p2_any_resp['errors'] ) ) {
+                        wp_send_json_error( array(
+                            'message'  => __( 'Square could not confirm staff availability right now. Please try again in a moment.', 'yatoon-booking-system' ),
+                            'no_staff' => true,
+                        ) );
+                        return;
+                    }
                     $p2_available_ids = array();
-                    if ($p2_any_resp && !is_wp_error($p2_any_resp) && !empty($p2_any_resp['availabilities'])) {
+                    if ( ! empty( $p2_any_resp['availabilities'] ) ) {
                         foreach ($p2_any_resp['availabilities'] as $p2_av) {
                             if (empty($p2_av['start_at'])) { continue;
                             }
@@ -438,6 +449,13 @@ break; // overlapping window - can't use same staff
                                 }
                             }
                         }
+                    }
+                    if ( empty( $p2_available_ids ) ) {
+                        wp_send_json_error( array(
+                            'message'  => __( 'No staff available for one of the services. Please choose a different time.', 'yatoon-booking-system' ),
+                            'no_staff' => true,
+                        ) );
+                        return;
                     }
                     // Log raw availabilities to see actual Square response structure
                     if (!empty($p2_any_resp['availabilities'])) {
@@ -452,12 +470,12 @@ break; // overlapping window - can't use same staff
                     // whether they are available - AND confirm they appear in the whitelist above.
                     // The whitelist check filters out All-Day Blocked staff that Square's
                     // per-staff query may incorrectly return as available.
-                    foreach (array_merge($not_used, $already_used) as $candidate) {
+                    foreach (array_merge($map_hinted, $not_used, $already_used) as $candidate) {
                         if (empty($candidate->square_id) || !$var_id) { continue;
                         }
 
                         // Must be in the whitelist (Square any-staff query)
-                        if (!empty($p2_available_ids) && !isset($p2_available_ids[ $candidate->square_id ])) {
+                        if ( ! isset( $p2_available_ids[ $candidate->square_id ] ) ) {
                             yatoon_safe_log("SBS Pass2: idx=$idx {$candidate->name} - blocked (not in Square available list)");
                             continue;
                         }
@@ -943,6 +961,9 @@ $var_ver = $opt->square_version ?? null; }
                     'staff'      => $entry['stf_row'],
                     'start_time' => $entry['svc_start']->format('Y-m-d H:i:s'),
                     'end_time'   => $entry['svc_end']->format('Y-m-d H:i:s'),
+                    'start_at'   => $entry['svc_start']->format('c'),
+                    'end_at'     => $entry['svc_end']->format('c'),
+                    'duration_minutes' => max( 1, (int) round( ( $entry['svc_end']->getTimestamp() - $entry['svc_start']->getTimestamp() ) / 60 ) ),
                     'price'      => (float) $row['total_price'],
                     'option_ids' => array_values( array_map( 'intval', (array) $entry['svc_opts'] ) ),
                     'guest_label' => $entry['guest_label'] ?? '',
@@ -987,6 +1008,8 @@ $var_ver = $opt->square_version ?? null; }
                 'customer_phone' => $customer_phone,
                 'start_time'     => $all_services_info[0]['start_time'],
                 'end_time'       => end($all_services_info)['end_time'],
+                'start_at'       => $all_services_info[0]['start_at'],
+                'end_at'         => end($all_services_info)['end_at'],
                 'total_price'    => $square_group_total,
                 'gift_card_amount' => $gift_card_amount,
                 'amount_due' => max(0, round($square_group_total - $gift_card_amount, 2)),
@@ -1032,6 +1055,19 @@ $var_ver = $opt->square_version ?? null; }
                 'manage_url'    => $booking_data_multi['manage_url'],
                 'calendar_url'  => $booking_data_multi['calendar_url'],
                 'service_name'  => $combined_service_obj_sq->name ?? '',
+                'start_at'      => $booking_data_multi['start_at'],
+                'end_at'        => $booking_data_multi['end_at'],
+                'confirmed_services' => array_map( static function ( $item ) {
+                    return array(
+                        'service_id'       => intval( $item['service']->id ?? 0 ),
+                        'staff_id'         => intval( $item['staff']->id ?? 0 ),
+                        'staff_name'       => (string) ( $item['staff']->name ?? '' ),
+                        'guest_label'      => (string) ( $item['guest_label'] ?? '' ),
+                        'start_at'         => (string) ( $item['start_at'] ?? '' ),
+                        'end_at'           => (string) ( $item['end_at'] ?? '' ),
+                        'duration_minutes' => intval( $item['duration_minutes'] ?? 0 ),
+                    );
+                }, $all_services_info ),
                 'square_synced' => true,
                 'mode'          => 'square',
                 'woocommerce_checkout_url' => class_exists('YATOON_WooCommerce') ? YATOON_WooCommerce::checkout_url($first_booking_id) : '',
@@ -1267,6 +1303,16 @@ $var_ver = $opt->square_version ?? null; }
             'manage_url'   => $booking_data['manage_url'],
             'calendar_url' => $booking_data['calendar_url'],
             'service_name' => $service->name ?? '',
+            'start_at'     => $start_time->format('c'),
+            'end_at'       => $end_time->format('c'),
+            'confirmed_services' => array( array(
+                'service_id'       => intval( $service_id ),
+                'staff_id'         => intval( $staff->id ),
+                'staff_name'       => (string) ( $staff->name ?? '' ),
+                'start_at'         => $start_time->format('c'),
+                'end_at'           => $end_time->format('c'),
+                'duration_minutes' => max( 1, (int) round( ( $end_time->getTimestamp() - $start_time->getTimestamp() ) / 60 ) ),
+            ) ),
             'square_synced'=> true,
             'mode'         => 'square',
             'woocommerce_checkout_url' => class_exists('YATOON_WooCommerce') ? YATOON_WooCommerce::checkout_url($booking_id) : '',

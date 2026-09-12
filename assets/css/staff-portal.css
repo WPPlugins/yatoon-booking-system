@@ -365,7 +365,8 @@ body.yatoon-staff-portal-page {
 }
 
 .ysp-today-next,
-.ysp-today-agenda {
+.ysp-today-agenda,
+.ysp-today-current {
     margin: 0 0 18px;
 }
 
@@ -440,6 +441,33 @@ body.yatoon-staff-portal-page {
     font-size: 12px;
 }
 
+.ysp-today-current-card {
+    margin-bottom: 8px;
+    border-left-color: #2563eb;
+}
+
+.ysp-today-card-meta {
+    min-width: 74px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.ysp-today-card-meta em,
+.ysp-today-card-meta b {
+    margin: 0;
+    color: #6b7280;
+    font-size: 11px;
+    font-style: normal;
+    font-weight: 700;
+    text-align: right;
+}
+
+.ysp-today-card-meta b {
+    color: #2563eb;
+}
+
 .ysp-today-row {
     grid-template-columns: 72px minmax(0, 1fr) auto;
     padding: 13px 14px;
@@ -465,6 +493,13 @@ body.yatoon-staff-portal-page {
 .ysp-today-open span {
     margin-top: 5px;
     color: #6b7280;
+}
+
+.ysp-today-empty-actions > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
 }
 
 .ysp-client-context-grid {
@@ -4110,6 +4145,14 @@ body.yatoon-staff-portal-page {
         max-width: none !important;
         padding: 0 0 calc(92px + var(--safe-bottom)) !important;
         overflow: visible !important;
+    }
+
+    .ysp-today-view {
+        padding: 14px 14px calc(18px + var(--safe-bottom));
+    }
+
+    .ysp-today-head {
+        padding: 0 2px 8px;
     }
 
     .ysp-date-heading,

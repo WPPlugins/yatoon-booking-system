@@ -262,6 +262,7 @@ trait YATOON_Staff_Schedule {
 
         wp_send_json_success( array(
             'schedule'    => $schedule,
+            'today'       => ( new DateTime( 'today', $tz_obj ) )->format( 'Y-m-d' ),
             'staff'       => $staff_roster,
             'role'        => $staff->portal_role ?: 'staff',
             'permissions' => self::permissions_payload( $staff->portal_permissions ?? '' ),

@@ -94,18 +94,85 @@ trait YATOON_Portal_Selfservice {
         return $norm_a && $norm_b && $norm_a === $norm_b;
     }
 
+    /**
+     * Build a verified-customer predicate for legacy local records.
+     *
+     * Phone values predate one canonical database representation.  The exact
+     * candidates keep normal indexed records fast; the compact comparison
+     * retains the established phones_match() compatibility for common legacy
+     * punctuation.  Callers must still use local_customer_row_matches() before
+     * returning a row, because that method remains the identity authority.
+     *
+     * @param array  $customer     Verified portal-session identity.
+     * @param string $email_column Trusted SQL column expression.
+     * @param string $phone_column Trusted SQL column expression.
+     * @return array{0:string,1:array}
+     */
+    private function local_customer_identity_clause( array $customer, $email_column, $phone_column ) {
+        $conditions = array();
+        $args       = array();
+        $email      = strtolower( sanitize_email( $customer['email'] ?? '' ) );
+        $phone      = $this->normalize_phone( (string) ( $customer['phone'] ?? '' ) );
+
+        if ( $email !== '' ) {
+            $conditions[] = "({$email_column} <> '' AND LOWER({$email_column}) = LOWER(%s))";
+            $args[]       = $email;
+        }
+
+        if ( $phone ) {
+            $digits = preg_replace( '/\D+/', '', $phone );
+            if ( strlen( $digits ) === 11 && strpos( $digits, '1' ) === 0 ) {
+                $digits = substr( $digits, 1 );
+            }
+            if ( strlen( $digits ) === 10 ) {
+                // MySQL 5.7-compatible normalization for the punctuation that
+                // has historically been accepted by normalize_phone().
+                $compact = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE({$phone_column}, ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), '+', '')";
+                // The final-four fallback is intentionally only a candidate
+                // lookup for unusual legacy formatting.  It cannot authorize
+                // a row: local_customer_row_matches() still requires a full
+                // phones_match() before anything is returned to the browser.
+                $conditions[] = "({$phone_column} <> '' AND ({$phone_column} IN (%s, %s, %s, %s) OR {$compact} IN (%s, %s) OR {$phone_column} LIKE %s))";
+                array_push( $args, $phone, $digits, '1' . $digits, '+1' . $digits, $digits, '1' . $digits, '%' . substr( $digits, -4 ) . '%' );
+            }
+        }
+
+        return array( $conditions ? '(' . implode( ' OR ', $conditions ) . ')' : '1=0', $args );
+    }
+
+    /**
+     * Keep the existing PHP identity comparison as a defence-in-depth check
+     * after an SQL identity predicate has narrowed the result set.
+     */
+    private function local_customer_row_matches( $row, array $customer ) {
+        $email_match = ! empty( $customer['email'] )
+            && ! empty( $row->customer_email )
+            && strtolower( (string) $row->customer_email ) === strtolower( (string) $customer['email'] );
+        $phone_match = ! empty( $customer['phone'] )
+            && ! empty( $row->customer_phone )
+            && $this->phones_match( (string) $row->customer_phone, (string) $customer['phone'] );
+        return $email_match || $phone_match;
+    }
+
+    /** Prepare an identity-scoped query without passing an empty argument list to wpdb. */
+    private function prepare_local_customer_identity_query( $query, array $args ) {
+        global $wpdb;
+        return $args ? call_user_func_array( array( $wpdb, 'prepare' ), array_merge( array( $query ), $args ) ) : $query;
+    }
+
     private function get_local_customer_by_phone( string $phone ) {
         global $wpdb;
 
+        $identity = array( 'phone' => $this->normalize_phone( $phone ) );
+        list( $where, $args ) = $this->local_customer_identity_clause( $identity, 'customer_email', 'customer_phone' );
+        $query = "SELECT customer_name, customer_email, customer_phone
+             FROM {$wpdb->prefix}yatoon_bookings
+             WHERE {$where}
+             ORDER BY id DESC";
+
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $rows = yatoon_db_get_results(
-            "SELECT customer_name, customer_email, customer_phone
-             FROM {$wpdb->prefix}yatoon_bookings
-             WHERE customer_phone <> ''
-             ORDER BY id DESC
-             LIMIT 250"
-        );
+        $rows = yatoon_db_get_results( $this->prepare_local_customer_identity_query( $query, $args ) );
 
         foreach ($rows as $row) {
             if (!$this->phones_match($row->customer_phone ?? '', $phone)) {
@@ -128,10 +195,19 @@ trait YATOON_Portal_Selfservice {
         global $wpdb;
         $email = sanitize_email( $email );
         if ( ! $email ) { return null; }
-        $row = yatoon_db_get_row( $wpdb->prepare(
-            "SELECT customer_name,customer_email,customer_phone FROM {$wpdb->prefix}yatoon_bookings WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 1",
-            $email
+        list( $where, $args ) = $this->local_customer_identity_clause( array( 'email' => $email ), 'customer_email', 'customer_phone' );
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table and identity clause use only fixed internal column expressions.
+        $rows = yatoon_db_get_results( $this->prepare_local_customer_identity_query(
+            "SELECT customer_name,customer_email,customer_phone FROM {$wpdb->prefix}yatoon_bookings WHERE {$where} ORDER BY id DESC",
+            $args
         ) );
+        $row = null;
+        foreach ( (array) $rows as $candidate ) {
+            if ( $this->local_customer_row_matches( $candidate, array( 'email' => $email ) ) ) {
+                $row = $candidate;
+                break;
+            }
+        }
         if ( ! $row ) { return null; }
         return array(
             'phone'          => $this->normalize_phone( $row->customer_phone ?? '' ),

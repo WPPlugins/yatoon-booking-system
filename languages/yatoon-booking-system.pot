@@ -2,9 +2,9 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Yatoon Booking System 4.7.3\n"
+"Project-Id-Version: Yatoon Booking System 4.7.4\n"
 "Report-Msgid-Bugs-To: https://yatoon.com\n"
-"POT-Creation-Date: 2026-08-14 00:00+0000\n"
+"POT-Creation-Date: 2026-09-11 00:00+0000\n"
 "PO-Revision-Date: 2026-08-12 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -5784,6 +5784,110 @@ msgstr ""
 #: admin/views/settings.php:2237 admin/views/setup-wizard.php:157
 #: admin/views/setup-wizard.php:161
 msgid "Closed"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Signed"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Acknowledged"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Appointment note"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Design reference"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Paid"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Paid in Square POS"
+msgstr ""
+
+#: assets/js/staff-portal.js
+msgid "Synced"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "%s appointments are read-only here. Move them in the source calendar, then sync."
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Any / Unassigned"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Appointment actions"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Appointment status"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Break / unavailable"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Checked in"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Checking available times…"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Employee"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Go"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Inactive Staff"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Now"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "That point is not an available start time."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Availability validation is unavailable."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Could not start the reschedule transaction."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Drag reschedule is available for Local booking mode. Update Square/Vagaro appointments in the source calendar, then sync."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "Notify the customer about this move?"
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "The calendar is busy. Please try the move again."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "The existing booking duration is invalid."
+msgstr ""
+
+#: includes/admin/trait-yatoon-admin-bookings.php
+msgid "The existing booking time is invalid."
 msgstr ""
 
 #: admin/views/settings.php:2273 admin/views/settings.php:2274
@@ -16903,4 +17007,40 @@ msgstr ""
 
 #: admin/views/calendar.php
 msgid "Move this booking to %s at the same time?"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Daily staff time grid"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Uses the WordPress site timezone."
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Show Staff Columns"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Choose employee"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Grouped appointments must be moved as one visit."
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "The server rechecks availability before saving."
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Shared resources"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Unavailable"
+msgstr ""
+
+#: admin/views/calendar.php
+msgid "Closed"
 msgstr ""

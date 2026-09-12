@@ -149,6 +149,7 @@ window.yspData = {
     ajaxUrl: <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     nonce:   <?php echo wp_json_encode( wp_create_nonce( 'yatoon_staff_portal_nonce' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     bizName: <?php echo wp_json_encode( get_bloginfo( 'name' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    businessToday: <?php echo wp_json_encode( current_time( 'Y-m-d' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     swUrl:   <?php echo wp_json_encode( home_url( '/yatoon-staff-sw.js' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     swScope: <?php echo wp_json_encode( $staff_portal_scope , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     paymentRequestUrl: <?php echo wp_json_encode( get_option( 'yatoon_payment_request_url', '' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,

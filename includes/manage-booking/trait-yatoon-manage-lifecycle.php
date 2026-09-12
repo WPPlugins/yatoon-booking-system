@@ -45,29 +45,286 @@ trait Yatoon_Manage_Lifecycle {
             $tz
         );
 
-        if ( count( $rows ) <= 1 ) {
+        if ( count( $rows ) > 1 ) {
+            $slots = array_values( array_filter( $slots, function ( $slot ) use ( $rows, $base_old, $tz ) {
+                $new_base = $this->parse_booking_datetime( $slot['datetime'] ?? '', $tz );
+                if ( ! $new_base ) {
+                    return false;
+                }
+                foreach ( $rows as $row ) {
+                    $old_start = $this->parse_booking_datetime( $row->start_time, $tz );
+                    $old_end   = $this->parse_booking_datetime( $row->end_time, $tz );
+                    if ( ! $old_start || ! $old_end ) {
+                        return false;
+                    }
+                    $new_start = ( clone $new_base )->modify( ( $old_start->getTimestamp() - $base_old->getTimestamp() ) . ' seconds' );
+                    $new_end   = ( clone $new_start )->modify( ( $old_end->getTimestamp() - $old_start->getTimestamp() ) . ' seconds' );
+                    if ( ! $this->staff_window_available( intval( $row->staff_id ), $new_start, $new_end, $rows ) ) {
+                        return false;
+                    }
+                }
+                return true;
+            } ) );
+        }
+
+        $has_square_booking = false;
+        foreach ( $rows as $row ) {
+            if ( ! empty( $row->square_booking_id ) ) {
+                $has_square_booking = true;
+                break;
+            }
+        }
+        if ( 'square' === $this->get_active_platform() && $has_square_booking ) {
+            return $this->filter_square_reschedule_slots( $slots, $rows, $base_old, $date, $tz );
+        }
+
+        return $slots;
+    }
+
+    /**
+     * Keep only base times for which every Square booking in the local group can move.
+     *
+     * A group can contain one Square booking with several sequential segments, or
+     * several Square bookings when guests start together. Square's booking_id
+     * availability filter understands each remote booking's complete segment and
+     * staff layout and excludes that booking itself from the conflict calculation.
+     *
+     * @return array|WP_Error
+     */
+    private function filter_square_reschedule_slots( array $slots, array $rows, DateTime $base_old, $date, DateTimeZone $tz ) {
+        if ( empty( $slots ) ) {
+            return array();
+        }
+        if ( ! class_exists( 'YATOON_Square_API' ) ) {
+            return new WP_Error( 'square_reschedule_api_missing', __( 'Square availability cannot be checked right now. Please try again later.', 'yatoon-booking-system' ) );
+        }
+
+        $square_starts = array();
+        foreach ( $rows as $row ) {
+            $square_id = sanitize_text_field( (string) ( $row->square_booking_id ?? '' ) );
+            if ( '' === $square_id ) {
+                continue;
+            }
+            $row_start = $this->parse_booking_datetime( (string) ( $row->start_time ?? '' ), $tz );
+            if ( ! $row_start ) {
+                return new WP_Error( 'square_reschedule_group_invalid', __( 'This appointment group could not be read safely. Please contact the business.', 'yatoon-booking-system' ) );
+            }
+            if ( ! isset( $square_starts[ $square_id ] ) || $row_start < $square_starts[ $square_id ] ) {
+                $square_starts[ $square_id ] = $row_start;
+            }
+        }
+        if ( empty( $square_starts ) ) {
             return $slots;
         }
 
-        return array_values( array_filter( $slots, function ( $slot ) use ( $rows, $base_old, $tz ) {
-            $new_base = $this->parse_booking_datetime( $slot['datetime'] ?? '', $tz );
-            if ( ! $new_base ) {
+        try {
+            $range_start = new DateTime( $date . ' 00:00:00', $tz );
+        } catch ( Exception $exception ) {
+            return new WP_Error( 'square_reschedule_date_invalid', __( 'The selected date is invalid.', 'yatoon-booking-system' ) );
+        }
+        // More than 24 hours is required by Square and also covers DST days and
+        // guest bookings whose relative offset crosses midnight.
+        $range_start->modify( '-1 day' );
+        $range_end = ( clone $range_start )->modify( '+3 days' );
+        $start_iso = ( clone $range_start )->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s\Z' );
+        $end_iso   = ( clone $range_end )->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s\Z' );
+
+        $square_api = new YATOON_Square_API();
+        $allowed    = null;
+        foreach ( $square_starts as $square_id => $old_square_start ) {
+            $current = $square_api->get_booking( $square_id );
+            if ( is_wp_error( $current ) || empty( $current['booking']['appointment_segments'] ) ) {
+                if ( function_exists( 'yatoon_safe_log' ) ) {
+                    yatoon_safe_log( 'Yatoon reschedule: could not read Square booking ' . $square_id . ' before availability lookup.' );
+                }
+                return new WP_Error( 'square_reschedule_booking_unreadable', __( 'Square could not confirm the current appointment before showing reschedule times. Please try again.', 'yatoon-booking-system' ) );
+            }
+            $response = $square_api->search_reschedule_availability( $square_id, $start_iso, $end_iso );
+            if ( is_wp_error( $response ) || ! is_array( $response ) || ! empty( $response['errors'] ) ) {
+                if ( function_exists( 'yatoon_safe_log' ) ) {
+                    yatoon_safe_log( 'Yatoon reschedule: Square availability lookup failed for booking ' . $square_id . '.' );
+                }
+                return new WP_Error( 'square_reschedule_availability_failed', __( 'Square could not confirm reschedule times right now. Please try again in a moment.', 'yatoon-booking-system' ) );
+            }
+
+            $offset       = $old_square_start->getTimestamp() - $base_old->getTimestamp();
+            $booking_keys = array();
+            foreach ( (array) ( $response['availabilities'] ?? array() ) as $availability ) {
+                if ( empty( $availability['start_at'] ) ) {
+                    continue;
+                }
+                if ( ! $this->square_reschedule_availability_matches_booking( $availability, $current['booking'] ) ) {
+                    continue;
+                }
+                try {
+                    $available_start = new DateTimeImmutable( $availability['start_at'] );
+                } catch ( Exception $exception ) {
+                    continue;
+                }
+                $base_timestamp = $available_start->getTimestamp() - $offset;
+                $candidate_base = ( new DateTimeImmutable( '@' . $base_timestamp ) )->setTimezone( $tz );
+                if ( $candidate_base->format( 'Y-m-d' ) === $date ) {
+                    $booking_keys[ $candidate_base->format( 'Y-m-d H:i:s' ) ] = true;
+                }
+            }
+
+            $allowed = null === $allowed
+                ? $booking_keys
+                : array_intersect_key( $allowed, $booking_keys );
+            if ( empty( $allowed ) ) {
+                return array();
+            }
+        }
+
+        return array_values( array_filter( $slots, static function ( $slot ) use ( $allowed ) {
+            return isset( $allowed[ (string) ( $slot['datetime'] ?? '' ) ] );
+        } ) );
+    }
+
+    /** Ensure a returned slot keeps the existing Square staff and services. */
+    private function square_reschedule_availability_matches_booking( array $availability, array $booking ) {
+        $offered  = array_values( (array) ( $availability['appointment_segments'] ?? array() ) );
+        $expected = array_values( (array) ( $booking['appointment_segments'] ?? array() ) );
+        if ( count( $offered ) !== count( $expected ) ) {
+            return false;
+        }
+        foreach ( $expected as $index => $segment ) {
+            if (
+                (string) ( $segment['team_member_id'] ?? '' ) !== (string) ( $offered[ $index ]['team_member_id'] ?? '' )
+                || (string) ( $segment['service_variation_id'] ?? '' ) !== (string) ( $offered[ $index ]['service_variation_id'] ?? '' )
+            ) {
                 return false;
             }
-            foreach ( $rows as $row ) {
-                $old_start = $this->parse_booking_datetime( $row->start_time, $tz );
-                $old_end   = $this->parse_booking_datetime( $row->end_time, $tz );
-                if ( ! $old_start || ! $old_end ) {
-                    return false;
+        }
+        return true;
+    }
+
+    /** Build a complete, read-only remote update plan before changing Square. */
+    private function prepare_square_reschedule_plan( array $rows, DateTime $base_old, DateTime $new_base, DateTimeZone $tz ) {
+        if ( ! class_exists( 'YATOON_Square_API' ) ) {
+            return new WP_Error( 'square_reschedule_api_missing', __( 'Square cannot be reached for this appointment right now.', 'yatoon-booking-system' ) );
+        }
+
+        $square_starts = array();
+        foreach ( $rows as $row ) {
+            $square_id = sanitize_text_field( (string) ( $row->square_booking_id ?? '' ) );
+            if ( '' === $square_id ) {
+                continue;
+            }
+            $row_start = $this->parse_booking_datetime( (string) ( $row->start_time ?? '' ), $tz );
+            if ( ! $row_start ) {
+                return new WP_Error( 'square_reschedule_group_invalid', __( 'This appointment group could not be read safely. Please contact the business.', 'yatoon-booking-system' ) );
+            }
+            if ( ! isset( $square_starts[ $square_id ] ) || $row_start < $square_starts[ $square_id ] ) {
+                $square_starts[ $square_id ] = $row_start;
+            }
+        }
+
+        $square_api = new YATOON_Square_API();
+        $plans      = array();
+        foreach ( $square_starts as $square_id => $old_local_start ) {
+            $response = $square_api->get_booking( $square_id );
+            if ( is_wp_error( $response ) || ! isset( $response['booking']['start_at'], $response['booking']['version'] ) ) {
+                if ( function_exists( 'yatoon_safe_log' ) ) {
+                    yatoon_safe_log( 'Yatoon reschedule: could not read Square booking ' . $square_id . ' before update.' );
                 }
-                $new_start = ( clone $new_base )->modify( ( $old_start->getTimestamp() - $base_old->getTimestamp() ) . ' seconds' );
-                $new_end   = ( clone $new_start )->modify( ( $old_end->getTimestamp() - $old_start->getTimestamp() ) . ' seconds' );
-                if ( ! $this->staff_window_available( intval( $row->staff_id ), $new_start, $new_end, $rows ) ) {
-                    return false;
+                return new WP_Error( 'square_reschedule_booking_unreadable', __( 'Square could not confirm the current appointment before rescheduling. Nothing was changed.', 'yatoon-booking-system' ) );
+            }
+
+            $offset       = $old_local_start->getTimestamp() - $base_old->getTimestamp();
+            $new_start    = ( clone $new_base )->modify( $offset . ' seconds' );
+            $new_start_at = ( clone $new_start )->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s\Z' );
+            $plans[]      = array(
+                'booking_id'  => $square_id,
+                'old_start_at' => (string) $response['booking']['start_at'],
+                'new_start_at' => $new_start_at,
+                'version'      => intval( $response['booking']['version'] ),
+            );
+        }
+
+        return array( 'api' => $square_api, 'plans' => $plans );
+    }
+
+    /** Restore already-moved Square bookings after a later remote/local failure. */
+    private function rollback_square_reschedule_updates( $square_api, array $updated ) {
+        if ( ! $square_api || empty( $updated ) ) {
+            return true;
+        }
+        $restored = true;
+        foreach ( array_reverse( $updated ) as $entry ) {
+            $idempotency_key = 'yatoon-reschedule-restore-' . substr(
+                hash( 'sha256', $entry['booking_id'] . '|' . $entry['old_start_at'] ),
+                0,
+                48
+            );
+            $response = $square_api->update_booking(
+                $entry['booking_id'],
+                array( 'start_at' => $entry['old_start_at'] ),
+                $entry['version_after_update'],
+                $idempotency_key
+            );
+            if ( is_wp_error( $response ) || ! isset( $response['booking'] ) || ! empty( $response['errors'] ) ) {
+                $restored = false;
+                if ( function_exists( 'yatoon_safe_log' ) ) {
+                    yatoon_safe_log( 'Yatoon reschedule: automatic Square restore failed for booking ' . $entry['booking_id'] . '.' );
                 }
             }
-            return true;
-        } ) );
+        }
+        return $restored;
+    }
+
+    /** Update every distinct Square booking represented by one local appointment group. */
+    private function apply_square_reschedule_updates( array $rows, DateTime $base_old, DateTime $new_base, DateTimeZone $tz ) {
+        $prepared = $this->prepare_square_reschedule_plan( $rows, $base_old, $new_base, $tz );
+        if ( is_wp_error( $prepared ) ) {
+            return $prepared;
+        }
+
+        $square_api = $prepared['api'];
+        $updated    = array();
+        foreach ( $prepared['plans'] as $plan ) {
+            try {
+                $old_timestamp = ( new DateTimeImmutable( $plan['old_start_at'] ) )->getTimestamp();
+                $new_timestamp = ( new DateTimeImmutable( $plan['new_start_at'] ) )->getTimestamp();
+            } catch ( Exception $exception ) {
+                $old_timestamp = null;
+                $new_timestamp = null;
+            }
+            if ( null !== $old_timestamp && $old_timestamp === $new_timestamp ) {
+                continue;
+            }
+
+            $idempotency_key = 'yatoon-reschedule-' . substr(
+                hash( 'sha256', $plan['booking_id'] . '|' . $plan['new_start_at'] ),
+                0,
+                48
+            );
+            $response = $square_api->update_booking(
+                $plan['booking_id'],
+                array( 'start_at' => $plan['new_start_at'] ),
+                $plan['version'],
+                $idempotency_key
+            );
+            if ( is_wp_error( $response ) || ! isset( $response['booking']['version'] ) || ! empty( $response['errors'] ) ) {
+                $restored = $this->rollback_square_reschedule_updates( $square_api, $updated );
+                if ( function_exists( 'yatoon_safe_log' ) ) {
+                    $detail = is_wp_error( $response ) ? $response->get_error_message() : 'invalid Square response';
+                    yatoon_safe_log( 'Yatoon reschedule failed for Square booking ' . $plan['booking_id'] . ': ' . $detail );
+                }
+                $message = $restored
+                    ? __( 'Square could not reschedule every appointment in this group. Earlier changes were restored and nothing was changed locally.', 'yatoon-booking-system' )
+                    : __( 'Square could not finish rescheduling this appointment group and an automatic restore also failed. Nothing was changed locally; please contact the business.', 'yatoon-booking-system' );
+                return new WP_Error( 'square_reschedule_update_failed', $message );
+            }
+
+            $updated[] = array(
+                'booking_id'          => $plan['booking_id'],
+                'old_start_at'         => $plan['old_start_at'],
+                'version_after_update' => isset( $response['booking']['version'] ) ? intval( $response['booking']['version'] ) : null,
+            );
+        }
+
+        return array( 'api' => $square_api, 'updated' => $updated );
     }
 
     // --- AJAX: Cancel --------------------------------------------------------
@@ -320,6 +577,10 @@ trait Yatoon_Manage_Lifecycle {
 
         $slots = $this->get_reschedule_slots_for_booking( $booking, $date );
 
+        if ( is_wp_error( $slots ) ) {
+            wp_send_json_error( array( 'message' => $slots->get_error_message() ) );
+        }
+
         if ( empty( $slots ) ) {
             wp_send_json_error( array( 'message' => __( 'No available times on this date. Please try another day.', 'yatoon-booking-system' ) ) );
         }
@@ -391,6 +652,9 @@ trait Yatoon_Manage_Lifecycle {
         // Validate the selected slot again and ensure it still fits every
         // service/staff segment in a multi-service appointment.
         $available_slots = $this->get_reschedule_slots_for_booking( $booking, $new_start_local->format( 'Y-m-d' ) );
+        if ( is_wp_error( $available_slots ) ) {
+            wp_send_json_error( array( 'message' => $available_slots->get_error_message() ) );
+        }
         $available_datetimes = array_column( $available_slots, 'datetime' );
         if ( ! in_array( $new_start_local->format( 'Y-m-d H:i:s' ), $available_datetimes, true ) ) {
             wp_send_json_error( array( 'message' => __( 'That time slot is no longer available. Please choose another.', 'yatoon-booking-system' ) ) );
@@ -399,7 +663,17 @@ trait Yatoon_Manage_Lifecycle {
         $old_start = $booking->start_time;
         $platform = $this->get_active_platform();
         $group_rows = $this->get_related_bookings( $booking, true );
+        if ( empty( $group_rows ) ) {
+            wp_send_json_error( array(
+                'message' => __( 'This appointment group could not be read safely. Please refresh and try again.', 'yatoon-booking-system' ),
+            ) );
+        }
         $group_base_old = $this->parse_booking_datetime( $group_rows[0]->start_time ?? '', $local_tz );
+        if ( ! $group_base_old ) {
+            wp_send_json_error( array(
+                'message' => __( 'This appointment group could not be read safely. Please refresh and try again.', 'yatoon-booking-system' ),
+            ) );
+        }
 
         if ( $platform === 'vagaro' && ! empty( $booking->square_booking_id ) ) {
             wp_send_json_error( array(
@@ -407,34 +681,25 @@ trait Yatoon_Manage_Lifecycle {
             ) );
         }
 
-        // Sync rescheduled time to Square if this booking was created via Square
-        if ( $platform === 'square' && ! empty( $booking->square_booking_id ) ) {
-            $square_api = new YATOON_Square_API();
-            // Square requires the current booking version to update
-            $sq_resp = $square_api->get_booking( $booking->square_booking_id );
-            $version = null;
-            if ( ! is_wp_error( $sq_resp ) && isset( $sq_resp['booking']['version'] ) ) {
-                $version = intval( $sq_resp['booking']['version'] );
-            }
-            // Square API expects start_at in RFC 3339 UTC format
-            $new_start_utc = ( clone $new_start_local )->setTimezone( new DateTimeZone( 'UTC' ) );
-            $update_resp = $square_api->update_booking(
-                $booking->square_booking_id,
-                array( 'start_at' => $new_start_utc->format( 'Y-m-d\TH:i:s\Z' ) ),
-                $version
-            );
-            if ( is_wp_error( $update_resp ) ) {
-                yatoon_safe_log( 'Square reschedule failed for booking ' . $booking->id . ': ' . $update_resp->get_error_message() );
-                wp_send_json_error( array(
-                    'message' => __( 'Square could not reschedule this appointment. Nothing was changed locally; please try again or contact us for help.', 'yatoon-booking-system' ),
-                ) );
+        $square_state = array( 'api' => null, 'updated' => array() );
+        if ( 'square' === $platform ) {
+            $square_state = $this->apply_square_reschedule_updates( $group_rows, $group_base_old, $new_start_local, $local_tz );
+            if ( is_wp_error( $square_state ) ) {
+                wp_send_json_error( array( 'message' => $square_state->get_error_message() ) );
             }
         }
 
         // Move the complete appointment group while preserving each service's
         // relative start and duration. External sync above succeeds first, so
         // a remote failure can never leave local data out of sync.
-        yatoon_db_query( 'START TRANSACTION' );
+        if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
+            $restored = $this->rollback_square_reschedule_updates( $square_state['api'], $square_state['updated'] );
+            wp_send_json_error( array(
+                'message' => $restored
+                    ? __( 'The appointment database could not start a safe update. Square changes were restored; please try again.', 'yatoon-booking-system' )
+                    : __( 'The appointment database could not start a safe update and Square could not be restored automatically. Please contact the business.', 'yatoon-booking-system' ),
+            ) );
+        }
         $local_update_ok = true;
         foreach ( $group_rows as $group_row ) {
             $old_row_start = $this->parse_booking_datetime( $group_row->start_time, $local_tz );
@@ -450,10 +715,9 @@ trait Yatoon_Manage_Lifecycle {
                 array(
                     'start_time' => $row_start->format( 'Y-m-d H:i:s' ),
                     'end_time'   => $row_end->format( 'Y-m-d H:i:s' ),
-                    'status'     => 'pending',
                 ),
                 array( 'id' => intval( $group_row->id ) ),
-                array( '%s', '%s', '%s' ),
+                array( '%s', '%s' ),
                 array( '%d' )
             );
             if ( false === $updated ) {
@@ -461,10 +725,20 @@ trait Yatoon_Manage_Lifecycle {
                 break;
             }
         }
-        yatoon_db_query( $local_update_ok ? 'COMMIT' : 'ROLLBACK' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Transaction keywords are fixed SQL commands.
+        if ( $local_update_ok ) {
+            $local_update_ok = false !== yatoon_db_query( 'COMMIT' );
+            if ( ! $local_update_ok ) {
+                yatoon_db_query( 'ROLLBACK' );
+            }
+        } else {
+            yatoon_db_query( 'ROLLBACK' );
+        }
         if ( ! $local_update_ok ) {
+            $restored = $this->rollback_square_reschedule_updates( $square_state['api'], $square_state['updated'] );
             wp_send_json_error( array(
-                'message' => __( 'The appointment could not be rescheduled locally. Please refresh and contact us if the time changed in the external booking system.', 'yatoon-booking-system' ),
+                'message' => $restored
+                    ? __( 'The appointment could not be rescheduled locally. Square changes were restored; please refresh and try again.', 'yatoon-booking-system' )
+                    : __( 'The appointment could not be rescheduled locally and Square could not be restored automatically. Please contact the business.', 'yatoon-booking-system' ),
             ) );
         }
 

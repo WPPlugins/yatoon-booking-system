@@ -69,6 +69,7 @@ class YATOON_Admin {
         add_action('wp_ajax_yatoon_get_service', array($this, 'ajax_get_service'));
         add_action('wp_ajax_yatoon_save_service', array($this, 'ajax_save_service'));
         add_action('wp_ajax_yatoon_add_service_category', array($this, 'ajax_add_service_category'));
+        add_action('wp_ajax_yatoon_save_service_category_order', array($this, 'ajax_save_service_category_order'));
         add_action('wp_ajax_yatoon_set_service_category_members', array($this, 'ajax_set_service_category_members'));
         add_action('wp_ajax_yatoon_rename_service_category', array($this, 'ajax_rename_service_category'));
         add_action('wp_ajax_yatoon_delete_service_category', array($this, 'ajax_delete_service_category'));
@@ -89,6 +90,7 @@ class YATOON_Admin {
         add_action('wp_ajax_yatoon_toggle_service', array($this, 'ajax_toggle_service'));
         add_action('wp_ajax_yatoon_update_booking_status', array($this, 'ajax_update_booking_status'));
         add_action('wp_ajax_yatoon_update_payment_status', array($this, 'ajax_update_payment_status'));
+        add_action('wp_ajax_yatoon_front_desk_load_more', array($this, 'ajax_front_desk_load_more'));
         add_action('wp_ajax_yatoon_get_admin_reschedule_slots', array($this, 'ajax_get_admin_reschedule_slots'));
         add_action('wp_ajax_yatoon_admin_reschedule_booking', array($this, 'ajax_admin_reschedule_booking'));
         add_action('wp_ajax_yatoon_add_calendar_break', array($this, 'ajax_add_calendar_break'));

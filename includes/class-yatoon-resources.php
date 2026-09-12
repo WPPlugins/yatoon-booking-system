@@ -9,6 +9,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class YATOON_Resources {
+    private static function local_timestamp( $value, DateTimeZone $tz ) {
+        try {
+            $dt = new DateTime( (string) $value, $tz );
+            return $dt->getTimestamp();
+        } catch ( Exception $exception ) {
+            return null;
+        }
+    }
+
     public static function init() {
         self::install_schema();
         add_action( 'admin_menu', array( __CLASS__, 'add_menu' ), 24 );
@@ -177,9 +186,14 @@ class YATOON_Resources {
         ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- resource id list and exclusion list are absint()ed above.
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         foreach ( (array) $rows as $row ) {
+            $start_ts = self::local_timestamp( $row->start_time, $window_start->getTimezone() );
+            $end_ts   = self::local_timestamp( $row->end_time, $window_start->getTimezone() );
+            if ( null === $start_ts || null === $end_ts || $end_ts <= $start_ts ) {
+                continue;
+            }
             $usage[ (int) $row->resource_id ][] = array(
-                'start'       => strtotime( $row->start_time ),
-                'end'         => strtotime( $row->end_time ),
+                'start'       => $start_ts,
+                'end'         => $end_ts,
                 'qty'         => max( 1, (int) $row->quantity_required ),
                 'location_id' => (int) $row->location_id,
             );
@@ -200,9 +214,14 @@ class YATOON_Resources {
             ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- resource id list is absint()ed above.
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             foreach ( (array) $group_rows as $row ) {
+                $start_ts = self::local_timestamp( $row->start_time, $window_start->getTimezone() );
+                $end_ts   = self::local_timestamp( $row->end_time, $window_start->getTimezone() );
+                if ( null === $start_ts || null === $end_ts || $end_ts <= $start_ts ) {
+                    continue;
+                }
                 $usage[ (int) $row->resource_id ][] = array(
-                    'start'       => strtotime( $row->start_time ),
-                    'end'         => strtotime( $row->end_time ),
+                    'start'       => $start_ts,
+                    'end'         => $end_ts,
                     'qty'         => max( 1, (int) $row->quantity_required ),
                     'location_id' => (int) $row->location_id,
                 );
@@ -282,31 +301,90 @@ class YATOON_Resources {
             $window_start->format( 'Y-m-d H:i:s' )
         ) );
 
-        $by_booking = array();
-        foreach ( (array) $rows as $target ) {
-            $used = 0;
-            foreach ( (array) $rows as $candidate ) {
-                if ( (int) $candidate->resource_id !== (int) $target->resource_id ) {
+        $tz = $window_start->getTimezone();
+        $entries = array();
+        foreach ( (array) $rows as $row ) {
+            $start = self::local_timestamp( $row->start_time, $tz );
+            $end   = self::local_timestamp( $row->end_time, $tz );
+            if ( null === $start || null === $end || $end <= $start ) {
+                continue;
+            }
+            $resource_id = (int) $row->resource_id;
+            $entries[ $resource_id ][] = array(
+                'booking_id' => (int) $row->booking_id,
+                'start'      => $start,
+                'end'        => $end,
+                'qty'        => max( 1, (int) $row->quantity_required ),
+                'location_id'=> (int) $row->location_id,
+            );
+        }
+
+        if ( class_exists( 'YATOON_Feature_Modules' ) && YATOON_Feature_Modules::enabled( 'group_appointments' ) ) {
+            $group_rows = yatoon_db_get_results( $wpdb->prepare(
+                "SELECT 0 AS booking_id, g.start_time, g.end_time, g.location_id,
+                        r.id AS resource_id, r.name AS resource_name, r.capacity, r.location_id AS resource_location_id,
+                        rs.quantity_required
+                 FROM {$wpdb->prefix}yatoon_group_sessions g
+                 JOIN {$wpdb->prefix}yatoon_resource_services rs ON rs.service_id=g.service_id
+                 JOIN {$wpdb->prefix}yatoon_resources r ON r.id=rs.resource_id AND r.is_active=1
+                 WHERE g.status='active' AND g.start_time < %s AND g.end_time > %s
+                   AND (r.location_id=0 OR r.location_id=g.location_id)",
+                $window_end->format( 'Y-m-d H:i:s' ),
+                $window_start->format( 'Y-m-d H:i:s' )
+            ) );
+            foreach ( (array) $group_rows as $row ) {
+                $start = self::local_timestamp( $row->start_time, $tz );
+                $end   = self::local_timestamp( $row->end_time, $tz );
+                if ( null === $start || null === $end || $end <= $start ) {
                     continue;
                 }
-                if ( $candidate->start_time < $target->end_time && $candidate->end_time > $target->start_time ) {
-                    $used += max( 1, (int) $candidate->quantity_required );
+                $entries[ (int) $row->resource_id ][] = array(
+                    'booking_id' => 0,
+                    'start' => $start,
+                    'end' => $end,
+                    'qty' => max( 1, (int) $row->quantity_required ),
+                    'location_id' => (int) $row->location_id,
+                );
+            }
+        }
+
+        $by_booking = array();
+        foreach ( (array) $rows as $target ) {
+            $target_start = self::local_timestamp( $target->start_time, $tz );
+            $target_end   = self::local_timestamp( $target->end_time, $tz );
+            if ( null === $target_start || null === $target_end || $target_end <= $target_start ) {
+                continue;
+            }
+            $resource_id  = (int) $target->resource_id;
+            $events = array();
+            foreach ( $entries[ $resource_id ] ?? array() as $entry ) {
+                if ( $entry['start'] < $target_end && $entry['end'] > $target_start ) {
+                    $events[] = array( 'time' => $entry['start'], 'delta' => $entry['qty'] );
+                    $events[] = array( 'time' => $entry['end'], 'delta' => -$entry['qty'] );
                 }
             }
-
+            usort( $events, static function ( $a, $b ) {
+                return $a['time'] === $b['time'] ? $a['delta'] <=> $b['delta'] : $a['time'] <=> $b['time'];
+            } );
+            $used = 0;
+            $peak = 0;
+            foreach ( $events as $event ) {
+                $used += $event['delta'];
+                $peak = max( $peak, $used );
+            }
             $capacity = max( 1, (int) $target->capacity );
             $booking_id = (int) $target->booking_id;
             if ( ! isset( $by_booking[ $booking_id ] ) ) {
                 $by_booking[ $booking_id ] = array();
             }
             $by_booking[ $booking_id ][] = array(
-                'id'       => (int) $target->resource_id,
+                'id'       => $resource_id,
                 'name'     => (string) $target->resource_name,
                 'needed'   => max( 1, (int) $target->quantity_required ),
-                'used'     => $used,
+                'used'     => $peak,
                 'capacity' => $capacity,
-                'full'     => $used >= $capacity,
-                'over'     => $used > $capacity,
+                'full'     => $peak >= $capacity,
+                'over'     => $peak > $capacity,
             );
         }
 

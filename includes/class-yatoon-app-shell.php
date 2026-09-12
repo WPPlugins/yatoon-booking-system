@@ -204,6 +204,38 @@ class YATOON_App_Shell {
 		}
 		unset( $group );
 
+		if ( YATOON_Access::is_front_desk() ) {
+			$available_items = array();
+			foreach ( $groups as $group ) {
+				foreach ( $group['items'] as $item ) {
+					$available_items[ $item['slug'] ] = $item;
+				}
+			}
+
+			$front_desk_items = array();
+			$front_desk_labels = array(
+				'yatoon-dashboard' => 'Today',
+				'sbs-bookings'     => 'Appointments',
+				'yatoon-clients'   => 'Customers',
+				'yatoon-orders'    => 'Orders & Payments',
+				'sbs-messages'     => 'Messages',
+			);
+			foreach ( $front_desk_labels as $slug => $label ) {
+				if ( ! isset( $available_items[ $slug ] ) ) {
+					continue;
+				}
+				$available_items[ $slug ]['label'] = $label;
+				$front_desk_items[]                 = $available_items[ $slug ];
+			}
+
+			return empty( $front_desk_items ) ? array() : array(
+				array(
+					'label' => 'Daily work',
+					'items' => $front_desk_items,
+				),
+			);
+		}
+
 		return array_values( array_filter( $groups, static function ( $group ) {
 			return ! empty( $group['items'] );
 		} ) );
@@ -253,6 +285,7 @@ class YATOON_App_Shell {
 		if ( 'yatoon-migrate' === $current_page ) {
 			$current_page = 'yatoon-import';
 		}
+		$is_front_desk = YATOON_Access::is_front_desk();
 		$groups       = self::get_nav_groups();
 		$book_url     = get_option( 'yatoon_book_new_url', '' );
 		if ( ! $book_url ) {
@@ -300,28 +333,32 @@ class YATOON_App_Shell {
 		echo '<button type="button" class="yatoon-app-menu-toggle" aria-label="Menu" aria-controls="yatoon-app-sidebar" aria-expanded="false"><span class="dashicons dashicons-menu"></span></button>';
 		echo '<div class="yatoon-app-search">';
 		echo '<span class="dashicons dashicons-search"></span>';
-		echo '<input type="text" id="yatoon-app-search-input" placeholder="Search all Yatoon pages and settings... (press /)" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" />';
+		echo '<input type="text" id="yatoon-app-search-input" placeholder="' . esc_attr( $is_front_desk ? __( 'Search Front Desk pages... (press /)', 'yatoon-booking-system' ) : __( 'Search all Yatoon pages and settings... (press /)', 'yatoon-booking-system' ) ) . '" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" />';
 		echo '<div class="yatoon-app-search-results" id="yatoon-app-search-results"></div>';
 		echo '</div>';
 		echo '<div class="yatoon-app-topbar-spacer"></div>';
-		printf(
-			'<a class="yatoon-app-topbar-icon" href="%s" title="System notices"><span class="dashicons dashicons-warning"></span></a>',
-			esc_url( admin_url( 'update-core.php' ) )
-		);
+		if ( ! $is_front_desk ) {
+			printf(
+				'<a class="yatoon-app-topbar-icon" href="%s" title="System notices"><span class="dashicons dashicons-warning"></span></a>',
+				esc_url( admin_url( 'update-core.php' ) )
+			);
+		}
 		if ( $book_url ) {
 			printf(
 				'<a class="yatoon-app-quick-create" href="%s" target="_blank" rel="noreferrer"><span class="dashicons dashicons-plus-alt2"></span>New Booking</a>',
 				esc_url( $book_url )
 			);
 		}
-		printf(
-			'<a class="yatoon-app-topbar-icon" href="%s" title="Sync Log"><span class="dashicons dashicons-update-alt"></span></a>',
-			esc_url( admin_url( 'admin.php?page=sbs-sync-log' ) )
-		);
-		printf(
-			'<a class="yatoon-app-topbar-icon" href="%s" title="Notifications"><span class="dashicons dashicons-bell"></span></a>',
-			esc_url( admin_url( 'admin.php?page=sbs-notifications' ) )
-		);
+		if ( ! $is_front_desk ) {
+			printf(
+				'<a class="yatoon-app-topbar-icon" href="%s" title="Sync Log"><span class="dashicons dashicons-update-alt"></span></a>',
+				esc_url( admin_url( 'admin.php?page=sbs-sync-log' ) )
+			);
+			printf(
+				'<a class="yatoon-app-topbar-icon" href="%s" title="Notifications"><span class="dashicons dashicons-bell"></span></a>',
+				esc_url( admin_url( 'admin.php?page=sbs-notifications' ) )
+			);
+		}
 		printf(
 			'<a class="yatoon-app-topbar-icon" href="%s" title="Back to WordPress Dashboard"><span class="dashicons dashicons-wordpress"></span></a>',
 			esc_url( admin_url() )
@@ -459,6 +496,9 @@ class YATOON_App_Shell {
 					'keywords' => strtolower( $item['label'] . ' ' . $item['slug'] ),
 				);
 			}
+		}
+		if ( YATOON_Access::is_front_desk() ) {
+			return $index;
 		}
 		$index = array_merge( $index, self::get_admin_page_index() );
 

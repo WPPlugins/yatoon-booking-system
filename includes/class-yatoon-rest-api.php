@@ -83,7 +83,7 @@ class YATOON_REST_API {
         register_rest_route( self::NAMESPACE, '/orders/(?P<id>\d+)/refunds', array(
             'methods' => WP_REST_Server::CREATABLE,
             'callback' => array( __CLASS__, 'create_refund' ),
-            'permission_callback' => array( __CLASS__, 'can_manage_bookings' ),
+            'permission_callback' => array( __CLASS__, 'can_manage_commerce' ),
         ) );
 
         foreach ( array( 'services', 'staff', 'locations', 'customers' ) as $entity ) {
@@ -217,6 +217,10 @@ class YATOON_REST_API {
     // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
     }
 
+    public static function can_manage_commerce() {
+        return current_user_can( 'yatoon_manage_commerce' ) || current_user_can( 'manage_options' );
+    }
+
     public static function can_read_directory() {
         return self::can_manage_bookings()
             || current_user_can( 'yatoon_manage_services' )
@@ -238,7 +242,8 @@ class YATOON_REST_API {
 
     public static function can_write_entity( $entity ) {
         $cap = in_array( $entity, array( 'services', 'locations' ), true ) ? 'yatoon_manage_services'
-            : ( 'staff' === $entity ? 'yatoon_manage_staff' : 'yatoon_manage_bookings' );
+            : ( 'staff' === $entity ? 'yatoon_manage_staff'
+                : ( 'customers' === $entity ? 'yatoon_manage_clients' : 'yatoon_manage_bookings' ) );
         return current_user_can( $cap ) || current_user_can( 'manage_options' );
     }
 
@@ -528,6 +533,9 @@ class YATOON_REST_API {
     }
 
     public static function create_refund( WP_REST_Request $request ) {
+        if ( ! self::can_manage_commerce() ) {
+            return new WP_Error( 'yatoon_forbidden', __( 'You do not have permission to issue refunds.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
+        }
         if ( ! class_exists( 'YATOON_Commerce' ) || ( class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( 'commerce' ) ) ) { return new WP_Error( 'yatoon_commerce_missing', __( 'Commerce module is unavailable.', 'yatoon-booking-system' ), array( 'status' => 503 ) );
         }
         $result = YATOON_Commerce::process_provider_refund( absint( $request['id'] ), (float) $request->get_param( 'amount' ), sanitize_key( $request->get_param( 'provider' ) ), sanitize_text_field( $request->get_param( 'reason' ) ) );

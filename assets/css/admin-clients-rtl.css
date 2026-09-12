@@ -66,6 +66,26 @@
 .payment-refunded,.payment-waived{color:#6b7280;font-weight:600;}
 @media (max-width: 782px){.yc-stats-grid{grid-template-columns:repeat(2,1fr);}}
 
+/* Unified customer wallet: a read-only view over existing benefit ledgers. */
+.yc-wallet{border:1px solid #dbe4ff;border-radius:12px;padding:16px;background:linear-gradient(-145deg,#f8faff,#fff);margin:0 0 20px;}
+.yc-wallet-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;}
+.yc-wallet-head h3{margin:0;color:#172554;font-size:16px;}
+.yc-wallet-head p{margin:3px 0 0;color:#64748b;font-size:12px;}
+.yc-wallet-live{flex:0 0 auto;border-radius:999px;background:#dcfce7;color:#166534;padding:4px 9px;font-size:11px;font-weight:700;}
+.yc-wallet-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
+.yc-wallet-summary>div{background:#fff;border:1px solid #e5e7eb;border-radius:9px;padding:9px 10px;}
+.yc-wallet-summary strong{display:block;color:#0f172a;font-size:16px;}
+.yc-wallet-summary span{display:block;color:#64748b;font-size:10px;text-transform:uppercase;letter-spacing:.035em;margin-top:2px;}
+.yc-wallet-assets{display:grid;gap:7px;margin-top:10px;}
+.yc-wallet-asset{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;background:#fff;border:1px solid #edf0f5;border-radius:9px;padding:8px 10px;}
+.yc-wallet-icon{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#eef2ff;}
+.yc-wallet-asset strong,.yc-wallet-asset small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.yc-wallet-asset strong{font-size:12px;color:#1f2937;}
+.yc-wallet-asset small{font-size:11px;color:#64748b;margin-top:1px;}
+.yc-wallet-asset b{font-size:12px;color:#3730a3;text-align:left;}
+.yc-wallet-empty{color:#64748b;font-size:12px;margin:10px 0 0;text-align:center;}
+@media (max-width:782px){.yc-wallet-summary{grid-template-columns:repeat(2,1fr)}.yc-wallet-head{align-items:center}.yc-wallet-asset{grid-template-columns:auto minmax(0,1fr)}.yc-wallet-asset b{grid-column:2;text-align:right}}
+
 /* 4.6.2: Look History section inside the client profile modal. */
 .yc-looks-section{border-top:1px solid #eee;padding-top:16px;margin-bottom:20px;}
 .yc-looks-head{display:flex;align-items:center;justify-content:space-between;gap:10px;}

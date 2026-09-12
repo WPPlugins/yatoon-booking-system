@@ -452,6 +452,10 @@ var _x = (function () {
             // 4.6.2: debounce timer for loadAvailableTimes(). See the comment on
             // that method for which call sites debounce and which run at once.
             this._timesDebounceTimer = null;
+            // Delayed refresh scheduled when entering Step 4. Keep a handle so
+            // leaving the step before the 150ms render window cannot refresh
+            // hidden/stale time-slot state.
+            this._step4RefreshTimer = null;
 
             // 4.6.2: auto-advance bookkeeping for steps 2 and 3.
             // _autoAdvanceTimer is the pending "commit this choice" timer;
@@ -545,6 +549,21 @@ var _x = (function () {
         _scrollToFormTop() {
             const mobileExtraGap = window.innerWidth <= 768 ? 28 : 0;
             this._scrollToTarget($('.sbs-booking-container'), 12 + mobileExtraGap);
+        }
+
+        // Keep custom booking requirements discoverable on submit. Native
+        // required-field validation does this for ordinary inputs, but the
+        // policy/consent checks below are intentionally handled before the
+        // AJAX request and therefore need the same small focus/scroll cue.
+        _focusBookingValidation($field, $container) {
+            if (!$field || !$field.length) return;
+            const field = $field.get(0);
+            try {
+                if (field && typeof field.focus === 'function') field.focus({ preventScroll: true });
+            } catch (e) {
+                try { if (field && typeof field.focus === 'function') field.focus(); } catch (ignore) {}
+            }
+            this._scrollToTarget(($container && $container.length) ? $container : $field, 16);
         }
 
         _scrollToStaffChoices() {
@@ -742,6 +761,10 @@ var _x = (function () {
             if (this._timesDebounceTimer) {
                 clearTimeout(this._timesDebounceTimer);
                 this._timesDebounceTimer = null;
+            }
+            if (this._step4RefreshTimer) {
+                clearTimeout(this._step4RefreshTimer);
+                this._step4RefreshTimer = null;
             }
             ['_optionsRequest', '_staffRequest', '_timesRequest', '_densityRequest'].forEach((key) => {
                 const req = this[key];
@@ -2004,6 +2027,8 @@ var _x = (function () {
 
         _serviceDuration(s) {
             if (!s) return 0;
+            const confirmedDuration = parseInt(s.confirmed_duration_minutes, 10) || 0;
+            if (confirmedDuration > 0) return confirmedDuration;
             const baseDur = parseInt(s.service && s.service.duration) || 0;
             const catalogDuration = this._serviceCatalogDuration(s);
             if (catalogDuration < 1) return 0;
@@ -2039,10 +2064,67 @@ var _x = (function () {
         }
 
         _getItemVisitDuration(item) {
+            const confirmedDuration = parseInt(item && item.confirmed_duration_minutes, 10) || 0;
+            if (confirmedDuration > 0) return confirmedDuration;
             if (item && item.services && item.services.length) {
                 return this._durationByGuest(item.services).totalDuration;
             }
             return this.getItemDuration(item);
+        }
+
+        _confirmedBookingItems(items, responses) {
+            const bookings = Array.isArray(items) ? items : [];
+            const results = Array.isArray(responses) ? responses : [];
+            return bookings.map((item, bookingIndex) => {
+                const data = results[bookingIndex] && results[bookingIndex].success && results[bookingIndex].data
+                    ? results[bookingIndex].data
+                    : null;
+                const confirmed = data && Array.isArray(data.confirmed_services) ? data.confirmed_services : [];
+                const startAt = data && data.start_at ? data.start_at : (confirmed[0] && confirmed[0].start_at ? confirmed[0].start_at : '');
+                if (!startAt && !confirmed.length) return item;
+
+                const claimed = {};
+                const matchConfirmed = (entry) => {
+                    const serviceId = String(entry && entry.service && entry.service.id ? entry.service.id : '');
+                    const guestLabel = String(entry && entry.guestLabel ? entry.guestLabel : '');
+                    let matchIndex = confirmed.findIndex((candidate, index) => {
+                        if (claimed[index] || String(candidate.service_id || '') !== serviceId) return false;
+                        return !candidate.guest_label || String(candidate.guest_label) === guestLabel;
+                    });
+                    if (matchIndex < 0) {
+                        matchIndex = confirmed.findIndex((candidate, index) => !claimed[index] && String(candidate.service_id || '') === serviceId);
+                    }
+                    if (matchIndex < 0) return null;
+                    claimed[matchIndex] = true;
+                    return confirmed[matchIndex];
+                };
+                const applyConfirmed = (entry) => {
+                    const actual = matchConfirmed(entry);
+                    if (!actual) return entry;
+                    return Object.assign({}, entry, {
+                        staff: Object.assign({}, entry.staff || {}, {
+                            id: actual.staff_id || (entry.staff && entry.staff.id) || 0,
+                            name: actual.staff_name || (entry.staff && entry.staff.name) || '',
+                        }),
+                        confirmed_duration_minutes: parseInt(actual.duration_minutes, 10) || 0,
+                    });
+                };
+
+                const normalized = Object.assign({}, item);
+                if (startAt) {
+                    normalized.dateTime = Object.assign({}, item.dateTime || {}, { start_at: startAt });
+                }
+                if (item.services && item.services.length) {
+                    normalized.services = item.services.map(applyConfirmed);
+                } else if (confirmed[0]) {
+                    normalized.staff = Object.assign({}, item.staff || {}, {
+                        id: confirmed[0].staff_id || (item.staff && item.staff.id) || 0,
+                        name: confirmed[0].staff_name || (item.staff && item.staff.name) || '',
+                    });
+                    normalized.confirmed_duration_minutes = parseInt(confirmed[0].duration_minutes, 10) || 0;
+                }
+                return normalized;
+            });
         }
 
         _formatItemTimeRange(item, dateStr) {
@@ -5132,6 +5214,10 @@ var _x = (function () {
         }
 
         goToStep(step, scrollToTop = false) {
+            if (this._step4RefreshTimer) {
+                clearTimeout(this._step4RefreshTimer);
+                this._step4RefreshTimer = null;
+            }
             // The landing/service screen has its own small stylesheet. Fetch the
             // rest of the booking UI only when it is actually needed, and apply
             // the most recent requested step once that stylesheet is ready.
@@ -5296,7 +5382,9 @@ var _x = (function () {
                 $('.sbs-time-slots').html(
                     self._loadingHtml(__('Loading available times...'), 'times')
                 );
-                setTimeout(function() {
+                this._step4RefreshTimer = setTimeout(function() {
+                    self._step4RefreshTimer = null;
+                    if (self.currentStep !== 4) return;
                     // Re-select the currently highlighted date (or default to today/first available)
                     let $selectedBtn = $('.sbs-day-button.selected:not(.disabled)');
                     if (!$selectedBtn.length) $selectedBtn = $('.sbs-day-button.today:not(.disabled)');
@@ -5495,7 +5583,7 @@ var _x = (function () {
                             const required = !isAddon || !!(config ? config.required : first.group_required);
                             const mode = !isAddon ? 'single' : (config ? config.mode : (first.selection_mode || 'multiple'));
                             const groupLabel = config ? self._esc(config.name) : (isAddon ? labelText('addonGroupLabel', __('Recommended add-ons')) : labelText('mainGroupLabel', __('Choose one option')));
-                            const groupHelp = (required ? __('Required') : __('Optional')) + ' · ' + (mode === 'single' ? __('Choose one') : __('Choose multiple'));
+                            const groupHelp = (required ? __('Required') : __('Optional')) + ' · ' + (mode === 'single' ? __('Choose one') : __('Choose multiple')) + (isAddon ? ' · ' + (labels.addonBadge || __('Add-on')) : '');
                             const display = isAddon && config ? (config.display || 'fixed') : 'fixed';
                             const collapsible = display !== 'fixed';
                             const remembered = ((self._optionExpansion || {})[String(self.selectedService.id)] || {})[groupKey];
@@ -5507,7 +5595,7 @@ var _x = (function () {
                             let addonRank = 0;
 
                             html += `
-                                <section class="sbs-option-section ${isAddon ? 'sbs-option-section-addon' : 'sbs-option-section-main'} ${collapsible ? 'sbs-option-section-collapsible' : ''} ${expanded ? '' : 'is-collapsed'}">
+                                <section class="sbs-option-section ${isAddon ? 'sbs-option-section-addon' : 'sbs-option-section-main'} ${required ? 'is-required' : 'is-optional'} ${collapsible ? 'sbs-option-section-collapsible' : ''} ${expanded ? '' : 'is-collapsed'}" data-option-kind="${isAddon ? 'addon' : 'main'}" data-option-required="${required ? '1' : '0'}" data-option-mode="${mode}">
                                     <div class="sbs-option-section-head">
                                         <h4 id="sbs-group-title-${self._esc(groupKey)}">${groupHeading}</h4>
                                         ${collapsible ? clearButton : `<p><span class="sbs-option-group-rule">${self._esc(groupHelp)}</span>${clearButton}</p>`}
@@ -5535,15 +5623,20 @@ var _x = (function () {
                                 const safeDesc = self._esc(option.description || '');
                                 const badgeChoice = String(option.badge_label || '').toLowerCase();
                                 let badge = '';
+                                let badgeKind = '';
                                 if (isAddon) {
                                     if (badgeChoice === 'recommended') {
                                         badge = labelText('recommendedBadge', __('Recommended'));
+                                        badgeKind = 'recommended';
                                     } else if (badgeChoice === 'popular') {
                                         badge = labelText('popularBadge', __('Popular'));
+                                        badgeKind = 'popular';
                                     } else if (badgeChoice === 'addon') {
                                         badge = labelText('addonBadge', __('Add-on'));
+                                        badgeKind = 'addon';
                                     } else if (badgeChoice !== 'none') {
-                                        badge = addonRank === 1 ? labelText('recommendedBadge', __('Recommended')) : (addonRank === 2 ? labelText('popularBadge', __('Popular')) : labelText('addonBadge', __('Add-on')));
+                                        badgeKind = addonRank === 1 ? 'recommended' : (addonRank === 2 ? 'popular' : 'addon');
+                                        badge = badgeKind === 'recommended' ? labelText('recommendedBadge', __('Recommended')) : (badgeKind === 'popular' ? labelText('popularBadge', __('Popular')) : labelText('addonBadge', __('Add-on')));
                                     }
                                 }
 
@@ -5562,7 +5655,7 @@ var _x = (function () {
                                          data-square-id="${self._esc(option.square_id || '')}">
                                         <input type="${inputType}" name="sbs-option-${self._esc(groupKey)}" class="sbs-option-checkbox" value="${option.id}" id="option-${option.id}">
                                         <label for="option-${option.id}" class="sbs-option-info">
-                                            ${badge ? `<span class="sbs-option-badge">${badge}</span>` : ''}
+                                            ${badge ? `<span class="sbs-option-badge sbs-option-badge-${badgeKind || 'addon'}">${badge}</span>` : ''}
                                             <div class="sbs-option-name">${safeName}</div>
                                             ${priceVaries ? `<span class="sbs-option-variable-badge">${__('Price varies by design')}</span>` : ''}
                                             ${safeDesc ? `<div class="sbs-option-description">${safeDesc}</div>` : ''}
@@ -8077,10 +8170,24 @@ var _x = (function () {
             const verifyEmail  = (typeof yatoonData !== 'undefined') && yatoonData.verifyEmailOtp === '1';
             const verifySms    = (typeof yatoonData !== 'undefined') && yatoonData.verifySmsOtp   === '1';
             if (otpSection && (verifyEmail || verifySms)) {
-                const alreadyVerified = otpSection.dataset.verified === '1';
+                const email  = (document.getElementById('sbs-customer-email') || {}).value || '';
+                const phone  = (document.getElementById('sbs-customer-phone') || {}).value || '';
+                const contactKey = email.trim() + '|' + phone.trim();
+                // A code is tied to the contact details it was sent to. If the
+                // customer edits email/phone while the OTP panel is open (or
+                // after verification), invalidate the old state and require a
+                // fresh code instead of submitting with a stale receipt.
+                if (otpSection.dataset.sentContact && otpSection.dataset.sentContact !== contactKey) {
+                    otpSection.dataset.sent = '';
+                    otpSection.dataset.sentContact = '';
+                }
+                const alreadyVerified = otpSection.dataset.verified === '1'
+                    && otpSection.dataset.verifiedContact === contactKey;
+                if (otpSection.dataset.verified === '1' && !alreadyVerified) {
+                    otpSection.dataset.verified = '';
+                    otpSection.dataset.verifiedKey = '';
+                }
                 if (!alreadyVerified) {
-                    const email  = (document.getElementById('sbs-customer-email') || {}).value || '';
-                    const phone  = (document.getElementById('sbs-customer-phone') || {}).value || '';
                     const name   = (document.getElementById('sbs-customer-name')  || {}).value || '';
                     const channel = verifySms ? 'sms' : 'email';
                     otpSection.style.display = 'block';
@@ -8091,14 +8198,38 @@ var _x = (function () {
                     // Send OTP automatically if not yet sent
                     if (!otpSection.dataset.sent) {
                         otpSection.dataset.sent = '1';
+                        otpSection.dataset.sentContact = contactKey;
+                        const msg = document.getElementById('sbs-otp-msg');
+                        const resend = document.getElementById('sbs-otp-resend-btn');
+                        if (msg) {
+                            msg.textContent = __('Sending verification code...');
+                            msg.style.color = '';
+                        }
+                        if (resend) resend.disabled = true;
                         jQuery.post(yatoonData.ajaxUrl, {
                             action:'yatoon_send_otp', nonce: yatoonData.nonce,
                             channel, email, phone, name
                         }, function(resp) {
-                            const msg = document.getElementById('sbs-otp-msg');
-                            if(msg) msg.textContent = resp.success ? resp.data.message : (resp.data && resp.data.message ? resp.data.message : __('Failed to send code.'));
-                            const resend = document.getElementById('sbs-otp-resend-btn');
+                            const sentOk = !!(resp && resp.success);
+                            if(msg) msg.textContent = sentOk ? (resp.data && resp.data.message ? resp.data.message : __('Verification code sent.')) : (resp && resp.data && resp.data.message ? resp.data.message : __('Failed to send code.'));
                             if(resend) resend.style.display = '';
+                            if(resend) resend.disabled = false;
+                            if (!sentOk) {
+                                otpSection.dataset.sent = '';
+                                otpSection.dataset.sentContact = '';
+                                if (msg) msg.style.color = '#dc2626';
+                            }
+                        }).fail(function() {
+                            otpSection.dataset.sent = '';
+                            otpSection.dataset.sentContact = '';
+                            if (msg) {
+                                msg.textContent = __('Could not send the verification code. Please try again.');
+                                msg.style.color = '#dc2626';
+                            }
+                            if (resend) {
+                                resend.style.display = '';
+                                resend.disabled = false;
+                            }
                         });
                     }
                     // Verify button handler (one-time bind via data flag)
@@ -8108,19 +8239,45 @@ var _x = (function () {
                         verifyBtn.addEventListener('click', function() {
                             const code = (document.getElementById('sbs-otp-input') || {}).value || '';
                             const msgEl = document.getElementById('sbs-otp-msg');
+                            const currentEmail = (document.getElementById('sbs-customer-email') || {}).value || '';
+                            const currentPhone = (document.getElementById('sbs-customer-phone') || {}).value || '';
+                            const currentContactKey = currentEmail.trim() + '|' + currentPhone.trim();
+                            if (!code.trim()) {
+                                if (msgEl) {
+                                    msgEl.textContent = __('Enter the verification code first.');
+                                    msgEl.style.color = '#dc2626';
+                                }
+                                return;
+                            }
+                            verifyBtn.disabled = true;
+                            verifyBtn.dataset.pending = '1';
+                            if (msgEl) {
+                                msgEl.textContent = __('Verifying...');
+                                msgEl.style.color = '';
+                            }
                             jQuery.post(yatoonData.ajaxUrl, {
                                 action:'yatoon_verify_otp', nonce: yatoonData.nonce,
-                                channel, email, phone, code
+                                channel, email: currentEmail, phone: currentPhone, code
                             }, function(resp) {
                                 if(resp.success) {
                                     otpSection.dataset.verified = '1';
                                     otpSection.dataset.verifiedKey = resp.data && resp.data.verified_key ? resp.data.verified_key : '';
+                                    otpSection.dataset.verifiedContact = currentContactKey;
                                     otpSection.style.display = 'none';
                                     self.submitBooking(); // re-trigger now verified
                                 } else {
                                     if(msgEl) msgEl.textContent = resp.data && resp.data.message ? resp.data.message : __('Incorrect code.');
                                     if(msgEl) msgEl.style.color = '#dc2626';
+                                    verifyBtn.disabled = false;
+                                    verifyBtn.dataset.pending = '';
                                 }
+                            }).fail(function() {
+                                if (msgEl) {
+                                    msgEl.textContent = __('Could not verify the code. Please try again.');
+                                    msgEl.style.color = '#dc2626';
+                                }
+                                verifyBtn.disabled = false;
+                                verifyBtn.dataset.pending = '';
                             });
                         });
                     }
@@ -8129,7 +8286,12 @@ var _x = (function () {
                     if(resendBtn && !resendBtn.dataset.bound) {
                         resendBtn.dataset.bound = '1';
                         resendBtn.addEventListener('click', function() {
+                            if (resendBtn.disabled) return;
                             otpSection.dataset.sent = '';
+                            otpSection.dataset.sentContact = '';
+                            otpSection.dataset.verified = '';
+                            otpSection.dataset.verifiedKey = '';
+                            otpSection.dataset.verifiedContact = '';
                             const msgEl = document.getElementById('sbs-otp-msg');
                             if(msgEl) msgEl.textContent = '';
                             self.submitBooking();
@@ -8206,12 +8368,15 @@ var _x = (function () {
             if (this._needsPolicyAck() && !customerInfo.policy_acknowledged) {
                 restoreSubmitButtons();
                 this._showToast(__('Please review and acknowledge the cancellation / no-show policy before booking.'), 'error');
+                this._focusBookingValidation($('#sbs-policy-acknowledged'), $('.sbs-policy-box:visible').first());
                 return;
             }
 
             if (this._needsConsent() && (!customerInfo.consent_accepted || !customerInfo.consent_signature.trim())) {
                 restoreSubmitButtons();
                 this._showToast(__('Please read and sign the consent form before booking.'), 'error');
+                const $consentField = customerInfo.consent_accepted ? $('#sbs-consent-signature') : $('#sbs-consent-accepted');
+                this._focusBookingValidation($consentField, $('.sbs-consent-box:visible').first());
                 return;
             }
 
@@ -8266,7 +8431,8 @@ var _x = (function () {
                         $('#sbs-success-booking-word').text(_isPlural ? __('Bookings') : __('Booking'));
                         $('#sbs-success-email-word').text(_isPlural ? 'emails' : 'email');
                         $('#sbs-success-have-word').text(_isPlural ? 'have' : 'has');
-                        this._renderSuccessBookingSummary(cartItems);
+                        const confirmedItems = this._confirmedBookingItems(cartItems, responses);
+                        this._renderSuccessBookingSummary(confirmedItems);
                         const manageResponses = responses.filter(r => r && r.success && r.data && r.data.manage_url && String(r.data.manage_url).length);
                         const firstManageUrl = manageResponses.length && manageResponses[0].data ? manageResponses[0].data.manage_url : '';
                         const firstCalendarResponse = responses.find(r => r && r.success && r.data && r.data.calendar_url && String(r.data.calendar_url).length);
@@ -8341,8 +8507,8 @@ var _x = (function () {
                         // Google Calendar + ICS calendar buttons
                         if (firstCalendarUrl) {
                             $('#sbs-cal-ics').attr('href', firstCalendarUrl);
-                            const firstBookingData = responses.find(r => r && r.success && r.data && r.data.start_time);
-                            const firstCartItem = cartItems[0] || null;
+                            const firstBookingData = responses.find(r => r && r.success && r.data && (r.data.start_at || r.data.start_time));
+                            const firstCartItem = confirmedItems[0] || null;
                             const fallbackStart = firstCartItem && firstCartItem.dateTime ? firstCartItem.dateTime.start_at : '';
                             const fallbackDuration = firstCartItem ? this._getItemVisitDuration(firstCartItem) : 0;
                             const fallbackStartDate = fallbackStart ? new Date(fallbackStart) : null;
@@ -8356,8 +8522,8 @@ var _x = (function () {
                             // stripped the minus sign from -07:00 on start but
                             // used an ISO-Z fallback for end, producing an
                             // invalid mixed Google Calendar range.
-                            const calendarStart = fallbackStart || (firstBookingData && firstBookingData.data.start_time ? firstBookingData.data.start_time : '');
-                            const calendarEnd = fallbackEnd || (firstBookingData && firstBookingData.data.end_time ? firstBookingData.data.end_time : '');
+                            const calendarStart = (firstBookingData && firstBookingData.data ? (firstBookingData.data.start_at || firstBookingData.data.start_time || '') : '') || fallbackStart;
+                            const calendarEnd = (firstBookingData && firstBookingData.data ? (firstBookingData.data.end_at || firstBookingData.data.end_time || '') : '') || fallbackEnd;
                             if (calendarStart && calendarEnd) {
                                 const googleUtcStamp = function(t) {
                                     const parsed = new Date(t);

@@ -581,7 +581,7 @@ $label = trim($label);
                         <?php if (count($categories) > 1) : ?>
                         <!-- More button: sits inside tab row, dropdown rendered outside -->
                         <button type="button" class="sbs-cat-tab sbs-cat-more-btn" id="sbs-cat-more-btn">
-                            <?php esc_html_e( 'More &#8964;', 'yatoon-booking-system' ); ?>
+                            <?php esc_html_e( 'More ⌄', 'yatoon-booking-system' ); ?>
                         </button>
                         <?php endif; ?>
                     </div>
@@ -597,7 +597,7 @@ $label = trim($label);
                     <button type="button" id="sbs-service-search-clear" class="sbs-service-search-clear" aria-label="<?php esc_attr_e('Clear search', 'yatoon-booking-system'); ?>" style="display:none;"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
                 </div>
                 <p id="sbs-service-search-empty" class="sbs-service-search-empty" style="display:none;"><?php esc_html_e('No services match your search.', 'yatoon-booking-system'); ?></p>
-                <?php if (count($categories) > $visible_limit) : ?>
+                <?php if (count($categories) > 1) : ?>
                 <!-- Dropdown rendered outside overflow container to avoid clipping -->
                 <div id="sbs-cat-more-dropdown" class="sbs-cat-more-dropdown">
                                         <?php foreach ($categories as $i => $cat) : if ($i < $visible_limit) { continue;} ?>

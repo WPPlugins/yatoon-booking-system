@@ -642,6 +642,28 @@ trait YATOON_Admin_Catalog {
         wp_send_json_success( array( 'category' => $category ) );
     }
 
+    /** AJAX: save the shared booking and service-menu category order. */
+    public function ajax_save_service_category_order() {
+        check_ajax_referer( 'yatoon_service_category', 'nonce' );
+
+        if ( ! $this->can_manage_services() ) {
+            wp_send_json_error( __( 'Permission denied', 'yatoon-booking-system' ) );
+        }
+
+        $raw_order = isset( $_POST['categories'] ) && is_array( $_POST['categories'] )
+            ? wp_unslash( $_POST['categories'] )
+            : array();
+        if ( count( $raw_order ) > 1000 ) {
+            wp_send_json_error( __( 'Too many categories.', 'yatoon-booking-system' ) );
+        }
+        if ( ! class_exists( 'YATOON_Service_Categories' ) ) {
+            wp_send_json_error( __( 'Category settings are unavailable.', 'yatoon-booking-system' ) );
+        }
+
+        $order = array_map( 'sanitize_text_field', $raw_order );
+        wp_send_json_success( array( 'categories' => YATOON_Service_Categories::set_order( $order ) ) );
+    }
+
     /**
      * AJAX: Replace the services assigned to a category in one atomic operation.
      *

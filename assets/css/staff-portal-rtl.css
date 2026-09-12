@@ -1,11 +1,3 @@
-/* 4.6.2: RTL vertical-gradient angles. The LTR->RTL mirroring step negates
-   every gradient angle; that is right for diagonals and horizontals but
-   meaningless for a vertical (top-to-bottom) sweep, which has no horizontal
-   component to mirror. Those are restored to 180deg (7 in this file). CSS
-   normalises angles modulo 360deg so the two forms resolve identically -- this
-   corrects the transform, not a rendering bug. Diagonal angles (-135deg /
-   -145deg) are left as they are: those negations are the real RTL mirror. */
-
 /*
  * Yatoon Staff Portal - Mobile-first PWA stylesheet
  * Designed for installation on phone home screen
@@ -373,7 +365,8 @@ body.yatoon-staff-portal-page {
 }
 
 .ysp-today-next,
-.ysp-today-agenda {
+.ysp-today-agenda,
+.ysp-today-current {
     margin: 0 0 18px;
 }
 
@@ -448,6 +441,33 @@ body.yatoon-staff-portal-page {
     font-size: 12px;
 }
 
+.ysp-today-current-card {
+    margin-bottom: 8px;
+    border-right-color: #2563eb;
+}
+
+.ysp-today-card-meta {
+    min-width: 74px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.ysp-today-card-meta em,
+.ysp-today-card-meta b {
+    margin: 0;
+    color: #6b7280;
+    font-size: 11px;
+    font-style: normal;
+    font-weight: 700;
+    text-align: left;
+}
+
+.ysp-today-card-meta b {
+    color: #2563eb;
+}
+
 .ysp-today-row {
     grid-template-columns: 72px minmax(0, 1fr) auto;
     padding: 13px 14px;
@@ -473,6 +493,13 @@ body.yatoon-staff-portal-page {
 .ysp-today-open span {
     margin-top: 5px;
     color: #6b7280;
+}
+
+.ysp-today-empty-actions > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
 }
 
 .ysp-client-context-grid {
@@ -1106,7 +1133,7 @@ body.yatoon-staff-portal-page {
 body.yatoon-staff-portal-page {
     background:
         radial-gradient(circle at 50% -120px, rgba(244,114,182,.28), transparent 360px),
-        linear-gradient(180deg, #fff7fb 0%, #f8fafc 44%, #eef2f7 100%);
+        linear-gradient(-180deg, #fff7fb 0%, #f8fafc 44%, #eef2f7 100%);
     overscroll-behavior-y: none;
 }
 
@@ -1119,7 +1146,7 @@ body.yatoon-staff-portal-page {
 #ysp-login-screen {
     background:
         radial-gradient(circle at 50% 12%, rgba(244,114,182,.18), transparent 240px),
-        linear-gradient(180deg, #fff 0%, #fff7fb 100%);
+        linear-gradient(-180deg, #fff 0%, #fff7fb 100%);
 }
 
 .ysp-login-logo {
@@ -1298,7 +1325,7 @@ body.yatoon-staff-portal-page {
 
 .ysp-calendar-shell {
     margin: 0 -6px;
-    background: linear-gradient(180deg, #fff7fb 0%, #ffffff 100%);
+    background: linear-gradient(-180deg, #fff7fb 0%, #ffffff 100%);
     border-radius: 24px;
     border: 1px solid rgba(236,72,153,.22);
     box-shadow: 0 18px 45px rgba(236,72,153,.10);
@@ -2776,7 +2803,7 @@ body.yatoon-staff-portal-page,
 
 .ysp-staff-col {
     border-left-color: rgba(148,163,184,.14);
-    background: linear-gradient(180deg, #fff 0%, #fffafd 100%);
+    background: linear-gradient(-180deg, #fff 0%, #fffafd 100%);
 }
 
 .ysp-time-slot {
@@ -3037,7 +3064,7 @@ body.yatoon-staff-portal-page,
     padding: 16px;
     border: 1px solid rgba(244,114,182,.24);
     border-radius: 22px;
-    background: linear-gradient(180deg, #fff7fb 0%, #ffffff 100%);
+    background: linear-gradient(-180deg, #fff7fb 0%, #ffffff 100%);
     box-shadow: 0 14px 34px rgba(236,72,153,.08);
 }
 
@@ -3182,7 +3209,7 @@ body.yatoon-staff-portal-page {
 }
 
 #ysp-app {
-    background: linear-gradient(180deg, #fff 0%, #fbfcfe 100%);
+    background: linear-gradient(-180deg, #fff 0%, #fbfcfe 100%);
 }
 
 .ysp-topbar {
@@ -3278,7 +3305,7 @@ body.yatoon-staff-portal-page {
 
 .ysp-sheet {
     background:
-        linear-gradient(180deg, #fff 0%, #fffafd 100%);
+        linear-gradient(-180deg, #fff 0%, #fffafd 100%);
 }
 
 .ysp-sheet-time {
@@ -4118,6 +4145,14 @@ body.yatoon-staff-portal-page {
         max-width: none !important;
         padding: 0 0 calc(92px + var(--safe-bottom)) !important;
         overflow: visible !important;
+    }
+
+    .ysp-today-view {
+        padding: 14px 14px calc(18px + var(--safe-bottom));
+    }
+
+    .ysp-today-head {
+        padding: 0 2px 8px;
     }
 
     .ysp-date-heading,

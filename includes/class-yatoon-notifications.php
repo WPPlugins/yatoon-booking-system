@@ -15,6 +15,10 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  */
 class YATOON_Notifications {
 
+    const DELIVERY_LOG_OPTION = 'yatoon_notification_delivery_log_v1';
+    const DELIVERY_LOG_LIMIT  = 200;
+    private static $mail_hooks_registered = false;
+
     public function __construct() {
         // Register the two custom cron hooks
         add_action( 'yatoon_send_reminder',       array( $this, 'send_reminder_email' ),      10, 1 );
@@ -37,6 +41,71 @@ class YATOON_Notifications {
 
         // Admin AJAX: save notification settings
         add_action( 'wp_ajax_yatoon_save_notifications', array( $this, 'ajax_save_settings' ) );
+
+        // WordPress exposes synchronous mail outcomes through these actions.
+        // Register once because this class is instantiated by both the runtime
+        // bootstrap and a few admin/cron entry points.
+        if ( ! self::$mail_hooks_registered ) {
+            add_action( 'wp_mail_succeeded', array( __CLASS__, 'record_mail_success' ), 10, 1 );
+            add_action( 'wp_mail_failed', array( __CLASS__, 'record_mail_failure' ), 10, 1 );
+            self::$mail_hooks_registered = true;
+        }
+    }
+
+    /**
+     * Return recent delivery attempts captured from wp_mail outcomes.
+     *
+     * The log is intentionally stored as a bounded option so this feature does
+     * not require a schema change or retain message bodies/customer notes.
+     */
+    public static function recent_delivery_logs( $limit = 50 ) {
+        $rows = get_option( self::DELIVERY_LOG_OPTION, array() );
+        return is_array( $rows ) ? array_slice( $rows, 0, max( 1, absint( $limit ) ) ) : array();
+    }
+
+    public static function record_mail_success( $mail_data ) {
+        self::record_mail_outcome( $mail_data, 'sent', '' );
+    }
+
+    public static function record_mail_failure( $error ) {
+        $mail_data = array();
+        $reason    = __( 'WordPress mailer rejected the message.', 'yatoon-booking-system' );
+        if ( $error instanceof WP_Error ) {
+            $data = $error->get_error_data();
+            if ( is_array( $data ) ) {
+                $mail_data = $data;
+            }
+            $message = $error->get_error_message();
+            if ( $message ) {
+                $reason = $message;
+            }
+        }
+        self::record_mail_outcome( $mail_data, 'failed', $reason );
+    }
+
+    private static function record_mail_outcome( $mail_data, $status, $reason ) {
+        if ( ! is_array( $mail_data ) ) {
+            $mail_data = array();
+        }
+        $recipients = isset( $mail_data['to'] ) ? $mail_data['to'] : '';
+        if ( ! is_array( $recipients ) ) {
+            $recipients = array( $recipients );
+        }
+        $recipients = array_filter( array_map( 'sanitize_email', $recipients ) );
+        $rows = get_option( self::DELIVERY_LOG_OPTION, array() );
+        if ( ! is_array( $rows ) ) {
+            $rows = array();
+        }
+        array_unshift( $rows, array(
+            'id'          => wp_generate_uuid4(),
+            'time'        => current_time( 'mysql' ),
+            'channel'     => 'email',
+            'status'      => sanitize_key( $status ),
+            'to'          => implode( ', ', $recipients ),
+            'subject'     => sanitize_text_field( $mail_data['subject'] ?? '' ),
+            'reason'      => sanitize_textarea_field( $reason ),
+        ) );
+        update_option( self::DELIVERY_LOG_OPTION, array_slice( $rows, 0, self::DELIVERY_LOG_LIMIT ), false );
     }
 
     // -------------------------------------------------------------------------

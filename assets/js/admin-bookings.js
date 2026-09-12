@@ -51,38 +51,17 @@ jQuery(document).ready(function($) {
             .text(checked > 0 ? 'Delete (' + checked + ')' : 'Delete Selected');
     }
 
-    function applyBookingFilters() {
-        const q = ($('#sbs-booking-search').val() || '').toLowerCase().trim();
-        const status = ($('#sbs-booking-status-filter').val() || '').toLowerCase();
-        const design = ($('#sbs-booking-design-filter').val() || '');
-
-        $('#sbs-bookings-table tbody tr').each(function() {
-            const $row = $(this);
-            const matchesText = !q || String($row.data('search') || '').indexOf(q) !== -1;
-            const matchesStatus = !status || String($row.data('status') || '').toLowerCase() === status;
-            const matchesDesign = !design || String($row.data('design-upload') || '0') === design;
-            const visible = matchesText && matchesStatus && matchesDesign;
-            if ($row.hasClass('sbs-group-row')) {
-                if (!visible) {
-                    $row.hide();
-                }
-                return;
-            }
-            $row.toggle(visible);
-            if ($row.hasClass('sbs-group-header') && !visible) {
-                const gid = $row.data('gid');
-                $('.sbs-group-' + gid).hide();
-            }
-        });
-    }
-
-    $('#sbs-booking-search, #sbs-booking-status-filter, #sbs-booking-design-filter').on('input change', applyBookingFilters);
-    applyBookingFilters();
+    // Booking search and filters must run against the complete database, not
+    // only the current page.  The form submits them to the server; select
+    // changes are immediate while text search keeps the explicit Filter button.
+    $('#sbs-booking-status-filter, #sbs-booking-design-filter').on('change', function() {
+        $('#sbs-booking-filters').trigger('submit');
+    });
     $('#sbs-booking-clear-filters').on('click', function() {
         $('#sbs-booking-search').val('');
         $('#sbs-booking-status-filter').val('');
         $('#sbs-booking-design-filter').val('');
-        applyBookingFilters();
+        $('#sbs-booking-filters').trigger('submit');
     });
 
     function openDesignGallery(images) {
@@ -324,12 +303,13 @@ jQuery(document).ready(function($) {
             nonce: yatoonBookingsData.adminNonce
         }, function(resp) {
             btn.prop('disabled', false).text('Sync from Square');
+            const $status = $('#sbs-sync-status');
             if (resp.success) {
                 const d = resp.data;
-                $('#sbs-sync-status').html('<span style="color:#276749;">OK ' + d.message + '</span>');
+                $('<span>').css('color', '#276749').text('OK ' + (d && d.message ? d.message : 'Sync complete')).appendTo($status.empty());
                 setTimeout(function(){ location.reload(); }, 2000);
             } else {
-                $('#sbs-sync-status').html('<span style="color:#c53030;">Error: ' + (resp.data && resp.data.message ? resp.data.message : 'Sync failed') + '</span>');
+                $('<span>').css('color', '#c53030').text('Error: ' + (resp.data && resp.data.message ? resp.data.message : 'Sync failed')).appendTo($status.empty());
             }
         }).fail(function(){
             btn.prop('disabled', false).text('Sync from Square');

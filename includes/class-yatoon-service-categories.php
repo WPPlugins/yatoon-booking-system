@@ -15,6 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 class YATOON_Service_Categories {
 
     const OPTION_KEY = 'yatoon_service_categories';
+    const ORDER_OPTION_KEY = 'yatoon_category_order';
+    const LEGACY_MENU_ORDER_OPTION_KEY = 'yatoon_menu_cat_order';
 
     /**
      * Return all registered and currently assigned category names.
@@ -30,7 +32,7 @@ class YATOON_Service_Categories {
 
         // Assigned values come first so their exact casing remains canonical
         // when an older registry entry differs only by letter case.
-        return self::normalize( array_merge( (array) $assigned, self::registered() ) );
+        return self::ordered( self::normalize( array_merge( (array) $assigned, self::registered() ) ) );
     }
 
     /**
@@ -46,8 +48,10 @@ class YATOON_Service_Categories {
             return false;
         }
 
-        $categories[] = $name;
+        $ordered_before = self::all();
+        $categories[]   = $name;
         update_option( self::OPTION_KEY, self::normalize( $categories ), false );
+        self::set_order( array_merge( $ordered_before, array( $name ) ) );
         return true;
     }
 
@@ -58,8 +62,96 @@ class YATOON_Service_Categories {
      * @return void
      */
     public static function register_many( $names ) {
-        $categories = self::normalize( array_merge( self::registered(), (array) $names ) );
+        $ordered_before = self::all();
+        $categories     = self::normalize( array_merge( self::registered(), (array) $names ) );
         update_option( self::OPTION_KEY, $categories, false );
+        self::set_order( array_merge( $ordered_before, (array) $names ) );
+    }
+
+    /**
+     * Return category names in the one shared storefront order.
+     *
+     * Categories not explicitly ordered are kept after the ordered categories
+     * and sorted alphabetically, so a newly imported category is predictable.
+     *
+     * @param array $names Category names.
+     * @return string[]
+     */
+    public static function ordered( $names ) {
+        $names = self::normalize( $names );
+        $ranks = self::order_map();
+        usort( $names, static function ( $left, $right ) use ( $ranks ) {
+            $left_key  = self::key( $left );
+            $right_key = self::key( $right );
+            $left_rank  = isset( $ranks[ $left_key ] ) ? $ranks[ $left_key ] : PHP_INT_MAX;
+            $right_rank = isset( $ranks[ $right_key ] ) ? $ranks[ $right_key ] : PHP_INT_MAX;
+            if ( $left_rank === $right_rank ) {
+                return strcasecmp( $left, $right );
+            }
+            return $left_rank < $right_rank ? -1 : 1;
+        } );
+        return $names;
+    }
+
+    /**
+     * Reorder a category-keyed array while preserving its original keys.
+     *
+     * @param array $groups Category-keyed values.
+     * @return array
+     */
+    public static function ordered_groups( $groups ) {
+        $remaining = is_array( $groups ) ? $groups : array();
+        $ordered   = array();
+        foreach ( self::ordered( array_keys( $remaining ) ) as $name ) {
+            foreach ( array_keys( $remaining ) as $key ) {
+                if ( 0 === strcasecmp( (string) $key, $name ) ) {
+                    $ordered[ $key ] = $remaining[ $key ];
+                    unset( $remaining[ $key ] );
+                    break;
+                }
+            }
+        }
+        return array_merge( $ordered, $remaining );
+    }
+
+    /**
+     * Save the canonical category order and mirror the legacy service-menu
+     * option so existing installations and extensions remain in sync.
+     *
+     * @param array $names Requested category names.
+     * @return string[] Saved canonical category names.
+     */
+    public static function set_order( $names ) {
+        $available = self::all();
+        $by_key    = array();
+        foreach ( $available as $name ) {
+            $by_key[ self::key( $name ) ] = $name;
+        }
+
+        $ordered = array();
+        $seen    = array();
+        foreach ( self::normalize( $names ) as $name ) {
+            $key = self::key( $name );
+            if ( isset( $by_key[ $key ] ) && ! isset( $seen[ $key ] ) ) {
+                $ordered[]  = $by_key[ $key ];
+                $seen[ $key ] = true;
+            }
+        }
+        foreach ( $available as $name ) {
+            $key = self::key( $name );
+            if ( ! isset( $seen[ $key ] ) ) {
+                $ordered[]  = $name;
+                $seen[ $key ] = true;
+            }
+        }
+
+        $map = array();
+        foreach ( $ordered as $index => $name ) {
+            $map[ $name ] = $index;
+        }
+        update_option( self::ORDER_OPTION_KEY, $map, false );
+        update_option( self::LEGACY_MENU_ORDER_OPTION_KEY, $ordered, false );
+        return $ordered;
     }
 
     /**
@@ -149,31 +241,52 @@ class YATOON_Service_Categories {
      * @return void
      */
     private static function update_saved_order( $old_name, $new_name ) {
-        $saved = get_option( 'yatoon_category_order', '' );
-        if ( ! is_string( $saved ) || '' === trim( $saved ) ) {
-            return;
-        }
-
+        $current = self::ordered( array_keys( self::order_map() ) );
         $updated = array();
-        foreach ( preg_split( '/\r\n|\r|\n/', $saved ) as $line ) {
-            $line = trim( $line );
-            if ( '' === $line ) {
-                continue;
+        foreach ( $current as $name ) {
+            if ( 0 === strcasecmp( $name, $old_name ) ) {
+                if ( '' !== $new_name ) {
+                    $updated[] = $new_name;
+                }
+            } else {
+                $updated[] = $name;
             }
-            $parts   = array_map( 'trim', explode( '|', $line, 2 ) );
-            $db_name = count( $parts ) > 1 ? $parts[1] : $parts[0];
-            if ( 0 !== strcasecmp( $db_name, $old_name ) ) {
-                $updated[] = $line;
-                continue;
-            }
-            if ( '' === $new_name ) {
-                continue;
-            }
-            $label     = count( $parts ) > 1 && 0 !== strcasecmp( $parts[0], $old_name ) ? $parts[0] : $new_name;
-            $updated[] = count( $parts ) > 1 ? $label . '|' . $new_name : $new_name;
         }
+        self::set_order( $updated );
+    }
 
-        update_option( 'yatoon_category_order', implode( "\n", $updated ), false );
+    /** @return array<string,int> */
+    private static function order_map() {
+        $stored = get_option( self::ORDER_OPTION_KEY, array() );
+        $map    = array();
+        if ( is_array( $stored ) ) {
+            foreach ( $stored as $name => $position ) {
+                if ( is_string( $name ) && '' !== trim( $name ) ) {
+                    $map[ self::key( $name ) ] = max( 0, intval( $position ) );
+                }
+            }
+        } elseif ( is_string( $stored ) ) {
+            foreach ( preg_split( '/\r\n|\r|\n/', $stored ) as $position => $line ) {
+                $parts = array_map( 'trim', explode( '|', (string) $line, 2 ) );
+                $name  = count( $parts ) > 1 ? $parts[1] : $parts[0];
+                if ( '' !== $name ) {
+                    $map[ self::key( $name ) ] = $position;
+                }
+            }
+        }
+        if ( empty( $map ) ) {
+            foreach ( (array) get_option( self::LEGACY_MENU_ORDER_OPTION_KEY, array() ) as $position => $name ) {
+                $name = sanitize_text_field( (string) $name );
+                if ( '' !== $name ) {
+                    $map[ self::key( $name ) ] = $position;
+                }
+            }
+        }
+        return $map;
+    }
+
+    private static function key( $name ) {
+        $name = trim( sanitize_text_field( (string) $name ) );
+        return function_exists( 'mb_strtolower' ) ? mb_strtolower( $name, 'UTF-8' ) : strtolower( $name );
     }
 }
-

@@ -1124,6 +1124,14 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                 } else {
                     $sg_any_resp = $this->square_api->search_availability($sg_var_id, $sg_s_iso, $sg_e_iso);
                 }
+                if ( is_wp_error( $sg_any_resp ) || ! is_array( $sg_any_resp ) || ! empty( $sg_any_resp['errors'] ) ) {
+                    $booking_error(
+                        __( 'Square could not confirm staff availability right now. Please try again in a moment.', 'yatoon-booking-system' ),
+                        'square_availability_check_failed',
+                        'edit_appointment',
+                        array( 'no_staff' => true )
+                    );
+                }
                 $sq_available_ids = array();
                 if (!is_wp_error($sg_any_resp) && !empty($sg_any_resp['availabilities'])) {
                     foreach ($sg_any_resp['availabilities'] as $sg_av) {
@@ -1138,6 +1146,14 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                         }
                     }
                 }
+                if ( empty( $sq_available_ids ) ) {
+                    $booking_error(
+                        __( 'No staff available for this service. Please choose another time or staff.', 'yatoon-booking-system' ),
+                        'no_qualified_staff',
+                        'edit_appointment',
+                        array( 'no_staff' => true )
+                    );
+                }
                 yatoon_safe_log('SBS single-svc: Square available team IDs' . ( !empty($sg_addon_var_ids) ? ' (multi-seg)' : '' ) . ': ' . implode(', ', array_keys($sq_available_ids)));
 
                 // Step 2: Ask Square directly for each eligible staff, skip if not in whitelist
@@ -1146,7 +1162,7 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                     }
 
                     // Must be in the whitelist - filters out All-Day Blocked staff
-                    if (!empty($sq_available_ids) && !isset($sq_available_ids[ $cand_sg->square_id ])) {
+                    if ( ! isset( $sq_available_ids[ $cand_sg->square_id ] ) ) {
                         yatoon_safe_log("SBS single-svc: {$cand_sg->name} - blocked (not in Square available list)");
                         continue;
                     }
@@ -1177,10 +1193,11 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                     yatoon_safe_log("SBS single-svc: {$cand_sg->name} - no slot near requested time");
                 }
             } else {
-                // No variation ID - fallback to first eligible (Square will reject if unavailable)
-                $staff = !empty($eligible_sg) ? $eligible_sg[0] : null;
-                if ($staff) { yatoon_safe_log("SBS single-svc: no variation ID, fallback to {$staff->name}");
-                }
+                $booking_error(
+                    __( 'Square could not verify this service because its variation is not synced. Please contact the business.', 'yatoon-booking-system' ),
+                    'square_variation_missing',
+                    'edit_appointment'
+                );
             }
         }
         if (!$staff) {

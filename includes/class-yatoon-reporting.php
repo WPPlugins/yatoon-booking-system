@@ -51,6 +51,10 @@ final class YATOON_Reporting {
 	public static function collect( $from, $to ) {
 		global $wpdb;
 		list( $from, $to ) = self::normalize_dates( $from, $to );
+		$timezone       = yatoon_timezone();
+		$range_start    = $from . ' 00:00:00';
+		$range_end      = ( new DateTimeImmutable( $to, $timezone ) )->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
+		$history_start = ( new DateTimeImmutable( $from, $timezone ) )->modify( '-365 days' )->format( 'Y-m-d' ) . ' 00:00:00';
 		$b = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
 		$s = esc_sql( $wpdb->prefix . 'yatoon_services' );
 		$st = esc_sql( $wpdb->prefix . 'yatoon_staff' );
@@ -68,33 +72,33 @@ final class YATOON_Reporting {
 			SUM(CASE WHEN status LIKE %s OR status LIKE %s OR status='DECLINED' THEN 1 ELSE 0 END) cancelled_count,
 			SUM(CASE WHEN {$active} THEN total_price ELSE 0 END) gross_revenue,
 			SUM(CASE WHEN {$active} THEN TIMESTAMPDIFF(MINUTE,start_time,end_time) ELSE 0 END) booked_minutes
-			FROM {$b} b WHERE DATE(start_time) BETWEEN %s AND %s",
-			'cancelled%', 'CANCELLED%', $from, $to
+			FROM {$b} b WHERE start_time >= %s AND start_time < %s",
+			'cancelled%', 'CANCELLED%', $range_start, $range_end
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		$repeat_clients = (int) yatoon_db_get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM (SELECT {$key} client_key,COUNT(*) visits FROM {$b} b WHERE DATE(start_time) BETWEEN %s AND %s AND {$active} GROUP BY client_key HAVING visits>1) x",
-			$from, $to
+			"SELECT COUNT(*) FROM (SELECT {$key} client_key,COUNT(*) visits FROM {$b} b WHERE start_time >= %s AND start_time < %s AND {$active} GROUP BY client_key HAVING visits>1) x",
+			$range_start, $range_end
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		$retained = (int) yatoon_db_get_var( $wpdb->prepare(
-			"SELECT COUNT(DISTINCT p.client_key) FROM (SELECT {$key} client_key FROM {$b} b WHERE DATE(start_time) BETWEEN %s AND %s AND {$active}) p INNER JOIN (SELECT {$key} client_key FROM {$b} b WHERE DATE(start_time)<%s AND {$completed} GROUP BY client_key) old ON old.client_key=p.client_key",
-			$from, $to, $from
+			"SELECT COUNT(DISTINCT p.client_key) FROM (SELECT {$key} client_key FROM {$b} b WHERE start_time >= %s AND start_time < %s AND {$active}) p INNER JOIN (SELECT {$key} client_key FROM {$b} b WHERE start_time < %s AND {$completed} GROUP BY client_key) old ON old.client_key=p.client_key",
+			$range_start, $range_end, $range_start
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		$eligible = (int) yatoon_db_get_var( $wpdb->prepare(
-			"SELECT COUNT(DISTINCT {$key}) FROM {$b} b WHERE DATE(start_time) BETWEEN DATE_SUB(%s,INTERVAL 365 DAY) AND DATE_SUB(%s,INTERVAL 1 DAY) AND {$completed}",
-			$from, $from
+			"SELECT COUNT(DISTINCT {$key}) FROM {$b} b WHERE start_time >= %s AND start_time < %s AND {$completed}",
+			$history_start, $range_start
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		$rebooked = (int) yatoon_db_get_var( $wpdb->prepare(
-			"SELECT COUNT(DISTINCT p.client_key) FROM (SELECT {$key} client_key,MAX(start_time) last_time FROM {$b} b WHERE DATE(start_time) BETWEEN %s AND %s AND {$active} GROUP BY client_key) p INNER JOIN (SELECT {$key} client_key,start_time FROM {$b} b WHERE start_time>%s AND status IN ('pending','confirmed','ACCEPTED')) f ON f.client_key=p.client_key AND f.start_time>p.last_time",
-			$from, $to, $to . ' 23:59:59'
+			"SELECT COUNT(DISTINCT p.client_key) FROM (SELECT {$key} client_key,MAX(start_time) last_time FROM {$b} b WHERE start_time >= %s AND start_time < %s AND {$active} GROUP BY client_key) p INNER JOIN (SELECT {$key} client_key,start_time FROM {$b} b WHERE start_time >= %s AND status IN ('pending','confirmed','ACCEPTED')) f ON f.client_key=p.client_key AND f.start_time>p.last_time",
+			$range_start, $range_end, $range_end
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
@@ -104,24 +108,24 @@ final class YATOON_Reporting {
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-		$commission = self::table_exists( $ce ) ? (float) yatoon_db_get_var( $wpdb->prepare( "SELECT COALESCE(SUM(total_amount),0) FROM {$ce} WHERE DATE(calculated_at) BETWEEN %s AND %s", $from, $to ) ) : 0.0;
+		$commission = self::table_exists( $ce ) ? (float) yatoon_db_get_var( $wpdb->prepare( "SELECT COALESCE(SUM(total_amount),0) FROM {$ce} WHERE calculated_at >= %s AND calculated_at < %s", $range_start, $range_end ) ) : 0.0;
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		$source_rows = yatoon_db_get_results( $wpdb->prepare(
-			"SELECT CASE WHEN square_booking_id IS NOT NULL AND square_booking_id<>'' THEN 'Square' ELSE 'WordPress / Local' END source,COUNT(*) bookings,SUM(CASE WHEN {$active} THEN total_price ELSE 0 END) revenue FROM {$b} WHERE DATE(start_time) BETWEEN %s AND %s GROUP BY source ORDER BY bookings DESC",
-			$from, $to
+			"SELECT CASE WHEN square_booking_id IS NOT NULL AND square_booking_id<>'' THEN 'Square' ELSE 'WordPress / Local' END source,COUNT(*) bookings,SUM(CASE WHEN {$active} THEN total_price ELSE 0 END) revenue FROM {$b} WHERE start_time >= %s AND start_time < %s GROUP BY source ORDER BY bookings DESC",
+			$range_start, $range_end
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		$service_profit = yatoon_db_get_results( $wpdb->prepare(
-			"SELECT COALESCE(s.name,'Unknown service') name,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN {$active} THEN b.total_price ELSE 0 END),0) revenue,COALESCE(SUM(CASE WHEN {$active} THEN COALESCE(s.estimated_cost,0) ELSE 0 END),0) supply_cost,COALESCE(SUM(CASE WHEN {$active} THEN b.total_price-COALESCE(s.estimated_cost,0) ELSE 0 END),0) profit_before_commission FROM {$b} b LEFT JOIN {$s} s ON s.id=b.service_id WHERE DATE(b.start_time) BETWEEN %s AND %s GROUP BY b.service_id,s.name ORDER BY revenue DESC LIMIT 20",
-			$from, $to
+			"SELECT COALESCE(s.name,'Unknown service') name,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN {$active} THEN b.total_price ELSE 0 END),0) revenue,COALESCE(SUM(CASE WHEN {$active} THEN COALESCE(s.estimated_cost,0) ELSE 0 END),0) supply_cost,COALESCE(SUM(CASE WHEN {$active} THEN b.total_price-COALESCE(s.estimated_cost,0) ELSE 0 END),0) profit_before_commission FROM {$b} b LEFT JOIN {$s} s ON s.id=b.service_id WHERE b.start_time >= %s AND b.start_time < %s GROUP BY b.service_id,s.name ORDER BY revenue DESC LIMIT 20",
+			$range_start, $range_end
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
 		$staff_rows = yatoon_db_get_results( $wpdb->prepare(
-			"SELECT st.id,st.name,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN {$active} THEN TIMESTAMPDIFF(MINUTE,b.start_time,b.end_time) ELSE 0 END),0) booked_minutes,COALESCE(SUM(CASE WHEN {$active} THEN b.total_price ELSE 0 END),0) revenue FROM {$st} st LEFT JOIN {$b} b ON b.staff_id=st.id AND DATE(b.start_time) BETWEEN %s AND %s WHERE st.is_active=1 GROUP BY st.id,st.name ORDER BY booked_minutes DESC",
-			$from, $to
+			"SELECT st.id,st.name,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN {$active} THEN TIMESTAMPDIFF(MINUTE,b.start_time,b.end_time) ELSE 0 END),0) booked_minutes,COALESCE(SUM(CASE WHEN {$active} THEN b.total_price ELSE 0 END),0) revenue FROM {$st} st LEFT JOIN {$b} b ON b.staff_id=st.id AND b.start_time >= %s AND b.start_time < %s WHERE st.is_active=1 GROUP BY st.id,st.name ORDER BY booked_minutes DESC",
+			$range_start, $range_end
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$capacity_each = self::business_capacity_minutes( $from, $to );

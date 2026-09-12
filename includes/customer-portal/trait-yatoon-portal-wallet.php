@@ -31,13 +31,11 @@ trait YATOON_Portal_Wallet {
         $table = $wpdb->prefix . 'yatoon_clients';
         if ( ! $this->wallet_table_exists( $table ) ) { return null;
         }
-        $email = strtolower( sanitize_email( $customer['email'] ?? '' ) );
-        $phone = $this->normalize_phone( $customer['phone'] ?? '' );
-        $rows  = yatoon_db_get_results( "SELECT * FROM {$table} ORDER BY id DESC LIMIT 500" );
+        list( $where, $args ) = $this->local_customer_identity_clause( $customer, 'customer_email', 'customer_phone' );
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table and identity clause use only fixed internal column expressions.
+        $rows = yatoon_db_get_results( $this->prepare_local_customer_identity_query( "SELECT * FROM {$table} WHERE {$where} ORDER BY id DESC", $args ) );
         foreach ( (array) $rows as $row ) {
-            $email_match = $email && ! empty( $row->customer_email ) && strtolower( $row->customer_email ) === $email;
-            $phone_match = $phone && ! empty( $row->customer_phone ) && $this->phones_match( $row->customer_phone, $phone );
-            if ( $email_match || $phone_match ) { return $row;
+            if ( $this->local_customer_row_matches( $row, $customer ) ) { return $row;
             }
         }
         return null;
@@ -48,10 +46,8 @@ trait YATOON_Portal_Wallet {
         global $wpdb;
         $email = strtolower( sanitize_email( $customer['email'] ?? '' ) );
         $phone = $this->normalize_phone( $customer['phone'] ?? '' );
-        $matches = function ( $row ) use ( $email, $phone ) {
-            $row_email = strtolower( sanitize_email( $row->customer_email ?? $row->recipient_email ?? '' ) );
-            $row_phone = (string) ( $row->customer_phone ?? '' );
-            return ( $email && $row_email && $email === $row_email ) || ( $phone && $row_phone && $this->phones_match( $row_phone, $phone ) );
+        $matches = function ( $row ) use ( $customer ) {
+            return $this->local_customer_row_matches( $row, $customer );
         };
 
         $wallet = array(
@@ -90,7 +86,9 @@ trait YATOON_Portal_Wallet {
         $package_table = $wpdb->prefix . 'yatoon_customer_packages';
         if ( $this->wallet_table_exists( $package_table ) ) {
             $wallet['packages']['enabled'] = true;
-            $rows = yatoon_db_get_results( "SELECT cp.*,p.name AS item_name FROM {$package_table} cp LEFT JOIN {$wpdb->prefix}yatoon_packages p ON p.id=cp.package_id ORDER BY cp.id DESC LIMIT 250" );
+            list( $where, $args ) = $this->local_customer_identity_clause( $customer, 'cp.customer_email', 'cp.customer_phone' );
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table and identity clause use only fixed internal column expressions.
+            $rows = yatoon_db_get_results( $this->prepare_local_customer_identity_query( "SELECT cp.*,p.name AS item_name FROM {$package_table} cp LEFT JOIN {$wpdb->prefix}yatoon_packages p ON p.id=cp.package_id WHERE {$where} ORDER BY cp.id DESC", $args ) );
             foreach ( (array) $rows as $row ) {
                 if ( ! $matches( $row ) ) { continue;
                 }
@@ -107,7 +105,9 @@ trait YATOON_Portal_Wallet {
         $membership_table = $wpdb->prefix . 'yatoon_customer_memberships';
         if ( $this->wallet_table_exists( $membership_table ) ) {
             $wallet['membership']['enabled'] = true;
-            $rows = yatoon_db_get_results( "SELECT cm.*,m.name AS item_name FROM {$membership_table} cm LEFT JOIN {$wpdb->prefix}yatoon_memberships m ON m.id=cm.membership_id ORDER BY cm.id DESC LIMIT 250" );
+            list( $where, $args ) = $this->local_customer_identity_clause( $customer, 'cm.customer_email', 'cm.customer_phone' );
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table and identity clause use only fixed internal column expressions.
+            $rows = yatoon_db_get_results( $this->prepare_local_customer_identity_query( "SELECT cm.*,m.name AS item_name FROM {$membership_table} cm LEFT JOIN {$wpdb->prefix}yatoon_memberships m ON m.id=cm.membership_id WHERE {$where} ORDER BY cm.id DESC", $args ) );
             foreach ( (array) $rows as $row ) {
                 if ( ! $matches( $row ) ) { continue;
                 }
@@ -120,7 +120,9 @@ trait YATOON_Portal_Wallet {
 
         $clients_table = $wpdb->prefix . 'yatoon_clients';
         if ( $wallet['loyalty']['enabled'] && $this->wallet_table_exists( $clients_table ) ) {
-            $clients = yatoon_db_get_results( "SELECT customer_name,customer_email,customer_phone,preferences,loyalty_points FROM {$clients_table} ORDER BY id DESC LIMIT 500" );
+            list( $where, $args ) = $this->local_customer_identity_clause( $customer, 'customer_email', 'customer_phone' );
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table and identity clause use only fixed internal column expressions.
+            $clients = yatoon_db_get_results( $this->prepare_local_customer_identity_query( "SELECT customer_name,customer_email,customer_phone,preferences,loyalty_points FROM {$clients_table} WHERE {$where} ORDER BY id DESC", $args ) );
             foreach ( (array) $clients as $client ) {
                 if ( $matches( $client ) ) {
                     $wallet['loyalty']['points'] = max( 0, (int) $client->loyalty_points );
@@ -143,7 +145,9 @@ trait YATOON_Portal_Wallet {
 
         $booking_table = $wpdb->prefix . 'yatoon_bookings';
         if ( $this->wallet_table_exists( $booking_table ) ) {
-            $rows = yatoon_db_get_results( "SELECT * FROM {$booking_table} ORDER BY start_time DESC LIMIT 500" );
+            list( $where, $args ) = $this->local_customer_identity_clause( $customer, 'customer_email', 'customer_phone' );
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table and identity clause use only fixed internal column expressions.
+            $rows = yatoon_db_get_results( $this->prepare_local_customer_identity_query( "SELECT * FROM {$booking_table} WHERE {$where} ORDER BY start_time DESC, id DESC", $args ) );
             $due = 0.0;
             foreach ( (array) $rows as $row ) {
                 if ( ! $matches( $row ) ) { continue;

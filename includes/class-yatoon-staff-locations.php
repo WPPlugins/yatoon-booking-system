@@ -55,17 +55,23 @@ class YATOON_Staff_Locations {
 
     public static function rule_for( $staff_id, $service_id, $location_id ) {
         global $wpdb;
+        static $cache = array();
         $staff_id = absint( $staff_id );
-$service_id = absint( $service_id );
-$location_id = absint( $location_id );
+        $service_id = absint( $service_id );
+        $location_id = absint( $location_id );
         if ( ! $staff_id || ! $location_id || ! self::staff_has_rules( $staff_id ) ) { return null;
         }
-        return yatoon_db_get_row( $wpdb->prepare(
+        $cache_key = $staff_id . ':' . $service_id . ':' . $location_id;
+        if ( array_key_exists( $cache_key, $cache ) ) {
+            return $cache[ $cache_key ];
+        }
+        $cache[ $cache_key ] = yatoon_db_get_row( $wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_staff_location_rules
              WHERE staff_id=%d AND location_id=%d AND service_id IN (0,%d)
              ORDER BY service_id DESC LIMIT 1",
             $staff_id, $location_id, $service_id
         ) );
+        return $cache[ $cache_key ];
     }
 
     /** Legacy sites with no rule for a staff member remain unrestricted. */

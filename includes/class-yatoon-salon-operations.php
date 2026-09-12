@@ -376,6 +376,8 @@ class YATOON_Salon_Operations {
         if ( 'least_loaded' === $strategy ) {
             global $wpdb;
             $date = $start_at ? substr( sanitize_text_field( $start_at ), 0, 10 ) : current_time( 'Y-m-d' );
+			$date_start = $date . ' 00:00:00';
+			$date_end   = ( new DateTimeImmutable( $date, yatoon_timezone() ) )->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
             $ids = array_map( static function ( $person ) {
  return absint( $person->id );
 }, $staff );
@@ -383,7 +385,7 @@ class YATOON_Salon_Operations {
             if ( $ids ) {
                 $id_sql = implode( ',', array_map( 'absint', $ids ) );
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- ID list contains only absint values; table name uses the WordPress prefix.
-                $rows = yatoon_db_get_results( $wpdb->prepare( "SELECT staff_id, SUM(TIMESTAMPDIFF(MINUTE,start_time,end_time)) AS minutes FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id IN ({$id_sql}) AND DATE(start_time)=%s AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show') GROUP BY staff_id", $date ) );
+                $rows = yatoon_db_get_results( $wpdb->prepare( "SELECT staff_id, SUM(TIMESTAMPDIFF(MINUTE,start_time,end_time)) AS minutes FROM {$wpdb->prefix}yatoon_bookings WHERE staff_id IN ({$id_sql}) AND start_time >= %s AND start_time < %s AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show') GROUP BY staff_id", $date_start, $date_end ) );
                 // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 foreach ( $rows as $row ) {
                     $loads[ (int) $row->staff_id ] = (int) $row->minutes;

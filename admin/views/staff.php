@@ -181,7 +181,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                         <?php if ($member->is_active) : ?>
                                 <span style="color:#10B981;font-weight:600;"><?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></span>
                         <?php else : ?>
-                                <span style="color:#10B981;font-weight:600;"><?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></span>
+                                <span style="color:#6b7280;font-weight:600;"><?php esc_html_e( 'Inactive', 'yatoon-booking-system' ); ?></span>
                         <?php endif; ?>
                     </td>
                     <td>
@@ -482,4 +482,3 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
         </div>
     </div>
 </div>
-

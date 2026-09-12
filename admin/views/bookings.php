@@ -63,25 +63,34 @@ return $dt;
     
     <?php if (empty($bookings)) : ?>
         <div class="notice notice-info">
-            <p><?php esc_html_e('No bookings found yet.', 'yatoon-booking-system'); ?></p>
+            <p>
+                <?php esc_html_e('No bookings found.', 'yatoon-booking-system'); ?>
+                <?php if ( ! empty( $booking_search ) || ! empty( $booking_status ) || $booking_design !== '' ) : ?>
+                    <a href="<?php echo esc_url( add_query_arg( 'page', 'sbs-bookings', admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Clear filters', 'yatoon-booking-system' ); ?></a>
+                <?php endif; ?>
+            </p>
         </div>
     <?php else : ?>
-        <div class="sbs-table-toolbar">
+        <form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" id="sbs-booking-filters" class="sbs-table-toolbar">
+            <input type="hidden" name="page" value="sbs-bookings">
+            <input type="hidden" name="booking_paged" value="1">
             <div class="sbs-table-search">
-                <input type="search" id="sbs-booking-search" class="regular-text" value="<?php echo esc_attr(isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : ''); ?>" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" placeholder="<?php echo esc_attr__( 'Search customer, phone, service, staff, or ID', 'yatoon-booking-system' ); ?>">
-                <select id="sbs-booking-status-filter">
+                <input type="search" id="sbs-booking-search" name="s" class="regular-text" value="<?php echo esc_attr( $booking_search ?? '' ); ?>" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" placeholder="<?php echo esc_attr__( 'Search customer, phone, service, staff, or ID', 'yatoon-booking-system' ); ?>">
+                <select id="sbs-booking-status-filter" name="booking_status">
                     <option value=""><?php esc_html_e( 'All statuses', 'yatoon-booking-system' ); ?></option>
-                    <option value="pending"><?php esc_html_e( 'Pending', 'yatoon-booking-system' ); ?></option>
-                    <option value="confirmed"><?php esc_html_e( 'Confirmed', 'yatoon-booking-system' ); ?></option>
-                    <option value="completed"><?php esc_html_e( 'Completed', 'yatoon-booking-system' ); ?></option>
-                    <option value="no_show"><?php esc_html_e( 'No-show', 'yatoon-booking-system' ); ?></option>
-                    <option value="cancelled"><?php esc_html_e( 'Cancelled', 'yatoon-booking-system' ); ?></option>
+                    <option value="pending" <?php selected( $booking_status ?? '', 'pending' ); ?>><?php esc_html_e( 'Pending', 'yatoon-booking-system' ); ?></option>
+                    <option value="confirmed" <?php selected( $booking_status ?? '', 'confirmed' ); ?>><?php esc_html_e( 'Confirmed', 'yatoon-booking-system' ); ?></option>
+                    <option value="arrived" <?php selected( $booking_status ?? '', 'arrived' ); ?>><?php esc_html_e( 'Checked in', 'yatoon-booking-system' ); ?></option>
+                    <option value="completed" <?php selected( $booking_status ?? '', 'completed' ); ?>><?php esc_html_e( 'Completed', 'yatoon-booking-system' ); ?></option>
+                    <option value="no_show" <?php selected( $booking_status ?? '', 'no_show' ); ?>><?php esc_html_e( 'No-show', 'yatoon-booking-system' ); ?></option>
+                    <option value="cancelled" <?php selected( $booking_status ?? '', 'cancelled' ); ?>><?php esc_html_e( 'Cancelled', 'yatoon-booking-system' ); ?></option>
                 </select>
-                <select id="sbs-booking-design-filter">
+                <select id="sbs-booking-design-filter" name="booking_design">
                     <option value=""><?php esc_html_e( 'All image statuses', 'yatoon-booking-system' ); ?></option>
-                    <option value="1"><?php esc_html_e( 'Has design image', 'yatoon-booking-system' ); ?></option>
-                    <option value="0"><?php esc_html_e( 'No design image', 'yatoon-booking-system' ); ?></option>
+                    <option value="1" <?php selected( $booking_design ?? '', '1' ); ?>><?php esc_html_e( 'Has design image', 'yatoon-booking-system' ); ?></option>
+                    <option value="0" <?php selected( $booking_design ?? '', '0' ); ?>><?php esc_html_e( 'No design image', 'yatoon-booking-system' ); ?></option>
                 </select>
+                <button type="submit" class="button button-primary"><?php esc_html_e( 'Filter', 'yatoon-booking-system' ); ?></button>
                 <button type="button" id="sbs-booking-clear-filters" class="button"><?php esc_html_e( 'Clear', 'yatoon-booking-system' ); ?></button>
             </div>
             <div class="sbs-table-actions">
@@ -99,7 +108,7 @@ return $dt;
                 </button>
                 <span id="sbs-sync-status" style="margin-left:10px;font-size:13px;color:#555;line-height:28px;"></span>
             </div>
-        </div>
+        </form>
 
         <?php
         // -- Group bookings by group_booking_id --------------------------------
@@ -112,9 +121,9 @@ return $dt;
 
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
         foreach ($bookings as $bk) {
-            if (!empty($yatoon_booking_row->group_booking_id)) {
+            if (!empty($bk->group_booking_id)) {
                 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                $groups[ $yatoon_booking_row->group_booking_id ][] = $bk;
+                $groups[ $bk->group_booking_id ][] = $bk;
             } else {
                 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $solo[] = $bk;
@@ -175,6 +184,8 @@ return $dt;
                     switch ($status) {
                         case 'confirmed':
                             return '<span class="sbs-status-confirmed">Confirmed</span>';
+                        case 'arrived':
+                            return '<span class="sbs-status-confirmed">Checked in</span>';
                         case 'pending':
                             return '<span class="sbs-status-pending">Pending</span>';
                         case 'completed':
@@ -274,7 +285,7 @@ return $dt;
                     <td>
                         <select class="sbs-booking-status-select" data-id="<?php echo esc_attr($b->id); ?>" style="max-width:120px;">
                             <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
-                            <?php foreach (array('pending'=>'Pending','confirmed'=>'Confirmed','completed'=>'Completed','no_show'=>'No-show','cancelled'=>'Cancelled') as $yatoon_status_value => $yatoon_status_label) : ?>
+                            <?php foreach (array('pending'=>'Pending','confirmed'=>'Confirmed','arrived'=>'Checked in','completed'=>'Completed','no_show'=>'No-show','cancelled'=>'Cancelled') as $yatoon_status_value => $yatoon_status_label) : ?>
                                 <option value="<?php echo esc_attr($yatoon_status_value); ?>" <?php selected($b->status, $yatoon_status_value); ?>><?php echo esc_html($yatoon_status_label); ?></option>
                             <?php endforeach; ?>
                         </select>
@@ -467,7 +478,7 @@ return $dt;
                     <td>
                         <select class="sbs-booking-status-select" data-id="<?php echo esc_attr($yatoon_booking_row->id); ?>" style="max-width:110px;">
                             <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
-                            <?php foreach (array('pending'=>'Pending','confirmed'=>'Confirmed','completed'=>'Completed','no_show'=>'No-show','cancelled'=>'Cancelled') as $yatoon_status_value => $yatoon_status_label) : ?>
+                            <?php foreach (array('pending'=>'Pending','confirmed'=>'Confirmed','arrived'=>'Checked in','completed'=>'Completed','no_show'=>'No-show','cancelled'=>'Cancelled') as $yatoon_status_value => $yatoon_status_label) : ?>
                                 <option value="<?php echo esc_attr($yatoon_status_value); ?>" <?php selected($yatoon_booking_row->status, $yatoon_status_value); ?>><?php echo esc_html($yatoon_status_label); ?></option>
                             <?php endforeach; ?>
                         </select>
@@ -518,6 +529,37 @@ return $dt;
             </tbody>
         </table>
         </div>
+        <?php if ( ( $booking_pages ?? 1 ) > 1 ) : ?>
+            <?php
+            $pagination_base = add_query_arg(
+                array_filter(
+                    array(
+                        'page'           => 'sbs-bookings',
+                        's'              => $booking_search ?? '',
+                        'booking_status' => $booking_status ?? '',
+                        'booking_design' => $booking_design ?? '',
+                        'booking_paged'  => '%#%',
+                    ),
+                    static function ( $value ) {
+                        return $value !== '' && $value !== null;
+                    }
+                ),
+                admin_url( 'admin.php' )
+            );
+            echo '<div class="tablenav"><div class="tablenav-pages">' . wp_kses_post(
+                paginate_links(
+                    array(
+                        'base'      => $pagination_base,
+                        'format'    => '',
+                        'current'   => $booking_page ?? 1,
+                        'total'     => $booking_pages ?? 1,
+                        'prev_text' => __( '&laquo;', 'yatoon-booking-system' ),
+                        'next_text' => __( '&raquo;', 'yatoon-booking-system' ),
+                    )
+                )
+            ) . '</div></div>';
+            ?>
+        <?php endif; ?>
     <?php endif; ?>
 </div>
 
