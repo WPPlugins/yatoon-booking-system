@@ -74,6 +74,7 @@ class YATOON_REST_API {
                     ),
                     'service_id' => array( 'required' => true, 'type' => 'integer' ),
                     'staff_id'   => array( 'required' => false, 'type' => 'integer', 'description' => 'Omit or 0 for any qualified staff member.' ),
+                    'location_id'=> array( 'required' => false, 'type' => 'integer', 'description' => 'Yatoon location whose timezone, staff rules, and resources should be used.' ),
                     'days'       => array( 'required' => false, 'type' => 'integer', 'description' => 'Number of consecutive days to return, 1-31. Defaults to 1.' ),
                     'duration'   => array( 'required' => false, 'type' => 'integer', 'description' => 'Override the service duration in minutes.' ),
                 ),
@@ -153,6 +154,11 @@ class YATOON_REST_API {
         $duration   = absint( $request->get_param( 'duration' ) );
         $days       = max( 1, min( 31, absint( $request->get_param( 'days' ) ?: 1 ) ) );
         $date       = (string) $request->get_param( 'date' );
+        $location_id = absint( $request->get_param( 'location_id' ) );
+        if ( $location_id && class_exists( 'YATOON_Locations' ) && ! YATOON_Locations::resolve( $location_id ) ) {
+            return new WP_Error( 'yatoon_location_not_found', __( 'The selected location is not active.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
+        }
+        $location_tz = function_exists( 'yatoon_timezone' ) ? yatoon_timezone( $location_id ?: null ) : wp_timezone();
 
         global $wpdb;
         $service = yatoon_db_get_row( $wpdb->prepare(
@@ -164,7 +170,7 @@ class YATOON_REST_API {
         }
 
         try {
-            $cursor = new DateTimeImmutable( $date . ' 00:00:00', function_exists( 'yatoon_timezone' ) ? yatoon_timezone() : wp_timezone() );
+            $cursor = new DateTimeImmutable( $date . ' 00:00:00', $location_tz );
         } catch ( Exception $exception ) {
             return new WP_Error( 'yatoon_bad_date', __( 'date must be a calendar date in Y-m-d form.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
         }
@@ -172,18 +178,13 @@ class YATOON_REST_API {
         $out = array();
         for ( $offset = 0; $offset < $days; $offset++ ) {
             $day   = $cursor->modify( '+' . $offset . ' day' )->format( 'Y-m-d' );
-            $slots = (array) YATOON_Business_Hours::get_available_slots_for_date(
-                $day,
-                $service_id,
-                $staff_id ?: null,
-                null,
-                null,
-                $duration ?: null
-            );
+            $slots = $staff_id
+                ? (array) YATOON_Business_Hours::get_available_slots_for_date( $day, $service_id, $staff_id, null, $location_tz, $duration ?: null, $location_id )
+                : (array) YATOON_Business_Hours::generate_slots( $day, $service_id, 0, $duration ?: null, $location_id );
             $times = array();
             foreach ( $slots as $slot ) {
                 $times[] = array(
-                    'start'   => isset( $slot['datetime'] ) ? $slot['datetime'] : '',
+                    'start'   => isset( $slot['datetime'] ) ? $slot['datetime'] : ( $slot['start_at'] ?? '' ),
                     'display' => isset( $slot['display'] ) ? $slot['display'] : '',
                 );
             }
@@ -349,12 +350,16 @@ class YATOON_REST_API {
         }
         $service_id = absint( $request->get_param( 'service_id' ) );
         $staff_id   = absint( $request->get_param( 'staff_id' ) );
+        $location_id = absint( $request->get_param( 'location_id' ) );
+        if ( $location_id && class_exists( 'YATOON_Locations' ) && ! YATOON_Locations::resolve( $location_id ) ) {
+            return new WP_Error( 'yatoon_location_not_found', __( 'The selected location is not active.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
+        }
         $service = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1", $service_id ) );
         $staff   = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $staff_id ) );
         if ( ! $service || ! $staff ) {
             return new WP_Error( 'yatoon_invalid_assignment', __( 'Active service and staff are required.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
         }
-        $start = self::parse_datetime( $request->get_param( 'start_time' ), absint( $request->get_param( 'location_id' ) ) );
+        $start = self::parse_datetime( $request->get_param( 'start_time' ), $location_id );
         if ( is_wp_error( $start ) ) {
             return $start;
         }
@@ -371,28 +376,29 @@ class YATOON_REST_API {
             return new WP_Error( 'yatoon_booking_busy', __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
         }
         register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $booking_locks );
-        if ( self::booking_conflict( $staff_id, $start, $end )
-            || ( class_exists( 'YATOON_Business_Hours' )
-                && YATOON_Business_Hours::staff_has_buffered_conflict( $staff_id, $service_id, $start, $end ) ) ) {
+        $staff_conflict = class_exists( 'YATOON_Business_Hours' )
+            ? YATOON_Business_Hours::staff_has_buffered_conflict( $staff_id, $service_id, $start, $end )
+            : self::booking_conflict( $staff_id, $start, $end );
+        if ( $staff_conflict ) {
             return new WP_Error( 'yatoon_booking_conflict', __( 'The staff member is already booked during this interval.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
         }
-        if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $staff_id, $service_id, absint( $request->get_param( 'location_id' ) ), $start, $end ) ) {
+        if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $staff_id, $service_id, $location_id, $start, $end ) ) {
             return new WP_Error( 'yatoon_location_rule', __( 'The staff/location rule does not allow this booking.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
         }
         if ( class_exists( 'YATOON_Business_Hours' ) ) {
-            $day_hours = YATOON_Business_Hours::get_day_hours( $start->format( 'Y-m-d' ) );
+            $day_hours = YATOON_Business_Hours::get_day_hours( $start->format( 'Y-m-d' ), $start->getTimezone() );
             if ( ! $day_hours ) { return new WP_Error( 'yatoon_closed', __( 'The business is closed at this time.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
             }
             if ( ! YATOON_Business_Hours::window_fits_day_hours( $day_hours, $start, $end ) || YATOON_Business_Hours::has_staff_time_off_conflict( $staff_id, $start, $end, $start->getTimezone() ) || YATOON_Business_Hours::has_external_busy_conflict( $staff_id, $start, $end ) ) { return new WP_Error( 'yatoon_unavailable', __( 'The staff member is not available during this interval.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
             }
         }
-        if ( class_exists( 'YATOON_Resources' ) && ! YATOON_Resources::is_available( $service_id, $start, $end, 0, absint( $request->get_param( 'location_id' ) ) ) ) { return new WP_Error( 'yatoon_resource_unavailable', __( 'A required resource is unavailable.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
+        if ( class_exists( 'YATOON_Resources' ) && ! YATOON_Resources::is_available( $service_id, $start, $end, 0, $location_id ) ) { return new WP_Error( 'yatoon_resource_unavailable', __( 'A required resource is unavailable.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
         }
         $customer_name = sanitize_text_field( $request->get_param( 'customer_name' ) );
         $customer_email = sanitize_email( $request->get_param( 'customer_email' ) );
         if ( ! $customer_name || ! is_email( $customer_email ) ) { return new WP_Error( 'yatoon_customer_required', __( 'Customer name and a valid email address are required.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
         }
-        $base_price = YATOON_Business_Hours::get_staff_service_price( $service_id, $staff_id, $service->price, absint( $request->get_param( 'location_id' ) ) );
+        $base_price = YATOON_Business_Hours::get_staff_service_price( $service_id, $staff_id, $service->price, $location_id );
         $payable_total = class_exists( 'YATOON_Tax' ) ? YATOON_Tax::payable_total( $base_price, $service_id ) : $base_price;
         $client_timezone = sanitize_text_field( $request->get_param( 'client_timezone' ) );
         if ( $client_timezone && ! in_array( $client_timezone, timezone_identifiers_list(), true ) ) {
@@ -405,7 +411,7 @@ class YATOON_REST_API {
             'customer_phone' => sanitize_text_field( $request->get_param( 'customer_phone' ) ),
             'client_timezone' => $client_timezone,
             'booking_timezone' => $start->getTimezone()->getName(),
-            'location_id' => absint( $request->get_param( 'location_id' ) ) ?: null,
+            'location_id' => $location_id ?: null,
             'service_id' => $service_id,
             'staff_id' => $staff_id,
             'start_time' => $start->format( 'Y-m-d H:i:s' ),
@@ -468,6 +474,9 @@ class YATOON_REST_API {
             $staff_id = absint( $request->get_param( 'staff_id' ) ?: $existing->staff_id );
             $service_id = absint( $request->get_param( 'service_id' ) ?: $existing->service_id );
             $location_id = absint( null !== $request->get_param( 'location_id' ) ? $request->get_param( 'location_id' ) : $existing->location_id );
+            if ( $location_id && class_exists( 'YATOON_Locations' ) && ! YATOON_Locations::resolve( $location_id ) ) {
+                return new WP_Error( 'yatoon_location_not_found', __( 'The selected location is not active.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
+            }
             $service = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_services WHERE id=%d AND is_active=1", $service_id ) );
             $staff = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $staff_id ) );
             $start = self::parse_datetime( $request->get_param( 'start_time' ) ?: $existing->start_time, $location_id );
@@ -488,12 +497,15 @@ class YATOON_REST_API {
                 return new WP_Error( 'yatoon_booking_busy', __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
             }
             register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $booking_locks );
-            if ( self::booking_conflict( $staff_id, $start, $end, $id ) ) { return new WP_Error( 'yatoon_booking_conflict', __( 'The staff member is already booked during this interval.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
+            $staff_conflict = class_exists( 'YATOON_Business_Hours' )
+                ? YATOON_Business_Hours::staff_has_buffered_conflict( $staff_id, $service_id, $start, $end, $id )
+                : self::booking_conflict( $staff_id, $start, $end, $id );
+            if ( $staff_conflict ) { return new WP_Error( 'yatoon_booking_conflict', __( 'The staff member is already booked during this interval.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
             }
             if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $staff_id, $service_id, $location_id, $start, $end ) ) { return new WP_Error( 'yatoon_location_rule', __( 'The staff/location rule does not allow this booking.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
             }
             if ( class_exists( 'YATOON_Business_Hours' ) ) {
-                $day = YATOON_Business_Hours::get_day_hours( $start->format( 'Y-m-d' ) );
+                $day = YATOON_Business_Hours::get_day_hours( $start->format( 'Y-m-d' ), $start->getTimezone() );
                 if ( ! $day || $start->format( 'Y-m-d' ) !== $end->format( 'Y-m-d' ) ) { return new WP_Error( 'yatoon_closed', __( 'The business is closed at this time.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
                 }
                 if ( ! YATOON_Business_Hours::window_fits_day_hours( $day, $start, $end ) || YATOON_Business_Hours::has_staff_time_off_conflict( $staff_id, $start, $end, $start->getTimezone() ) || YATOON_Business_Hours::has_external_busy_conflict( $staff_id, $start, $end ) ) { return new WP_Error( 'yatoon_unavailable', __( 'The staff member is not available during this interval.', 'yatoon-booking-system' ), array( 'status' => 409 ) );

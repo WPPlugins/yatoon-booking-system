@@ -87,7 +87,7 @@ trait YATOON_Booking_Local {
         if ($platform !== 'square') {
             // Local mode booking flow - mirrors Square flow but uses local DB
             // ------------------------------------------------------------
-            $timezone_local  = yatoon_timezone_string();
+            $timezone_local  = yatoon_timezone_string( $booking_location_id ?: null );
             $tz_obj_local    = new DateTimeZone($timezone_local);
             $start_time_obj  = new DateTime($start_at, $tz_obj_local);
 
@@ -203,7 +203,7 @@ trait YATOON_Booking_Local {
 	                    );
 	                    if ($conflict) { return false;
                         }
-	                    if ($resource_service_id && class_exists('YATOON_Resources') && !YATOON_Resources::is_available($resource_service_id, $svc_start_check, $svc_end_check)) { return false;
+	                    if ($resource_service_id && class_exists('YATOON_Resources') && !YATOON_Resources::is_available($resource_service_id, $svc_start_check, $svc_end_check, 0, $booking_location_id)) { return false;
                         }
 
 	                    // 4.4.3: external calendar busy time (two-way Google sync).
@@ -346,7 +346,7 @@ trait YATOON_Booking_Local {
                     // but also check in-memory prepared_bookings (same staff, overlapping time)
                     // so that within-group bookings don't block each other.
                     $date_for_slot = $svc_start->format('Y-m-d');
-                    $day_hours     = YATOON_Business_Hours::get_day_hours($date_for_slot);
+                    $day_hours     = YATOON_Business_Hours::get_day_hours( $date_for_slot, $tz_obj_local );
                     if (!$day_hours) {
                         wp_send_json_error(array('message' => sprintf(
                             /* translators: %s: Service name. */
@@ -362,11 +362,15 @@ trait YATOON_Booking_Local {
                         ),));
                     }
                     // Check existing DB conflicts for this staff
-                    $db_booked  = YATOON_Business_Hours::get_booked_slots_public($date_for_slot, intval($stf_row->id));
+                    $db_booked  = YATOON_Business_Hours::get_booked_slots_public( $date_for_slot, intval($stf_row->id), $tz_obj_local );
                     $db_conflict = false;
                     foreach ($db_booked as $b) {
-                        $bs = new DateTime($b->start_time, $tz_obj_local);
-                        $be = new DateTime($b->end_time,   $tz_obj_local);
+                        $booking_tz = $tz_obj_local;
+                        if ( ! empty( $b->booking_timezone ) ) {
+                            try { $booking_tz = new DateTimeZone( (string) $b->booking_timezone ); } catch ( Exception $exception ) { $booking_tz = $tz_obj_local; }
+                        }
+                        $bs = new DateTime($b->start_time, $booking_tz);
+                        $be = new DateTime($b->end_time,   $booking_tz);
                         if ($svc_start < $be && $svc_end > $bs) { $db_conflict = true;
 break; }
                     }
@@ -633,7 +637,7 @@ break;
 
 	            // ===== SINGLE-SERVICE LOCAL BOOKING ==============================
 	            // Validate the final service window using the actual selected option/add-on duration.
-	            $local_slot_is_available = function ( $candidate_staff_id ) use ( $wpdb, $table_bookings, $start_time, $end_time, $tz_obj_local, $service_id ) {
+	            $local_slot_is_available = function ( $candidate_staff_id ) use ( $wpdb, $table_bookings, $start_time, $end_time, $tz_obj_local, $service_id, $booking_location_id ) {
 	                $candidate_staff_id = intval($candidate_staff_id);
 	                if ($candidate_staff_id <= 0) { return false;
                     }
@@ -658,7 +662,7 @@ break;
 	                );
 	                if ($conflict) { return false;
                     }
-	                if (class_exists('YATOON_Resources') && !YATOON_Resources::is_available($service_id, $start_time, $end_time)) { return false;
+	                if (class_exists('YATOON_Resources') && !YATOON_Resources::is_available($service_id, $start_time, $end_time, 0, $booking_location_id)) { return false;
                     }
 
 	                // 4.4.3: the staff member's own external calendar (two-way

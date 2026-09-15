@@ -20,7 +20,7 @@ foreach ( (array) ( $today_bookings ?? array() ) as $front_desk_index => $front_
 		</td>
 		<td>
 			<?php echo esc_html( $front_desk_booking->service_name ?: __( 'Service', 'yatoon-booking-system' ) ); ?>
-			<div class="yd-sub"><?php echo esc_html( $front_desk_booking->staff_name ?: __( 'Any', 'yatoon-booking-system' ) ); ?></div>
+			<div class="yd-sub"><?php echo esc_html( $front_desk_booking->staff_name ?: __( 'Any', 'yatoon-booking-system' ) ); ?><?php if ( ! empty( $front_desk_booking->location_name ) ) : ?> · <?php echo esc_html( $front_desk_booking->location_name ); ?><?php endif; ?></div>
 		</td>
 		<td>
 			<select class="sbs-booking-status-select" data-id="<?php echo esc_attr( $front_desk_booking->id ); ?>">

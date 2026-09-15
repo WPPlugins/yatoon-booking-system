@@ -67,6 +67,7 @@ final class YATOON_Reporting {
 		$base = yatoon_db_get_row( $wpdb->prepare(
 			"SELECT COUNT(*) total_bookings,
 			COUNT(DISTINCT {$key}) unique_clients,
+			SUM(CASE WHEN {$active} THEN 1 ELSE 0 END) active_count,
 			SUM(CASE WHEN {$completed} THEN 1 ELSE 0 END) completed_count,
 			SUM(CASE WHEN status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) no_show_count,
 			SUM(CASE WHEN status LIKE %s OR status LIKE %s OR status='DECLINED' THEN 1 ELSE 0 END) cancelled_count,
@@ -135,6 +136,9 @@ final class YATOON_Reporting {
 		}
 		$total = max( 0, (int) ( $base->total_bookings ?? 0 ) );
 		$unique = max( 0, (int) ( $base->unique_clients ?? 0 ) );
+		$active_count = max( 0, (int) ( $base->active_count ?? 0 ) );
+		$booked_minutes = max( 0, (int) ( $base->booked_minutes ?? 0 ) );
+		$gross_revenue = (float) ( $base->gross_revenue ?? 0 );
 		return array(
 			'from' => $from,
 			'to' => $to,
@@ -146,7 +150,10 @@ final class YATOON_Reporting {
 			'rebook_rate' => $unique ? round( $rebooked * 100 / $unique, 1 ) : 0,
 			'cancellation_rate' => $total ? round( (int) $base->cancelled_count * 100 / $total, 1 ) : 0,
 			'no_show_rate' => $total ? round( (int) $base->no_show_count * 100 / $total, 1 ) : 0,
-			'gross_revenue' => (float) ( $base->gross_revenue ?? 0 ),
+			'completion_rate' => $total ? round( (int) $base->completed_count * 100 / $total, 1 ) : 0,
+			'average_ticket' => $active_count ? round( $gross_revenue / $active_count, 2 ) : 0,
+			'revenue_per_booked_hour' => $booked_minutes ? round( $gross_revenue * 60 / $booked_minutes, 2 ) : 0,
+			'gross_revenue' => $gross_revenue,
 			'supply_cost_total' => array_sum( array_map( static function ( $row ) {
 			return (float) $row->supply_cost; }, (array) $service_profit ) ),
 			'commission_total' => $commission,
@@ -177,6 +184,9 @@ final class YATOON_Reporting {
 			'Rebooking rate: ' . $metrics['rebook_rate'] . '%',
 			'Cancellation rate: ' . $metrics['cancellation_rate'] . '%',
 			'No-show rate: ' . $metrics['no_show_rate'] . '%',
+			'Completion rate: ' . $metrics['completion_rate'] . '%',
+			'Average ticket: $' . number_format( $metrics['average_ticket'], 2, '.', ',' ),
+			'Revenue per booked hour: $' . number_format( $metrics['revenue_per_booked_hour'], 2, '.', ',' ),
 			'Gross revenue: $' . number_format( $metrics['gross_revenue'], 2, '.', ',' ),
 			'Commission: $' . number_format( $metrics['commission_total'], 2, '.', ',' ),
 			'Estimated supply cost: $' . number_format( $metrics['supply_cost_total'], 2, '.', ',' ),

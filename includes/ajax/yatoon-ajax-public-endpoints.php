@@ -280,7 +280,12 @@ function yatoon_get_next_openings_handler() {
         wp_send_json_success(array('openings' => array()));
     }
 
-    $tz_str   = yatoon_timezone_string();
+    $location_id = absint( $_POST['yatoon_location_id'] ?? 0 );
+    if ( $location_id && class_exists( 'YATOON_Locations' ) && ! YATOON_Locations::resolve( $location_id ) ) {
+        wp_send_json_success( array( 'openings' => array() ) );
+    }
+
+    $tz_str   = yatoon_timezone_string( $location_id ?: null );
     try { $tz = new DateTimeZone($tz_str);
 } catch (Exception $e) { $tz = new DateTimeZone('UTC'); }
     $now      = new DateTime('now', $tz);
@@ -289,14 +294,14 @@ function yatoon_get_next_openings_handler() {
     $openings = array();
     $batch_key_ids = $service_ids;
     sort($batch_key_ids);
-    $batch_cache_key = 'yatoon_next_open_batch_' . md5(implode(',', $batch_key_ids) . '|' . $tz_str . '|' . YATOON_VERSION);
+    $batch_cache_key = 'yatoon_next_open_batch_' . md5(implode(',', $batch_key_ids) . '|' . $location_id . '|' . $tz_str . '|' . YATOON_VERSION);
     $batch_cached = get_transient($batch_cache_key);
     if (is_array($batch_cached)) {
         wp_send_json_success(array('openings' => $batch_cached, 'cached' => true));
     }
 
     foreach ($service_ids as $svc_id) {
-        $cache_key = 'yatoon_next_open_' . md5($svc_id . '|' . $tz_str . '|' . YATOON_VERSION);
+        $cache_key = 'yatoon_next_open_' . md5($svc_id . '|' . $location_id . '|' . $tz_str . '|' . YATOON_VERSION);
         $cached    = get_transient($cache_key);
         if ($cached !== false) {
             $openings[ $svc_id ] = $cached;
@@ -312,7 +317,7 @@ function yatoon_get_next_openings_handler() {
             $check->modify('+' . $d . ' days');
             $date_str = $check->format('Y-m-d');
 
-            $slots = YATOON_Business_Hours::generate_slots($date_str, $svc_id, 0);
+            $slots = YATOON_Business_Hours::generate_slots($date_str, $svc_id, 0, null, $location_id);
             if (!is_array($slots) || empty($slots)) { continue;
             }
 

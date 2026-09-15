@@ -65,7 +65,7 @@ return $dt;
         <div class="notice notice-info">
             <p>
                 <?php esc_html_e('No bookings found.', 'yatoon-booking-system'); ?>
-                <?php if ( ! empty( $booking_search ) || ! empty( $booking_status ) || $booking_design !== '' ) : ?>
+                <?php if ( ! empty( $booking_search ) || ! empty( $booking_status ) || $booking_design !== '' || ! empty( $booking_location ) ) : ?>
                     <a href="<?php echo esc_url( add_query_arg( 'page', 'sbs-bookings', admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Clear filters', 'yatoon-booking-system' ); ?></a>
                 <?php endif; ?>
             </p>
@@ -90,6 +90,14 @@ return $dt;
                     <option value="1" <?php selected( $booking_design ?? '', '1' ); ?>><?php esc_html_e( 'Has design image', 'yatoon-booking-system' ); ?></option>
                     <option value="0" <?php selected( $booking_design ?? '', '0' ); ?>><?php esc_html_e( 'No design image', 'yatoon-booking-system' ); ?></option>
                 </select>
+                <?php if ( ! empty( $booking_locations ) ) : ?>
+                    <select id="sbs-booking-location-filter" name="booking_location" aria-label="<?php echo esc_attr__( 'Filter by location', 'yatoon-booking-system' ); ?>">
+                        <option value="0"><?php esc_html_e( 'All locations', 'yatoon-booking-system' ); ?></option>
+                        <?php foreach ( $booking_locations as $location ) : ?>
+                            <option value="<?php echo esc_attr( $location->id ); ?>" <?php selected( $booking_location, $location->id ); ?>><?php echo esc_html( $location->name ); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                <?php endif; ?>
                 <button type="submit" class="button button-primary"><?php esc_html_e( 'Filter', 'yatoon-booking-system' ); ?></button>
                 <button type="button" id="sbs-booking-clear-filters" class="button"><?php esc_html_e( 'Clear', 'yatoon-booking-system' ); ?></button>
             </div>
@@ -269,7 +277,7 @@ return $dt;
                             </a>
                         <?php endif; ?>
                     </td>
-                    <td><?php echo esc_html($b->service_name ?: 'N/A'); ?></td>
+                    <td><?php echo esc_html($b->service_name ?: 'N/A'); ?><?php if ( ! empty( $b->location_name ) ) : ?><br><small><?php echo esc_html( $b->location_name ); ?></small><?php endif; ?></td>
                     <td>
                         <?php
                         echo esc_html($b->staff_name ?: 'N/A');
@@ -412,6 +420,7 @@ return $dt;
                     </td>
                     <td>
                         <span style="font-size:12px;line-height:1.4;"><?php echo esc_html( $svc_names ); ?></span>
+                        <?php if ( ! empty( $first->location_name ) ) : ?><br><small><?php echo esc_html( $first->location_name ); ?></small><?php endif; ?>
                     </td>
                     <td><span style="font-size:12px;"><?php echo esc_html( $staff_names ); ?></span></td>
                     <td>
@@ -538,6 +547,7 @@ return $dt;
                         's'              => $booking_search ?? '',
                         'booking_status' => $booking_status ?? '',
                         'booking_design' => $booking_design ?? '',
+                        'booking_location' => $booking_location ?? 0,
                         'booking_paged'  => '%#%',
                     ),
                     static function ( $value ) {

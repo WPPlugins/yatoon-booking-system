@@ -42,7 +42,9 @@ trait Yatoon_Manage_Lifecycle {
             intval( $base_row->service_id ),
             intval( $base_row->staff_id ),
             $exclude_ids,
-            $tz
+            $tz,
+            null,
+            absint( $base_row->location_id ?? 0 )
         );
 
         if ( count( $rows ) > 1 ) {

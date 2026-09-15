@@ -195,7 +195,7 @@ trait YATOON_Booking_Square {
             }
         }
 
-        $timezone        = yatoon_timezone_string();
+        $timezone        = yatoon_timezone_string( $booking_location_id ?: null );
         $start_time_obj  = new DateTime($start_at);
         $start_time_obj->setTimezone(new DateTimeZone($timezone));
         $formatted_start = $start_time_obj->format('c');
@@ -282,7 +282,7 @@ trait YATOON_Booking_Square {
             {
                 $staff_map_json    = isset($_POST['staff_map_json']) ? wp_unslash($_POST['staff_map_json']) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON is decoded and staff IDs are normalized before use.
                 $staff_map_from_sq = $staff_map_json ? json_decode($staff_map_json, true) : null;
-                $timezone_p2       = yatoon_timezone_string();
+                $timezone_p2       = yatoon_timezone_string( $booking_location_id ?: null );
                 $tz_obj_p2         = new DateTimeZone($timezone_p2);
 
                 // Pre-compute cumulative offsets per person. In Square group bookings,

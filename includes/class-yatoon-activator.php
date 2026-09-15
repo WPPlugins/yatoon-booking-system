@@ -1135,6 +1135,7 @@ function yatoon_create_waitlist_table() {
         customer_phone varchar(50),
         service_id bigint(20) NOT NULL,
         staff_id bigint(20),
+        location_id bigint(20) NOT NULL DEFAULT 0,
         preferred_date date NOT NULL,
         preferred_time varchar(50),
         flexible_dates tinyint(1) DEFAULT 1,
@@ -1154,6 +1155,7 @@ function yatoon_create_waitlist_table() {
         KEY service_id (service_id),
         KEY preferred_date (preferred_date),
         KEY status (status),
+        KEY location_request (location_id, service_id, preferred_date, status),
         UNIQUE KEY claim_token (claim_token),
         KEY claim_expiry (claim_status, claim_expires_at)
     ) $charset_collate;";
@@ -1694,6 +1696,7 @@ function yatoon_waitlist_table_migrations() {
 
     global $wpdb;
     $columns = array(
+        'location_id'      => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN location_id bigint(20) NOT NULL DEFAULT 0 AFTER staff_id",
         'notified_at'      => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN notified_at datetime DEFAULT NULL AFTER notified",
         'matched_date'     => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN matched_date date DEFAULT NULL AFTER notified_at",
         'matched_time'     => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN matched_time varchar(50) DEFAULT NULL AFTER matched_date",
@@ -1718,6 +1721,11 @@ function yatoon_waitlist_table_migrations() {
     }
     if ( ! yatoon_db_get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name=%s", 'claim_expiry' ) ) ) {
         yatoon_db_query( "ALTER TABLE `{$table}` ADD KEY claim_expiry (claim_status, claim_expires_at)" );
+    // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+    }
+    // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name derives from the fixed WordPress prefix.
+    if ( ! yatoon_db_get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name=%s", 'location_request' ) ) ) {
+        yatoon_db_query( "ALTER TABLE `{$table}` ADD KEY location_request (location_id, service_id, preferred_date, status)" );
     // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
     add_option('yatoon_waitlist_auto_notify', '1');

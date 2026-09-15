@@ -104,9 +104,17 @@ trait YATOON_Admin_Exports {
         }
 
         global $wpdb;
+        $location_id = isset($_GET['waitlist_location']) ? absint(wp_unslash($_GET['waitlist_location'])) : 0;
+        $where = $location_id ? $wpdb->prepare('WHERE w.location_id = %d', $location_id) : '';
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $items = yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_waitlist ORDER BY created_at DESC");
+        $items = yatoon_db_get_results(
+            "SELECT w.*, l.name AS location_name
+             FROM {$wpdb->prefix}yatoon_waitlist w
+             LEFT JOIN {$wpdb->prefix}yatoon_locations l ON w.location_id = l.id
+             {$where}
+             ORDER BY w.created_at DESC"
+        );
 
         if (empty($items)) { wp_die( esc_html__( 'No data', 'yatoon-booking-system' ) );
         }
@@ -117,7 +125,7 @@ trait YATOON_Admin_Exports {
         $output = fopen('php://output', 'w');
         fprintf($output, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
-        fputcsv($output, array('ID', 'Name', 'Email', 'Phone', 'Service', 'Staff', 'Date', 'Flexible Dates', 'Flexible Times', 'Notes', 'Created'));
+        fputcsv($output, array('ID', 'Name', 'Email', 'Phone', 'Service', 'Staff', 'Location', 'Date', 'Flexible Dates', 'Flexible Times', 'Notes', 'Created'));
 
         foreach ($items as $item) {
             fputcsv($output, $this->csv_row(array(
@@ -127,6 +135,7 @@ trait YATOON_Admin_Exports {
                 $item->customer_phone,
                 $item->service_id,
                 $item->staff_id,
+                $item->location_name ?: ($item->location_id ? 'Location #' . absint($item->location_id) : ''),
                 $item->preferred_date,
                 $item->flexible_dates ? 'Yes' : 'No',
                 $item->flexible_times ? 'Yes' : 'No',
@@ -234,11 +243,13 @@ trait YATOON_Admin_Exports {
 	        if ( $advanced ) {
 	            fputcsv( $output, array() );
 	            fputcsv( $output, array( 'Business Growth & Forecast' ) );
-	            fputcsv( $output, array( 'Unique Clients', 'Repeat Client Rate', 'Retention Rate', 'Rebooking Rate', 'Cancellation Rate', 'No-show Rate', 'Future 30-day Bookings', 'Future 30-day Revenue', 'Estimated Supply Cost', 'Commission', 'Estimated Contribution' ) );
+	            fputcsv( $output, array( 'Unique Clients', 'Repeat Client Rate', 'Retention Rate', 'Rebooking Rate', 'Cancellation Rate', 'No-show Rate', 'Completion Rate', 'Average Ticket', 'Revenue per Booked Hour', 'Future 30-day Bookings', 'Future 30-day Revenue', 'Estimated Supply Cost', 'Commission', 'Estimated Contribution' ) );
 	            fputcsv( $output, array(
 	                (int) $advanced['unique_clients'],
 	                $advanced['repeat_rate'] . '%', $advanced['retention_rate'] . '%', $advanced['rebook_rate'] . '%',
 	                $advanced['cancellation_rate'] . '%', $advanced['no_show_rate'] . '%',
+	                $advanced['completion_rate'] . '%', number_format( (float) $advanced['average_ticket'], 2, '.', '' ),
+	                number_format( (float) $advanced['revenue_per_booked_hour'], 2, '.', '' ),
 	                (int) $advanced['future_bookings_30'], number_format( (float) $advanced['future_revenue_30'], 2, '.', '' ),
 	                number_format( (float) $advanced['supply_cost_total'], 2, '.', '' ), number_format( (float) $advanced['commission_total'], 2, '.', '' ),
 	                number_format( (float) $advanced['contribution_after_commission'], 2, '.', '' ),
@@ -261,9 +272,9 @@ trait YATOON_Admin_Exports {
 	        if ( $advanced ) {
 	            fputcsv( $output, array() );
 	            fputcsv( $output, array( 'Staff Utilization' ) );
-	            fputcsv( $output, array( 'Staff', 'Booked Hours', 'Capacity Hours', 'Utilization', 'Revenue' ) );
+	            fputcsv( $output, array( 'Staff', 'Booked Hours', 'Capacity Hours', 'Utilization', 'Revenue', 'Revenue per Booked Hour' ) );
 	            foreach ( (array) $advanced['staff'] as $row ) {
-	                fputcsv( $output, $this->csv_row( array( $row->name, round( $row->booked_minutes / 60, 2 ), round( $row->capacity_minutes / 60, 2 ), $row->utilization . '%', number_format( (float) $row->revenue, 2, '.', '' ) ) ) );
+	                fputcsv( $output, $this->csv_row( array( $row->name, round( $row->booked_minutes / 60, 2 ), round( $row->capacity_minutes / 60, 2 ), $row->utilization . '%', number_format( (float) $row->revenue, 2, '.', '' ), number_format( $row->booked_minutes > 0 ? (float) $row->revenue * 60 / (float) $row->booked_minutes : 0, 2, '.', '' ) ) ) );
 	            }
 	            fputcsv( $output, array() );
 	            fputcsv( $output, array( 'Booking Sources' ) );

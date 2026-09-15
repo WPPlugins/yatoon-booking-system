@@ -869,8 +869,8 @@ $label = trim($label);
                     </div>
                     <div class="sbs-calendar-container">
                         <div class="sbs-calendar-header">
-                            <button type="button" class="sbs-view-toggle active" data-view="week"><?php esc_html_e( 'Week', 'yatoon-booking-system' ); ?></button>
-                            <button type="button" class="sbs-view-toggle" data-view="month"><?php esc_html_e( 'Month', 'yatoon-booking-system' ); ?></button>
+                            <button type="button" class="sbs-view-toggle active" data-view="week" aria-pressed="true"><?php esc_html_e( 'Week', 'yatoon-booking-system' ); ?></button>
+                            <button type="button" class="sbs-view-toggle" data-view="month" aria-pressed="false"><?php esc_html_e( 'Month', 'yatoon-booking-system' ); ?></button>
                         </div>
                         <div class="sbs-week-view active">
                             <div class="sbs-week-navigation">
@@ -888,6 +888,7 @@ $label = trim($label);
                     <div class="sbs-time-slots">
                         <p class="sbs-times-hint"><?php esc_html_e( 'Select a date above to see available times', 'yatoon-booking-system' ); ?></p>
                     </div>
+                    <div id="sbs-times-status" class="screen-reader-text" role="status" aria-live="polite" aria-atomic="true"></div>
                 </div>
                 <div class="sbs-navigation-buttons sbs-navigation-buttons-wrap">
                     <button type="button" class="sbs-btn sbs-btn-back"><?php echo esc_html( $_sbs_lbl_back ); ?></button>

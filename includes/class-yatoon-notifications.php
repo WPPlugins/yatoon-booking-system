@@ -17,7 +17,11 @@ class YATOON_Notifications {
 
     const DELIVERY_LOG_OPTION = 'yatoon_notification_delivery_log_v1';
     const DELIVERY_LOG_LIMIT  = 200;
+    const DELIVERY_RETRY_TTL  = 3 * DAY_IN_SECONDS;
+    const DELIVERY_RETRY_MAX_MESSAGE_BYTES = 65536;
     private static $mail_hooks_registered = false;
+    private static $tracked_mail_context  = array();
+    private static $tracked_mail_outcomes = array();
 
     public function __construct() {
         // Register the two custom cron hooks
@@ -42,14 +46,23 @@ class YATOON_Notifications {
         // Admin AJAX: save notification settings
         add_action( 'wp_ajax_yatoon_save_notifications', array( $this, 'ajax_save_settings' ) );
 
-        // WordPress exposes synchronous mail outcomes through these actions.
-        // Register once because this class is instantiated by both the runtime
-        // bootstrap and a few admin/cron entry points.
-        if ( ! self::$mail_hooks_registered ) {
-            add_action( 'wp_mail_succeeded', array( __CLASS__, 'record_mail_success' ), 10, 1 );
-            add_action( 'wp_mail_failed', array( __CLASS__, 'record_mail_failure' ), 10, 1 );
-            self::$mail_hooks_registered = true;
+        self::register_mail_hooks();
+    }
+
+    /**
+     * Register the WordPress mail outcome hooks once per request.
+     *
+     * Outcomes are recorded only for mail sent through send_tracked_mail().
+     * This prevents the Yatoon delivery screen (and a Yatoon Manager) from
+     * retaining or replaying unrelated WordPress/plugin messages.
+     */
+    private static function register_mail_hooks() {
+        if ( self::$mail_hooks_registered ) {
+            return;
         }
+        add_action( 'wp_mail_succeeded', array( __CLASS__, 'record_mail_success' ), 10, 1 );
+        add_action( 'wp_mail_failed', array( __CLASS__, 'record_mail_failure' ), 10, 1 );
+        self::$mail_hooks_registered = true;
     }
 
     /**
@@ -63,8 +76,77 @@ class YATOON_Notifications {
         return is_array( $rows ) ? array_slice( $rows, 0, max( 1, absint( $limit ) ) ) : array();
     }
 
+    /**
+     * Return actionable failed delivery attempts recorded by this plugin.
+     * Historical, pre-4.7.5 rows are deliberately excluded because they lack
+     * a safe, short-lived retry payload.
+     */
+    public static function failed_delivery_count() {
+        $count = 0;
+        foreach ( self::recent_delivery_logs( self::DELIVERY_LOG_LIMIT ) as $row ) {
+            if ( 'failed' === ( $row['status'] ?? '' ) && ! empty( $row['tracked'] ) ) {
+                $count++;
+            }
+        }
+        return $count;
+    }
+
+    /**
+     * Send a Yatoon email with an authenticated delivery marker.
+     *
+     * The marker lets the wp_mail outcome hooks retain only this plugin's
+     * delivery data. The email body is never added to the activity log. When
+     * a send fails, a minimal replay payload is retained in a short-lived
+     * transient solely so an authorized administrator can retry it manually.
+     *
+     * @param string|array $to Recipient(s).
+     * @param string       $subject Email subject.
+     * @param string       $message Email body.
+     * @param string|array $headers Email headers.
+     * @param array|string $attachments Attachments.
+     * @param string       $retry_of Failed delivery UUID when this is a retry.
+     * @return bool
+     */
+    public static function send_tracked_mail( $to, $subject, $message, $headers = array(), $attachments = array(), $retry_of = '' ) {
+        self::register_mail_hooks();
+
+        $delivery_id = wp_generate_uuid4();
+        $headers     = self::strip_delivery_headers( $headers );
+        $headers[]   = 'X-Yatoon-Delivery: ' . self::delivery_header_value( $delivery_id );
+        self::$tracked_mail_context[ $delivery_id ] = array(
+            'retry_of' => self::is_delivery_id( $retry_of ) ? $retry_of : '',
+        );
+
+        $mail_data = array(
+            'to'          => $to,
+            'subject'     => $subject,
+            'message'     => $message,
+            'headers'     => $headers,
+            'attachments' => $attachments,
+        );
+        $sent = wp_mail( $to, $subject, $message, $headers, $attachments );
+
+        // wp_mail normally fires one of the outcome actions synchronously. A
+        // defensive fallback keeps the activity record correct with unusual
+        // mail integrations that return false without firing wp_mail_failed.
+        if ( empty( self::$tracked_mail_outcomes[ $delivery_id ] ) ) {
+            self::record_tracked_outcome(
+                $mail_data,
+                $sent ? 'sent' : 'failed',
+                $sent ? '' : __( 'WordPress mailer rejected the message.', 'yatoon-booking-system' ),
+                $delivery_id
+            );
+        }
+
+        return (bool) $sent;
+    }
+
     public static function record_mail_success( $mail_data ) {
-        self::record_mail_outcome( $mail_data, 'sent', '' );
+        $delivery_id = self::delivery_id_from_mail_data( $mail_data );
+        if ( ! $delivery_id ) {
+            return;
+        }
+        self::record_tracked_outcome( $mail_data, 'sent', '', $delivery_id );
     }
 
     public static function record_mail_failure( $error ) {
@@ -80,32 +162,248 @@ class YATOON_Notifications {
                 $reason = $message;
             }
         }
-        self::record_mail_outcome( $mail_data, 'failed', $reason );
+        $delivery_id = self::delivery_id_from_mail_data( $mail_data );
+        if ( ! $delivery_id ) {
+            return;
+        }
+        self::record_tracked_outcome( $mail_data, 'failed', $reason, $delivery_id );
     }
 
-    private static function record_mail_outcome( $mail_data, $status, $reason ) {
+    /**
+     * Retry one failed Yatoon email from its short-lived replay payload.
+     *
+     * @param string $delivery_id Delivery activity UUID.
+     * @return true|WP_Error
+     */
+    public static function retry_delivery( $delivery_id ) {
+        $delivery_id = sanitize_text_field( $delivery_id );
+        if ( ! self::is_delivery_id( $delivery_id ) ) {
+            return new WP_Error( 'retry_missing', __( 'The notification could not be found.', 'yatoon-booking-system' ) );
+        }
+
+        $rows  = self::delivery_rows();
+        $index = self::delivery_row_index( $rows, $delivery_id );
+        if ( false === $index || 'failed' !== ( $rows[ $index ]['status'] ?? '' ) || empty( $rows[ $index ]['tracked'] ) || empty( $rows[ $index ]['retryable'] ) ) {
+            return new WP_Error( 'retry_unavailable', __( 'This notification is no longer available to retry.', 'yatoon-booking-system' ) );
+        }
+
+        if ( ! self::acquire_retry_lock( $delivery_id ) ) {
+            return new WP_Error( 'retry_busy', __( 'A retry is already in progress for this notification.', 'yatoon-booking-system' ) );
+        }
+
+        try {
+            // Re-read after acquiring the atomic lock. A second browser request
+            // may have read the old Failed row just before the first retry
+            // completed; it must never overwrite that newer Sent result.
+            $rows  = self::delivery_rows();
+            $index = self::delivery_row_index( $rows, $delivery_id );
+            if ( false === $index || 'failed' !== ( $rows[ $index ]['status'] ?? '' ) || empty( $rows[ $index ]['tracked'] ) || empty( $rows[ $index ]['retryable'] ) ) {
+                return new WP_Error( 'retry_unavailable', __( 'This notification is no longer available to retry.', 'yatoon-booking-system' ) );
+            }
+            $payload = get_transient( self::retry_transient_key( $delivery_id ) );
+            if ( ! is_array( $payload ) || empty( $payload['to'] ) || empty( $payload['subject'] ) || ! array_key_exists( 'message', $payload ) ) {
+                $rows[ $index ]['retryable'] = false;
+                self::save_delivery_rows( $rows );
+                return new WP_Error( 'retry_expired', __( 'The safe retry payload has expired. Send a new notification from the relevant booking instead.', 'yatoon-booking-system' ) );
+            }
+
+            $sent = self::send_tracked_mail(
+                $payload['to'],
+                $payload['subject'],
+                $payload['message'],
+                $payload['headers'] ?? array(),
+                array(),
+                $delivery_id
+            );
+        } finally {
+            self::release_retry_lock( $delivery_id );
+        }
+
+        if ( ! $sent ) {
+            return new WP_Error( 'retry_failed', __( 'The retry failed. The latest reason is shown in Delivery activity.', 'yatoon-booking-system' ) );
+        }
+
+        return true;
+    }
+
+    private static function record_tracked_outcome( $mail_data, $status, $reason, $delivery_id ) {
         if ( ! is_array( $mail_data ) ) {
             $mail_data = array();
         }
-        $recipients = isset( $mail_data['to'] ) ? $mail_data['to'] : '';
+        if ( ! self::is_delivery_id( $delivery_id ) || ! empty( self::$tracked_mail_outcomes[ $delivery_id ] ) ) {
+            return;
+        }
+        self::$tracked_mail_outcomes[ $delivery_id ] = true;
+
+        $rows      = self::delivery_rows();
+        $context   = self::$tracked_mail_context[ $delivery_id ] ?? array();
+        $retry_of  = self::is_delivery_id( $context['retry_of'] ?? '' ) ? $context['retry_of'] : '';
+        $now       = current_time( 'mysql' );
+        $payload   = 'failed' === $status ? self::retry_payload_from_mail_data( $mail_data ) : null;
+        $retryable = is_array( $payload );
+
+        if ( $retry_of ) {
+            $index = self::delivery_row_index( $rows, $retry_of );
+            if ( false !== $index ) {
+                $row = $rows[ $index ];
+                $row['status']         = sanitize_key( $status );
+                $row['time']           = $now;
+                $row['last_attempt_at'] = $now;
+                $row['last_retry_at']  = $now;
+                $row['retry_count']    = absint( $row['retry_count'] ?? 0 ) + 1;
+                $row['reason']         = 'failed' === $status ? sanitize_textarea_field( $reason ) : '';
+                $row['retryable']      = $retryable;
+                if ( 'failed' === $status ) {
+                    if ( $retryable ) {
+                        set_transient( self::retry_transient_key( $retry_of ), $payload, self::DELIVERY_RETRY_TTL );
+                    } else {
+                        delete_transient( self::retry_transient_key( $retry_of ) );
+                    }
+                } else {
+                    delete_transient( self::retry_transient_key( $retry_of ) );
+                }
+                $rows[ $index ] = $row;
+                self::save_delivery_rows( $rows );
+                unset( self::$tracked_mail_context[ $delivery_id ] );
+                return;
+            }
+        }
+
+        $row = array(
+            'id'              => $delivery_id,
+            'time'            => $now,
+            'last_attempt_at' => $now,
+            'channel'         => 'email',
+            'status'          => sanitize_key( $status ),
+            'to'              => implode( ', ', self::mail_recipients( $mail_data['to'] ?? array() ) ),
+            'subject'         => sanitize_text_field( $mail_data['subject'] ?? '' ),
+            'reason'          => 'failed' === $status ? sanitize_textarea_field( $reason ) : '',
+            'tracked'         => true,
+            'retryable'       => $retryable,
+            'retry_count'     => 0,
+            'last_retry_at'   => '',
+        );
+        if ( 'failed' === $status && $retryable ) {
+            set_transient( self::retry_transient_key( $delivery_id ), $payload, self::DELIVERY_RETRY_TTL );
+        }
+        array_unshift( $rows, $row );
+        self::save_delivery_rows( $rows );
+        unset( self::$tracked_mail_context[ $delivery_id ] );
+    }
+
+    private static function delivery_rows() {
+        $rows = get_option( self::DELIVERY_LOG_OPTION, array() );
+        return is_array( $rows ) ? $rows : array();
+    }
+
+    private static function save_delivery_rows( array $rows ) {
+        update_option( self::DELIVERY_LOG_OPTION, array_slice( $rows, 0, self::DELIVERY_LOG_LIMIT ), false );
+    }
+
+    private static function delivery_row_index( array $rows, $delivery_id ) {
+        foreach ( $rows as $index => $row ) {
+            if ( $delivery_id === ( $row['id'] ?? '' ) ) {
+                return $index;
+            }
+        }
+        return false;
+    }
+
+    private static function mail_recipients( $recipients ) {
         if ( ! is_array( $recipients ) ) {
             $recipients = array( $recipients );
         }
-        $recipients = array_filter( array_map( 'sanitize_email', $recipients ) );
-        $rows = get_option( self::DELIVERY_LOG_OPTION, array() );
-        if ( ! is_array( $rows ) ) {
-            $rows = array();
+        return array_values( array_filter( array_map( 'sanitize_email', $recipients ) ) );
+    }
+
+    private static function retry_payload_from_mail_data( array $mail_data ) {
+        $recipients  = self::mail_recipients( $mail_data['to'] ?? array() );
+        $subject     = (string) ( $mail_data['subject'] ?? '' );
+        $message     = (string) ( $mail_data['message'] ?? '' );
+        $attachments = $mail_data['attachments'] ?? array();
+        if ( ! empty( $attachments ) || empty( $recipients ) || '' === $subject || strlen( $message ) > self::DELIVERY_RETRY_MAX_MESSAGE_BYTES ) {
+            return false;
         }
-        array_unshift( $rows, array(
-            'id'          => wp_generate_uuid4(),
-            'time'        => current_time( 'mysql' ),
-            'channel'     => 'email',
-            'status'      => sanitize_key( $status ),
-            'to'          => implode( ', ', $recipients ),
-            'subject'     => sanitize_text_field( $mail_data['subject'] ?? '' ),
-            'reason'      => sanitize_textarea_field( $reason ),
-        ) );
-        update_option( self::DELIVERY_LOG_OPTION, array_slice( $rows, 0, self::DELIVERY_LOG_LIMIT ), false );
+
+        return array(
+            'to'      => $recipients,
+            'subject' => $subject,
+            'message' => $message,
+            'headers' => self::retry_headers( $mail_data['headers'] ?? array() ),
+        );
+    }
+
+    private static function retry_headers( $headers ) {
+        $allowed = array( 'content-type', 'from', 'reply-to', 'cc', 'bcc' );
+        $safe    = array();
+        foreach ( self::normalize_headers( $headers ) as $header ) {
+            if ( false !== strpos( $header, "\n" ) || false !== strpos( $header, "\r" ) || false === strpos( $header, ':' ) ) {
+                continue;
+            }
+            list( $name ) = explode( ':', $header, 2 );
+            if ( in_array( strtolower( trim( $name ) ), $allowed, true ) ) {
+                $safe[] = $header;
+            }
+        }
+        return $safe;
+    }
+
+    private static function retry_transient_key( $delivery_id ) {
+        return 'yatoon_delivery_retry_' . md5( $delivery_id );
+    }
+
+    private static function retry_lock_key( $delivery_id ) {
+        return 'yatoon_delivery_retry_lock_' . md5( $delivery_id );
+    }
+
+    private static function acquire_retry_lock( $delivery_id ) {
+        $key      = self::retry_lock_key( $delivery_id );
+        $existing = absint( get_option( $key, 0 ) );
+        if ( $existing && $existing < ( time() - 2 * MINUTE_IN_SECONDS ) ) {
+            delete_option( $key );
+        }
+        return add_option( $key, time(), '', false );
+    }
+
+    private static function release_retry_lock( $delivery_id ) {
+        delete_option( self::retry_lock_key( $delivery_id ) );
+    }
+
+    private static function delivery_header_value( $delivery_id ) {
+        return $delivery_id . '.' . hash_hmac( 'sha256', $delivery_id, wp_salt( 'auth' ) );
+    }
+
+    private static function delivery_id_from_mail_data( $mail_data ) {
+        if ( ! is_array( $mail_data ) ) {
+            return '';
+        }
+        foreach ( self::normalize_headers( $mail_data['headers'] ?? array() ) as $header ) {
+            if ( 1 !== preg_match( '/^x-yatoon-delivery:\s*([a-f0-9-]{36})\.([a-f0-9]{64})$/i', trim( $header ), $matches ) ) {
+                continue;
+            }
+            $delivery_id = strtolower( $matches[1] );
+            if ( self::is_delivery_id( $delivery_id ) && hash_equals( self::delivery_header_value( $delivery_id ), $delivery_id . '.' . strtolower( $matches[2] ) ) ) {
+                return $delivery_id;
+            }
+        }
+        return '';
+    }
+
+    private static function strip_delivery_headers( $headers ) {
+        return array_values( array_filter( self::normalize_headers( $headers ), static function ( $header ) {
+            return 0 !== stripos( trim( $header ), 'X-Yatoon-Delivery:' );
+        } ) );
+    }
+
+    private static function normalize_headers( $headers ) {
+        if ( is_string( $headers ) ) {
+            $headers = preg_split( '/\r?\n/', $headers );
+        }
+        return is_array( $headers ) ? array_values( array_filter( array_map( 'strval', $headers ), 'strlen' ) ) : array();
+    }
+
+    private static function is_delivery_id( $delivery_id ) {
+        return is_string( $delivery_id ) && 1 === preg_match( '/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $delivery_id );
     }
 
     // -------------------------------------------------------------------------
@@ -370,7 +668,7 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
             $headers = array();
         }
 
-        wp_mail( $to, $subject, $body, $headers );
+        self::send_tracked_mail( $to, $subject, $body, $headers );
     }
 
     /**
@@ -443,7 +741,7 @@ We look forward to seeing you!
         $body     = $this->replace_vars( $template, $booking );
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
 
-        wp_mail( $booking->customer_email, $subject, nl2br( esc_html( $body ) ), $headers );
+        self::send_tracked_mail( $booking->customer_email, $subject, nl2br( esc_html( $body ) ), $headers );
     }
 
     // -------------------------------------------------------------------------
@@ -481,7 +779,7 @@ We look forward to seeing you!
               . '</div>';
 
         $headers = array( 'Content-Type: text/html; charset=UTF-8' );
-        wp_mail( $booking->customer_email, $subject, $html, $headers );
+        self::send_tracked_mail( $booking->customer_email, $subject, $html, $headers );
     }
 
     // -------------------------------------------------------------------------
@@ -583,7 +881,7 @@ Thank you so much!
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
         $to       = get_option( 'admin_email' );
 
-        $sent = wp_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), $headers );
+        $sent = self::send_tracked_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), $headers );
         if ( $sent ) {
             wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test reminder sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {
@@ -617,7 +915,7 @@ Thank you so much!
         $headers = array( 'Content-Type: text/html; charset=UTF-8' );
         $to      = get_option( 'admin_email' );
 
-        $sent = wp_mail( $to, '[TEST] ' . $subject, $html, $headers );
+        $sent = self::send_tracked_mail( $to, '[TEST] ' . $subject, $html, $headers );
         if ( $sent ) {
             wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test review request sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {
@@ -711,7 +1009,7 @@ Thank you so much!
         $template = get_option( 'yatoon_cancel_template', $this->default_cancel_template() );
         $body     = $this->replace_vars( $template, $booking );
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
-        return wp_mail( $email, $subject, nl2br( esc_html( $body ) ), $headers );
+        return self::send_tracked_mail( $email, $subject, nl2br( esc_html( $body ) ), $headers );
     }
 
     // -------------------------------------------------------------------------
@@ -727,7 +1025,7 @@ Thank you so much!
         $template = get_option( 'yatoon_reschedule_template', $this->default_reschedule_template() );
         $body     = $this->replace_vars( $template, $booking );
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
-        return wp_mail( $email, $subject, nl2br( esc_html( $body ) ), $headers );
+        return self::send_tracked_mail( $email, $subject, nl2br( esc_html( $body ) ), $headers );
     }
 
     // -------------------------------------------------------------------------
@@ -802,7 +1100,7 @@ We look forward to seeing you!
         $template = get_option( 'yatoon_no_show_followup_template', $this->default_no_show_followup_template() );
         $body     = $this->replace_vars( $template, $booking );
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
-        return wp_mail( $booking->customer_email, $subject, nl2br( esc_html( $body ) ), $headers );
+        return self::send_tracked_mail( $booking->customer_email, $subject, nl2br( esc_html( $body ) ), $headers );
     }
 
     public function default_no_show_followup_template() {
@@ -863,7 +1161,7 @@ If your appointment required a deposit or had a cancellation policy, our team ca
         $template = get_option( 'yatoon_no_show_followup_template', $this->default_no_show_followup_template() );
         $body     = $this->replace_vars( $template, $fake );
         $to       = get_option( 'admin_email' );
-        $sent     = wp_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), array( 'Content-Type: text/html; charset=UTF-8' ) );
+        $sent     = self::send_tracked_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), array( 'Content-Type: text/html; charset=UTF-8' ) );
         if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test no-show follow-up sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }

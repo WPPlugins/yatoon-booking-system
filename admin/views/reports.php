@@ -46,6 +46,9 @@ $growth_cards = array(
     array('label' => __('Rebooking Rate', 'yatoon-booking-system'), 'value' => number_format_i18n((float) ( $advanced_metrics['rebook_rate'] ?? 0 ), 1) . '%', 'tone' => '#0369a1'),
     array('label' => __('Cancellation Rate', 'yatoon-booking-system'), 'value' => number_format_i18n((float) ( $advanced_metrics['cancellation_rate'] ?? 0 ), 1) . '%', 'tone' => '#b45309'),
     array('label' => __('No-show Rate', 'yatoon-booking-system'), 'value' => number_format_i18n((float) ( $advanced_metrics['no_show_rate'] ?? 0 ), 1) . '%', 'tone' => '#b91c1c'),
+    array('label' => __('Completion Rate', 'yatoon-booking-system'), 'value' => number_format_i18n((float) ( $advanced_metrics['completion_rate'] ?? 0 ), 1) . '%', 'tone' => '#166534'),
+    array('label' => __('Average Ticket', 'yatoon-booking-system'), 'value' => '$' . number_format_i18n((float) ( $advanced_metrics['average_ticket'] ?? 0 ), 0), 'tone' => '#7c3aed'),
+    array('label' => __('Revenue / Booked Hour', 'yatoon-booking-system'), 'value' => '$' . number_format_i18n((float) ( $advanced_metrics['revenue_per_booked_hour'] ?? 0 ), 0), 'tone' => '#0369a1'),
     array('label' => __('Next 30 Days', 'yatoon-booking-system'), 'value' => '$' . number_format_i18n((float) ( $advanced_metrics['future_revenue_30'] ?? 0 ), 0), 'tone' => '#7c3aed'),
     array('label' => __('Commission Due', 'yatoon-booking-system'), 'value' => '$' . number_format_i18n((float) ( $advanced_metrics['commission_total'] ?? 0 ), 0), 'tone' => '#92400e'),
     array('label' => __('Estimated Contribution', 'yatoon-booking-system'), 'value' => '$' . number_format_i18n((float) ( $advanced_metrics['contribution_after_commission'] ?? 0 ), 0), 'tone' => '#166534'),
@@ -185,15 +188,15 @@ if ( function_exists( 'wp_script_is' ) && wp_script_is( 'yatoon-reports-charts',
                 </div>
             <?php endforeach; ?>
         </div>
-	        <p class="yr-sub" style="padding:0 16px 14px;margin:0;"><?php esc_html_e('Estimated contribution is scheduled revenue minus configured service supply costs and calculated staff commission. Rent, tax, payment fees, and other operating costs are not deducted.', 'yatoon-booking-system'); ?></p>
+	        <p class="yr-sub" style="padding:0 16px 14px;margin:0;"><?php esc_html_e('Average ticket and revenue per booked hour use non-cancelled scheduled revenue. Completion rate is completed bookings divided by all bookings in the selected range. Estimated contribution is scheduled revenue minus configured service supply costs and calculated staff commission; rent, tax, payment fees, and other operating costs are not deducted.', 'yatoon-booking-system'); ?></p>
     </section>
 
     <div class="yr-grid" style="margin-bottom:16px;">
         <section class="yr-panel">
             <h2><?php esc_html_e('Staff Utilization', 'yatoon-booking-system'); ?></h2>
-            <div class="yr-table-wrap"><table><thead><tr><th><?php esc_html_e('Staff', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Booked', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Capacity', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Utilization', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Revenue', 'yatoon-booking-system'); ?></th></tr></thead><tbody>
-            <?php if (empty($advanced_metrics['staff'])) : ?><tr><td colspan="5" class="yr-sub"><?php esc_html_e('No staff data for this range.', 'yatoon-booking-system'); ?></td></tr><?php else : foreach ((array) $advanced_metrics['staff'] as $row) : ?>
-                <tr><td><strong><?php echo esc_html($row->name ?: __('Staff', 'yatoon-booking-system')); ?></strong></td><td><?php echo esc_html(number_format_i18n((float) $row->booked_minutes / 60, 1)); ?>h</td><td><?php echo esc_html(number_format_i18n((float) $row->capacity_minutes / 60, 1)); ?>h</td><td><span class="yr-pill"><?php echo esc_html(number_format_i18n((float) $row->utilization, 1)); ?>%</span></td><td>$<?php echo esc_html(number_format_i18n((float) $row->revenue, 0)); ?></td></tr>
+            <div class="yr-table-wrap"><table><thead><tr><th><?php esc_html_e('Staff', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Booked', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Capacity', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Utilization', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Revenue', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Revenue / Hour', 'yatoon-booking-system'); ?></th></tr></thead><tbody>
+            <?php if (empty($advanced_metrics['staff'])) : ?><tr><td colspan="6" class="yr-sub"><?php esc_html_e('No staff data for this range.', 'yatoon-booking-system'); ?></td></tr><?php else : foreach ((array) $advanced_metrics['staff'] as $row) : ?>
+                <tr><td><strong><?php echo esc_html($row->name ?: __('Staff', 'yatoon-booking-system')); ?></strong></td><td><?php echo esc_html(number_format_i18n((float) $row->booked_minutes / 60, 1)); ?>h</td><td><?php echo esc_html(number_format_i18n((float) $row->capacity_minutes / 60, 1)); ?>h</td><td><span class="yr-pill"><?php echo esc_html(number_format_i18n((float) $row->utilization, 1)); ?>%</span></td><td>$<?php echo esc_html(number_format_i18n((float) $row->revenue, 0)); ?></td><td>$<?php echo esc_html(number_format_i18n((float) $row->booked_minutes > 0 ? (float) $row->revenue * 60 / (float) $row->booked_minutes : 0, 0)); ?></td></tr>
             <?php endforeach;
 endif; ?>
             </tbody></table></div>

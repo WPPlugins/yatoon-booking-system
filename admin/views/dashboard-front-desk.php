@@ -34,8 +34,16 @@ $front_desk_payment_statuses = array(
 );
 $front_desk_checked_in           = (int) ( $dashboard_summary->today_checked_in ?? 0 );
 $front_desk_can_manage_commerce = YATOON_Access::can( 'yatoon_manage_commerce' );
-$front_desk_total_bookings       = (int) ( $dashboard_summary->today_bookings ?? 0 );
+$front_desk_total_bookings       = isset( $front_desk_total_bookings ) ? (int) $front_desk_total_bookings : (int) ( $dashboard_summary->today_bookings ?? 0 );
 $front_desk_initial_visible      = 20;
+$front_desk_filters              = isset( $front_desk_filters ) && is_array( $front_desk_filters ) ? $front_desk_filters : array();
+$front_desk_filter_status        = (string) ( $front_desk_filters['status'] ?? '' );
+$front_desk_filter_staff         = absint( $front_desk_filters['staff_id'] ?? 0 );
+$front_desk_filter_location      = absint( $front_desk_filters['location_id'] ?? 0 );
+$front_desk_filter_search        = (string) ( $front_desk_filters['search'] ?? '' );
+$front_desk_staff_options        = isset( $front_desk_staff_options ) && is_array( $front_desk_staff_options ) ? $front_desk_staff_options : array();
+$front_desk_location_options     = isset( $front_desk_location_options ) && is_array( $front_desk_location_options ) ? $front_desk_location_options : array();
+$front_desk_has_filters          = '' !== $front_desk_filter_status || $front_desk_filter_staff || $front_desk_filter_location || '' !== $front_desk_filter_search;
 ?>
 <div class="wrap yatoon-admin-page" id="yatoon-dashboard-wrap">
     <h1><?php esc_html_e( 'Front Desk', 'yatoon-booking-system' ); ?></h1>
@@ -91,6 +99,51 @@ $front_desk_initial_visible      = 20;
             <h2><?php esc_html_e( 'Today\'s appointments', 'yatoon-booking-system' ); ?></h2>
             <a href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-bookings' ) ); ?>"><?php esc_html_e( 'View all appointments →', 'yatoon-booking-system' ); ?></a>
         </div>
+        <form class="yd-front-desk-filters" method="get">
+            <input type="hidden" name="page" value="yatoon-dashboard">
+            <label class="screen-reader-text" for="yd-front-desk-search"><?php esc_html_e( 'Search today\'s appointments', 'yatoon-booking-system' ); ?></label>
+            <input id="yd-front-desk-search" type="search" name="front_desk_search" value="<?php echo esc_attr( $front_desk_filter_search ); ?>" placeholder="<?php esc_attr_e( 'Search customer, phone, or service', 'yatoon-booking-system' ); ?>">
+            <label class="screen-reader-text" for="yd-front-desk-status"><?php esc_html_e( 'Filter by appointment status', 'yatoon-booking-system' ); ?></label>
+            <select id="yd-front-desk-status" name="front_desk_status">
+                <option value=""><?php esc_html_e( 'All statuses', 'yatoon-booking-system' ); ?></option>
+                <?php foreach ( $front_desk_statuses as $front_desk_status_value => $front_desk_status_label ) : ?>
+                    <option value="<?php echo esc_attr( $front_desk_status_value ); ?>" <?php selected( $front_desk_filter_status, $front_desk_status_value ); ?>><?php echo esc_html( $front_desk_status_label ); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <?php if ( ! empty( $front_desk_staff_options ) ) : ?>
+                <label class="screen-reader-text" for="yd-front-desk-staff"><?php esc_html_e( 'Filter by professional', 'yatoon-booking-system' ); ?></label>
+                <select id="yd-front-desk-staff" name="front_desk_staff">
+                    <option value="0"><?php esc_html_e( 'All professionals', 'yatoon-booking-system' ); ?></option>
+                    <?php foreach ( $front_desk_staff_options as $front_desk_staff_option ) : ?>
+                        <option value="<?php echo esc_attr( $front_desk_staff_option->staff_id ); ?>" <?php selected( $front_desk_filter_staff, absint( $front_desk_staff_option->staff_id ) ); ?>><?php echo esc_html( $front_desk_staff_option->name ); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            <?php endif; ?>
+            <?php if ( ! empty( $front_desk_location_options ) ) : ?>
+                <label class="screen-reader-text" for="yd-front-desk-location"><?php esc_html_e( 'Filter by location', 'yatoon-booking-system' ); ?></label>
+                <select id="yd-front-desk-location" name="front_desk_location">
+                    <option value="0"><?php esc_html_e( 'All locations', 'yatoon-booking-system' ); ?></option>
+                    <?php foreach ( $front_desk_location_options as $location ) : ?>
+                        <option value="<?php echo esc_attr( $location->id ); ?>" <?php selected( $front_desk_filter_location, absint( $location->id ) ); ?>><?php echo esc_html( $location->name ); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            <?php endif; ?>
+            <button type="submit" class="button button-primary"><?php esc_html_e( 'Filter', 'yatoon-booking-system' ); ?></button>
+            <?php if ( $front_desk_has_filters ) : ?>
+                <a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-dashboard' ) ); ?>"><?php esc_html_e( 'Clear', 'yatoon-booking-system' ); ?></a>
+            <?php endif; ?>
+        </form>
+        <?php if ( $front_desk_has_filters ) : ?>
+            <p class="yd-front-desk-filter-result" role="status">
+                <?php
+                printf(
+                    /* translators: %d: appointments matching the active Front Desk filters. */
+                    esc_html__( '%d appointment(s) match the current filters.', 'yatoon-booking-system' ),
+                    $front_desk_total_bookings
+                );
+                ?>
+            </p>
+        <?php endif; ?>
         <div class="yd-table-scroll">
         <table>
             <thead>
@@ -107,7 +160,7 @@ $front_desk_initial_visible      = 20;
             </thead>
             <tbody>
                 <?php if ( empty( $today_bookings ) ) : ?>
-                    <tr><td colspan="<?php echo $front_desk_can_manage_commerce ? '6' : '5'; ?>" class="yd-sub yd-table-empty"><?php esc_html_e( 'No appointments today.', 'yatoon-booking-system' ); ?></td></tr>
+                    <tr><td colspan="<?php echo $front_desk_can_manage_commerce ? '6' : '5'; ?>" class="yd-sub yd-table-empty"><?php echo esc_html( $front_desk_has_filters ? __( 'No appointments match the current filters.', 'yatoon-booking-system' ) : __( 'No appointments today.', 'yatoon-booking-system' ) ); ?></td></tr>
                 <?php else : ?>
                     <?php include SBS_PLUGIN_DIR . 'admin/views/partials/front-desk-booking-rows.php'; ?>
                 <?php endif; ?>
@@ -145,7 +198,11 @@ $front_desk_initial_visible      = 20;
                         action: 'yatoon_front_desk_load_more',
                         nonce: ( window.yatoonBookingsData || {} ).adminNonce || '',
                         offset: offset,
-                        limit: step
+                        limit: step,
+                        front_desk_search: $('#yd-front-desk-search').val() || '',
+                        front_desk_status: $('#yd-front-desk-status').val() || '',
+                        front_desk_staff: $('#yd-front-desk-staff').val() || '0',
+                        front_desk_location: $('#yd-front-desk-location').val() || '0'
                     }).done(function(resp){
                         if ( ! resp || ! resp.success || ! resp.data ) {
                             $status.text('<?php echo esc_js( __( 'Could not load more appointments. Please try again.', 'yatoon-booking-system' ) ); ?>');

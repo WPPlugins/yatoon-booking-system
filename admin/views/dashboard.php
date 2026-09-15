@@ -273,8 +273,15 @@ foreach ( $yd_launch_items as $yd_launch_item ) {
         <table>
             <thead><tr><th><?php esc_html_e( 'Type', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Client', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Action', 'yatoon-booking-system' ); ?></th></tr></thead>
             <tbody>
-                <?php if (empty($todo_unpaid) && empty($todo_recall)) : ?>
+                <?php if (empty($todo_unpaid) && empty($todo_recall) && empty($failed_notification_count)) : ?>
                     <tr><td colspan="3" class="yd-sub yd-table-empty"><?php esc_html_e('All clear! Nothing urgent right now.', 'yatoon-booking-system'); ?></td></tr>
+                <?php endif; ?>
+                <?php if ( ! empty( $failed_notification_count ) ) : ?>
+                    <tr>
+                        <td><strong class="yd-attention-unpaid"><?php esc_html_e( 'Notifications', 'yatoon-booking-system' ); ?></strong><div class="yd-sub"><?php printf( esc_html( _n( '%d failed email', '%d failed emails', $failed_notification_count, 'yatoon-booking-system' ) ), absint( $failed_notification_count ) ); ?></div></td>
+                        <td><?php esc_html_e( 'Delivery activity needs review.', 'yatoon-booking-system' ); ?></td>
+                        <td><a class="button button-small" href="<?php echo esc_url( add_query_arg( 'delivery_status', 'failed', admin_url( 'admin.php?page=sbs-notifications' ) ) ); ?>"><?php esc_html_e( 'Review failures', 'yatoon-booking-system' ); ?></a></td>
+                    </tr>
                 <?php endif; ?>
                 <?php foreach ((array) $todo_unpaid as $row) : ?>
                     <tr>

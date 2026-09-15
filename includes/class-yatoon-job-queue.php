@@ -16,6 +16,7 @@ class YATOON_Job_Queue {
         add_action( 'yatoon_process_jobs', array( __CLASS__, 'process' ) );
         add_action( 'yatoon_process_jobs_now', array( __CLASS__, 'process' ) );
         add_action( 'admin_post_yatoon_retry_job', array( __CLASS__, 'retry_job' ) );
+        add_action( 'admin_post_yatoon_retry_notification_job', array( __CLASS__, 'retry_notification_job' ) );
         if ( 'five-minutes-v1' !== get_option( 'yatoon_job_queue_schedule_revision', '' ) ) {
             wp_clear_scheduled_hook( 'yatoon_process_jobs' );
             update_option( 'yatoon_job_queue_schedule_revision', 'five-minutes-v1', false );
@@ -185,11 +186,11 @@ class YATOON_Job_Queue {
             $business
         );
         if ( get_option( 'yatoon_send_confirmation_email', '1' ) === '1' && is_email( $booking->customer_email ) ) {
-            wp_mail( $booking->customer_email, $subject, $message );
+            self::send_tracked_notification_mail( $booking->customer_email, $subject, $message );
         }
         $admin_email = get_option( 'yatoon_contact_email', get_option( 'admin_email' ) );
         if ( get_option( 'yatoon_email_notify_admin', '1' ) === '1' && is_email( $admin_email ) ) {
-            wp_mail( $admin_email, 'New booking #' . $booking_id, $message );
+            self::send_tracked_notification_mail( $admin_email, 'New booking #' . $booking_id, $message );
         }
         $booking_data = (array) $booking;
         $service = (object) array( 'name' => $booking->service_name, 'duration_minutes' => $booking->duration_minutes );
@@ -210,6 +211,13 @@ class YATOON_Job_Queue {
                 'booking_id' => $booking_id,
             ) );
         }
+    }
+
+    private static function send_tracked_notification_mail( $to, $subject, $message, $headers = array() ) {
+        if ( class_exists( 'YATOON_Notifications' ) ) {
+            return YATOON_Notifications::send_tracked_mail( $to, $subject, $message, $headers );
+        }
+        return wp_mail( $to, $subject, $message, $headers );
     }
 
     private static function create_google_calendar_event( $booking_id ) {
@@ -264,6 +272,77 @@ class YATOON_Job_Queue {
         $fallback = admin_url( 'admin.php?page=yatoon-operations&tab=reliability&yatoon_notice=ran' );
         $referer  = wp_get_referer();
         wp_safe_redirect( $referer ? $referer : $fallback );
+        exit;
+    }
+
+    /**
+     * Requeue one failed booking-notification job from the Notifications page.
+     *
+     * This is intentionally separate from the general operations retry endpoint:
+     * notification settings managers may recover notification work, but do not
+    * gain access to arbitrary background jobs.
+     */
+    public static function retry_notification_job() {
+        $can_manage_notifications = class_exists( 'YATOON_Access' )
+            ? YATOON_Access::can( 'yatoon_manage_settings' )
+            : current_user_can( 'manage_options' );
+        if ( ! $can_manage_notifications ) {
+            wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
+        }
+
+        check_admin_referer( 'yatoon_retry_notification_job' );
+
+        $delivery_id = isset( $_POST['delivery_id'] ) ? sanitize_text_field( wp_unslash( $_POST['delivery_id'] ) ) : '';
+        if ( $delivery_id ) {
+            if ( ! class_exists( 'YATOON_Notifications' ) && class_exists( 'YATOON_Feature_Modules' ) ) {
+                YATOON_Feature_Modules::ensure_loaded( 'notifications' );
+            }
+            if ( ! class_exists( 'YATOON_Notifications' ) ) {
+                self::redirect_notification_retry( 'retry_unavailable' );
+            }
+            $result = YATOON_Notifications::retry_delivery( $delivery_id );
+            self::redirect_notification_retry( is_wp_error( $result ) ? $result->get_error_code() : 'retry_sent' );
+        }
+
+        $job_id = isset( $_POST['job_id'] ) ? absint( wp_unslash( $_POST['job_id'] ) ) : 0;
+        if ( ! $job_id ) {
+            self::redirect_notification_retry( 'retry_missing' );
+        }
+
+        global $wpdb;
+        $table = $wpdb->prefix . 'yatoon_jobs';
+
+        // Only requeue a notification job that is still waiting or failed. The
+        // predicate prevents a second click from racing a worker that already
+        // claimed the job, which could otherwise send a duplicate notification.
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is internal and cannot be parameterized by wpdb::prepare().
+        $updated = yatoon_db_query(
+            $wpdb->prepare(
+                "UPDATE {$table}
+                 SET status = 'retry', attempts = 0, available_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP()
+                 WHERE id = %d AND job_type = %s AND status IN ('retry', 'failed')",
+                $job_id,
+                'booking_notifications'
+            )
+        );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+        self::redirect_notification_retry( $updated ? 'retry_queued' : 'retry_unavailable' );
+    }
+
+    /**
+     * Return to the only UI that can invoke the notification-specific retry.
+     *
+     * @param string $notice Notice key.
+     */
+    private static function redirect_notification_retry( $notice ) {
+        wp_safe_redirect(
+            add_query_arg(
+                'yatoon_notification_notice',
+                sanitize_key( $notice ),
+                admin_url( 'admin.php?page=sbs-notifications' )
+            )
+        );
         exit;
     }
 }

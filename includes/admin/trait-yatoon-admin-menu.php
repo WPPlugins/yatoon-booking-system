@@ -26,6 +26,16 @@ trait YATOON_Admin_Menu {
         $lock = $is_pro ? '' : ' Pro:';
         $show_advanced_menu = get_option('yatoon_show_advanced_menu', '0') === '1';
         $advanced_parent = $show_advanced_menu ? 'yatoon-booking-system' : null;
+        $notification_menu_label = 'Notifications';
+        if ( class_exists( 'YATOON_Notifications' ) && YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            $failed_delivery_count = YATOON_Notifications::failed_delivery_count();
+            if ( $failed_delivery_count ) {
+                $notification_menu_label .= sprintf(
+                    ' <span class="awaiting-mod count-%1$d"><span class="pending-count">%1$d</span></span>',
+                    absint( $failed_delivery_count )
+                );
+            }
+        }
 
         add_menu_page(
             'Yatoon Booking',
@@ -78,7 +88,7 @@ trait YATOON_Admin_Menu {
         add_submenu_page( $advanced_parent, 'Closed Dates', 'Closed Dates', 'yatoon_manage_bookings', 'yatoon-closed-dates', array($this, 'display_closed_dates_page') );
         add_submenu_page( $advanced_parent, 'Form Fields', 'Form Fields', 'yatoon_manage_settings', 'yatoon-form-fields', array($this, 'display_form_fields_page') );
         add_submenu_page( $advanced_parent, 'Setup Wizard', 'Setup Wizard', 'yatoon_manage_settings', 'yatoon-setup-wizard', array($this, 'display_wizard_page') );
-        add_submenu_page( $advanced_parent, 'Notifications', 'Notifications', 'yatoon_manage_settings', 'sbs-notifications', array($this, 'display_notifications_page') );
+        add_submenu_page( $advanced_parent, 'Notifications', $notification_menu_label, 'yatoon_manage_settings', 'sbs-notifications', array($this, 'display_notifications_page') );
         add_submenu_page( $advanced_parent, 'Sync Log', 'Sync Log', 'yatoon_manage_settings', 'sbs-sync-log', array($this, 'display_sync_log_page') );
         add_submenu_page( $advanced_parent, 'Blacklist', 'Blacklist', 'yatoon_manage_settings', 'sbs-blacklist', array($this, 'display_blacklist_page') );
 
@@ -113,9 +123,18 @@ trait YATOON_Admin_Menu {
         $services_table = esc_sql( $wpdb->prefix . 'yatoon_services' );
         $staff_table    = esc_sql( $wpdb->prefix . 'yatoon_staff' );
         $clients_table  = esc_sql( $wpdb->prefix . 'yatoon_clients' );
-        $today          = current_time('Y-m-d');
+        $locations_table = esc_sql( $wpdb->prefix . 'yatoon_locations' );
+        $front_desk_view = YATOON_Access::is_front_desk();
+        $front_desk_filters = $front_desk_view ? $this->front_desk_filters_from_request( $_GET ) : array( 'status' => '', 'staff_id' => 0, 'location_id' => 0, 'search' => '' );
+        $front_desk_location_id = absint( $front_desk_filters['location_id'] ?? 0 );
+        if ( $front_desk_location_id && ( ! class_exists( 'YATOON_Locations' ) || ! YATOON_Locations::resolve( $front_desk_location_id ) ) ) {
+            $front_desk_location_id = 0;
+            $front_desk_filters['location_id'] = 0;
+        }
+        $front_desk_tz = yatoon_timezone( $front_desk_location_id ?: null );
+        $today          = ( new DateTimeImmutable( 'now', $front_desk_tz ) )->format( 'Y-m-d' );
         $today_start    = $today . ' 00:00:00';
-        $today_end      = ( new DateTimeImmutable( $today, yatoon_timezone() ) )->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
+        $today_end      = ( new DateTimeImmutable( $today, $front_desk_tz ) )->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
         $now_mysql      = current_time('mysql');
         $week_mysql     = gmdate('Y-m-d H:i:s', strtotime('+7 days', current_time('timestamp'))); // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- display-only relative/label time, consistently paired with values stored via the same current_time()/current_time('mysql') site-local convention elsewhere in this codebase; not a stored or cross-system-compared booking time.
         $risk_cutoff    = gmdate('Y-m-d H:i:s', strtotime('-60 days', current_time('timestamp'))); // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- display-only relative/label time, consistently paired with values stored via the same current_time()/current_time('mysql') site-local convention elsewhere in this codebase; not a stored or cross-system-compared booking time.
@@ -185,6 +204,11 @@ trait YATOON_Admin_Menu {
             return !empty($item['ok']);
         }));
 
+        $dashboard_location_sql = $front_desk_view && $front_desk_location_id ? ' AND location_id = %d' : '';
+        $dashboard_summary_args = array( $today_start, $today_end );
+        if ( $dashboard_location_sql ) {
+            $dashboard_summary_args[] = $front_desk_location_id;
+        }
         $dashboard_summary = yatoon_db_get_row($wpdb->prepare(
             "SELECT COUNT(id) AS today_bookings,
                     SUM(CASE WHEN status = 'arrived' THEN 1 ELSE 0 END) AS today_checked_in,
@@ -195,9 +219,8 @@ trait YATOON_Admin_Menu {
                                   AND status != 'DECLINED' THEN 1 ELSE 0 END) AS today_unpaid,
                     SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS today_revenue
              FROM " . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . '
-             WHERE start_time >= %s AND start_time < %s',
-            $today_start,
-            $today_end
+             WHERE start_time >= %s AND start_time < %s' . $dashboard_location_sql,
+            $dashboard_summary_args
         ));
 
         // Month-to-date stats
@@ -240,17 +263,44 @@ trait YATOON_Admin_Menu {
              GROUP BY customer_email HAVING COUNT(*) >= 3"
         );
 
-        $front_desk_view = YATOON_Access::is_front_desk();
-        $today_bookings = yatoon_db_get_results($wpdb->prepare(
-            'SELECT b.*, s.name AS service_name, st.name AS staff_name
+        $front_desk_filter_sql     = '';
+        $front_desk_filter_args    = array();
+        $front_desk_staff_options  = array();
+        $front_desk_location_options = class_exists( 'YATOON_Locations' ) && '1' === get_option( 'yatoon_multi_location_enabled', '0' ) ? YATOON_Locations::get_all( true ) : array();
+        $front_desk_total_bookings = (int) ( $dashboard_summary->today_bookings ?? 0 );
+
+        if ( $front_desk_view ) {
+            $front_desk_filter_data = $this->front_desk_filter_sql( $front_desk_filters );
+            $front_desk_filter_sql  = $front_desk_filter_data['sql'];
+            $front_desk_filter_args = $front_desk_filter_data['args'];
+            $front_desk_staff_options = yatoon_db_get_results( $wpdb->prepare(
+                'SELECT DISTINCT b.staff_id, st.name
+                 FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . ' b
+                 INNER JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $staff_table . ' st ON b.staff_id = st.id
+                 WHERE b.start_time >= %s AND b.start_time < %s AND b.staff_id > 0' . ( $front_desk_location_id ? ' AND b.location_id = %d' : '' ) . '
+                 ORDER BY st.name ASC',
+                array_values( array_filter( array( $today_start, $today_end, $front_desk_location_id ?: null ), static function ( $value ) { return null !== $value; } ) )
+            ) );
+            $front_desk_total_query =
+                'SELECT COUNT(b.id) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . ' b
+                 LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $services_table . ' s ON b.service_id = s.id
+                 WHERE b.start_time >= %s AND b.start_time < %s' . $front_desk_filter_sql;
+            $front_desk_total_bookings = (int) yatoon_db_get_var( $wpdb->prepare( $front_desk_total_query, array_merge( array( $today_start, $today_end ), $front_desk_filter_args ) ) );
+        }
+
+        $today_bookings_query =
+            'SELECT b.*, s.name AS service_name, st.name AS staff_name, l.name AS location_name
              FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . ' b
              LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $services_table . ' s ON b.service_id = s.id
              LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $staff_table . ' st ON b.staff_id = st.id
-             WHERE b.start_time >= %s AND b.start_time < %s
-             ORDER BY b.start_time ASC' . ( $front_desk_view ? ' LIMIT 20' : '' ),
-            $today_start,
-            $today_end
-        ));
+             LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $locations_table . ' l ON b.location_id = l.id
+             WHERE b.start_time >= %s AND b.start_time < %s' . ( $front_desk_view ? $front_desk_filter_sql : '' ) . '
+             ORDER BY b.start_time ASC' . ( $front_desk_view ? ' LIMIT 20' : '' );
+        $today_bookings_args = array( $today_start, $today_end );
+        if ( $front_desk_view ) {
+            $today_bookings_args = array_merge( $today_bookings_args, $front_desk_filter_args );
+        }
+        $today_bookings = yatoon_db_get_results( $wpdb->prepare( $today_bookings_query, $today_bookings_args ) );
 
         $todo_unpaid = yatoon_db_get_results(
             'SELECT b.id, b.customer_name, b.customer_email, b.customer_phone, b.start_time, b.total_price, s.name AS service_name
@@ -280,6 +330,11 @@ trait YATOON_Admin_Menu {
             $now_mysql,
             $week_mysql
         ));
+
+        $failed_notification_count = 0;
+        if ( YATOON_Access::can( 'yatoon_manage_settings' ) && class_exists( 'YATOON_Notifications' ) ) {
+            $failed_notification_count = YATOON_Notifications::failed_delivery_count();
+        }
 
         if ( YATOON_Access::is_front_desk() ) {
             include SBS_PLUGIN_DIR . 'admin/views/dashboard-front-desk.php';
@@ -381,10 +436,16 @@ trait YATOON_Admin_Menu {
         $table_services = esc_sql( $wpdb->prefix . 'yatoon_services' );
         $table_staff = esc_sql( $wpdb->prefix . 'yatoon_staff' );
         $table_clients = esc_sql( $wpdb->prefix . 'yatoon_clients' );
+        $table_locations = esc_sql( $wpdb->prefix . 'yatoon_locations' );
 
         $booking_search = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only admin list filter.
         $booking_status = isset( $_GET['booking_status'] ) ? sanitize_key( wp_unslash( $_GET['booking_status'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only admin list filter.
         $booking_design = isset( $_GET['booking_design'] ) ? sanitize_key( wp_unslash( $_GET['booking_design'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only admin list filter.
+        $booking_location = absint( $_GET['booking_location'] ?? 0 ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only admin list filter.
+        $booking_locations = class_exists( 'YATOON_Locations' ) && '1' === get_option( 'yatoon_multi_location_enabled', '0' ) ? YATOON_Locations::get_all( true ) : array();
+        if ( $booking_location && ( ! class_exists( 'YATOON_Locations' ) || ! YATOON_Locations::resolve( $booking_location ) ) ) {
+            $booking_location = 0;
+        }
         $booking_page   = max( 1, absint( $_GET['booking_paged'] ?? 1 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only admin list page.
         $booking_per_page = 100;
 
@@ -400,8 +461,8 @@ trait YATOON_Admin_Menu {
         $args  = array();
         if ( $booking_search !== '' ) {
             $like = '%' . $wpdb->esc_like( $booking_search ) . '%';
-            $where[] = "(b.customer_name LIKE %s OR b.customer_email LIKE %s OR b.customer_phone LIKE %s OR b.group_booking_id LIKE %s OR CAST(b.id AS CHAR) LIKE %s OR s.name LIKE %s OR st.name LIKE %s OR b.status LIKE %s OR b.payment_status LIKE %s)";
-            $args = array_merge( $args, array_fill( 0, 9, $like ) );
+            $where[] = "(b.customer_name LIKE %s OR b.customer_email LIKE %s OR b.customer_phone LIKE %s OR b.group_booking_id LIKE %s OR CAST(b.id AS CHAR) LIKE %s OR s.name LIKE %s OR st.name LIKE %s OR l.name LIKE %s OR b.status LIKE %s OR b.payment_status LIKE %s)";
+            $args = array_merge( $args, array_fill( 0, 10, $like ) );
         }
         if ( $booking_status !== '' ) {
             $where[] = 'b.status = %s';
@@ -412,10 +473,15 @@ trait YATOON_Admin_Menu {
         } elseif ( $booking_design === '0' ) {
             $where[] = "(b.design_image_url IS NULL OR b.design_image_url = '')";
         }
+        if ( $booking_location ) {
+            $where[] = 'b.location_id = %d';
+            $args[]  = $booking_location;
+        }
 
         $base_query = ' FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_bookings . ' b
             LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_services . ' s ON b.service_id = s.id
-            LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_staff . ' st ON b.staff_id = st.id';
+            LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_staff . ' st ON b.staff_id = st.id
+            LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_locations . ' l ON b.location_id = l.id';
         $where_query = implode( ' AND ', $where );
         // A grouped booking is one list unit.  Page it as a unit first, then
         // load every member below so a multi-service appointment is never
@@ -458,10 +524,11 @@ trait YATOON_Admin_Menu {
                 $detail_where[] = 'b.id IN (' . implode( ',', array_fill( 0, count( $solo_ids ), '%d' ) ) . ')';
                 $detail_args    = array_merge( $detail_args, $solo_ids );
             }
-            $detail_query = 'SELECT b.*, s.name AS service_name, st.name AS staff_name, c.id AS client_id
+            $detail_query = 'SELECT b.*, s.name AS service_name, st.name AS staff_name, l.name AS location_name, c.id AS client_id
                 FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_bookings . ' b
                 LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_services . ' s ON b.service_id = s.id
                 LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_staff . ' st ON b.staff_id = st.id
+                LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_locations . ' l ON b.location_id = l.id
                 LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_clients . ' c ON c.id = (
                     SELECT c2.id FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table_clients . " c2
                     WHERE (c2.customer_email != '' AND c2.customer_email = b.customer_email)
@@ -490,9 +557,24 @@ trait YATOON_Admin_Menu {
         }
 
         global $wpdb;
-        $date = isset($_GET['date']) ? sanitize_text_field(wp_unslash($_GET['date'])) : current_time('Y-m-d');
+        $calendar_locations  = array();
+        $calendar_location   = null;
+        $calendar_location_id = 0;
+        if ( class_exists( 'YATOON_Locations' ) && '1' === get_option( 'yatoon_multi_location_enabled', '0' ) ) {
+            $calendar_locations = YATOON_Locations::get_all( true );
+            $requested_location = absint( $_GET['location_id'] ?? 0 ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only calendar filter.
+            $calendar_location  = $requested_location ? YATOON_Locations::resolve( $requested_location ) : YATOON_Locations::resolve();
+            if ( ! $calendar_location ) {
+                $calendar_location = YATOON_Locations::resolve();
+            }
+            $calendar_location_id = absint( $calendar_location->id ?? 0 );
+        }
+        $tz_obj = yatoon_timezone( $calendar_location_id ?: null );
+        $calendar_timezone_name = $tz_obj->getName();
+        $calendar_today = ( new DateTimeImmutable( 'now', $tz_obj ) )->format( 'Y-m-d' );
+        $date = isset($_GET['date']) ? sanitize_text_field(wp_unslash($_GET['date'])) : $calendar_today;
         if ( ! yatoon_is_valid_date( $date ) ) {
-            $date = current_time('Y-m-d');
+            $date = $calendar_today;
         }
 
         $staff = yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE is_active = 1 AND is_bookable = 1 ORDER BY sort_order ASC, name ASC"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -505,29 +587,40 @@ trait YATOON_Admin_Menu {
                 return ! in_array( intval( $s->id ), $hidden_staff_ids, true );
             } ) );
         }
+        if ( $calendar_location_id && class_exists( 'YATOON_Staff_Locations' ) ) {
+            $staff = array_values( array_filter( $staff, static function ( $person ) use ( $calendar_location_id ) {
+                return YATOON_Staff_Locations::works_at_location( $person->id, $calendar_location_id );
+            } ) );
+        }
 
         // Use the exact same time-range approach the Staff Portal uses (a
         // precise start/end timestamp bound in the site's timezone) instead
         // of comparing with MySQL's DATE() function, so this page can never
         // show a different set of bookings for the same day than the Staff
         // Portal does for the same staff member.
-        $tz_obj      = yatoon_timezone();
         $range_start = new DateTime( $date . ' 00:00:00', $tz_obj );
         $range_end   = clone $range_start;
         $range_end->modify( '+1 day' );
         $start_dt    = $range_start->format( 'Y-m-d H:i:s' );
         $end_dt      = $range_end->format( 'Y-m-d H:i:s' );
 
+        $location_where = $calendar_location_id ? ' AND b.location_id = %d' : '';
+        $booking_args   = array( $end_dt, $start_dt );
+        if ( $calendar_location_id ) {
+            $booking_args[] = $calendar_location_id;
+        }
         $bookings = yatoon_db_get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-            "SELECT b.*, s.name AS service_name, st.name AS staff_name
+            "SELECT b.*, s.name AS service_name, st.name AS staff_name, l.name AS location_name
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON b.service_id = s.id
              LEFT JOIN {$wpdb->prefix}yatoon_staff st ON b.staff_id = st.id
+             LEFT JOIN {$wpdb->prefix}yatoon_locations l ON b.location_id = l.id
              WHERE b.start_time < %s
              AND b.end_time > %s
+             {$location_where}
              AND b.status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED')
              ORDER BY b.start_time ASC",
-            $end_dt, $start_dt
+            $booking_args
         ));
 
         // The time grid paints the existing business-hours model as neutral
@@ -535,7 +628,7 @@ trait YATOON_Admin_Menu {
         // space is deliberately not labelled "Available" because service,
         // employee, location and shared-resource validation remains the
         // responsibility of the existing availability engine.
-        $calendar_day_hours = YATOON_Business_Hours::get_day_hours( $date );
+        $calendar_day_hours = YATOON_Business_Hours::get_day_hours( $date, $tz_obj );
 
         $calendar_time_off = array();
         foreach ( (array) $staff as $person ) {
@@ -843,14 +936,25 @@ trait YATOON_Admin_Menu {
 
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_waitlist' );
+        $waitlist_locations = class_exists('YATOON_Locations') ? YATOON_Locations::get_all(false) : array();
+        $waitlist_location_id = isset($_GET['waitlist_location']) ? absint(wp_unslash($_GET['waitlist_location'])) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only admin filter.
+        $waitlist_location_ids = array_map('absint', wp_list_pluck($waitlist_locations, 'id'));
+        if ($waitlist_location_id && !in_array($waitlist_location_id, $waitlist_location_ids, true)) {
+            $waitlist_location_id = 0;
+        }
+        $waitlist_where = "WHERE w.status = 'active'";
+        if ($waitlist_location_id) {
+            $waitlist_where .= $wpdb->prepare(' AND w.location_id = %d', $waitlist_location_id);
+        }
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $waitlist = yatoon_db_get_results('
-            SELECT w.*, s.name as service_name, st.name as staff_name
+            SELECT w.*, s.name as service_name, st.name as staff_name, l.name as location_name, l.is_active as location_is_active
             FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table . " w
             LEFT JOIN {$wpdb->prefix}yatoon_services s ON w.service_id = s.id
             LEFT JOIN {$wpdb->prefix}yatoon_staff st ON w.staff_id = st.id
-            WHERE w.status = 'active'
+            LEFT JOIN {$wpdb->prefix}yatoon_locations l ON w.location_id = l.id
+            {$waitlist_where}
             ORDER BY w.created_at DESC
         ");
 

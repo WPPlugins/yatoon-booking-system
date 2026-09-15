@@ -294,6 +294,7 @@ trait YATOON_Portal_Selfservice {
     private function get_local_group_reschedule_slots( $booking, $date ) {
         $rows = $this->get_local_booking_group( $booking );
         $tz   = $this->get_local_booking_timezone( $booking );
+        $location_id = absint( $booking->location_id ?? 0 );
         $base = $rows[0];
         $base_old = new DateTime( $base->start_time, $tz );
         $ids = array_map( static function ( $row ) {
@@ -301,7 +302,8 @@ trait YATOON_Portal_Selfservice {
 }, $rows );
         $slots = YATOON_Business_Hours::get_available_slots_for_date(
             $date, intval( $base->service_id ), intval( $base->staff_id ), $ids, $tz,
-            max( 1, (int) ceil( ( ( new DateTime( $base->end_time, $tz ) )->getTimestamp() - $base_old->getTimestamp() ) / 60 ) )
+            max( 1, (int) ceil( ( ( new DateTime( $base->end_time, $tz ) )->getTimestamp() - $base_old->getTimestamp() ) / 60 ) ),
+            $location_id
         );
         if ( count( $rows ) <= 1 ) { return $slots;
         }
@@ -313,7 +315,7 @@ trait YATOON_Portal_Selfservice {
             $duration = max( 1, (int) ceil( ( $end->getTimestamp() - $start->getTimestamp() ) / 60 ) );
             $offset = $start->getTimestamp() - $base_old->getTimestamp();
             $allowed[] = array( 'offset' => $offset, 'times' => array_fill_keys( array_column(
-                YATOON_Business_Hours::get_available_slots_for_date( $date, intval( $row->service_id ), intval( $row->staff_id ), $ids, $tz, $duration ), 'datetime'
+                YATOON_Business_Hours::get_available_slots_for_date( $date, intval( $row->service_id ), intval( $row->staff_id ), $ids, $tz, $duration, $location_id ), 'datetime'
             ), true ) );
         }
         return array_values( array_filter( $slots, static function ( $slot ) use ( $allowed, $tz ) {
@@ -958,7 +960,7 @@ trait YATOON_Portal_Selfservice {
             if ( ! $staff_ids ) { $staff_ids = yatoon_db_get_col( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 AND is_bookable=1 ORDER BY sort_order,name" ); }
             $by_time = array();
             foreach ( array_map( 'absint', $staff_ids ) as $staff_id ) {
-                foreach ( YATOON_Business_Hours::get_available_slots_for_date( $date, $choice['service_id'], $staff_id, $context['local']->id, $context['timezone'], $choice['duration'] ) as $slot ) {
+                foreach ( YATOON_Business_Hours::get_available_slots_for_date( $date, $choice['service_id'], $staff_id, $context['local']->id, $context['timezone'], $choice['duration'], absint( $context['local']->location_id ?? 0 ) ) as $slot ) {
                     $key = $slot['datetime'];
                     if ( ! isset( $by_time[ $key ] ) ) { $by_time[ $key ] = array( 'start_at' => str_replace( ' ', 'T', $key ), 'display' => $slot['display'], 'staff_ids' => array() ); }
                     $by_time[ $key ]['staff_ids'][] = (string) $staff_id;
@@ -1019,7 +1021,7 @@ trait YATOON_Portal_Selfservice {
             if ( $assigned_count && ! (int) yatoon_db_get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id=%d AND staff_id=%d", $choice['service_id'], $staff_id ) ) ) { wp_send_json_error( array( 'message' => __( 'That employee is not available for the selected service.', 'yatoon-booking-system' ) ) ); }
             $effective_duration = YATOON_Business_Hours::get_staff_service_duration( $choice['service_id'], $staff_id, $choice['duration'] );
             $start = new DateTime( $new_start, $context['timezone'] );
-            $valid = YATOON_Business_Hours::get_available_slots_for_date( $start->format( 'Y-m-d' ), $choice['service_id'], $staff_id, $context['local']->id, $context['timezone'], $choice['duration'] );
+            $valid = YATOON_Business_Hours::get_available_slots_for_date( $start->format( 'Y-m-d' ), $choice['service_id'], $staff_id, $context['local']->id, $context['timezone'], $choice['duration'], absint( $context['local']->location_id ?? 0 ) );
             if ( ! in_array( $start->format( 'Y-m-d H:i:s' ), array_column( $valid, 'datetime' ), true ) ) { wp_send_json_error( array( 'message' => __( 'That time is no longer available.', 'yatoon-booking-system' ) ) ); }
             $end = ( clone $start )->modify( '+' . $effective_duration . ' minutes' );
             $ok = YATOON_Change_Service_Safety::replace_booking_selection(

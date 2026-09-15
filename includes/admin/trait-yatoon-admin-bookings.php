@@ -18,6 +18,83 @@ if ( ! defined( 'ABSPATH' ) ) {
 trait YATOON_Admin_Bookings {
 
     /**
+     * Normalize the Front Desk filters shared by the initial page and AJAX
+     * pagination. Keeping these values in one place prevents a loaded page
+     * from drifting away from the active filter.
+     *
+     * @param array $request Request values.
+     * @return array<string, int|string>
+     */
+    private function front_desk_filters_from_request( array $request ) {
+        $status = isset( $request['front_desk_status'] ) ? sanitize_key( wp_unslash( $request['front_desk_status'] ) ) : '';
+        if ( ! in_array( $status, array( 'pending', 'confirmed', 'arrived', 'completed', 'no_show', 'cancelled' ), true ) ) {
+            $status = '';
+        }
+
+        $search = isset( $request['front_desk_search'] ) ? sanitize_text_field( wp_unslash( $request['front_desk_search'] ) ) : '';
+        $search = substr( trim( $search ), 0, 100 );
+
+        return array(
+            'status'      => $status,
+            'staff_id'    => isset( $request['front_desk_staff'] ) ? absint( $request['front_desk_staff'] ) : 0,
+            'location_id' => isset( $request['front_desk_location'] ) ? absint( $request['front_desk_location'] ) : 0,
+            'search'      => $search,
+        );
+    }
+
+    /**
+     * Build a safe SQL fragment for a single day of Front Desk bookings.
+     *
+     * The start-time range remains outside this helper so every caller keeps
+     * the indexed daily boundary as the first predicate.
+     *
+     * @param array<string, int|string> $filters Normalized filters.
+     * @return array{sql:string,args:array<int,mixed>}
+     */
+    private function front_desk_filter_sql( array $filters ) {
+        global $wpdb;
+
+        $clauses = array();
+        $args    = array();
+        $status  = (string) ( $filters['status'] ?? '' );
+
+        if ( 'confirmed' === $status ) {
+            $clauses[] = "(b.status = %s OR b.status = 'ACCEPTED')";
+            $args[]    = 'confirmed';
+        } elseif ( 'cancelled' === $status ) {
+            $clauses[] = 'b.status LIKE %s';
+            $args[]    = 'cancelled%';
+        } elseif ( '' !== $status ) {
+            $clauses[] = 'b.status = %s';
+            $args[]    = $status;
+        }
+
+        $staff_id = absint( $filters['staff_id'] ?? 0 );
+        if ( $staff_id ) {
+            $clauses[] = 'b.staff_id = %d';
+            $args[]    = $staff_id;
+        }
+
+        $location_id = absint( $filters['location_id'] ?? 0 );
+        if ( $location_id ) {
+            $clauses[] = 'b.location_id = %d';
+            $args[]    = $location_id;
+        }
+
+        $search = (string) ( $filters['search'] ?? '' );
+        if ( '' !== $search ) {
+            $like      = '%' . $wpdb->esc_like( $search ) . '%';
+            $clauses[] = '(b.customer_name LIKE %s OR b.customer_email LIKE %s OR b.customer_phone LIKE %s OR s.name LIKE %s)';
+            $args      = array_merge( $args, array( $like, $like, $like, $like ) );
+        }
+
+        return array(
+            'sql'  => $clauses ? ' AND ' . implode( ' AND ', $clauses ) : '',
+            'args' => $args,
+        );
+    }
+
+    /**
      * AJAX: load the next page of today's Front Desk appointments.
      * The dashboard renders only the first 20 rows server-side so large salons
      * do not pay the cost of rendering the entire day on initial load.
@@ -34,27 +111,30 @@ trait YATOON_Admin_Bookings {
         $bookings_table = esc_sql( $wpdb->prefix . 'yatoon_bookings' );
         $services_table = esc_sql( $wpdb->prefix . 'yatoon_services' );
         $staff_table    = esc_sql( $wpdb->prefix . 'yatoon_staff' );
-        $today          = current_time( 'Y-m-d' );
+        $locations_table = esc_sql( $wpdb->prefix . 'yatoon_locations' );
+        $filters        = $this->front_desk_filters_from_request( $_POST );
+        $location_id    = absint( $filters['location_id'] ?? 0 );
+        $front_desk_tz  = yatoon_timezone( $location_id ?: null );
+        $today          = ( new DateTimeImmutable( 'now', $front_desk_tz ) )->format( 'Y-m-d' );
         $today_start    = $today . ' 00:00:00';
-        $today_end      = ( new DateTimeImmutable( $today, yatoon_timezone() ) )->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
-        $total          = (int) yatoon_db_get_var( $wpdb->prepare(
-            'SELECT COUNT(id) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $bookings_table . ' WHERE start_time >= %s AND start_time < %s',
-            $today_start,
-            $today_end
-        ) );
-        $today_bookings = yatoon_db_get_results( $wpdb->prepare(
-            'SELECT b.*, s.name AS service_name, st.name AS staff_name
+        $today_end      = ( new DateTimeImmutable( $today, $front_desk_tz ) )->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
+        $filter_query   = $this->front_desk_filter_sql( $filters );
+        $filter_sql     = $filter_query['sql'];
+        $filter_args    = $filter_query['args'];
+        $total_query    = 'SELECT COUNT(b.id) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $bookings_table . ' b
+             LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $services_table . ' s ON b.service_id = s.id
+             WHERE b.start_time >= %s AND b.start_time < %s' . $filter_sql;
+        $total          = (int) yatoon_db_get_var( $wpdb->prepare( $total_query, array_merge( array( $today_start, $today_end ), $filter_args ) ) );
+        $bookings_query =
+            'SELECT b.*, s.name AS service_name, st.name AS staff_name, l.name AS location_name
              FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $bookings_table . ' b
              LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $services_table . ' s ON b.service_id = s.id
              LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $staff_table . ' st ON b.staff_id = st.id
-             WHERE b.start_time >= %s AND b.start_time < %s
+             LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $locations_table . ' l ON b.location_id = l.id
+             WHERE b.start_time >= %s AND b.start_time < %s' . $filter_sql . '
              ORDER BY b.start_time ASC, b.id ASC
-             LIMIT %d OFFSET %d',
-            $today_start,
-            $today_end,
-            $limit,
-            $offset
-        ) );
+             LIMIT %d OFFSET %d';
+        $today_bookings = yatoon_db_get_results( $wpdb->prepare( $bookings_query, array_merge( array( $today_start, $today_end ), $filter_args, array( $limit, $offset ) ) ) );
 
         $front_desk_statuses = array(
             'pending'   => __( 'Pending', 'yatoon-booking-system' ),

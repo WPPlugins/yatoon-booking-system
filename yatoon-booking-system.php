@@ -3,7 +3,7 @@
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
  * Description: Salon booking with unlimited staff, Square and Vagaro workflows, online payments, reminders, and customer self-service.
- * Version:     4.7.4
+ * Version:     4.7.5
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -33,7 +33,7 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.7.4' );
+define( 'YATOON_VERSION', '4.7.5' );
 define( 'YATOON_CAPABILITY_SCHEMA_VERSION', '3' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
@@ -750,7 +750,7 @@ function yatoon_purge_frontend_caches() {
     // WooCommerce, theme and unrelated plugin state on Redis/Memcached sites.
 }
 function yatoon_purge_caches_on_build_change() {
-    $build = YATOON_VERSION . '-4764';
+    $build = YATOON_VERSION . '-4765';
     if ( get_option( 'yatoon_asset_build' ) === $build ) {
         return;
     }
@@ -1448,6 +1448,7 @@ function yatoon_run_migrations() {
         }
     }
     $waitlist_columns = array(
+        'location_id'      => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN location_id bigint(20) NOT NULL DEFAULT 0 AFTER staff_id",
         'notified_at'      => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN notified_at datetime DEFAULT NULL AFTER notified",
         'matched_date'     => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN matched_date date DEFAULT NULL AFTER notified_at",
         'matched_time'     => "ALTER TABLE {$wpdb->prefix}yatoon_waitlist ADD COLUMN matched_time varchar(50) DEFAULT NULL AFTER matched_date",

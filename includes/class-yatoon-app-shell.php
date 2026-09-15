@@ -350,13 +350,21 @@ class YATOON_App_Shell {
 			);
 		}
 		if ( ! $is_front_desk ) {
+			$failed_delivery_count = class_exists( 'YATOON_Notifications' ) && YATOON_Access::can( 'yatoon_manage_settings' )
+				? YATOON_Notifications::failed_delivery_count()
+				: 0;
+			$notifications_url = $failed_delivery_count
+				? add_query_arg( 'delivery_status', 'failed', admin_url( 'admin.php?page=sbs-notifications' ) )
+				: admin_url( 'admin.php?page=sbs-notifications' );
 			printf(
 				'<a class="yatoon-app-topbar-icon" href="%s" title="Sync Log"><span class="dashicons dashicons-update-alt"></span></a>',
 				esc_url( admin_url( 'admin.php?page=sbs-sync-log' ) )
 			);
 			printf(
-				'<a class="yatoon-app-topbar-icon" href="%s" title="Notifications"><span class="dashicons dashicons-bell"></span></a>',
-				esc_url( admin_url( 'admin.php?page=sbs-notifications' ) )
+				'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" style="position:relative"><span class="dashicons dashicons-bell"></span>%3$s</a>',
+				esc_url( $notifications_url ),
+				esc_attr( $failed_delivery_count ? sprintf( _n( '%d failed notification', '%d failed notifications', $failed_delivery_count, 'yatoon-booking-system' ), $failed_delivery_count ) : __( 'Notifications', 'yatoon-booking-system' ) ),
+				$failed_delivery_count ? '<span class="yatoon-app-notification-count" aria-hidden="true" style="background:#d63638;border-radius:999px;color:#fff;font-size:10px;font-weight:700;line-height:16px;min-width:16px;position:absolute;right:-5px;text-align:center;top:-5px">' . absint( $failed_delivery_count ) . '</span>' : ''
 			);
 		}
 		printf(

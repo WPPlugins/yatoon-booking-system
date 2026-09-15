@@ -54,13 +54,14 @@ jQuery(document).ready(function($) {
     // Booking search and filters must run against the complete database, not
     // only the current page.  The form submits them to the server; select
     // changes are immediate while text search keeps the explicit Filter button.
-    $('#sbs-booking-status-filter, #sbs-booking-design-filter').on('change', function() {
+    $('#sbs-booking-status-filter, #sbs-booking-design-filter, #sbs-booking-location-filter').on('change', function() {
         $('#sbs-booking-filters').trigger('submit');
     });
     $('#sbs-booking-clear-filters').on('click', function() {
         $('#sbs-booking-search').val('');
         $('#sbs-booking-status-filter').val('');
         $('#sbs-booking-design-filter').val('');
+        $('#sbs-booking-location-filter').val('0');
         $('#sbs-booking-filters').trigger('submit');
     });
 

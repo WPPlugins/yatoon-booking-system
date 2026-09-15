@@ -31,7 +31,31 @@ $no_show_subject       = get_option( 'yatoon_no_show_followup_subject', 'We miss
 $no_show_template      = get_option( 'yatoon_no_show_followup_template', $notif->default_no_show_followup_template() );
 
 $nonce = wp_create_nonce( 'yatoon_notifications_nonce' );
-$delivery_logs = YATOON_Notifications::recent_delivery_logs( 50 );
+$delivery_status = isset( $_GET['delivery_status'] ) ? sanitize_key( wp_unslash( $_GET['delivery_status'] ) ) : 'all';
+if ( ! in_array( $delivery_status, array( 'all', 'sent', 'failed' ), true ) ) {
+    $delivery_status = 'all';
+}
+$delivery_logs_all    = YATOON_Notifications::recent_delivery_logs( 200 );
+$delivery_counts      = array(
+    'all'    => count( $delivery_logs_all ),
+    'sent'   => 0,
+    'failed' => 0,
+);
+$delivery_logs        = array();
+foreach ( $delivery_logs_all as $delivery_log ) {
+    $delivery_log_status = sanitize_key( $delivery_log['status'] ?? '' );
+    if ( isset( $delivery_counts[ $delivery_log_status ] ) ) {
+        $delivery_counts[ $delivery_log_status ]++;
+    }
+    if ( 'all' === $delivery_status || $delivery_status === $delivery_log_status ) {
+        $delivery_logs[] = $delivery_log;
+    }
+}
+// Keep the page light while allowing the status filters to inspect all 200
+// privacy-safe records retained by the existing delivery log.
+$delivery_logs = array_slice( $delivery_logs, 0, 50 );
+$delivery_base_url = admin_url( 'admin.php?page=sbs-notifications' );
+$notification_notice = isset( $_GET['yatoon_notification_notice'] ) ? sanitize_key( wp_unslash( $_GET['yatoon_notification_notice'] ) ) : '';
 $notification_failed_jobs = array();
 if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_exist( array( 'yatoon_jobs' ) ) ) {
     global $wpdb;
@@ -54,6 +78,22 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
 
 <div id="yatoon-notif-msg" style="display:none;margin:10px 0;"></div>
 
+<?php if ( 'retry_queued' === $notification_notice ) : ?>
+    <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Notification retry queued. Its previous failure reason remains visible until a new result is recorded.', 'yatoon-booking-system' ); ?></p></div>
+<?php elseif ( 'retry_sent' === $notification_notice ) : ?>
+    <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Notification resent successfully. Delivery activity now shows it as sent.', 'yatoon-booking-system' ); ?></p></div>
+<?php elseif ( 'retry_failed' === $notification_notice ) : ?>
+    <div class="notice notice-error is-dismissible"><p><?php esc_html_e( 'The notification retry failed. Delivery activity has the latest failure reason.', 'yatoon-booking-system' ); ?></p></div>
+<?php elseif ( 'retry_expired' === $notification_notice ) : ?>
+    <div class="notice notice-warning is-dismissible"><p><?php esc_html_e( 'The safe retry payload has expired. Send a new notification from the relevant booking instead.', 'yatoon-booking-system' ); ?></p></div>
+<?php elseif ( 'retry_busy' === $notification_notice ) : ?>
+    <div class="notice notice-warning is-dismissible"><p><?php esc_html_e( 'A retry is already in progress for this notification. Refresh to see the latest delivery result.', 'yatoon-booking-system' ); ?></p></div>
+<?php elseif ( 'retry_unavailable' === $notification_notice ) : ?>
+    <div class="notice notice-warning is-dismissible"><p><?php esc_html_e( 'This notification job is no longer waiting or failed. Refresh the page to see its latest status.', 'yatoon-booking-system' ); ?></p></div>
+<?php elseif ( 'retry_missing' === $notification_notice ) : ?>
+    <div class="notice notice-error is-dismissible"><p><?php esc_html_e( 'The notification job could not be found.', 'yatoon-booking-system' ); ?></p></div>
+<?php endif; ?>
+
 <style>
 #yatoon-notif-wrap .yn-card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:24px 28px;margin-bottom:24px;max-width:820px;}
 #yatoon-notif-wrap .yn-card h2{margin-top:0;font-size:17px;display:flex;align-items:center;gap:8px;}
@@ -72,6 +112,9 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
 #yatoon-notif-wrap .btn-test:hover{background:#e0e0e0;}
 #yatoon-notif-wrap .yn-divider{border:none;border-top:1px solid #f0f0f0;margin:18px 0;}
 #yatoon-notif-wrap .section-disabled{opacity:0.45;pointer-events:none;}
+#yatoon-notif-wrap .yn-delivery-filters{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;}
+#yatoon-notif-wrap .yn-delivery-filters .button[aria-current="page"]{background:#2271b1;border-color:#2271b1;color:#fff;}
+#yatoon-notif-wrap .yn-retry-form{display:inline;}
 </style>
 
 <form id="yatoon-notif-form">
@@ -344,42 +387,87 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
 <div class="yn-card" style="max-width:1100px;">
     <h2><?php esc_html_e( 'Delivery activity', 'yatoon-booking-system' ); ?></h2>
     <p style="color:#666;font-size:13px;margin-top:-8px;">
-        <?php esc_html_e( 'Recent WordPress email outcomes are recorded here without storing message bodies. “Sent” means WordPress accepted the message; it does not guarantee inbox delivery.', 'yatoon-booking-system' ); ?>
+        <?php esc_html_e( 'Recent Yatoon email outcomes are recorded here without storing message bodies. Failed emails retain a short-lived retry payload for up to three days. “Sent” means WordPress accepted the message; it does not guarantee inbox delivery.', 'yatoon-booking-system' ); ?>
         <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-operations&tab=reliability' ) ); ?>">
-            <?php esc_html_e( 'Review background jobs and retry failed queued work →', 'yatoon-booking-system' ); ?>
+            <?php esc_html_e( 'Review background jobs →', 'yatoon-booking-system' ); ?>
         </a>
     </p>
+    <nav class="yn-delivery-filters" aria-label="<?php esc_attr_e( 'Delivery status filters', 'yatoon-booking-system' ); ?>">
+        <?php foreach ( array( 'all' => __( 'All', 'yatoon-booking-system' ), 'sent' => __( 'Sent', 'yatoon-booking-system' ), 'failed' => __( 'Failed', 'yatoon-booking-system' ) ) as $delivery_filter => $delivery_filter_label ) : ?>
+            <a class="button" href="<?php echo esc_url( add_query_arg( 'delivery_status', $delivery_filter, $delivery_base_url ) ); ?>" <?php echo $delivery_status === $delivery_filter ? 'aria-current="page"' : ''; ?>>
+                <?php
+                printf(
+                    /* translators: 1: delivery status label, 2: record count. */
+                    esc_html__( '%1$s (%2$d)', 'yatoon-booking-system' ),
+                    esc_html( $delivery_filter_label ),
+                    absint( $delivery_counts[ $delivery_filter ] )
+                );
+                ?>
+            </a>
+        <?php endforeach; ?>
+    </nav>
     <div style="overflow:auto;">
-        <table class="widefat striped" style="min-width:760px;">
+        <table class="widefat striped" style="min-width:860px;">
             <thead><tr>
                 <th><?php esc_html_e( 'Time', 'yatoon-booking-system' ); ?></th>
                 <th><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th>
                 <th><?php esc_html_e( 'Recipient', 'yatoon-booking-system' ); ?></th>
                 <th><?php esc_html_e( 'Subject', 'yatoon-booking-system' ); ?></th>
                 <th><?php esc_html_e( 'Failure reason', 'yatoon-booking-system' ); ?></th>
+                <th><?php esc_html_e( 'Action', 'yatoon-booking-system' ); ?></th>
             </tr></thead>
             <tbody>
                 <?php if ( empty( $delivery_logs ) ) : ?>
-                    <tr><td colspan="5" style="color:#666;"><?php esc_html_e( 'No email delivery attempts recorded yet.', 'yatoon-booking-system' ); ?></td></tr>
+                    <tr><td colspan="6" style="color:#666;"><?php esc_html_e( 'No delivery records match this filter.', 'yatoon-booking-system' ); ?></td></tr>
                 <?php else : ?>
                     <?php foreach ( $delivery_logs as $delivery_log ) : ?>
+                        <?php
+                        $delivery_status_value = $delivery_log['status'] ?? '';
+                        $delivery_retry_count  = absint( $delivery_log['retry_count'] ?? 0 );
+                        ?>
                         <tr>
                             <td><?php echo esc_html( $delivery_log['time'] ?? '' ); ?></td>
-                            <td><strong style="color:<?php echo 'sent' === ( $delivery_log['status'] ?? '' ) ? '#2e7d32' : '#c62828'; ?>;">
-                                <?php echo esc_html( 'sent' === ( $delivery_log['status'] ?? '' ) ? __( 'Sent', 'yatoon-booking-system' ) : __( 'Failed', 'yatoon-booking-system' ) ); ?>
-                            </strong></td>
+                            <td><strong style="color:<?php echo 'sent' === $delivery_status_value ? '#2e7d32' : '#c62828'; ?>;">
+                                <?php echo esc_html( 'sent' === $delivery_status_value ? __( 'Sent', 'yatoon-booking-system' ) : __( 'Failed', 'yatoon-booking-system' ) ); ?>
+                            </strong><?php if ( $delivery_retry_count ) : ?><div class="description"><?php printf( esc_html__( 'Retried %d×', 'yatoon-booking-system' ), $delivery_retry_count ); ?></div><?php endif; ?></td>
                             <td><?php echo esc_html( $delivery_log['to'] ?? '' ); ?></td>
                             <td><?php echo esc_html( $delivery_log['subject'] ?? '' ); ?></td>
-                            <td><?php echo esc_html( $delivery_log['reason'] ?? '' ); ?></td>
+                            <td><?php echo esc_html( $delivery_log['reason'] ?? '—' ); ?></td>
+                            <td>
+                                <?php if ( 'failed' === $delivery_status_value && ! empty( $delivery_log['retryable'] ) && ! empty( $delivery_log['id'] ) ) : ?>
+                                    <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="yn-retry-form">
+                                        <?php wp_nonce_field( 'yatoon_retry_notification_job' ); ?>
+                                        <input type="hidden" name="action" value="yatoon_retry_notification_job">
+                                        <input type="hidden" name="delivery_id" value="<?php echo esc_attr( $delivery_log['id'] ); ?>">
+                                        <button type="submit" class="button button-small"><?php esc_html_e( 'Retry now', 'yatoon-booking-system' ); ?></button>
+                                    </form>
+                                <?php elseif ( 'failed' === $delivery_status_value && ! empty( $delivery_log['tracked'] ) ) : ?>
+                                    <span class="description"><?php esc_html_e( 'Retry unavailable', 'yatoon-booking-system' ); ?></span>
+                                <?php else : ?>
+                                    <span aria-hidden="true">—</span>
+                                <?php endif; ?>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
             </tbody>
         </table>
     </div>
+    <?php if ( $delivery_counts[ $delivery_status ] > count( $delivery_logs ) ) : ?>
+        <p class="description">
+            <?php
+            printf(
+                /* translators: 1: visible records, 2: matching retained records. */
+                esc_html__( 'Showing the newest %1$d of %2$d matching retained records.', 'yatoon-booking-system' ),
+                count( $delivery_logs ),
+                absint( $delivery_counts[ $delivery_status ] )
+            );
+            ?>
+        </p>
+    <?php endif; ?>
     <?php if ( ! empty( $notification_failed_jobs ) ) : ?>
         <h3 style="margin:24px 0 8px;"><?php esc_html_e( 'Queued notification retries', 'yatoon-booking-system' ); ?></h3>
-        <p style="color:#666;font-size:13px;"><?php esc_html_e( 'These background notification jobs are waiting for another attempt or have reached the retry limit.', 'yatoon-booking-system' ); ?></p>
+        <p style="color:#666;font-size:13px;"><?php esc_html_e( 'A manual retry starts a fresh retry cycle for this notification only. Its last failure stays visible until the next result is recorded.', 'yatoon-booking-system' ); ?></p>
         <div style="overflow:auto;">
             <table class="widefat striped" style="min-width:700px;">
                 <thead><tr>
@@ -398,7 +486,14 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
                             <td><?php echo absint( $notification_job->attempts ); ?></td>
                             <td><?php echo esc_html( $notification_job->available_at ); ?></td>
                             <td><?php echo esc_html( $notification_job->last_error ); ?></td>
-                            <td><a class="button button-small" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_retry_job&job_id=' . absint( $notification_job->id ) ), 'yatoon_retry_job' ) ); ?>"><?php esc_html_e( 'Retry', 'yatoon-booking-system' ); ?></a></td>
+                            <td>
+                                <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="yn-retry-form">
+                                    <?php wp_nonce_field( 'yatoon_retry_notification_job' ); ?>
+                                    <input type="hidden" name="action" value="yatoon_retry_notification_job">
+                                    <input type="hidden" name="job_id" value="<?php echo esc_attr( $notification_job->id ); ?>">
+                                    <button type="submit" class="button button-small"><?php esc_html_e( 'Retry now', 'yatoon-booking-system' ); ?></button>
+                                </form>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

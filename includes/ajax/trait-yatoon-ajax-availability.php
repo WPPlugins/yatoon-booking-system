@@ -83,7 +83,7 @@ trait YATOON_Ajax_Availability {
 
         if ( $date && class_exists( 'YATOON_Business_Hours' ) ) {
             try {
-                $requested_day = new DateTime( $date . ' 12:00:00', yatoon_timezone() );
+                $requested_day = new DateTime( $date . ' 12:00:00', yatoon_timezone( $requested_location_id ?: null ) );
                 if ( YATOON_Business_Hours::violates_booking_horizon( $requested_day, $requested_day->getTimezone() ) ) {
                     wp_send_json_success( array(
                         'times'   => array(),
@@ -210,7 +210,7 @@ trait YATOON_Ajax_Availability {
             }
         }
         // -- End closed dates ---------------------------------------------------
-        $timezone      = yatoon_timezone_string();
+        $timezone      = yatoon_timezone_string( $requested_location_id ?: null );
         // Extra minutes from add-on options (e.g. Remove Acrylic = 20 min).
         // Square's availability API only accounts for the main variation duration,
         // so we must filter slots locally to ensure the full window (main + addons) is available.
@@ -386,7 +386,7 @@ trait YATOON_Ajax_Availability {
         }
 
         // -- Shared: reject dates in the past ---------------------------------
-        $timezone_str_early = yatoon_timezone_string();
+        $timezone_str_early = yatoon_timezone_string( $requested_location_id ?: null );
         $tz_now_early       = new DateTimeZone($timezone_str_early);
         $now_early          = new DateTime('now', $tz_now_early);
         $today_str_early    = $now_early->format('Y-m-d');
@@ -474,7 +474,7 @@ trait YATOON_Ajax_Availability {
             }
 
             // Vagaro returns times in response - normalise to our format
-            $timezone   = yatoon_timezone_string();
+            $timezone   = yatoon_timezone_string( $requested_location_id ?: null );
             $times      = array();
             $slots_raw  = $resp['slots'] ?? $resp['availabilities'] ?? $resp['times'] ?? array();
 
@@ -523,7 +523,7 @@ trait YATOON_Ajax_Availability {
 	                $staff_base_duration = YATOON_Business_Hours::get_staff_service_duration( $service_id, $staff_id, $base_duration );
 	                $local_duration_override = max( 1, $total_duration_hint - ( $staff_base_duration - $base_duration ) );
 	            }
-	            $slots = YATOON_Business_Hours::generate_slots($date, $service_id, $staff_id, $local_duration_override);
+	            $slots = YATOON_Business_Hours::generate_slots( $date, $service_id, $staff_id, $local_duration_override, $requested_location_id );
 
             if (!empty($all_staff_ids) && count($all_staff_ids) > 1 && !empty($all_service_ids_arr)) {
                 global $wpdb;
@@ -562,6 +562,7 @@ trait YATOON_Ajax_Availability {
                     'staff'    => array(),
                     'hours'    => array(),
                     'bookings' => array(),
+                    'resources'=> array(),
                 );
 
                 $eligible_local_staff = function ( $svc_id, $selected_staff_id ) use ( $wpdb, $table_staff_services, $table_staff, $requested_location_id, &$availability_cache ) {
@@ -608,7 +609,7 @@ trait YATOON_Ajax_Availability {
                     }
                     $slot_date = $win_start->format('Y-m-d');
                     if ( ! array_key_exists( $slot_date, $availability_cache['hours'] ) ) {
-                        $availability_cache['hours'][ $slot_date ] = YATOON_Business_Hours::get_day_hours($slot_date);
+                        $availability_cache['hours'][ $slot_date ] = YATOON_Business_Hours::get_day_hours( $slot_date, $local_tz_obj );
                     }
                     $day_hours = $availability_cache['hours'][ $slot_date ];
                     if (!$day_hours) {
@@ -629,15 +630,13 @@ trait YATOON_Ajax_Availability {
                     // per candidate window. 'Y-m-d H:i:s' sorts lexically, so
                     // the overlap test below is exactly the SQL predicate it
                     // replaces.
-                    $window_start_sql = $win_start->format('Y-m-d H:i:s');
-                    $window_end_sql   = $win_end->format('Y-m-d H:i:s');
-                    $day_from         = $win_start->format('Y-m-d') . ' 00:00:00';
-                    $day_to           = $win_end->format('Y-m-d') . ' 23:59:59';
+                    $day_from         = ( clone $win_start )->modify( '-2 days' )->format('Y-m-d 00:00:00');
+                    $day_to           = ( clone $win_end )->modify( '+2 days' )->format('Y-m-d 23:59:59');
                     $bookings_key     = intval($staff_id) . '|' . $win_start->format('Y-m-d') . '|' . $win_end->format('Y-m-d');
                     // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
                     if ( ! isset( $availability_cache['bookings'][ $bookings_key ] ) ) {
                         $availability_cache['bookings'][ $bookings_key ] = (array) yatoon_db_get_results($wpdb->prepare(
-                            "SELECT start_time, end_time FROM $table_bookings
+                            "SELECT start_time, end_time, booking_timezone FROM $table_bookings
                               WHERE staff_id = %d
                                 AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show')
                                 AND start_time < %s
@@ -649,7 +648,26 @@ trait YATOON_Ajax_Availability {
                     // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                     }
                     foreach ( $availability_cache['bookings'][ $bookings_key ] as $busy ) {
-                        if ( (string) $busy['start_time'] < $window_end_sql && (string) $busy['end_time'] > $window_start_sql ) {
+                        $busy_tz = $local_tz_obj;
+                        if ( ! empty( $busy['booking_timezone'] ) ) {
+                            try { $busy_tz = new DateTimeZone( (string) $busy['booking_timezone'] ); } catch ( Exception $exception ) { $busy_tz = $local_tz_obj; }
+                        }
+                        $busy_start = new DateTime( (string) $busy['start_time'], $busy_tz );
+                        $busy_end   = new DateTime( (string) $busy['end_time'], $busy_tz );
+                        if ( $busy_start < $win_end && $busy_end > $win_start ) {
+                            return false;
+                        }
+                    }
+
+                    $resource_key = intval( $service_for_window ) . '|' . $slot_date;
+                    if ( class_exists( 'YATOON_Resources' ) ) {
+                        if ( ! array_key_exists( $resource_key, $availability_cache['resources'] ) ) {
+                            $resource_from = ( new DateTime( $slot_date . ' 00:00:00', $local_tz_obj ) )->modify( '-1 day' );
+                            $resource_to   = ( new DateTime( $slot_date . ' 23:59:59', $local_tz_obj ) )->modify( '+1 day' );
+                            $availability_cache['resources'][ $resource_key ] = YATOON_Resources::day_planner( $service_for_window, $resource_from, $resource_to, 0, $requested_location_id );
+                        }
+                        $resource_plan = $availability_cache['resources'][ $resource_key ];
+                        if ( null !== $resource_plan && ! YATOON_Resources::plan_allows( $resource_plan, $win_start, $win_end ) ) {
                             return false;
                         }
                     }
@@ -786,7 +804,7 @@ trait YATOON_Ajax_Availability {
             $table_options_ms  = $wpdb->prefix . 'yatoon_service_options';
             $table_ss_ms       = $wpdb->prefix . 'yatoon_staff_services';
 
-            $timezone_ms   = yatoon_timezone_string();
+            $timezone_ms   = yatoon_timezone_string( $requested_location_id ?: null );
             $tz_obj_ms     = new DateTimeZone($timezone_ms);
             $date_start_ms = ( new DateTime($date . ' 00:00:00', $tz_obj_ms) )->format('c');
             $date_end_ms   = ( new DateTime($date . ' 23:59:59', $tz_obj_ms) )->format('c');
@@ -1399,7 +1417,7 @@ break; }
             ));
         }
 
-        $timezone   = yatoon_timezone_string();
+        $timezone   = yatoon_timezone_string( $requested_location_id ?: null );
         $tz_obj     = new DateTimeZone($timezone);
         $date_start = new DateTime($date . ' 00:00:00', $tz_obj);
         $date_end   = new DateTime($date . ' 23:59:59', $tz_obj);
@@ -1804,7 +1822,7 @@ break; }
             ? $total_duration_hint
             : max( 1, $slot_dur + $addon_duration );
         if ($square_full_duration > $slot_dur && !empty($available_times)) {
-            $timezone_filter  = yatoon_timezone_string();
+            $timezone_filter  = yatoon_timezone_string( $requested_location_id ?: null );
             $tz_filter        = new DateTimeZone($timezone_filter);
             $total_duration   = $square_full_duration;
 
@@ -1984,12 +2002,13 @@ break; }
         $service_id = isset($_POST['service_id']) ? intval($_POST['service_id'])        : 0;
         $staff_id   = isset($_POST['staff_id'])   ? intval($_POST['staff_id'])          : 0;
         $from_date  = isset($_POST['from_date'])  ? sanitize_text_field( wp_unslash( $_POST['from_date'] ) ) : '';
+        $requested_location_id = absint( $_POST['yatoon_location_id'] ?? 0 );
 
         if (!$service_id || !$from_date) {
             wp_send_json_error(array('message' => __( 'Missing parameters', 'yatoon-booking-system' )));
         }
 
-        $timezone_str = yatoon_timezone_string();
+        $timezone_str = yatoon_timezone_string( $requested_location_id ?: null );
         $tz           = new DateTimeZone($timezone_str);
         $platform     = get_option('yatoon_active_platform', 'local');
 
@@ -2367,9 +2386,9 @@ break; } // one staff has no avail
         $max_days = 60;
         for ($i = 0; $i < $max_days; $i++) {
             $check_date = $cursor->format('Y-m-d');
-            $day_hours  = YATOON_Business_Hours::get_day_hours($check_date);
+            $day_hours  = YATOON_Business_Hours::get_day_hours( $check_date, $tz );
             if ($day_hours) {
-                $slots = YATOON_Business_Hours::generate_slots($check_date, $service_id, $staff_id);
+                $slots = YATOON_Business_Hours::generate_slots( $check_date, $service_id, $staff_id, null, $requested_location_id );
                 if (!empty($slots)) {
                     wp_send_json_success(array(
                         'date'    => $check_date,
@@ -2613,7 +2632,7 @@ break; } // one staff has no avail
                     break;
                 }
 
-                $slots = YATOON_Business_Hours::generate_slots( $day, $service_id, $staff_id );
+                $slots = YATOON_Business_Hours::generate_slots( $day, $service_id, $staff_id, null, $location_id );
                 $times = array();
                 foreach ( (array) $slots as $slot ) {
                     if ( isset( $slot['time'] ) ) {

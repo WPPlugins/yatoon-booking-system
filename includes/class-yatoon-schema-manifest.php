@@ -46,7 +46,7 @@ final class YATOON_Schema_Manifest {
      * version so an unreleased build can correct the schema without forcing a
      * public version number.
      */
-    const REVISION = '15';
+    const REVISION = '16';
 
     /** Tables that must exist. Suffixes, without the WordPress prefix. */
     public static function tables() {
@@ -161,6 +161,7 @@ final class YATOON_Schema_Manifest {
                 'loyalty_points' => 'int(11) NOT NULL DEFAULT 0',
             ),
             'yatoon_waitlist' => array(
+                'location_id'      => 'bigint(20) NOT NULL DEFAULT 0 AFTER staff_id',
                 'notified_at'      => 'datetime DEFAULT NULL AFTER notified',
                 'matched_date'     => 'date DEFAULT NULL AFTER notified_at',
                 'matched_time'     => 'varchar(50) DEFAULT NULL AFTER matched_date',
@@ -209,7 +210,8 @@ final class YATOON_Schema_Manifest {
                 'portal_pin_lookup' => array( 'columns' => '(portal_pin_lookup)', 'unique' => false ),
             ),
             'yatoon_waitlist' => array(
-                'claim_expiry' => array( 'columns' => '(claim_status, claim_expires_at)', 'unique' => false ),
+                'claim_expiry'    => array( 'columns' => '(claim_status, claim_expires_at)', 'unique' => false ),
+                'location_request'=> array( 'columns' => '(location_id, service_id, preferred_date, status)', 'unique' => false ),
             ),
         );
     }

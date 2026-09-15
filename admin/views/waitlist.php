@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
             -webkit-overflow-scrolling: touch;
         }
         .sbs-admin-table-wrap .wp-list-table {
-            min-width: 1180px;
+            min-width: 1280px;
         }
     </style>
     <h1><?php esc_html_e( 'Waitlist Requests', 'yatoon-booking-system' ); ?></h1>
@@ -33,6 +33,25 @@ if ( ! defined( 'ABSPATH' ) ) {
         <a href="<?php echo esc_url($booking_url); ?>" class="button" target="_blank" rel="noreferrer"><?php esc_html_e( 'Open Booking Page', 'yatoon-booking-system' ); ?></a>
         <span id="yatoon-check-waitlist-result" style="margin-left:8px;color:#666;"></span>
     </div>
+
+    <?php if (!empty($waitlist_locations)) : ?>
+        <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" style="margin:12px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="hidden" name="page" value="sbs-waitlist">
+            <label for="yatoon-waitlist-location"><strong><?php esc_html_e( 'Location', 'yatoon-booking-system' ); ?></strong></label>
+            <select id="yatoon-waitlist-location" name="waitlist_location">
+                <option value="0"><?php esc_html_e( 'All locations', 'yatoon-booking-system' ); ?></option>
+                <?php foreach ($waitlist_locations as $waitlist_location) : ?>
+                    <option value="<?php echo esc_attr($waitlist_location->id); ?>" <?php selected($waitlist_location_id, absint($waitlist_location->id)); ?>>
+                        <?php echo esc_html($waitlist_location->name . (empty($waitlist_location->is_active) ? ' — ' . __('Inactive', 'yatoon-booking-system') : '')); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+            <button type="submit" class="button"><?php esc_html_e( 'Filter', 'yatoon-booking-system' ); ?></button>
+            <?php if ($waitlist_location_id) : ?>
+                <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=sbs-waitlist')); ?>"><?php esc_html_e( 'Clear', 'yatoon-booking-system' ); ?></a>
+            <?php endif; ?>
+        </form>
+    <?php endif; ?>
     
     <?php if (empty($waitlist)) : ?>
         <div class="notice notice-info">
@@ -60,6 +79,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                     <th><?php esc_html_e( 'Customer', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Contact', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Service(s)', 'yatoon-booking-system' ); ?></th>
+                    <th><?php esc_html_e( 'Location', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Preferred Date', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Preferred Time', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Flexibility', 'yatoon-booking-system' ); ?></th>
@@ -103,6 +123,20 @@ if ( ! defined( 'ABSPATH' ) ) {
                             }
                             ?>
                         </td>
+                        <td>
+                            <?php if (!empty($item->location_id)) : ?>
+                                <?php echo esc_html($item->location_name ?: sprintf(
+                                    /* translators: %d is the stored location ID. */
+                                    __( 'Location #%d', 'yatoon-booking-system' ),
+                                    absint($item->location_id)
+                                )); ?>
+                                <?php if (isset($item->location_is_active) && empty($item->location_is_active)) : ?>
+                                    <br><small style="color:#b45309;"><?php esc_html_e( 'Inactive', 'yatoon-booking-system' ); ?></small>
+                                <?php endif; ?>
+                            <?php else : ?>
+                                <small style="color:#6b7280;"><?php esc_html_e( 'Not specified', 'yatoon-booking-system' ); ?></small>
+                            <?php endif; ?>
+                        </td>
                         <td><?php echo esc_html( gmdate( 'M j, Y', strtotime( $item->preferred_date ) ) ); ?></td>
                         <td>
                             <span style="font-size:12px; white-space:nowrap;"><?php echo esc_html($time_label); ?></span>
@@ -143,7 +177,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                                 <?php echo esc_html( human_time_diff( strtotime( $item->created_at ), current_time( 'timestamp' ) ) ); // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- $item->created_at is written with the same site-local convention (current_time('mysql')); human_time_diff() only needs both ends in the same reference frame. ?> ago
                             </small>
                         </td>
-                        <td>
+                        <td class="yatoon-waitlist-automation">
                             <?php if (!empty($item->notified)) : ?>
                                 <span style="display:inline-block;background:#dcfce7;color:#166534;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;"><?php esc_html_e( 'Notified', 'yatoon-booking-system' ); ?></span><br>
                                 <small style="color:#666;">
@@ -160,7 +194,17 @@ if ( ! defined( 'ABSPATH' ) ) {
                             <?php endif; ?>
                             <a href="mailto:<?php echo esc_attr($item->customer_email); ?>" class="button button-small"><?php esc_html_e( 'Email', 'yatoon-booking-system' ); ?></a>
                             <a href="tel:<?php echo esc_attr($item->customer_phone); ?>" class="button button-small"><?php esc_html_e( 'Call', 'yatoon-booking-system' ); ?></a>
-                            <a href="<?php echo esc_url($booking_url); ?>" class="button button-small" target="_blank" rel="noreferrer"><?php esc_html_e( 'Book', 'yatoon-booking-system' ); ?></a>
+                            <?php
+                            $item_booking_url = $booking_url; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+                            if (!empty($item->location_id) && !empty($item->location_is_active)) {
+                                $item_booking_url = add_query_arg('yatoon_location', absint($item->location_id), $item_booking_url); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+                            }
+                            ?>
+                            <?php if (!empty($item->location_id) && empty($item->location_is_active)) : ?>
+                                <button type="button" class="button button-small" disabled title="<?php esc_attr_e( 'This location is inactive.', 'yatoon-booking-system' ); ?>"><?php esc_html_e( 'Book', 'yatoon-booking-system' ); ?></button>
+                            <?php else : ?>
+                                <a href="<?php echo esc_url($item_booking_url); ?>" class="button button-small" target="_blank" rel="noreferrer"><?php esc_html_e( 'Book', 'yatoon-booking-system' ); ?></a>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -269,7 +313,7 @@ jQuery(document).ready(function($) {
     });
     
     $('#sbs-export-waitlist').on('click', function() {
-        window.location.href = ajaxurl + '?action=yatoon_export_waitlist&nonce=<?php echo esc_js( wp_create_nonce('yatoon_export_waitlist') ); ?>';
+        window.location.href = ajaxurl + '?action=yatoon_export_waitlist&nonce=<?php echo esc_js( wp_create_nonce('yatoon_export_waitlist') ); ?>&waitlist_location=<?php echo esc_js((string) $waitlist_location_id); ?>';
     });
 
     $('#yatoon-check-waitlist-now').on('click', function() {
@@ -304,7 +348,7 @@ jQuery(document).ready(function($) {
             id: id
         }, function(resp) {
             if (resp.success) {
-                btn.closest('tr').find('td').eq(9).html('<span style="display:inline-block;background:#dcfce7;color:#166534;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">Notified</span>');
+                btn.closest('tr').find('.yatoon-waitlist-automation').html('<span style="display:inline-block;background:#dcfce7;color:#166534;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">Notified</span>');
                 btn.remove();
             } else {
                     alert((resp.data && resp.data.message) ? resp.data.message : <?php echo wp_json_encode( __( 'Could not notify customer.', 'yatoon-booking-system' ) ); ?>);

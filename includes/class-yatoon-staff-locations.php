@@ -82,6 +82,27 @@ class YATOON_Staff_Locations {
         return $rule && ! empty( $rule->is_active );
     }
 
+    /** Whether a staff member has any active assignment at a location. */
+    public static function works_at_location( $staff_id, $location_id ) {
+        $staff_id    = absint( $staff_id );
+        $location_id = absint( $location_id );
+        if ( ! $staff_id || ! $location_id || ! self::staff_has_rules( $staff_id ) ) {
+            return true;
+        }
+
+        static $cache = array();
+        $cache_key = $staff_id . ':' . $location_id;
+        if ( ! array_key_exists( $cache_key, $cache ) ) {
+            global $wpdb;
+            $cache[ $cache_key ] = (bool) yatoon_db_get_var( $wpdb->prepare(
+                "SELECT id FROM {$wpdb->prefix}yatoon_staff_location_rules WHERE staff_id=%d AND location_id=%d AND is_active=1 LIMIT 1",
+                $staff_id,
+                $location_id
+            ) );
+        }
+        return $cache[ $cache_key ];
+    }
+
     public static function allows( $staff_id, $service_id, $location_id, $start = null, $end = null ) {
         if ( ! self::is_assigned( $staff_id, $service_id, $location_id ) ) { return false;
         }

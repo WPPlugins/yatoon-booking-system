@@ -36,6 +36,13 @@ trait YATOON_Ajax_Waitlist {
         $flexible_dates = isset($_POST['flexible_dates']) ? 1 : 0;
         $flexible_times = isset($_POST['flexible_times']) ? 1 : 0;
         $notes          = isset($_POST['notes']) ? sanitize_textarea_field(wp_unslash($_POST['notes'])) : '';
+        $location_id    = isset($_POST['yatoon_location_id']) ? absint(wp_unslash($_POST['yatoon_location_id'])) : 0;
+        $location       = $location_id && class_exists('YATOON_Locations') ? YATOON_Locations::resolve($location_id) : null;
+
+        if ($location_id && !$location) {
+            wp_send_json_error(array('message' => __('The selected location is no longer available. Please refresh and choose a location again.', 'yatoon-booking-system')));
+        }
+        $location_name = $location ? (string) $location->name : '';
 
         // Multi-select services - sanitize array
         $service_ids = array();
@@ -73,12 +80,14 @@ trait YATOON_Ajax_Waitlist {
         $duplicate = yatoon_db_get_var($wpdb->prepare(
             "SELECT id FROM $table
              WHERE service_id = %d
+               AND location_id = %d
                AND preferred_date = %s
                AND status = 'active'
                AND (LOWER(customer_email) = LOWER(%s)
                     OR RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(customer_phone,'-',''),' ',''),'(',''),')',''),'+',''),'.',''),'\t',''), 10) = %s)
              LIMIT 1",
             $service_ids[0],
+            $location_id,
             $preferred_date,
             $email,
             $phone_digits
@@ -111,6 +120,7 @@ trait YATOON_Ajax_Waitlist {
             'customer_phone' => $phone,
             'service_id'     => $primary_service_id,
             'staff_id'       => null,
+            'location_id'    => $location_id,
             'preferred_date' => $preferred_date,
             'preferred_time' => $preferred_time,
             'flexible_dates' => $flexible_dates,
@@ -121,9 +131,9 @@ trait YATOON_Ajax_Waitlist {
 
         if ($result) {
             // Customer confirmation email
-            $this->send_waitlist_confirmation_v2($name, $email, $service_names, $preferred_date, $preferred_time);
+            $this->send_waitlist_confirmation_v2($name, $email, $service_names, $preferred_date, $preferred_time, $location_name);
             // Admin notification
-            $this->notify_admin_waitlist_v2($name, $email, $phone, $service_names, $preferred_date, $preferred_time, $notes);
+            $this->notify_admin_waitlist_v2($name, $email, $phone, $service_names, $preferred_date, $preferred_time, $notes, $location_name);
 
             wp_send_json_success(array('message' => __( 'Successfully joined waitlist', 'yatoon-booking-system' )));
         } else {
@@ -134,7 +144,7 @@ trait YATOON_Ajax_Waitlist {
     /**
      * Enhanced waitlist customer confirmation (multi-service)
      */
-    private function send_waitlist_confirmation_v2( $name, $email, $service_names, $date, $time_pref ) {
+    private function send_waitlist_confirmation_v2( $name, $email, $service_names, $date, $time_pref, $location_name = '' ) {
         $business_name  = get_option('yatoon_business_name', 'Your Business');
         $business_email = get_option('yatoon_contact_email', '');
         $subject        = "You're on our waitlist - $business_name";
@@ -153,6 +163,9 @@ trait YATOON_Ajax_Waitlist {
         $message .= "Thank you for joining our waitlist!\n\n";
         $message .= "---------------------\n";
         $message .= "Service(s):     $services_str\n";
+        if ($location_name) {
+            $message .= "Location:       $location_name\n";
+        }
         $message .= "Preferred Date: $date_fmt\n";
         $message .= "Preferred Time: $time_label\n";
         $message .= "---------------------\n\n";
@@ -169,7 +182,7 @@ trait YATOON_Ajax_Waitlist {
     /**
      * Enhanced waitlist admin notification (multi-service)
      */
-    private function notify_admin_waitlist_v2( $name, $email, $phone, $service_names, $date, $time_pref, $notes ) {
+    private function notify_admin_waitlist_v2( $name, $email, $phone, $service_names, $date, $time_pref, $notes, $location_name = '' ) {
         $business_name  = get_option('yatoon_business_name', 'Your Business');
         $admin_email    = get_option('yatoon_contact_email', '');
         if (empty($admin_email)) { return;
@@ -191,6 +204,9 @@ trait YATOON_Ajax_Waitlist {
         $message .= "Email:         $email\n";
         $message .= "Phone:         $phone\n";
         $message .= "Service(s):    $services_str\n";
+        if ($location_name) {
+            $message .= "Location:      $location_name\n";
+        }
         $message .= "Preferred Date: $date_fmt\n";
         $message .= "Preferred Time: $time_label\n";
         if ($notes) {

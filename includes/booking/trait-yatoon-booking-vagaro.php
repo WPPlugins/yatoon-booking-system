@@ -93,8 +93,7 @@ trait YATOON_Booking_Vagaro {
             }
 
             // Parse start time
-            $start_dt = new DateTime( $start_at, yatoon_timezone() );
-            $start_dt->setTimezone( yatoon_timezone() );
+            $start_dt = new DateTime( $start_at, yatoon_timezone( $booking_location_id ?: null ) );
             $end_dt   = clone $start_dt;
             $end_dt->modify( '+' . intval( $svc->duration_minutes ) . ' minutes' );
 

@@ -71,6 +71,11 @@ trait YATOON_Admin_Clients {
         if (!$item || empty($item->customer_email)) {
             wp_send_json_error(array('message' => __( 'Waitlist request or email not found.', 'yatoon-booking-system' )));
         }
+        $location_id = absint($item->location_id ?? 0);
+        $location = $location_id && class_exists('YATOON_Locations') ? YATOON_Locations::resolve($location_id) : null;
+        if ($location_id && !$location) {
+            wp_send_json_error(array('message' => __( 'The waitlist location is no longer active. Choose an active location before notifying this customer.', 'yatoon-booking-system' )));
+        }
 
         $business_name = get_option('yatoon_business_name', get_bloginfo('name'));
         $booking_url = get_option('yatoon_book_new_url', '');
@@ -78,8 +83,14 @@ trait YATOON_Admin_Clients {
             $booking_page = get_page_by_path('booking');
             $booking_url = $booking_page ? get_permalink($booking_page->ID) : home_url('/');
         }
+        if ($location) {
+            $booking_url = add_query_arg('yatoon_location', $location_id, $booking_url);
+        }
         $subject = '[' . $business_name . '] An appointment opening may be available';
         $body = "Hi {$item->customer_name},\n\nAn opening may be available for your waitlist request.";
+        if ($location) {
+            $body .= "\nLocation: {$location->name}";
+        }
         if (!empty($item->preferred_date)) {
             $body .= "\nPreferred date: " . yatoon_format_local('F j, Y', $item->preferred_date);
         }

@@ -379,8 +379,8 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
             <div class="sbs-datetime-container">
                 <div class="sbs-calendar-container">
                     <div class="sbs-calendar-header">
-                        <button type="button" class="sbs-view-toggle active" data-view="week"><?php esc_html_e('Week', 'yatoon-booking-system'); ?></button>
-                        <button type="button" class="sbs-view-toggle sbs-month-opener" data-view="month"><?php esc_html_e('Month', 'yatoon-booking-system'); ?></button>
+                        <button type="button" class="sbs-view-toggle active" data-view="week" aria-pressed="true"><?php esc_html_e('Week', 'yatoon-booking-system'); ?></button>
+                        <button type="button" class="sbs-view-toggle sbs-month-opener" data-view="month" aria-pressed="false"><?php esc_html_e('Month', 'yatoon-booking-system'); ?></button>
                     </div>
                     <div class="sbs-week-view active">
                         <div class="sbs-week-navigation">
@@ -398,6 +398,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                 <div class="sbs-time-slots">
                     <p class="sbs-times-hint"><?php esc_html_e('Select a date above to see available times', 'yatoon-booking-system'); ?></p>
                 </div>
+                <div id="sbs-times-status" class="screen-reader-text" role="status" aria-live="polite" aria-atomic="true"></div>
                 <!-- Hidden legacy date input for code that still references it -->
                 <input type="hidden" id="sbs-date-picker">
             </div>

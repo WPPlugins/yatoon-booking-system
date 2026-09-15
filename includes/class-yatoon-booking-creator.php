@@ -136,6 +136,13 @@ final class YATOON_Booking_Creator {
         $booking_location_id = isset( $_POST['yatoon_location_id'] ) ? absint( wp_unslash( $_POST['yatoon_location_id'] ) ) : 0;
         $client_timezone_input = isset( $_POST['client_timezone'] ) ? sanitize_text_field( wp_unslash( $_POST['client_timezone'] ) ) : '';
 
+        // A location is scheduling context, not display-only metadata. Reject
+        // a stale/inactive branch instead of silently using the site timezone.
+        if ( $booking_location_id && class_exists( 'YATOON_Locations' ) && ! YATOON_Locations::resolve( $booking_location_id ) ) {
+            wp_send_json_error( array( 'message' => __( 'The selected location is no longer available. Please choose a location again.', 'yatoon-booking-system' ) ) );
+        }
+        $booking_timezone = yatoon_timezone( $booking_location_id ?: null );
+
         // 4.6.1: create_booking is the most expensive public write in the
         // plugin -- it holds a day lock, calls Square, sends mail/SMS and can
         // occupy calendar time -- yet it was the ONLY public endpoint in this
@@ -670,7 +677,7 @@ final class YATOON_Booking_Creator {
             'policy_acknowledged'   => $policy_should_save ? $policy_acknowledged : 0,
             'policy_acknowledged_at'=> ( $policy_should_save && $policy_acknowledged ) ? current_time('mysql', true) : null,
             'policy_text_snapshot'  => $policy_should_save ? wp_strip_all_tags(get_option('yatoon_policy_text', '')) : null,
-            'booking_timezone'      => yatoon_timezone_string(),
+            'booking_timezone'      => $booking_timezone->getName(),
             'client_timezone'       => ( static function () use ( $client_timezone_input ) {
                 $timezone = $client_timezone_input;
                 return in_array( $timezone, timezone_identifiers_list(), true ) ? $timezone : null;
@@ -982,7 +989,7 @@ final class YATOON_Booking_Creator {
                     }
                 }
                 if ($ns_var_id) {
-                    $ns_start_dt = new DateTime($start_at);
+                    $ns_start_dt = new DateTime( $start_at, $booking_timezone );
                     $ns_start_ts = $ns_start_dt->getTimestamp();
                     $ns_dur      = intval($service->duration_minutes ?: 60);
                     $ns_win_s    = clone $ns_start_dt;
@@ -1086,7 +1093,7 @@ break;
 
             // Build query window: [start_at, start_at + dur + 61min] in UTC ISO format
             $sg_svc_dur = YATOON_Business_Hours::get_staff_service_duration( $service_id, 0, intval($service->duration_minutes ?: 60), $selected_options );
-            $sg_start_dt = new DateTime($start_at);
+            $sg_start_dt = new DateTime( $start_at, $booking_timezone );
             $sg_start_ts = $sg_start_dt->getTimestamp();
             $sg_win_s = clone $sg_start_dt;
 $sg_win_s->setTimezone(new DateTimeZone('UTC'));
@@ -1228,9 +1235,8 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
 
         $total_duration = YATOON_Business_Hours::get_staff_service_duration( $service_id, $staff->id, $total_duration, $selected_options );
 
-        $site_tz = yatoon_timezone();
+        $site_tz = $booking_timezone;
         $start_time = new DateTime($start_at, $site_tz);
-        $start_time->setTimezone($site_tz);
         $end_time   = clone $start_time;
         $end_time->modify("+{$total_duration} minutes");
 

@@ -471,18 +471,20 @@ class YATOON_Business_Hours {
      * @param string $date        Y-m-d
      * @param int    $service_id
      * @param int    $staff_id    0 = any staff
+     * @param int    $location_id Optional Yatoon location context.
      * @return array  [['time'=>'09:00','display'=>'9:00 AM','start_at'=>'ISO8601'],...]
      */
-	    public static function generate_slots( $date, $service_id, $staff_id = 0, $duration_override = null ) {
+	    public static function generate_slots( $date, $service_id, $staff_id = 0, $duration_override = null, $location_id = 0 ) {
+        $tz = yatoon_timezone( absint( $location_id ) ?: null );
         try {
-            $requested_day = new DateTime( $date . ' 12:00:00', yatoon_timezone() );
+            $requested_day = new DateTime( $date . ' 12:00:00', $tz );
         } catch ( Exception $e ) {
             return array();
         }
         if ( self::violates_booking_horizon( $requested_day, $requested_day->getTimezone() ) ) {
             return array();
         }
-        $day = self::get_day_hours($date);
+        $day = self::get_day_hours( $date, $tz );
         if (!$day) { return array(); // closed
         }
 
@@ -500,8 +502,6 @@ class YATOON_Business_Hours {
 
         $interval = intval(get_option('yatoon_slot_interval', 30));
 
-        $timezone = yatoon_timezone_string();
-        $tz       = new DateTimeZone($timezone);
         // Earliest a new booking may start. Previously any future day passed
         // unconditionally, so a 24-hour notice policy still offered tomorrow
         // morning.
@@ -542,11 +542,26 @@ class YATOON_Business_Hours {
         if (empty($eligible_staff_ids)) { return array();
         }
 
+        if ( class_exists( 'YATOON_Staff_Locations' ) && absint( $location_id ) ) {
+            $eligible_staff_ids = array_values( array_filter( $eligible_staff_ids, static function ( $candidate_id ) use ( $service_id, $location_id ) {
+                return YATOON_Staff_Locations::is_assigned( $candidate_id, $service_id, $location_id );
+            } ) );
+        }
+        if ( empty( $eligible_staff_ids ) ) {
+            return array();
+        }
+
         // Pre-load bookings per eligible staff member
         $bookings_by_staff = array();
         foreach ($eligible_staff_ids as $sid) {
-            $bookings_by_staff[ $sid ] = self::get_booked_slots($date, $sid);
+            $bookings_by_staff[ $sid ] = self::get_booked_slots( $date, $sid, $tz );
         }
+
+        $resource_window_start = ( new DateTime( $date . ' 00:00:00', $tz ) )->modify( '-1 day' );
+        $resource_window_end   = ( new DateTime( $date . ' 23:59:59', $tz ) )->modify( '+1 day' );
+        $resource_plan = class_exists( 'YATOON_Resources' )
+            ? YATOON_Resources::day_planner( $service_id, $resource_window_start, $resource_window_end, 0, $location_id )
+            : null;
 
         $slots = array();
 
@@ -569,7 +584,9 @@ class YATOON_Business_Hours {
                         }
                         if (
                             !self::has_conflict($cursor, $slot_end, $bookings_by_staff[ $sid ], $pad_before, $pad_after) &&
-                            !self::has_staff_time_off_conflict( $sid, $cursor, $slot_end, $tz )
+                            !self::has_staff_time_off_conflict( $sid, $cursor, $slot_end, $tz ) &&
+                            ( ! class_exists( 'YATOON_Staff_Locations' ) || YATOON_Staff_Locations::allows( $sid, $service_id, $location_id, $cursor, $slot_end ) ) &&
+                            ( null === $resource_plan || YATOON_Resources::plan_allows( $resource_plan, $cursor, $slot_end ) )
                         ) {
                             $someone_free = true;
                             break;
@@ -631,7 +648,7 @@ class YATOON_Business_Hours {
     /**
      * Query booked time slots for a day
      */
-    private static function get_booked_slots( $date, $staff_id = null ) {
+    private static function get_booked_slots( $date, $staff_id = null, $local_tz = null ) {
         global $wpdb;
 
         // 4.7.0: two changes here.
@@ -644,13 +661,13 @@ class YATOON_Business_Hours {
         //    index, and it missed both an appointment that began the previous
         //    evening and a buffer reaching across midnight. Every caller does
         //    exact interval maths, so the wider set changes no answer.
-        $tz   = yatoon_timezone();
+        $tz   = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
         $from = ( new DateTime( $date . ' 00:00:00', $tz ) )->modify( '-1 day' )->format( 'Y-m-d H:i:s' );
         $to   = ( new DateTime( $date . ' 23:59:59', $tz ) )->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
 
         $pad_select = self::occupied_padding_select();
 
-        $sql  = "SELECT b.start_time, b.end_time, {$pad_select}
+        $sql  = "SELECT b.start_time, b.end_time, b.booking_timezone, {$pad_select}
                  FROM {$wpdb->prefix}yatoon_bookings b
                  LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
                  WHERE b.start_time < %s AND b.end_time > %s
@@ -713,8 +730,8 @@ class YATOON_Business_Hours {
         foreach ( $dates as $date ) {
             foreach ( self::get_external_busy_slots( $date, $staff_id ) as $busy ) {
                 try {
-                    $busy_start = new DateTime( $busy->start_time, yatoon_timezone() );
-                    $busy_end   = new DateTime( $busy->end_time, yatoon_timezone() );
+                    $busy_start = new DateTime( $busy->start_time, $start->getTimezone() );
+                    $busy_end   = new DateTime( $busy->end_time, $start->getTimezone() );
                 } catch ( Exception $e ) {
                     continue;
                 }
@@ -772,8 +789,8 @@ class YATOON_Business_Hours {
      * Public wrapper for get_booked_slots — used by the multi-service booking
      * conflict checker in class-yatoon-ajax.php.
      */
-    public static function get_booked_slots_public( $date, $staff_id = null ) {
-        return self::get_booked_slots( $date, $staff_id );
+    public static function get_booked_slots_public( $date, $staff_id = null, $local_tz = null ) {
+        return self::get_booked_slots( $date, $staff_id, $local_tz );
     }
 
     /**
@@ -793,14 +810,22 @@ class YATOON_Business_Hours {
      * @return bool
      */
     private static function has_conflict( $slot_start, $slot_end, $booked, $pad_before = 0, $pad_after = 0 ) {
-        $local_tz = yatoon_timezone();
+        $local_tz = $slot_start->getTimezone();
         $ts_start = $slot_start->getTimestamp() - ( max( 0, (int) $pad_before ) * 60 );
         $ts_end   = $slot_end->getTimestamp() + ( max( 0, (int) $pad_after ) * 60 );
 
         foreach ($booked as $b) {
-            $bs = ( new DateTime( $b->start_time, $local_tz ) )->getTimestamp()
+            $booking_tz = $local_tz;
+            if ( ! empty( $b->booking_timezone ) ) {
+                try {
+                    $booking_tz = new DateTimeZone( (string) $b->booking_timezone );
+                } catch ( Exception $exception ) {
+                    $booking_tz = $local_tz;
+                }
+            }
+            $bs = ( new DateTime( $b->start_time, $booking_tz ) )->getTimestamp()
                 - ( isset( $b->pad_before ) ? max( 0, (int) $b->pad_before ) * 60 : 0 );
-            $be = ( new DateTime( $b->end_time, $local_tz ) )->getTimestamp()
+            $be = ( new DateTime( $b->end_time, $booking_tz ) )->getTimestamp()
                 + ( isset( $b->pad_after ) ? max( 0, (int) $b->pad_after ) * 60 : 0 );
             // Overlap: slot_start < booking_end && slot_end > booking_start
             if ($ts_start < $be && $ts_end > $bs) { return true;
@@ -813,7 +838,7 @@ class YATOON_Business_Hours {
      * Check whether a specific time falls within business hours (used when creating bookings)
      */
     public static function is_valid_slot( $start_at, $service_id, $staff_id = 0, $exclude_booking_id = null, $local_tz = null, $duration_override = null, $location_id = 0 ) {
-        $tz = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
+        $tz = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone( absint( $location_id ) ?: null );
         $dt = self::parse_strict_local_datetime( $start_at, $tz );
         if ( ! $dt ) {
             return false;
@@ -838,7 +863,7 @@ class YATOON_Business_Hours {
             return false;
         }
 
-        $slots = self::generate_slots($date, $service_id, $staff_id, $duration_override);
+        $slots = self::generate_slots( $date, $service_id, $staff_id, $duration_override, $location_id );
         foreach ($slots as $s) {
             if (($s['start_at'] ?? '') === $dt->format( 'c' )) { return true;
             }
@@ -1235,44 +1260,47 @@ class YATOON_Business_Hours {
         $tz             = $start->getTimezone() ?: yatoon_timezone();
         $padded_start   = ( new DateTime( '@' . ( $start->getTimestamp() - $pad_before ) ) )->setTimezone( $tz );
         $padded_end     = ( new DateTime( '@' . ( $end->getTimestamp() + $pad_after ) ) )->setTimezone( $tz );
-        // Sargable pre-filter. Any real buffer is far under a day, so this can
-        // never exclude a row the exact conditions below would have matched.
-        $coarse_from    = ( clone $padded_start )->modify( '-1 day' )->format( 'Y-m-d H:i:s' );
-        $coarse_to      = ( clone $padded_end )->modify( '+1 day' )->format( 'Y-m-d H:i:s' );
+        // Bookings are stored as wall-clock values plus their timezone
+        // snapshot. Widen the indexed pre-filter enough to cover the maximum
+        // practical offset, then compare normalized instants in PHP.
+        $coarse_from    = ( clone $padded_start )->modify( '-2 days' )->format( 'Y-m-d H:i:s' );
+        $coarse_to      = ( clone $padded_end )->modify( '+2 days' )->format( 'Y-m-d H:i:s' );
 
         $exclude_ids = array_values( array_filter( array_map( 'absint', (array) $exclude_booking_id ) ) );
         $exclude_sql = $exclude_ids ? ' AND b.id NOT IN (' . implode( ',', array_fill( 0, count( $exclude_ids ), '%d' ) ) . ')' : '';
 
-        if ( self::schema_has_service_scheduling_columns() ) {
-            $row_after_sql = self::schema_has_extended_service_scheduling_columns()
-                ? '(COALESCE(s.buffer_after_min,0) + COALESCE(s.processing_time_min,0) + COALESCE(s.cleanup_time_min,0))'
-                : 'COALESCE(s.buffer_after_min,0)';
-            $exact_sql = "AND DATE_SUB( b.start_time, INTERVAL COALESCE( s.buffer_before_min, 0 ) MINUTE ) < %s
-                          AND DATE_ADD( b.end_time,   INTERVAL {$row_after_sql} MINUTE ) > %s";
-        } else {
-            $exact_sql = 'AND b.start_time < %s AND b.end_time > %s';
-        }
-
-        $prepare_args = array_merge(
-            array( $staff_id, $coarse_to, $coarse_from, $padded_end->format( 'Y-m-d H:i:s' ), $padded_start->format( 'Y-m-d H:i:s' ) ),
-            $exclude_ids
-        );
+        $padding_select = self::occupied_padding_select();
+        $prepare_args = array_merge( array( $staff_id, $coarse_to, $coarse_from ), $exclude_ids );
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Internal table prefixes and one of two fixed scheduling clauses; excluded IDs are absint()-normalized and bound below.
-        $found = yatoon_db_get_var( $wpdb->prepare(
-            "SELECT b.id FROM {$wpdb->prefix}yatoon_bookings b
+        $rows = yatoon_db_get_results( $wpdb->prepare(
+            "SELECT b.id, b.start_time, b.end_time, b.booking_timezone, {$padding_select} FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
              WHERE b.staff_id = %d
                AND b.status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show')
                AND b.start_time < %s
                AND b.end_time   > %s
-               {$exact_sql}
                {$exclude_sql}
-             LIMIT 1",
+             ORDER BY b.start_time ASC",
             ...$prepare_args
         ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- exclusion list is absint()ed; the exact clause is one of two literals.
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 
-        return $found ? (int) $found : 0;
+        foreach ( (array) $rows as $row ) {
+            $row_tz = $tz;
+            if ( ! empty( $row->booking_timezone ) ) {
+                try {
+                    $row_tz = new DateTimeZone( (string) $row->booking_timezone );
+                } catch ( Exception $exception ) {
+                    $row_tz = $tz;
+                }
+            }
+            $row_start = ( new DateTime( $row->start_time, $row_tz ) )->getTimestamp() - ( max( 0, (int) $row->pad_before ) * 60 );
+            $row_end   = ( new DateTime( $row->end_time, $row_tz ) )->getTimestamp() + ( max( 0, (int) $row->pad_after ) * 60 );
+            if ( $padded_start->getTimestamp() < $row_end && $padded_end->getTimestamp() > $row_start ) {
+                return (int) $row->id;
+            }
+        }
+        return 0;
     }
 
     /**
@@ -1289,7 +1317,7 @@ class YATOON_Business_Hours {
     public static function get_available_slots_for_date( $date, $service_id, $staff_id, $exclude_booking_id = null, $local_tz = null, $duration_override = null, $location_id = 0 ) {
         global $wpdb;
 
-        $local_tz = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone();
+        $local_tz = $local_tz instanceof DateTimeZone ? $local_tz : yatoon_timezone( absint( $location_id ) ?: null );
         try {
             $requested_day = new DateTime( $date . ' 00:00:00', $local_tz );
         } catch ( Exception $exception ) {
@@ -1335,7 +1363,7 @@ class YATOON_Business_Hours {
         $buffer_select = self::occupied_padding_select();
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         $existing = yatoon_db_get_results( $wpdb->prepare(
-            "SELECT b.start_time, b.end_time, {$buffer_select}
+            "SELECT b.start_time, b.end_time, b.booking_timezone, {$buffer_select}
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
              WHERE b.staff_id = %d
@@ -1352,8 +1380,16 @@ class YATOON_Business_Hours {
         // An existing appointment occupies its own time PLUS its own buffers.
         $busy = array();
         foreach ( $existing as $row ) {
-            $busy_start = new DateTime( $row->start_time, $local_tz );
-            $busy_end   = new DateTime( $row->end_time, $local_tz );
+            $booking_tz = $local_tz;
+            if ( ! empty( $row->booking_timezone ) ) {
+                try {
+                    $booking_tz = new DateTimeZone( (string) $row->booking_timezone );
+                } catch ( Exception $exception ) {
+                    $booking_tz = $local_tz;
+                }
+            }
+            $busy_start = new DateTime( $row->start_time, $booking_tz );
+            $busy_end   = new DateTime( $row->end_time, $booking_tz );
             $busy[] = array(
                 'start' => $busy_start->getTimestamp() - ( max( 0, (int) $row->pad_before ) * 60 ),
                 'end'   => $busy_end->getTimestamp() + ( max( 0, (int) $row->pad_after ) * 60 ),

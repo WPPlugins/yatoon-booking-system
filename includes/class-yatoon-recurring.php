@@ -170,7 +170,7 @@ if (!$day_hours) {
                 }
             }
 
-            if (!$conflict && class_exists('YATOON_Resources') && !YATOON_Resources::is_available($booking->service_id, $recur_start_dt, $recur_end_dt)) { $conflict = true;
+            if (!$conflict && class_exists('YATOON_Resources') && !YATOON_Resources::is_available($booking->service_id, $recur_start_dt, $recur_end_dt, 0, absint( $booking->location_id ?? 0 ))) { $conflict = true;
                 }
 
             if ($conflict) {

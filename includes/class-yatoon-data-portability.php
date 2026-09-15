@@ -76,8 +76,9 @@ class YATOON_Data_Portability {
 				</p></div>
 			<?php endif; ?>
 			<style>
-			.yatoon-import-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;max-width:1120px;margin-top:18px}.yatoon-import-card{background:#fff;border:1px solid #dcdcde;border-radius:12px;padding:20px}.yatoon-import-card h2{margin-top:0}.yatoon-import-card label{display:block;font-weight:600;margin:14px 0 5px}.yatoon-import-card select,.yatoon-import-card input[type=file]{width:100%;max-width:100%}.yatoon-import-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.yatoon-import-status{display:inline-flex;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;background:#f3f4f6}.yatoon-import-status.is-ready{background:#dcfce7;color:#166534}.yatoon-import-help{color:#646970;font-size:13px}.yatoon-import-checklist{line-height:1.8}.yatoon-export-card,.yatoon-full-backup-card,.yatoon-target-export-card{max-width:1080px}.yatoon-export-card,.yatoon-full-backup-card{border-color:#a7d7b8;background:linear-gradient(135deg,#fff 0%,#f4fbf6 100%)}.yatoon-export-layout,.yatoon-backup-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,1fr);gap:24px}.yatoon-export-layout{align-items:end}.yatoon-full-backup-card,.yatoon-target-export-card{margin-top:18px}.yatoon-backup-columns>form{border:1px solid #dcdcde;border-radius:10px;padding:16px;background:#fff}.yatoon-backup-columns h3{margin-top:0}.yatoon-restore-confirm{color:#8a2424}.yatoon-export-note{margin:14px 0 0;padding:10px 12px;border-left:4px solid #dba617;background:#fff8e5}@media(max-width:782px){.yatoon-export-layout,.yatoon-backup-columns{grid-template-columns:1fr}}
+			.yatoon-import-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;max-width:1120px;margin-top:18px}.yatoon-import-card{background:#fff;border:1px solid #dcdcde;border-radius:12px;padding:20px}.yatoon-import-card h2{margin-top:0}.yatoon-import-card label{display:block;font-weight:600;margin:14px 0 5px}.yatoon-import-card select,.yatoon-import-card input[type=file]{width:100%;max-width:100%}.yatoon-import-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.yatoon-import-status{display:inline-flex;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;background:#f3f4f6}.yatoon-import-status.is-ready{background:#dcfce7;color:#166534}.yatoon-import-help{color:#646970;font-size:13px}.yatoon-import-checklist{line-height:1.8}.yatoon-export-card,.yatoon-full-backup-card,.yatoon-target-export-card{max-width:1080px}.yatoon-export-card,.yatoon-full-backup-card{border-color:#a7d7b8;background:linear-gradient(135deg,#fff 0%,#f4fbf6 100%)}.yatoon-export-layout,.yatoon-backup-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,1fr);gap:24px}.yatoon-export-layout{align-items:end}.yatoon-full-backup-card,.yatoon-target-export-card{margin-top:18px}.yatoon-backup-columns>form{border:1px solid #dcdcde;border-radius:10px;padding:16px;background:#fff}.yatoon-backup-columns h3{margin-top:0}.yatoon-restore-confirm{color:#8a2424}.yatoon-export-note{margin:14px 0 0;padding:10px 12px;border-left:4px solid #dba617;background:#fff8e5}.yatoon-import-report{max-width:1080px;margin:16px 0;border-left:4px solid #dba617}.yatoon-import-report.is-clear{border-left-color:#22a06b}.yatoon-import-report-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0}.yatoon-import-report-card{padding:12px;border:1px solid #dcdcde;border-radius:8px;background:#f9fafb}.yatoon-import-report-card strong{display:block;font-size:22px}.yatoon-import-report-table{overflow:auto}.yatoon-import-report-table table{min-width:680px}.yatoon-import-report-table td{vertical-align:top}@media(max-width:782px){.yatoon-export-layout,.yatoon-backup-columns{grid-template-columns:1fr}}
 			</style>
+			<?php if ( is_array( $result ) && ! empty( $result['report'] ) ) { self::render_conflict_report( $result['report'], ! empty( $result['preview'] ) ); } ?>
 			<?php
 			// 4.6.1: both files happen to sit behind the same "data_tools"
 			// switch today, which is the only reason this static call has not
@@ -301,7 +302,11 @@ class YATOON_Data_Portability {
 				$result['updated'],
 				$result['skipped']
 			);
-			set_transient( 'yatoon_import_result_' . get_current_user_id(), array( 'message' => $message ), MINUTE_IN_SECONDS );
+			set_transient( 'yatoon_import_result_' . get_current_user_id(), array(
+				'message' => $message,
+				'report'  => $result['report'] ?? array(),
+				'preview' => $dry_run,
+			), MINUTE_IN_SECONDS );
 		} catch ( Throwable $error ) {
 			set_transient( 'yatoon_import_result_' . get_current_user_id(), array( 'error' => true, 'message' => $error->getMessage() ), MINUTE_IN_SECONDS );
 		}
@@ -311,6 +316,53 @@ class YATOON_Data_Portability {
 		}
 		wp_safe_redirect( $redirect_url );
 		exit;
+	}
+
+	/**
+	 * Render the bounded conflict detail collected during preview/import.
+	 *
+	 * The report lives in the existing short-lived result transient, so it adds
+	 * no durable storage and never exposes uploaded CSV contents after expiry.
+	 */
+	private static function render_conflict_report( $report, $preview ) {
+		$review_count = (int) ( $report['ambiguous'] ?? 0 ) + (int) ( $report['file_duplicates'] ?? 0 );
+		$clear_class  = 0 === $review_count && 0 === (int) ( $report['invalid'] ?? 0 ) ? ' is-clear' : '';
+		?>
+		<section class="yatoon-import-card yatoon-import-report<?php echo esc_attr( $clear_class ); ?>">
+			<h2><?php esc_html_e( 'Import conflict report', 'yatoon-booking-system' ); ?></h2>
+			<p class="yatoon-import-help">
+				<?php echo esc_html( $preview
+					? __( 'Preview only: no records were changed. Review matches and warnings before running the import.', 'yatoon-booking-system' )
+					: __( 'Import result: matched records were updated, invalid or ambiguous rows were skipped.', 'yatoon-booking-system' ) ); ?>
+			</p>
+			<div class="yatoon-import-report-cards">
+				<div class="yatoon-import-report-card"><strong><?php echo esc_html( (int) ( $report['matched_updates'] ?? 0 ) ); ?></strong><span><?php esc_html_e( 'Matched updates', 'yatoon-booking-system' ); ?></span></div>
+				<div class="yatoon-import-report-card"><strong><?php echo esc_html( (int) ( $report['invalid'] ?? 0 ) ); ?></strong><span><?php esc_html_e( 'Invalid / incomplete', 'yatoon-booking-system' ); ?></span></div>
+				<div class="yatoon-import-report-card"><strong><?php echo esc_html( (int) ( $report['ambiguous'] ?? 0 ) ); ?></strong><span><?php esc_html_e( 'Ambiguous matches', 'yatoon-booking-system' ); ?></span></div>
+				<div class="yatoon-import-report-card"><strong><?php echo esc_html( (int) ( $report['file_duplicates'] ?? 0 ) ); ?></strong><span><?php esc_html_e( 'Repeated in file', 'yatoon-booking-system' ); ?></span></div>
+			</div>
+			<?php if ( ! empty( $report['samples'] ) ) : ?>
+				<div class="yatoon-import-report-table">
+					<table class="widefat striped">
+						<thead><tr><th><?php esc_html_e( 'Row', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Record', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Finding', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Result', 'yatoon-booking-system' ); ?></th></tr></thead>
+						<tbody>
+						<?php foreach ( (array) $report['samples'] as $sample ) : ?>
+							<tr>
+								<td><?php echo esc_html( (int) ( $sample['row'] ?? 0 ) ); ?></td>
+								<td><strong><?php echo esc_html( (string) ( $sample['label'] ?? '' ) ); ?></strong></td>
+								<td><?php echo esc_html( (string) ( $sample['message'] ?? '' ) ); ?></td>
+								<td><?php echo esc_html( (string) ( $sample['result'] ?? '' ) ); ?></td>
+							</tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+				</div>
+				<p class="yatoon-import-help"><?php esc_html_e( 'The table shows a limited sample; the counters cover the complete file.', 'yatoon-booking-system' ); ?></p>
+			<?php else : ?>
+				<p><strong><?php esc_html_e( 'No conflicts or incomplete rows were found.', 'yatoon-booking-system' ); ?></strong></p>
+			<?php endif; ?>
+		</section>
+		<?php
 	}
 
 	private static function read_csv_upload() {
@@ -399,12 +451,26 @@ class YATOON_Data_Portability {
 				$rows_by_entity['clients'] = yatoon_db_get_results( "SELECT id,first_name,last_name,email,phone AS phone_number,notes FROM {$wpdb->prefix}os_customers", ARRAY_A );
 			}
 		}
-		$total = array( 'checked' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0 );
+		$total = array(
+			'checked' => 0,
+			'created' => 0,
+			'updated' => 0,
+			'skipped' => 0,
+			'report'  => array( 'matched_updates' => 0, 'invalid' => 0, 'ambiguous' => 0, 'file_duplicates' => 0, 'samples' => array() ),
+		);
 		foreach ( $rows_by_entity as $entity => $rows ) {
 			$part = self::import_rows( $source, $entity, $rows, $dry_run );
-			foreach ( $total as $key => $unused ) {
+			foreach ( array( 'checked', 'created', 'updated', 'skipped' ) as $key ) {
 				$total[ $key ] += $part[ $key ];
 			}
+			foreach ( array( 'matched_updates', 'invalid', 'ambiguous', 'file_duplicates' ) as $key ) {
+				$total['report'][ $key ] += (int) ( $part['report'][ $key ] ?? 0 );
+			}
+			$total['report']['samples'] = array_slice(
+				array_merge( $total['report']['samples'], (array) ( $part['report']['samples'] ?? array() ) ),
+				0,
+				30
+			);
 		}
 		return $total;
 	}
@@ -413,36 +479,116 @@ class YATOON_Data_Portability {
 		if ( ! in_array( $entity, array( 'services', 'staff', 'clients' ), true ) ) {
 			throw new RuntimeException( __( 'Choose services, staff, or clients.', 'yatoon-booking-system' ) );
 		}
-		$result = array( 'checked' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0 );
-		foreach ( array_slice( (array) $rows, 0, self::MAX_ROWS ) as $row ) {
+		$result = array(
+			'checked' => 0,
+			'created' => 0,
+			'updated' => 0,
+			'skipped' => 0,
+			'report'  => array(
+				'matched_updates' => 0,
+				'invalid'          => 0,
+				'ambiguous'        => 0,
+				'file_duplicates'  => 0,
+				'samples'          => array(),
+			),
+		);
+		$seen = array();
+		foreach ( array_slice( (array) $rows, 0, self::MAX_ROWS ) as $index => $row ) {
 			++$result['checked'];
-			$outcome = self::upsert_row( $source, $entity, (array) $row, $dry_run );
+			$detail  = array();
+			$outcome = self::upsert_row( $source, $entity, (array) $row, $dry_run, $detail );
 			++$result[ $outcome ];
+
+			$type = (string) ( $detail['type'] ?? '' );
+			if ( 'update' === $type ) {
+				++$result['report']['matched_updates'];
+			} elseif ( 'invalid' === $type ) {
+				++$result['report']['invalid'];
+			} elseif ( 'ambiguous' === $type ) {
+				++$result['report']['ambiguous'];
+			}
+
+			$file_duplicate = false;
+			foreach ( (array) ( $detail['identities'] ?? array() ) as $identity ) {
+				if ( isset( $seen[ $identity ] ) ) {
+					$file_duplicate = true;
+				} else {
+					$seen[ $identity ] = $index + 2;
+				}
+			}
+			if ( $file_duplicate ) {
+				++$result['report']['file_duplicates'];
+			}
+
+			// Keep the transient small while still giving the owner actionable
+			// row numbers. Conflicts and invalid rows take priority over ordinary
+			// matched updates, which are already represented by their counter.
+			if ( ( in_array( $type, array( 'invalid', 'ambiguous' ), true ) || $file_duplicate ) && count( $result['report']['samples'] ) < 30 ) {
+				$result['report']['samples'][] = array(
+					'row'     => $index + 2,
+					'label'   => (string) ( $detail['label'] ?? __( 'Unnamed record', 'yatoon-booking-system' ) ),
+					'message' => $file_duplicate && ! in_array( $type, array( 'invalid', 'ambiguous' ), true )
+						? __( 'The same identity appears more than once in this file.', 'yatoon-booking-system' )
+						: (string) ( $detail['message'] ?? '' ),
+					'result'  => in_array( $type, array( 'invalid', 'ambiguous' ), true )
+						? __( 'Skipped', 'yatoon-booking-system' )
+						: __( 'Review duplicate', 'yatoon-booking-system' ),
+				);
+			}
 		}
 		return $result;
 	}
 
-	private static function upsert_row( $source, $entity, $row, $dry_run ) {
+	private static function upsert_row( $source, $entity, $row, $dry_run, &$detail = null ) {
 		global $wpdb;
+		$detail = array();
 		if ( 'services' === $entity ) {
 			$name = sanitize_text_field( self::value( $row, array( 'name', 'title', 'service_name' ) ) );
-			if ( '' === $name ) { return 'skipped'; }
+			if ( '' === $name ) {
+				$detail = array( 'type' => 'invalid', 'label' => __( 'Unnamed service', 'yatoon-booking-system' ), 'message' => __( 'A service name is required.', 'yatoon-booking-system' ) );
+				return 'skipped';
+			}
 			$external = sanitize_text_field( self::value( $row, array( 'square_id', 'external_id', 'id' ), md5( $name ) ) );
 			$key      = substr( 'import:' . $source . ':' . $external, 0, 255 );
-			$existing = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE square_id=%s OR name=%s LIMIT 1", $key, $name ) );
+			$matches  = (array) yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE square_id=%s OR name=%s LIMIT 2", $key, $name ) );
+			$matches  = array_values( array_unique( array_map( 'intval', $matches ) ) );
+			$detail['identities'] = array( 'service-key:' . strtolower( $key ), 'service-name:' . strtolower( $name ) );
+			$detail['label']      = $name;
+			if ( count( $matches ) > 1 ) {
+				$detail['type']    = 'ambiguous';
+				$detail['message'] = __( 'The source ID and service name match different existing services.', 'yatoon-booking-system' );
+				return 'skipped';
+			}
+			$existing = (int) ( $matches[0] ?? 0 );
 			$data = array( 'square_id' => $key, 'name' => $name, 'description' => sanitize_textarea_field( self::value( $row, array( 'description', 'info' ) ) ), 'duration_minutes' => max( 1, (int) self::value( $row, array( 'duration_minutes', 'duration', 'length' ), 30 ) ), 'price' => max( 0, (float) self::value( $row, array( 'price', 'cost' ), 0 ) ), 'category' => sanitize_text_field( self::value( $row, array( 'category', 'category_name', 'category_id' ) ) ), 'is_active' => in_array( strtolower( self::value( $row, array( 'status', 'active', 'is_active' ), 'active' ) ), array( '0', 'inactive', 'disabled', 'hidden' ), true ) ? 0 : 1 );
 			if ( ! $dry_run ) { $existing ? yatoon_db_update( $wpdb->prefix . 'yatoon_services', $data, array( 'id' => $existing ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_services', $data ); }
+			$detail['type']    = $existing ? 'update' : 'create';
+			$detail['message'] = $existing ? __( 'Matched an existing service by source ID or name.', 'yatoon-booking-system' ) : '';
 			return $existing ? 'updated' : 'created';
 		}
 		if ( 'staff' === $entity ) {
 			$name = sanitize_text_field( self::value( $row, array( 'name', 'full_name', 'display_name' ) ) );
-			if ( '' === $name ) { return 'skipped'; }
+			if ( '' === $name ) {
+				$detail = array( 'type' => 'invalid', 'label' => __( 'Unnamed staff member', 'yatoon-booking-system' ), 'message' => __( 'A staff name is required.', 'yatoon-booking-system' ) );
+				return 'skipped';
+			}
 			$email    = sanitize_email( self::value( $row, array( 'email', 'email_address' ) ) );
 			$external = sanitize_text_field( self::value( $row, array( 'square_id', 'external_id', 'id' ), md5( $email . $name ) ) );
 			$key      = substr( 'import:' . $source . ':' . $external, 0, 255 );
-			$existing = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE square_id=%s OR (email<>'' AND email=%s) LIMIT 1", $key, $email ) );
+			$matches  = (array) yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE square_id=%s OR (email<>'' AND email=%s) LIMIT 2", $key, $email ) );
+			$matches  = array_values( array_unique( array_map( 'intval', $matches ) ) );
+			$detail['identities'] = array_filter( array( 'staff-key:' . strtolower( $key ), $email ? 'staff-email:' . strtolower( $email ) : '' ) );
+			$detail['label']      = $name;
+			if ( count( $matches ) > 1 ) {
+				$detail['type']    = 'ambiguous';
+				$detail['message'] = __( 'The source ID and email match different existing staff members.', 'yatoon-booking-system' );
+				return 'skipped';
+			}
+			$existing = (int) ( $matches[0] ?? 0 );
 			$data = array( 'square_id' => $key, 'name' => $name, 'email' => $email, 'phone' => sanitize_text_field( self::value( $row, array( 'phone', 'phone_number' ) ) ), 'is_active' => in_array( strtolower( self::value( $row, array( 'status', 'active', 'is_active' ), 'active' ) ), array( '0', 'inactive', 'disabled' ), true ) ? 0 : 1, 'is_bookable' => in_array( strtolower( self::value( $row, array( 'visibility', 'bookable', 'is_bookable' ), 'public' ) ), array( '0', 'private', 'disabled', 'hidden' ), true ) ? 0 : 1 );
 			if ( ! $dry_run ) { $existing ? yatoon_db_update( $wpdb->prefix . 'yatoon_staff', $data, array( 'id' => $existing ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_staff', $data ); }
+			$detail['type']    = $existing ? 'update' : 'create';
+			$detail['message'] = $existing ? __( 'Matched an existing staff member by source ID or email.', 'yatoon-booking-system' ) : '';
 			return $existing ? 'updated' : 'created';
 		}
 		$name = sanitize_text_field( self::value( $row, array( 'name', 'full_name', 'customer_name' ) ) );
@@ -451,11 +597,35 @@ class YATOON_Data_Portability {
 		}
 		$email = sanitize_email( self::value( $row, array( 'email', 'customer_email', 'email_address' ) ) );
 		$phone = sanitize_text_field( self::value( $row, array( 'phone', 'customer_phone', 'phone_number' ) ) );
-		if ( '' === $name || ( '' === $email && '' === $phone ) ) { return 'skipped'; }
-		$where = '' !== $phone ? $wpdb->prepare( 'customer_phone=%s', $phone ) : $wpdb->prepare( 'customer_email=%s', $email );
-		$existing = (int) yatoon_db_get_var( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE {$where} LIMIT 1" );
+		$phone_digits = preg_replace( '/\D/', '', $phone );
+		$detail['label'] = $name ?: __( 'Unnamed client', 'yatoon-booking-system' );
+		$detail['identities'] = array_filter( array(
+			$email ? 'client-email:' . strtolower( $email ) : '',
+			$phone_digits ? 'client-phone:' . $phone_digits : '',
+		) );
+		if ( '' === $name || ( '' === $email && '' === $phone ) ) {
+			$detail['type']    = 'invalid';
+			$detail['message'] = __( 'A client name and either an email or phone number are required.', 'yatoon-booking-system' );
+			return 'skipped';
+		}
+		if ( '' !== $phone && '' !== $email ) {
+			$matches = (array) yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE customer_phone=%s OR customer_email=%s LIMIT 2", $phone, $email ) );
+		} elseif ( '' !== $phone ) {
+			$matches = (array) yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE customer_phone=%s LIMIT 2", $phone ) );
+		} else {
+			$matches = (array) yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE customer_email=%s LIMIT 2", $email ) );
+		}
+		$matches = array_values( array_unique( array_map( 'intval', $matches ) ) );
+		if ( count( $matches ) > 1 ) {
+			$detail['type']    = 'ambiguous';
+			$detail['message'] = __( 'The email and phone number match different existing clients.', 'yatoon-booking-system' );
+			return 'skipped';
+		}
+		$existing = (int) ( $matches[0] ?? 0 );
 		$data = array( 'customer_name' => $name, 'customer_email' => $email, 'customer_phone' => $phone, 'notes' => sanitize_textarea_field( self::value( $row, array( 'notes', 'note', 'description' ) ) ) );
 		if ( ! $dry_run ) { $existing ? yatoon_db_update( $wpdb->prefix . 'yatoon_clients', $data, array( 'id' => $existing ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_clients', $data ); }
+		$detail['type']    = $existing ? 'update' : 'create';
+		$detail['message'] = $existing ? __( 'Matched an existing client by email or phone.', 'yatoon-booking-system' ) : '';
 		return $existing ? 'updated' : 'created';
 	}
 }

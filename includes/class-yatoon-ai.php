@@ -144,7 +144,11 @@ class YATOON_AI {
             $profile = 'fast';
         }
         $cache_minutes = min( 120, max( 5, absint( get_option( 'yatoon_ai_cache_minutes', 30 ) ) ) );
-        $cache_key = 'yatoon_ai_rec_' . md5( get_current_blog_id() . '|' . mb_strtolower( trim( $need ) ) . '|' . wp_json_encode( $services ) );
+        $location_id = absint( $_POST['yatoon_location_id'] ?? 0 );
+        if ( $location_id && class_exists( 'YATOON_Locations' ) && ! YATOON_Locations::resolve( $location_id ) ) {
+            $location_id = 0;
+        }
+        $cache_key = 'yatoon_ai_rec_' . md5( get_current_blog_id() . '|' . $location_id . '|' . mb_strtolower( trim( $need ) ) . '|' . wp_json_encode( $services ) );
         $cached = get_transient( $cache_key );
         if ( is_array( $cached ) && ! empty( $cached['answer'] ) ) {
             wp_send_json_success( array(
@@ -167,7 +171,7 @@ class YATOON_AI {
         // of schedule generation. Only pay that cost when the customer actually
         // asks about dates, staff, or open times.
         $availability = $this->request_needs_availability( $need )
-            ? $this->get_availability_snapshot( $this->pick_likely_services( $need, $services, 4 ), $need )
+            ? $this->get_availability_snapshot( $this->pick_likely_services( $need, $services, 4 ), $need, $location_id )
             : array();
         $prompt_services = $this->pick_likely_services( $need, $services, 30 );
 
@@ -390,7 +394,7 @@ class YATOON_AI {
         return array_values( array_unique( $terms ) );
     }
 
-    private function get_availability_snapshot( $services, $need = '' ) {
+    private function get_availability_snapshot( $services, $need = '', $location_id = 0 ) {
         if ( empty( $services ) || ! class_exists( 'YATOON_Business_Hours' ) ) {
             return array();
         }
@@ -404,13 +408,13 @@ class YATOON_AI {
                 continue;
             }
 
-            $openings = $this->get_next_openings_for_service( $service_id, 14, 4, $intent );
+            $openings = $this->get_next_openings_for_service( $service_id, 14, 4, $intent, $location_id );
 
             // Provider context, not rendered UI: keep stable and untranslated to avoid locale-dependent model behavior.
             $snapshot[ $service_id ] = array(
                 'service_id'      => $service_id,
                 'service_name'    => sanitize_text_field( $service['name'] ?? '' ),
-                'staff_available' => $this->get_staff_names_for_service( $service_id, 6 ),
+                'staff_available' => $this->get_staff_names_for_service( $service_id, 6, $location_id ),
                 'next_openings'   => $openings,
                 'note'            => empty( $openings )
                     ? 'No synced open times found in the next 14 days.'
@@ -544,13 +548,14 @@ class YATOON_AI {
         return $score;
     }
 
-    private function get_next_openings_for_service( $service_id, $days = 14, $limit = 4, $intent = array() ) {
+    private function get_next_openings_for_service( $service_id, $days = 14, $limit = 4, $intent = array(), $location_id = 0 ) {
         $service_id = absint( $service_id );
         if ( ! $service_id || ! class_exists( 'YATOON_Business_Hours' ) ) {
             return array();
         }
 
-        $timezone = yatoon_timezone_string();
+        $location_id = absint( $location_id );
+        $timezone = yatoon_timezone_string( $location_id ?: null );
         try {
             $tz = new DateTimeZone( $timezone );
         } catch ( Exception $e ) {
@@ -563,7 +568,7 @@ class YATOON_AI {
         for ( $d = 0; $d < $days; $d++ ) {
             $date = ( clone $now )->modify( '+' . $d . ' days' );
             $date_str = $date->format( 'Y-m-d' );
-            $slots = YATOON_Business_Hours::generate_slots( $date_str, $service_id, 0 );
+            $slots = YATOON_Business_Hours::generate_slots( $date_str, $service_id, 0, null, $location_id );
             if ( empty( $slots ) || ! is_array( $slots ) ) {
                 continue;
             }
@@ -604,7 +609,7 @@ class YATOON_AI {
         }, array_slice( $candidates, 0, $limit ) );
     }
 
-    private function get_staff_names_for_service( $service_id, $limit = 6 ) {
+    private function get_staff_names_for_service( $service_id, $limit = 6, $location_id = 0 ) {
         global $wpdb;
         $service_id = absint( $service_id );
         if ( ! $service_id ) {
@@ -617,33 +622,35 @@ class YATOON_AI {
 
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( $assign_exists === $assign_table ) {
-            $names = yatoon_db_get_col( $wpdb->prepare(
-                "SELECT st.name
+            $staff = yatoon_db_get_results( $wpdb->prepare(
+                "SELECT st.id, st.name
                  FROM {$staff_table} st
                  INNER JOIN {$assign_table} ss ON st.id = ss.staff_id
                  WHERE ss.service_id = %d AND st.is_active = 1 AND st.is_bookable = 1
-                 ORDER BY st.sort_order ASC, st.name ASC
-                 LIMIT %d",
-                $service_id,
-                absint( $limit )
+                 ORDER BY st.sort_order ASC, st.name ASC",
+                $service_id
             ) );
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            if ( ! empty( $names ) ) {
-                return array_map( 'sanitize_text_field', $names );
+            if ( ! empty( $staff ) ) {
+                if ( class_exists( 'YATOON_Staff_Locations' ) ) {
+                    $staff = YATOON_Staff_Locations::filter_staff( $staff, $service_id, $location_id );
+                }
+                return array_map( 'sanitize_text_field', array_slice( wp_list_pluck( $staff, 'name' ), 0, absint( $limit ) ) );
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             }
         }
 
-        $names = yatoon_db_get_col( $wpdb->prepare(
-            "SELECT name FROM {$staff_table}
+        $staff = yatoon_db_get_results(
+            "SELECT id, name FROM {$staff_table}
              WHERE is_active = 1 AND is_bookable = 1
-             ORDER BY sort_order ASC, name ASC
-             LIMIT %d",
-            absint( $limit )
-        ) );
+             ORDER BY sort_order ASC, name ASC"
+        );
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        if ( class_exists( 'YATOON_Staff_Locations' ) ) {
+            $staff = YATOON_Staff_Locations::filter_staff( (array) $staff, $service_id, $location_id );
+        }
 
-        return array_map( 'sanitize_text_field', (array) $names );
+        return array_map( 'sanitize_text_field', array_slice( wp_list_pluck( (array) $staff, 'name' ), 0, absint( $limit ) ) );
     }
 
     private function match_services_from_text( $text, $services, $availability = array() ) {

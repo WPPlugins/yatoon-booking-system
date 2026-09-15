@@ -1311,7 +1311,7 @@ var _x = (function () {
                 if (target <= 2) {
                     this.selectedDateTime = null;
                     $('#sbs-selected-start-at').val('');
-                    $('.sbs-time-slot').removeClass('selected');
+                    $('.sbs-time-slot').removeClass('selected').attr('aria-pressed', 'false');
                 }
                 if (target <= 3 && this.currentStep > 3) {
                     this.selectedDateTime = null;
@@ -2964,7 +2964,7 @@ var _x = (function () {
                     };
                     self.selectedDateTime = null;
                     $('#sbs-selected-start-at').val('');
-                    $('.sbs-time-slot').removeClass('selected');
+                    $('.sbs-time-slot').removeClass('selected').attr('aria-pressed', 'false');
                     self._saveSession();
                     self.updateSummary();
                     self._showPendingServicesSummary();
@@ -4325,8 +4325,6 @@ var _x = (function () {
                         return;
                     }
                 }
-                $('.sbs-time-slot').removeClass('selected');
-                $(this).addClass('selected');
                 const selectedDate = $('.sbs-day-button.selected').data('date') || $('#sbs-date-picker').val();
                 const clickedStartAt = $(this).data('start-at');
 
@@ -4396,6 +4394,14 @@ var _x = (function () {
                     return;
                 }
                 // ----------------------------------------------------------------
+
+                // Keep the visual selection and the accessible pressed state in
+                // sync. Do this only after conflict checks so a rejected slot
+                // cannot make the previous valid choice appear to disappear.
+                $('.sbs-time-slot[aria-pressed]')
+                    .removeClass('selected')
+                    .attr('aria-pressed', 'false');
+                $(this).addClass('selected').attr('aria-pressed', 'true');
 
                 const staffMapRaw = $(this).data('staff-map');
                 self.selectedDateTime = {
@@ -5213,6 +5219,21 @@ var _x = (function () {
             } catch (e) { /* never break the error path itself */ }
         }
 
+        /** Announce asynchronous time-slot state changes without reading the
+         * entire slot grid back to a screen reader. */
+        _announceTimesStatus(message) {
+            try {
+                const region = document.getElementById('sbs-times-status');
+                if (!region) return;
+                region.textContent = '';
+                if (message) {
+                    window.requestAnimationFrame(function() {
+                        region.textContent = String(message);
+                    });
+                }
+            } catch (e) { /* announcements must never break availability */ }
+        }
+
         goToStep(step, scrollToTop = false) {
             if (this._step4RefreshTimer) {
                 clearTimeout(this._step4RefreshTimer);
@@ -5390,8 +5411,8 @@ var _x = (function () {
                     if (!$selectedBtn.length) $selectedBtn = $('.sbs-day-button.today:not(.disabled)');
                     if (!$selectedBtn.length) $selectedBtn = $('.sbs-day-button:not(.disabled)').first();
                     if ($selectedBtn.length) {
-                        $('.sbs-day-button').removeClass('selected');
-                        $selectedBtn.addClass('selected');
+                        $('.sbs-day-button').removeClass('selected').attr('aria-pressed', 'false');
+                        $selectedBtn.addClass('selected').attr('aria-pressed', 'true');
                         const date = $selectedBtn.data('date');
                         if (date) self.loadAvailableTimes(date, true);
                     }
@@ -6036,6 +6057,7 @@ var _x = (function () {
             if (!isBackground) {
                 $('#sbs-next-openings').hide().empty();
                 self._updateDateAvailabilityMeter(date, null);
+                self._announceTimesStatus(__('Loading available times...'));
             }
 
             // -- FIX: Multi-service support ------------------------------------
@@ -6092,6 +6114,7 @@ var _x = (function () {
 
             if (!activeSvc) {
                 container.html('<p style="color:#c00;text-align:center;padding:20px;">' + self._esc(__('Please select a service first.')) + '</p>');
+                self._announceTimesStatus(__('Please select a service first.'));
                 return;
             }
             const requestSeq = isBackground ? 0 : ++self._timesSeq;
@@ -6353,13 +6376,13 @@ var _x = (function () {
                             } else if (warningLabels.length > 0) {
                                 const combinedLabel = warningLabels.join(', ');
                                 const staffIdsAttr  = conflictStaffIds.join(',');
-                                html += `<div class="sbs-time-slot sbs-time-slot-busy" role="button" tabindex="0" data-time="${time.time}" data-start-at="${self._esc(time.start_at)}" data-busy="${combinedLabel}" data-busy-staff-ids="${staffIdsAttr}" title="${combinedLabel} - tap to reassign">
+                                html += `<div class="sbs-time-slot sbs-time-slot-busy" role="button" tabindex="0" aria-pressed="false" data-time="${time.time}" data-start-at="${self._esc(time.start_at)}" data-busy="${combinedLabel}" data-busy-staff-ids="${staffIdsAttr}" title="${combinedLabel} - tap to reassign">
                                     <span class="sbs-slot-time">${self._esc(time.display)}</span>
                                     <span class="sbs-slot-tag busy">Reassign</span>
                                 </div>`;
                             } else {
                                 const staffMapAttr = time.staff_map ? ` data-staff-map='${JSON.stringify(time.staff_map)}'` : '';
-                                html += `<div class="sbs-time-slot" role="button" tabindex="0" data-time="${time.time}" data-start-at="${self._esc(time.start_at)}"${staffMapAttr}>
+                                html += `<div class="sbs-time-slot" role="button" tabindex="0" aria-pressed="false" data-time="${time.time}" data-start-at="${self._esc(time.start_at)}"${staffMapAttr}>
                                     <span class="sbs-slot-time">${self._esc(time.display)}</span>
                                     <span class="sbs-slot-check" aria-hidden="true">&#10003;</span>
                                 </div>`;
@@ -6370,6 +6393,7 @@ var _x = (function () {
                         container.html(html);
                         self._renderNextOpenings(visibleTimes, date);
                         $('#sbs-sync-status').html(visibleTimes.length + ' times available from Square');
+                        self._announceTimesStatus(__('Found %d available times.').replace('%d', visibleTimes.length));
                     } else {
                         const confirmedUnavailable = !!(
                             response && response.data && response.data.no_availability
@@ -6383,6 +6407,7 @@ var _x = (function () {
                         const lookupFailed = !confirmedUnavailable;
                         container.html(self._noTimesHtml(msg, date, lookupFailed ? 'error' : ''));
                         $('#sbs-sync-status').html('');
+                        self._announceTimesStatus(msg || __('No available times found for this date.'));
                     }
                 },
                 error: function(xhr, status) {
@@ -6411,6 +6436,7 @@ var _x = (function () {
                     container.html(self._noTimesHtml(errMsg, date, isNoAvail ? '' : 'error'));
                     $('#sbs-next-openings').hide().empty();
                     $('#sbs-sync-status').html('');
+                    self._announceTimesStatus(errMsg);
                 },
                 complete: function() {
                     if (!isBackground && requestSeq === self._timesSeq && self._timesRequest && self._timesRequest.readyState === 4) {
@@ -6929,8 +6955,8 @@ var _x = (function () {
                             // After render, select the day button and load times
                             const $dayBtn = $(`.sbs-day-button[data-date="${nextDate}"]`);
                             if ($dayBtn.length) {
-                                $('.sbs-day-button').removeClass('selected');
-                                $dayBtn.addClass('selected');
+                                $('.sbs-day-button').removeClass('selected').attr('aria-pressed', 'false');
+                                $dayBtn.addClass('selected').attr('aria-pressed', 'true');
                                 self.loadAvailableTimes(nextDate, true);
                             } else {
                                 // Fallback: load times directly
@@ -6942,8 +6968,8 @@ var _x = (function () {
                             const _navigate = function() {
                                 const $dayBtn = $(`.sbs-day-button[data-date="${nextDate}"]`);
                                 if ($dayBtn.length) {
-                                    $('.sbs-day-button').removeClass('selected');
-                                    $dayBtn.addClass('selected');
+                                    $('.sbs-day-button').removeClass('selected').attr('aria-pressed', 'false');
+                                    $dayBtn.addClass('selected').attr('aria-pressed', 'true');
                                     self.loadAvailableTimes(nextDate, true);
                                 } else if (safetyLimit-- > 0) {
                                     const $last = $('.sbs-day-button').last();
@@ -7224,7 +7250,7 @@ var _x = (function () {
                         };
                         self.selectedDateTime = null;
                         $('#sbs-selected-start-at').val('');
-                        $('.sbs-time-slot').removeClass('selected');
+                        $('.sbs-time-slot').removeClass('selected').attr('aria-pressed', 'false');
                         self._saveSession();
                         self.updateSummary();
                         self._showPendingServicesSummary();
@@ -9462,7 +9488,7 @@ var _x = (function () {
                         availabilityClass,
                         fullnessClass,
                         isToday  ? 'today' : ''].filter(Boolean).join(' ');
-                    html += `<button type="button" class="${classes}" data-date="${dateStr}" aria-label="${self._esc(ariaLabel)}" ${typeof availability === 'undefined' ? '' : `data-availability-count="${availability}"`} ${disabled ? 'disabled' : ''}>
+                    html += `<button type="button" class="${classes}" data-date="${dateStr}" aria-label="${self._esc(ariaLabel)}" aria-pressed="false" ${typeof availability === 'undefined' ? '' : `data-availability-count="${availability}"`} ${disabled ? 'disabled' : ''}>
                         <span class="sbs-month-day-number" aria-hidden="true">${d}</span>
                         <span class="sbs-date-availability-meter" aria-hidden="true"><span></span></span>
                     </button>`;
@@ -9524,7 +9550,7 @@ var _x = (function () {
                         typeof availability === 'undefined' ? null : availability
                     );
                     const classes = ['sbs-day-button', isPast ? 'disabled' : '', availabilityClass, fullnessClass, isToday ? 'today' : ''].filter(Boolean).join(' ');
-                    html += `<button type="button" class="${classes}" data-date="${dateStr}" aria-label="${self._esc(ariaLabel)}" ${typeof availability === 'undefined' ? '' : `data-availability-count="${availability}"`} ${isPast ? 'disabled' : ''}>
+                    html += `<button type="button" class="${classes}" data-date="${dateStr}" aria-label="${self._esc(ariaLabel)}" aria-pressed="false" ${typeof availability === 'undefined' ? '' : `data-availability-count="${availability}"`} ${isPast ? 'disabled' : ''}>
                         <span class="sbs-day-month" aria-hidden="true">${date.toLocaleDateString(undefined, { month: 'short' })}</span>
                         <span class="sbs-day-name" aria-hidden="true">${dayNames[date.getDay()]}</span>
                         <span class="sbs-day-number" aria-hidden="true">${date.getDate()}</span>
@@ -9536,8 +9562,8 @@ var _x = (function () {
             
             $(document).on('click', '.sbs-view-toggle', function() {
                 const view = $(this).data('view');
-                $('.sbs-view-toggle').removeClass('active');
-                $(this).addClass('active');
+                $('.sbs-view-toggle').removeClass('active').attr('aria-pressed', 'false');
+                $(this).addClass('active').attr('aria-pressed', 'true');
                 if (view === 'week') {
                     $('.sbs-week-view').addClass('active');
                     $('.sbs-month-view').removeClass('active');
@@ -9563,8 +9589,8 @@ var _x = (function () {
             });
             $(document).on('click', '.sbs-day-button', function() {
                 if ($(this).hasClass('disabled')) return;
-                $('.sbs-day-button').removeClass('selected');
-                $(this).addClass('selected');
+                $('.sbs-day-button').removeClass('selected').attr('aria-pressed', 'false');
+                $(this).addClass('selected').attr('aria-pressed', 'true');
                 const selectedDate = $(this).data('date');
                 // 4.6.2: immediate, not debounced. Tapping a day is the single
                 // most deliberate action on this step and the customer is looking
@@ -9702,10 +9728,10 @@ var _x = (function () {
                     inst._weekStart = weekStart;
                     if (inst._renderWeekView) inst._renderWeekView();
                 }
-                $('.sbs-day-button').removeClass('selected');
+                $('.sbs-day-button').removeClass('selected').attr('aria-pressed', 'false');
                 const $day = $('.sbs-day-button[data-date="' + dateStr + '"]').first();
                 if ($day.length && !$day.hasClass('disabled')) {
-                    $day.addClass('selected');
+                    $day.addClass('selected').attr('aria-pressed', 'true');
                     inst.loadAvailableTimes(dateStr, true);
                 } else {
                     inst.loadAvailableTimes(dateStr, true);

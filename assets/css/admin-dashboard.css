@@ -69,6 +69,11 @@
 #yatoon-dashboard-wrap .yd-command-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;}
 #yatoon-dashboard-wrap .yd-command-actions .button{border-radius:999px;min-height:36px;color:#fff!important;border-color:#64748b!important;background:transparent!important;}
 #yatoon-dashboard-wrap .yd-command-actions .button-primary{background:#ec4899!important;border-color:#ec4899!important;color:#fff!important;}
+#yatoon-dashboard-wrap .yd-front-desk-filters{align-items:center;border-bottom:1px solid #f3f4f6;display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px;}
+#yatoon-dashboard-wrap .yd-front-desk-filters input,#yatoon-dashboard-wrap .yd-front-desk-filters select{height:32px;max-width:100%;}
+#yatoon-dashboard-wrap .yd-front-desk-filters input{flex:1 1 220px;min-width:180px;}
+#yatoon-dashboard-wrap .yd-front-desk-filters select{flex:0 1 160px;min-width:130px;}
+#yatoon-dashboard-wrap .yd-front-desk-filter-result{color:#475569;font-size:12px;margin:0;padding:10px 18px 0;}
 #yatoon-dashboard-wrap .yd-readiness{margin-top:18px;}
 #yatoon-dashboard-wrap .yd-funnel{background:#fff;border:1px solid #dbe2ea;border-radius:10px;margin:0 0 16px;padding:15px 18px;}
 #yatoon-dashboard-wrap .yd-funnel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;}
@@ -80,4 +85,4 @@
 #yatoon-dashboard-wrap .yd-funnel-label{font-size:12px;font-weight:700;color:#334155;line-height:1.3;}
 #yatoon-dashboard-wrap .yd-funnel-time{font-size:10px;color:#94a3b8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 @media(max-width:980px){#yatoon-dashboard-wrap .yd-section-grid{grid-template-columns:1fr;}}
-@media(max-width:760px){#yatoon-dashboard-wrap .yd-command{grid-template-columns:1fr;}#yatoon-dashboard-wrap .yd-command-actions{justify-content:flex-start;}#yatoon-dashboard-wrap .yd-funnel-steps{grid-template-columns:1fr 1fr;}}
+@media(max-width:760px){#yatoon-dashboard-wrap .yd-command{grid-template-columns:1fr;}#yatoon-dashboard-wrap .yd-command-actions{justify-content:flex-start;}#yatoon-dashboard-wrap .yd-front-desk-filters{align-items:stretch;}#yatoon-dashboard-wrap .yd-front-desk-filters input,#yatoon-dashboard-wrap .yd-front-desk-filters select{flex:1 1 100%!important;width:100%;}#yatoon-dashboard-wrap .yd-front-desk-filters .button{flex:1 1 auto;text-align:center;}#yatoon-dashboard-wrap .yd-front-desk-filter-result{padding-top:10px;}#yatoon-dashboard-wrap .yd-funnel-steps{grid-template-columns:1fr 1fr;}}

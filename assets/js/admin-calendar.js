@@ -178,7 +178,7 @@ jQuery(function($) {
                 showCardMessage($card, responseMessage(response, 'Could not reschedule booking.'), true);
                 return;
             }
-            window.location.href = data.dateBaseUrl + encodeURIComponent(response.data.date || data.date);
+            window.location.href = data.dateBaseUrl + encodeURIComponent(response.data.date || data.date) + (data.locationQuery || '');
         }).fail(function() {
             showCardMessage($card, 'Network error while rescheduling.', true);
         }).always(function() {

@@ -108,9 +108,10 @@ class YATOON_Cron {
         yatoon_db_query( "UPDATE {$table} SET status='expired', claim_status='expired' WHERE status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at IS NOT NULL AND claim_expires_at<UTC_TIMESTAMP()" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         $items = yatoon_db_get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-            "SELECT w.*, s.name AS service_name
+            "SELECT w.*, s.name AS service_name, l.name AS location_name, l.is_active AS location_is_active
              FROM $table w
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON w.service_id = s.id
+             LEFT JOIN {$wpdb->prefix}yatoon_locations l ON w.location_id = l.id
              WHERE w.status = 'active'
                AND COALESCE(w.notified, 0) = 0
              ORDER BY w.created_at ASC
@@ -129,8 +130,8 @@ class YATOON_Cron {
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             }
             $already_offered = (int) yatoon_db_get_var( $wpdb->prepare(
-                "SELECT COUNT(*) FROM {$table} WHERE id<>%d AND status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at>UTC_TIMESTAMP() AND service_id=%d AND matched_start_at=%s",
-                absint( $item->id ), absint( $item->service_id ), (string) $match['start_at']
+                "SELECT COUNT(*) FROM {$table} WHERE id<>%d AND status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at>UTC_TIMESTAMP() AND service_id=%d AND location_id=%d AND matched_start_at=%s",
+                absint( $item->id ), absint( $item->service_id ), absint( $item->location_id ), (string) $match['start_at']
             ) );
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( $already_offered ) { continue; }
@@ -166,9 +167,14 @@ class YATOON_Cron {
     }
 
     private function find_waitlist_opening( $item ) {
-        $dates = $this->get_waitlist_candidate_dates($item->preferred_date, !empty($item->flexible_dates));
+        $location_id = absint($item->location_id ?? 0);
+        if ($location_id && empty($item->location_is_active)) {
+            return false;
+        }
+
+        $dates = $this->get_waitlist_candidate_dates($item->preferred_date, !empty($item->flexible_dates), $location_id);
         foreach ($dates as $date) {
-            $slots = YATOON_Business_Hours::generate_slots($date, intval($item->service_id), intval($item->staff_id));
+            $slots = YATOON_Business_Hours::generate_slots($date, intval($item->service_id), intval($item->staff_id), null, $location_id);
             foreach ((array) $slots as $slot) {
                 if ($this->waitlist_time_matches($slot['time'], $item->preferred_time, !empty($item->flexible_times))) {
                     return array(
@@ -182,18 +188,21 @@ class YATOON_Cron {
         return false;
     }
 
-    private function get_waitlist_candidate_dates( $preferred_date, $flexible ) {
+    private function get_waitlist_candidate_dates( $preferred_date, $flexible, $location_id = 0 ) {
         $dates = array();
-        $base_ts = strtotime($preferred_date . ' 12:00:00');
-        if (!$base_ts) {
+        try {
+            $timezone = yatoon_timezone($location_id ?: null);
+            $base = new DateTimeImmutable($preferred_date . ' 12:00:00', $timezone);
+            $today = new DateTimeImmutable('today', $timezone);
+        } catch (Exception $exception) {
             return $dates;
         }
 
         $offsets = $flexible ? array(0, 1, -1, 2, -2, 3, -3) : array(0);
-        $today = current_time('Y-m-d');
         foreach ($offsets as $offset) {
-            $date = gmdate('Y-m-d', strtotime(( $offset >= 0 ? '+' : '' ) . $offset . ' days', $base_ts));
-            if ($date >= $today && !in_array($date, $dates, true)) {
+            $candidate = $base->modify(($offset >= 0 ? '+' : '') . $offset . ' days');
+            $date = $candidate->format('Y-m-d');
+            if ($candidate >= $today && !in_array($date, $dates, true)) {
                 $dates[] = $date;
             }
         }
@@ -240,9 +249,10 @@ class YATOON_Cron {
 
         $subject = sprintf('Opening available for %s - %s', $item->service_name ?: 'your service', $business_name);
         $message = sprintf(
-            "Hi %s,\n\nGood news - we found an opening for your waitlist request.\n\nService: %s\nDate: %s\nTime: %s\n\nYour private booking link is active for %d minutes. We confirm availability again when you finish booking.\n\nClaim this opening: %s\n\n%s",
+            "Hi %s,\n\nGood news - we found an opening for your waitlist request.\n\nService: %s\n%sDate: %s\nTime: %s\n\nYour private booking link is active for %d minutes. We confirm availability again when you finish booking.\n\nClaim this opening: %s\n\n%s",
             $item->customer_name,
             $item->service_name ?: 'Selected service',
+            !empty($item->location_name) ? 'Location: ' . $item->location_name . "\n" : '',
             $date_label,
             $match['time'],
             $claim_minutes,
@@ -261,11 +271,12 @@ class YATOON_Cron {
 
         $admin_subject = sprintf('Waitlist match found - %s', $item->customer_name);
         $admin_message = sprintf(
-            "A waitlist opening was found and the customer was notified.\n\nCustomer: %s\nEmail: %s\nPhone: %s\nService: %s\nOpening: %s at %s\n\nWaitlist ID: %d",
+            "A waitlist opening was found and the customer was notified.\n\nCustomer: %s\nEmail: %s\nPhone: %s\nService: %s\n%sOpening: %s at %s\n\nWaitlist ID: %d",
             $item->customer_name,
             $item->customer_email,
             $item->customer_phone,
             $item->service_name ?: 'Selected service',
+            !empty($item->location_name) ? 'Location: ' . $item->location_name . "\n" : '',
             $date_label,
             $match['time'],
             intval($item->id)
@@ -292,13 +303,21 @@ class YATOON_Cron {
             yatoon_db_update( $table, array( 'status' => 'expired', 'claim_status' => 'expired' ), array( 'id' => $item->id ), array( '%s', '%s' ), array( '%d' ) );
             wp_die( esc_html__( 'This waitlist offer has expired. Please join the waitlist again for another opening.', 'yatoon-booking-system' ), '', array( 'response' => 410 ) );
         }
+        $location_id = absint($item->location_id ?? 0);
+        if ($location_id && (!class_exists('YATOON_Locations') || !YATOON_Locations::resolve($location_id))) {
+            wp_die( esc_html__( 'The location for this waitlist offer is no longer accepting online bookings. Please contact the business for help.', 'yatoon-booking-system' ), '', array( 'response' => 410 ) );
+        }
         yatoon_db_update( $table, array( 'claim_status' => 'clicked' ), array( 'id' => $item->id ), array( '%s' ), array( '%d' ) );
-        $url = add_query_arg( array(
+        $query_args = array(
             'yatoon_service'        => absint( $item->service_id ),
             'yatoon_waitlist_offer' => rawurlencode( $token ),
             'yatoon_offer_date'     => sanitize_text_field( $item->matched_date ),
             'yatoon_offer_time'     => sanitize_text_field( $item->matched_time ),
-        ), $this->waitlist_booking_url() );
+        );
+        if ($location_id) {
+            $query_args['yatoon_location'] = $location_id;
+        }
+        $url = add_query_arg($query_args, $this->waitlist_booking_url());
         wp_safe_redirect( $url );
         exit;
     }

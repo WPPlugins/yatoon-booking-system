@@ -8,9 +8,10 @@ $nonce       = wp_create_nonce( 'yatoon_admin_nonce' );
 $date_ts     = strtotime( $date . ' 12:00:00' );
 $prev_date   = gmdate( 'Y-m-d', strtotime( '-1 day', $date_ts ) );
 $next_date   = gmdate( 'Y-m-d', strtotime( '+1 day', $date_ts ) );
-$today_date  = current_time( 'Y-m-d' );
-$_yc_tz      = yatoon_timezone();
-$_yc_tz_name = yatoon_timezone_string();
+$today_date  = isset( $calendar_today ) ? $calendar_today : current_time( 'Y-m-d' );
+$_yc_tz      = isset( $tz_obj ) && $tz_obj instanceof DateTimeZone ? $tz_obj : yatoon_timezone();
+$_yc_tz_name = isset( $calendar_timezone_name ) ? $calendar_timezone_name : $_yc_tz->getName();
+$yc_location_query = ! empty( $calendar_location_id ) ? '&location_id=' . absint( $calendar_location_id ) : '';
 $_yc_day     = new DateTimeImmutable( $date . ' 00:00:00', $_yc_tz );
 $_yc_day_end = $_yc_day->modify( '+1 day' );
 $yc_day_duration = (int) round( ( $_yc_day_end->getTimestamp() - $_yc_day->getTimestamp() ) / 60 );
@@ -265,11 +266,11 @@ $first_staff = isset( $staff_keys[0] ) ? (string) $staff_keys[0] : '';
 <div class="wrap" id="yatoon-calendar-wrap">
 	<h1><?php esc_html_e( 'Staff Calendar', 'yatoon-booking-system' ); ?></h1>
 	<div class="yc-settings-bar">
-		<div><h3><?php esc_html_e( 'Timezone', 'yatoon-booking-system' ); ?></h3><div class="yc-tz-row"><span><?php echo esc_html( $_yc_tz_name ); ?></span><span class="description"><?php esc_html_e( 'Uses the WordPress site timezone.', 'yatoon-booking-system' ); ?></span></div></div>
+		<div><h3><?php esc_html_e( 'Timezone', 'yatoon-booking-system' ); ?></h3><div class="yc-tz-row"><span><?php echo esc_html( $_yc_tz_name ); ?></span><span class="description"><?php echo esc_html( ! empty( $calendar_location_id ) ? __( 'Uses the selected location timezone.', 'yatoon-booking-system' ) : __( 'Uses the WordPress site timezone.', 'yatoon-booking-system' ) ); ?></span></div></div>
 		<div><h3><?php esc_html_e( 'Show Staff Columns', 'yatoon-booking-system' ); ?></h3><div class="yc-staff-filters"><?php foreach ( $_yc_all_staff as $filter_staff ) : ?><label><input type="checkbox" class="yc-staff-toggle" data-staff-id="<?php echo intval( $filter_staff->id ); ?>" <?php checked( ! in_array( (int) $filter_staff->id, $_yc_hidden_ids, true ) ); ?>><?php echo esc_html( $filter_staff->name ); ?></label><?php endforeach; ?></div></div>
 	</div>
 	<div class="yc-toolbar">
-		<div class="yc-date-nav"><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-calendar&date=' . $prev_date ) ); ?>"><?php esc_html_e( '&larr; Prev', 'yatoon-booking-system' ); ?></a><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-calendar&date=' . $today_date ) ); ?>"><?php esc_html_e( 'Today', 'yatoon-booking-system' ); ?></a><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-calendar&date=' . $next_date ) ); ?>"><?php esc_html_e( 'Next &rarr;', 'yatoon-booking-system' ); ?></a><form method="get" class="yc-date-form"><input type="hidden" name="page" value="yatoon-calendar"><input type="date" name="date" value="<?php echo esc_attr( $date ); ?>"><button type="submit" class="button"><?php esc_html_e( 'Go', 'yatoon-booking-system' ); ?></button></form></div>
+		<div class="yc-date-nav"><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-calendar&date=' . $prev_date . $yc_location_query ) ); ?>"><?php esc_html_e( '&larr; Prev', 'yatoon-booking-system' ); ?></a><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-calendar&date=' . $today_date . $yc_location_query ) ); ?>"><?php esc_html_e( 'Today', 'yatoon-booking-system' ); ?></a><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-calendar&date=' . $next_date . $yc_location_query ) ); ?>"><?php esc_html_e( 'Next &rarr;', 'yatoon-booking-system' ); ?></a><form method="get" class="yc-date-form"><input type="hidden" name="page" value="yatoon-calendar"><?php if ( ! empty( $calendar_locations ) ) : ?><label><span class="screen-reader-text"><?php esc_html_e( 'Location', 'yatoon-booking-system' ); ?></span><select name="location_id" onchange="this.form.submit()"><?php foreach ( $calendar_locations as $location ) : ?><option value="<?php echo esc_attr( $location->id ); ?>" <?php selected( $calendar_location_id, $location->id ); ?>><?php echo esc_html( $location->name ); ?></option><?php endforeach; ?></select></label><?php endif; ?><input type="date" name="date" value="<?php echo esc_attr( $date ); ?>"><button type="submit" class="button"><?php esc_html_e( 'Go', 'yatoon-booking-system' ); ?></button></form></div>
 		<div class="yc-date-title"><?php echo esc_html( date_i18n( 'D, M j, Y', $date_ts ) ); ?></div>
 		<div class="yc-stats"><div class="yc-stat"><strong><?php echo intval( array_sum( array_map( static function ( $group ) { return count( $group['bookings'] ); }, $by_staff ) ) ); ?></strong><span><?php esc_html_e( 'Bookings', 'yatoon-booking-system' ); ?></span></div><div class="yc-stat"><strong>$<?php echo esc_html( number_format( $total_revenue, 0 ) ); ?></strong><span><?php esc_html_e( 'Scheduled', 'yatoon-booking-system' ); ?></span></div><div class="yc-stat"><strong><?php echo intval( $unpaid_count ); ?></strong><span><?php esc_html_e( 'Unpaid', 'yatoon-booking-system' ); ?></span></div></div>
 	</div>
@@ -363,6 +364,7 @@ wp_localize_script( 'yatoon-admin-calendar', 'yatoonCalendarData', array(
 	'bookings'      => (object) $_yc_detail_map,
 	'nonce'         => $nonce,
 	'dateBaseUrl'   => admin_url( 'admin.php?page=yatoon-calendar&date=' ),
+	'locationQuery' => $yc_location_query,
 	'date'          => $date,
 	'timezone'      => $_yc_tz_name,
 	'serverNow'     => time(),

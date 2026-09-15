@@ -204,7 +204,18 @@ View in admin: ' . admin_url('admin.php?page=sbs-bookings') . '
         $body .= "
   - {$business_name} Booking System";
 
-        wp_mail($admin_email, $subject, $body);
+        $this->send_tracked_notification_email( $admin_email, $subject, $body );
+    }
+
+    /**
+     * Keep booking confirmation/admin notification delivery observable without
+     * changing when those notifications are triggered.
+     */
+    private function send_tracked_notification_email( $to, $subject, $body, $headers = array() ) {
+        if ( class_exists( 'YATOON_Notifications' ) ) {
+            return YATOON_Notifications::send_tracked_mail( $to, $subject, $body, $headers );
+        }
+        return wp_mail( $to, $subject, $body, $headers );
     }
 
         /**
@@ -410,7 +421,7 @@ Best regards,
             $headers = array();
         }
 
-        wp_mail($to, $subject, $message_body, $headers);
+        $this->send_tracked_notification_email( $to, $subject, $message_body, $headers );
 
         // Also notify admin if enabled
         if (get_option('yatoon_email_notify_admin', '0') === '1') {
@@ -425,7 +436,7 @@ Best regards,
                 . 'Date/Time: ' . $start_time->format('F j, Y g:i A') . "\n"
                 . 'Price: $' . number_format($booking['total_price'], 2) . "\n"
                 . 'Notes: ' . ( $booking['notes'] ?: '-' ) . "\n";
-            wp_mail($business_email, $admin_subject, $admin_body);
+            $this->send_tracked_notification_email( $business_email, $admin_subject, $admin_body );
         }
     }
 
