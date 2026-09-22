@@ -372,7 +372,7 @@ trait YATOON_Staff_Bookings {
         $end   = $end_dt->format( 'Y-m-d H:i:s' );
         $booking_locks = YATOON_Booking_Lock::acquire( $start_dt, $end_dt );
         if ( false === $booking_locks ) {
-            wp_send_json_error( array( 'message' => __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ) ) );
+            wp_send_json_error( YATOON_Booking_Lock::failure_details() );
         }
         register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $booking_locks );
         if ( self::has_conflict( $target_staff, $start, $end, $booking_id ) ) {

@@ -296,36 +296,103 @@ class YATOON_Google_Identity {
         exit;
     }
 
+    /**
+     * Resolve the employee an OTP request refers to.
+     *
+     * 4.7.6: this used to SELECT every active staff row and filter in PHP.
+     * Correct, but it read the whole staff table on an unauthenticated
+     * endpoint. The authorization rule is unchanged -- the employee must still
+     * appear in yatoon_staff_otp_login_ids -- it is now expressed as an IN()
+     * against that same allowlist instead of a full scan plus a loop.
+     *
+     * Phone matching keeps the digits-only comparison the old loop did, since
+     * stored numbers are not normalized.
+     *
+     * @param string $identifier Email address or phone number as typed.
+     * @param string $channel    'email' or 'sms'.
+     * @return object|null
+     */
     private static function find_staff_for_otp( $identifier, $channel ) {
         global $wpdb;
-        $allowed = array_map( 'absint', (array) get_option( 'yatoon_staff_otp_login_ids', array() ) );
+        $allowed = array_values( array_unique( array_filter( array_map( 'absint', (array) get_option( 'yatoon_staff_otp_login_ids', array() ) ) ) ) );
         if ( ! $allowed ) { return null; }
-        $rows = yatoon_db_get_results( "SELECT id,name,email,phone FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-        $needle = 'email' === $channel ? strtolower( sanitize_email( $identifier ) ) : preg_replace( '/\D+/', '', $identifier );
-        foreach ( $rows as $row ) {
-            if ( ! in_array( (int) $row->id, $allowed, true ) ) { continue; }
-            $value = 'email' === $channel ? strtolower( (string) $row->email ) : preg_replace( '/\D+/', '', (string) $row->phone );
-            if ( $needle && hash_equals( $value, $needle ) ) { return $row; }
+        $placeholders = implode( ',', array_fill( 0, count( $allowed ), '%d' ) );
+
+        if ( 'email' === $channel ) {
+            $needle = strtolower( sanitize_email( $identifier ) );
+            if ( '' === $needle ) { return null; }
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders are generated from a counted array of integers.
+            return yatoon_db_get_row( $wpdb->prepare(
+                "SELECT id,name,email,phone FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 AND id IN ({$placeholders}) AND LOWER(email)=%s LIMIT 1",
+                array_merge( $allowed, array( $needle ) )
+            ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         }
-        return null;
+
+        $needle = preg_replace( '/\D+/', '', (string) $identifier );
+        if ( '' === $needle ) { return null; }
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders are generated from a counted array of integers.
+        return yatoon_db_get_row( $wpdb->prepare(
+            "SELECT id,name,email,phone FROM {$wpdb->prefix}yatoon_staff
+             WHERE is_active=1 AND id IN ({$placeholders})
+               AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,' ',''),'-',''),'+',''),'(',''),')','')=%s
+             LIMIT 1",
+            array_merge( $allowed, array( $needle ) )
+        ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
     }
 
     public static function ajax_send_staff_otp() {
         check_ajax_referer( 'yatoon_staff_portal_nonce', 'nonce' );
         $channel = 'sms' === sanitize_key( wp_unslash( $_POST['channel'] ?? '' ) ) ? 'sms' : 'email';
         $identifier = sanitize_text_field( wp_unslash( $_POST['identifier'] ?? '' ) );
-        $staff = self::find_staff_for_otp( $identifier, $channel );
-        $rate = YATOON_Request_Guard::consume_counter( 'ysp_otp_' . hash( 'sha256', self::fingerprint() . '|' . strtolower( $identifier ) ), self::OTP_TTL );
-        if ( $rate > 5 ) { wp_send_json_error( array( 'message' => __( 'Too many code requests. Please wait and try again.', 'yatoon-booking-system' ) ) ); }
-        if ( ! $staff ) { wp_send_json_error( array( 'message' => __( 'This sign-in method is not enabled for that employee.', 'yatoon-booking-system' ) ) ); }
-        $code = sprintf( '%06d', random_int( 0, 999999 ) );
+        // Throttling, before anything is looked up or sent.
+        //
+        // 4.7.6: the only counter here was keyed on user-agent + identifier,
+        // which is exactly the pair an enumerator varies. Changing the
+        // identifier minted a fresh bucket every request, so walking a list of
+        // addresses was unlimited. Three counters now apply together: the
+        // original per-identifier one, a per-IP one, and a site-wide backstop
+        // that no request header can rotate.
+        $identifier_key = 'ysp_otp_' . hash( 'sha256', self::fingerprint() . '|' . strtolower( $identifier ) );
+        $ip             = YATOON_Request_Guard::client_ip();
+        $throttled      = YATOON_Request_Guard::consume_counter( $identifier_key, self::OTP_TTL ) > 5;
+        if ( '' !== $ip ) {
+            $throttled = YATOON_Request_Guard::consume_counter( 'ysp_otp_ip_' . hash( 'sha256', $ip ), self::OTP_TTL ) > 10 || $throttled;
+        }
+        $throttled = YATOON_Request_Guard::consume_counter( 'ysp_otp_site_backstop', HOUR_IN_SECONDS ) > (int) apply_filters( 'yatoon_staff_otp_hourly_site_limit', 100 ) || $throttled;
+        if ( $throttled ) { wp_send_json_error( array( 'message' => __( 'Too many code requests. Please wait and try again.', 'yatoon-booking-system' ) ) ); }
+
+        // Do not confirm whether an identifier belongs to an employee.
+        //
+        // The old branch answered "This sign-in method is not enabled for that
+        // employee" for an unknown address and issued a challenge for a known
+        // one, which turned this endpoint into a staff-directory oracle for
+        // anyone with a list of email addresses. An unknown identifier now
+        // gets an ordinary-looking challenge that no code can ever satisfy, so
+        // both cases are indistinguishable from outside: same shape, same
+        // message, and the same "Invalid or expired code" on the next step.
+        $staff     = self::find_staff_for_otp( $identifier, $channel );
+        $code      = sprintf( '%06d', random_int( 0, 999999 ) );
         $challenge = wp_generate_password( 40, false, false );
-        set_transient( 'ysp_otp_challenge_' . hash( 'sha256', $challenge ), array( 'staff_id' => (int) $staff->id, 'hash' => wp_hash_password( $code ), 'fingerprint' => self::fingerprint() ), self::OTP_TTL );
+        $challenge_key = 'ysp_otp_challenge_' . hash( 'sha256', $challenge );
+        $success   = array( 'challenge' => $challenge, 'message' => __( 'If that employee can sign in this way, a 6-digit code has been sent.', 'yatoon-booking-system' ) );
+
+        if ( ! $staff ) {
+            // A decoy: staff_id 0 and a hash of a code that was never sent.
+            set_transient( $challenge_key, array( 'staff_id' => 0, 'hash' => wp_hash_password( wp_generate_password( 24, false, false ) ), 'fingerprint' => self::fingerprint() ), self::OTP_TTL );
+            wp_send_json_success( $success );
+        }
+
+        set_transient( $challenge_key, array( 'staff_id' => (int) $staff->id, 'hash' => wp_hash_password( $code ), 'fingerprint' => self::fingerprint() ), self::OTP_TTL );
         $sent = false;
         if ( 'sms' === $channel && class_exists( 'YATOON_Twilio' ) ) { $sent = (bool) YATOON_Twilio::send( $staff->phone, sprintf( /* translators: %1$s is the site name and %2$s is the one-time sign-in code. */ __( 'Your %1$s staff sign-in code is %2$s. It expires in 10 minutes.', 'yatoon-booking-system' ), get_bloginfo( 'name' ), $code ) ); }
         if ( 'email' === $channel ) { $sent = wp_mail( $staff->email, sprintf( '[%s] Staff sign-in code', get_bloginfo( 'name' ) ), sprintf( "Your staff sign-in code is %s.\n\nIt expires in 10 minutes.", $code ) ); }
-        if ( ! $sent ) { delete_transient( 'ysp_otp_challenge_' . hash( 'sha256', $challenge ) ); wp_send_json_error( array( 'message' => __( 'The sign-in code could not be delivered.', 'yatoon-booking-system' ) ) ); }
-        wp_send_json_success( array( 'challenge' => $challenge, 'message' => __( 'A 6-digit sign-in code was sent.', 'yatoon-booking-system' ) ) );
+        if ( ! $sent ) {
+            // Delivery failure is about this site's mail/SMS configuration, not
+            // about whether the account exists, so it stays an explicit error.
+            delete_transient( $challenge_key );
+            wp_send_json_error( array( 'message' => __( 'The sign-in code could not be delivered.', 'yatoon-booking-system' ) ) );
+        }
+        wp_send_json_success( $success );
     }
 
     public static function ajax_verify_staff_otp() {

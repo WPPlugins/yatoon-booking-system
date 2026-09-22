@@ -38,7 +38,9 @@ class YATOON_Reviews {
     // -------------------------------------------------------------------------
 
     public function schedule_rating_request( $booking ) {
-        if (get_option('yatoon_rating_enabled', '1') !== '1') { return;
+        // Direct Google review requests and internal rating requests are two
+        // different feedback journeys. Never send both for one appointment.
+        if ( get_option( 'yatoon_rating_enabled', '0' ) !== '1' || get_option( 'yatoon_review_enabled', '1' ) === '1' ) { return;
         }
         if (empty($booking['customer_email']) || empty($booking['end_time'])) { return;
         }
@@ -93,16 +95,26 @@ if ( false === $end_ts ) { return;
     // -------------------------------------------------------------------------
 
     public function send_rating_email( $booking_id ) {
-        if (get_option('yatoon_rating_enabled', '1') !== '1') { return;
+        // Respect the current journey choice even when this event was queued
+        // before an administrator changed the notification settings.
+        if ( get_option( 'yatoon_rating_enabled', '0' ) !== '1' || get_option( 'yatoon_review_enabled', '1' ) === '1' ) { return;
         }
 
         global $wpdb;
         $bookings_table = $wpdb->prefix . 'yatoon_bookings';
         $reviews_table  = $wpdb->prefix . 'yatoon_reviews';
+        $services_table = $wpdb->prefix . 'yatoon_services';
+        $staff_table    = $wpdb->prefix . 'yatoon_staff';
 
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         $booking = yatoon_db_get_row($wpdb->prepare(
-            "SELECT * FROM $bookings_table WHERE id = %d LIMIT 1", absint($booking_id)
+            "SELECT b.*, s.name AS service_name, st.name AS staff_name
+             FROM $bookings_table b
+             LEFT JOIN $services_table s ON s.id = b.service_id
+             LEFT JOIN $staff_table st ON st.id = b.staff_id
+             WHERE b.id = %d
+             LIMIT 1",
+            absint( $booking_id )
         ));
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if (!$booking || empty($booking->customer_email)) { return;
@@ -138,8 +150,8 @@ if ( false === $end_ts ) { return;
                 'rating'      => $i,
             ), $submit_base);
             $stars_html .= '<a href="' . esc_url($url) . '" style="text-decoration:none;margin:0 4px;display:inline-block;">'
-                . '<div style="width:52px;height:52px;border-radius:50%;background:' . ( $i >= 4 ? $primary_color : '#f3f4f6' ) . ';display:flex;align-items:center;justify-content:center;font-size:22px;line-height:52px;text-align:center;">'
-                . '*'
+                . '<div style="width:52px;height:52px;border-radius:50%;border:1px solid ' . esc_attr( $primary_color ) . ';color:' . esc_attr( $primary_color ) . ';display:flex;align-items:center;justify-content:center;font-size:22px;line-height:52px;text-align:center;">'
+                . '&#9733;'
                 . '</div>'
                 . '<div style="font-size:10px;text-align:center;color:#6b7280;margin-top:4px;">' . $star_labels[ $i ] . '</div>'
                 . '</a>';
@@ -148,21 +160,28 @@ if ( false === $end_ts ) { return;
         $service_line = $booking->service_name ? '<p style="color:#6b7280;font-size:14px;margin:4px 0 0;">' . esc_html($booking->service_name) . ' · ' . esc_html(yatoon_format_local('M j', $booking->start_time)) . '</p>' : '';
         $html = '
 <div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;color:#111827;background:#fff;">
-    <h2 style="font-size:22px;font-weight:700;margin:0 0 6px;">How was your visit? *</h2>
+    <h2 style="font-size:22px;font-weight:700;margin:0 0 6px;">How was your visit?</h2>
     <p style="font-size:15px;color:#374151;margin:0 0 24px;">Hi ' . esc_html($first_name) . ', thank you for visiting <strong>' . esc_html($business_name) . '</strong>!</p>
     ' . $service_line . '
-    <p style="font-size:14px;color:#6b7280;margin:20px 0 16px;">Tap a star to rate your experience:</p>
+    <p style="font-size:14px;color:#6b7280;margin:20px 0 16px;">Choose a star to share your experience:</p>
     <div style="display:flex;justify-content:center;gap:8px;margin:0 0 28px;text-align:center;">' . $stars_html . '</div>
     <p style="font-size:12px;color:#9ca3af;border-top:1px solid #f3f4f6;padding-top:16px;margin:0;">
         This rating request was sent by ' . esc_html($business_name) . '. Reply to this email if you have questions.
     </p>
 </div>';
 
-        wp_mail(
+        YATOON_Notifications::send_tracked_mail(
             $booking->customer_email,
             $rating_subject,
             $html,
-            array('Content-Type: text/html; charset=UTF-8')
+            array( 'Content-Type: text/html; charset=UTF-8' ),
+            array(),
+            '',
+            array(
+                'booking_id'    => absint( $booking->id ),
+                'service_id'    => absint( $booking->service_id ),
+                'template_type' => 'star_rating',
+            )
         );
     }
 
@@ -257,7 +276,7 @@ textarea:focus{outline:none;border-color:<?php echo esc_attr($primary_color); ?>
 </head>
 <body>
 <div class="card">
-    <h2>How was your visit? *</h2>
+    <h2>How was your visit?</h2>
     <p class="sub">Hi <?php echo esc_html(explode(' ', $review->customer_name, 2)[0] ?: 'there'); ?>, thanks for visiting <?php echo esc_html($business_name); ?>!</p>
     <form method="POST">
         <?php wp_nonce_field('yatoon_submit_review_' . $token, 'yatoon_review_nonce'); ?>
@@ -315,12 +334,12 @@ p{color:#6b7280;font-size:15px;line-height:1.6;margin-bottom:24px;}
 </head>
 <body>
 <div class="card">
-    <div class="icon"><?php echo esc_html( $rating >= 4 ? '🎉' : '🙏' ); ?></div>
-    <h2>Thank you<?php echo esc_html( $rating >= 4 ? '!' : ' for your feedback' ); ?></h2>
+    <div class="icon">🙏</div>
+    <h2><?php esc_html_e( 'Thank you for your feedback', 'yatoon-booking-system' ); ?></h2>
     <p>Your <?php echo esc_html( $rating ); ?>-star rating has been received. We appreciate you taking the time - it helps us improve and helps others find us.</p>
-    <?php if ($google_link && $rating >= 4): ?>
-    <p style="font-size:14px;color:#374151;">Love us? A quick Google review would mean the world to us! 🙏</p>
-    <a href="<?php echo esc_url($google_link); ?>" target="_blank" class="google-btn">Leave a Google Review *</a>
+    <?php if ($google_link): ?>
+    <p style="font-size:14px;color:#374151;"><?php esc_html_e( 'If you would like to share your experience publicly, you can leave an honest review on Google.', 'yatoon-booking-system' ); ?></p>
+    <a href="<?php echo esc_url($google_link); ?>" target="_blank" class="google-btn">Share your feedback on Google</a>
     <?php endif; ?>
 </div>
 </body>

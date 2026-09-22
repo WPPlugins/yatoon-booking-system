@@ -312,6 +312,39 @@ class YATOON_Activator {
         return $page_id;
     }
 
+    /** Create the public booking page once so every install has a shareable URL. */
+    public static function ensure_booking_page() {
+        $page_id = absint( get_option( 'yatoon_booking_page_id', 0 ) );
+        if ( $page_id && 'page' === get_post_type( $page_id ) && 'trash' !== get_post_status( $page_id ) ) {
+            return $page_id;
+        }
+
+        global $wpdb;
+        $like = '%' . $wpdb->esc_like( '[yatoon_booking' ) . '%';
+        $page_id = absint( yatoon_db_get_var( $wpdb->prepare(
+            "SELECT ID FROM {$wpdb->posts} WHERE post_type='page' AND post_status NOT IN ('trash','auto-draft') AND post_content LIKE %s ORDER BY ID ASC LIMIT 1",
+            $like
+        ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+
+        if ( ! $page_id ) {
+            $created = wp_insert_post( array(
+                'post_title'   => __( 'Book an Appointment', 'yatoon-booking-system' ),
+                'post_name'    => 'book-an-appointment',
+                'post_content' => '[yatoon_booking]',
+                'post_status'  => 'publish',
+                'post_type'    => 'page',
+            ), true );
+            if ( is_wp_error( $created ) ) {
+                return 0;
+            }
+            $page_id = absint( $created );
+        }
+
+        update_option( 'yatoon_booking_page_id', $page_id, false );
+        update_option( 'yatoon_onboarding_booking_page_url', get_permalink( $page_id ), false );
+        return $page_id;
+    }
+
     public static function cron_schedules( $schedules ) {
         $schedules['5min'] = array(
             'interval' => 300,
@@ -920,7 +953,7 @@ class YATOON_Activator {
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
-            UNIQUE KEY customer_phone (customer_phone),
+            KEY customer_phone (customer_phone),
             KEY customer_email (customer_email)
         ) $charset_collate;";
         dbDelta( $sql_clients );
@@ -1065,6 +1098,10 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         add_option('yatoon_latest_end_minute', 0);
         add_option('yatoon_active_platform', 'local'); // default: local mode
         add_option('yatoon_booking_template', 'beauty');
+        add_option('yatoon_booking_snowfall_enabled', '0');
+        add_option('yatoon_booking_bats_enabled', '0');
+        add_option('yatoon_booking_pumpkins_enabled', '0');
+        add_option('yatoon_booking_emerald_effect_enabled', '0');
         add_option('yatoon_show_advanced_menu', '0');
         add_option('yatoon_test_booking_mode', '0');
         // Customer-facing AI is opt-in on new installations. Connecting a
@@ -1098,6 +1135,7 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         add_option('yatoon_version', SBS_VERSION);
 
         self::ensure_customer_portal_page();
+        self::ensure_booking_page();
 
         // Set up scheduled tasks
         if (!wp_next_scheduled('yatoon_sync_square_data')) {
@@ -1121,6 +1159,7 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
 // Register custom cron schedules.
 add_filter('cron_schedules', array('YATOON_Activator', 'cron_schedules'));
 add_action('admin_init', array('YATOON_Activator', 'ensure_customer_portal_page'));
+add_action('admin_init', array('YATOON_Activator', 'ensure_booking_page'));
 
 // Add waitlist table
 function yatoon_create_waitlist_table() {
@@ -2100,6 +2139,62 @@ if ( ! yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) { 
 }
 
 /**
+ * Replace the historic UNIQUE client-phone index with a normal lookup index.
+ *
+ * Phone is an identity hint in legacy flows, not a safe database key: empty
+ * phone imports collide, and households legitimately share a contact number.
+ * One atomic ALTER preserves every row and keeps existing lookups indexed.
+ * Re-running is a read-only no-op.
+ *
+ * @since 4.7.6
+ * @return bool Whether the expected non-unique index is present.
+ */
+function yatoon_clients_phone_index_migration() {
+    global $wpdb;
+
+    $table = $wpdb->prefix . 'yatoon_clients';
+    if ( $table !== yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+        return false;
+    }
+
+    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table derives from the WordPress prefix.
+    $indexes = yatoon_db_get_results( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'customer_phone' ) );
+    $is_non_unique = ! empty( $indexes );
+    foreach ( (array) $indexes as $index ) {
+        if ( 1 !== (int) $index->Non_unique ) {
+            $is_non_unique = false;
+            break;
+        }
+    }
+    if ( $is_non_unique ) {
+        return true;
+    }
+
+    $sql = empty( $indexes )
+        ? "ALTER TABLE `{$table}` ADD INDEX `customer_phone` (`customer_phone`)"
+        : "ALTER TABLE `{$table}` DROP INDEX `customer_phone`, ADD INDEX `customer_phone` (`customer_phone`)";
+    // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- fixed DDL over a prefix-derived table name.
+    if ( false === yatoon_db_query( $sql ) ) {
+        if ( function_exists( 'yatoon_safe_log' ) ) {
+            yatoon_safe_log( 'Yatoon 4.7.6: clients.customer_phone index migration failed: ' . $wpdb->last_error );
+        }
+        return false;
+    }
+
+    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table derives from the WordPress prefix.
+    $verified = yatoon_db_get_results( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'customer_phone' ) );
+    if ( empty( $verified ) ) {
+        return false;
+    }
+    foreach ( $verified as $index ) {
+        if ( 1 !== (int) $index->Non_unique ) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Durable storage for staff portal sessions.
  *
  * 4.7.0: sessions lived in transients. On any site running a persistent object
@@ -2584,6 +2679,7 @@ if ( $lock_time && ( $now - $lock_time ) < 10 * MINUTE_IN_SECONDS ) {
         'yatoon_services_featured_migration',
         'yatoon_services_addon_only_migration',
         'yatoon_clients_loyalty_points_migration',
+        'yatoon_clients_phone_index_migration',
         'yatoon_staff_pin_lookup_migration',
         // 4.7.0: durable staff portal sessions (see the function's docblock).
         'yatoon_staff_sessions_table_migration',

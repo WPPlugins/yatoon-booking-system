@@ -1,16 +1,47 @@
 <?php
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 $yatoon_booking_template = sanitize_key((string) get_option('yatoon_booking_template', 'beauty'));
-if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true)) {
+if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury', 'modern', 'festive-red', 'halloween', 'emerald'), true)) {
     $yatoon_booking_template = 'beauty';
 }
+$yatoon_booking_color_scheme = sanitize_key((string) get_option('yatoon_booking_color_scheme', 'follow-system'));
+if (!in_array($yatoon_booking_color_scheme, array('follow-system', 'light', 'dark'), true)) {
+    $yatoon_booking_color_scheme = 'follow-system';
+}
+$yatoon_snowfall_enabled = get_option('yatoon_booking_snowfall_enabled', '0') === '1';
+$yatoon_bats_enabled = get_option('yatoon_booking_bats_enabled', '0') === '1';
+$yatoon_pumpkins_enabled = get_option('yatoon_booking_pumpkins_enabled', '0') === '1';
+$yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabled', '0') === '1';
 $yatoon_policy_enabled = get_option('yatoon_policy_enabled', '0') === '1';
 $yatoon_policy_require_ack = get_option('yatoon_policy_require_ack', '1') === '1';
 $yatoon_policy_title = get_option('yatoon_policy_title', __('Cancellation & No-Show Policy', 'yatoon-booking-system'));
 $yatoon_policy_text = get_option('yatoon_policy_text', __('Please let us know as soon as possible if you need to cancel or reschedule. This helps us offer the time to another customer.', 'yatoon-booking-system'));
 $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read and understand the cancellation and no-show policy.', 'yatoon-booking-system'));
+$yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
+    && current_user_can('manage_options')
+    && !empty($_GET['yatoon_test_booking']); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display toggle already gated by manage_options + an explicit admin-enabled option.
 ?>
-<div class="sbs-booking-container yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?>">
+<div class="sbs-booking-container yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?><?php echo $yatoon_test_mode_active ? ' yatoon-test-mode' : ''; ?><?php echo $yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template ? ' yatoon-festive-snowfall' : ''; ?><?php echo $yatoon_bats_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-bats' : ''; ?><?php echo $yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-pumpkins' : ''; ?><?php echo $yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-sparkles' : ''; ?>" data-yatoon-color-scheme="<?php echo esc_attr($yatoon_booking_color_scheme); ?>">
+    <?php if ($yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template) : ?>
+    <div class="yatoon-snowfall-layer" aria-hidden="true">
+        <span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_bats_enabled && 'halloween' === $yatoon_booking_template) : ?>
+    <div class="yatoon-bat-layer" aria-hidden="true">
+        <span class="yatoon-bat"></span><span class="yatoon-bat"></span><span class="yatoon-bat"></span><span class="yatoon-bat"></span><span class="yatoon-bat"></span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template) : ?>
+    <div class="yatoon-pumpkin-layer" aria-hidden="true">
+        <span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template) : ?>
+    <div class="yatoon-sparkle-layer" aria-hidden="true">
+        <span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span>
+    </div>
+    <?php endif; ?>
     <?php if (get_option('yatoon_turnstile_enabled', '0') === '1' && get_option('yatoon_turnstile_site_key', '')) : ?>
     <div id="yatoon-turnstile-widget" class="cf-turnstile" data-sitekey="<?php echo esc_attr(get_option('yatoon_turnstile_site_key')); ?>" data-size="invisible" data-execution="execute" data-callback="yatoonOnTurnstileSolved" data-error-callback="yatoonOnTurnstileError" style="position:absolute;left:-9999px;top:-9999px;"></div>
     <script>

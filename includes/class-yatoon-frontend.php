@@ -528,6 +528,20 @@ class YATOON_Frontend {
         );
         $final_style_handle = 'yatoon-booking-final';
 
+        // 4.7.6: a separate, scoped color-scheme layer keeps Light/Dark
+        // concerns out of the three brand templates and their component CSS.
+        $color_scheme_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-color-schemes' . YATOON_ASSET_SUFFIX . '.css';
+        if ( ! file_exists( $color_scheme_css_file ) ) {
+            $color_scheme_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-color-schemes.css';
+        }
+        YATOON_Asset_Fingerprint::enqueue_style(
+            'yatoon-color-schemes',
+            str_replace( SBS_PLUGIN_DIR, '', $color_scheme_css_file ),
+            array( $final_style_handle ),
+            SBS_VERSION . '.' . ( file_exists( $color_scheme_css_file ) ? filemtime( $color_scheme_css_file ) : '0' )
+        );
+        $final_style_handle = 'yatoon-color-schemes';
+
         // 4.7.1: one final, separately cached image layer prevents older
         // theme/builder 16:9 and 4:3 rules from making service artwork look
         // inconsistent. The saved per-service crop point remains respected.
@@ -631,7 +645,15 @@ class YATOON_Frontend {
         $accent         = get_option('yatoon_accent_color',       '#000000');
         $plugin_bg      = sanitize_hex_color(get_option('yatoon_plugin_page_bg_color', '#f5f5f7')) ?: '#f5f5f7';
         $plugin_card_bg = sanitize_hex_color(get_option('yatoon_plugin_card_bg_color', '#ffffff')) ?: '#ffffff';
-        $readmore_color = get_option('sbs_readmore_color', get_option('yatoon_readmore_color', '#16a34a'));
+        // An explicitly saved Read more colour remains authoritative. When no
+        // colour has ever been saved, omit the custom property below so each
+        // template resolves it from its own --primary-color token.
+        $readmore_saved = get_option('sbs_readmore_color', null);
+        if (null === $readmore_saved) {
+            $readmore_saved = get_option('yatoon_readmore_color', null);
+        }
+        $readmore_color = is_string($readmore_saved) ? sanitize_hex_color($readmore_saved) : null;
+        $readmore_css   = $readmore_color ? "--sbs-readmore: {$readmore_color};" : '';
         // NOTE: the Shape & Typography admin UI (settings.php) saves these
         // under sbs_button_radius/sbs_card_radius/sbs_font_family - the
         // yatoon_* names were legacy/unused option names nothing wrote to,
@@ -648,6 +670,10 @@ class YATOON_Frontend {
         $cat_tab_sz     = max(8, min(28, $cat_tab_sz));
         $cat_tab_mobile_sz = max(8, min(12, $cat_tab_sz));
         $booking_template = sanitize_key((string) get_option('yatoon_booking_template', 'beauty'));
+        // Named themes own their complete visual language. Custom is the
+        // explicit opt-in for the merchant's saved palette and per-button
+        // colours; never infer it merely because legacy default rows exist.
+        $is_custom_template = 'custom' === $booking_template;
         $template_palettes = array(
             'beauty' => array('#db2777', '#be185d', '#fce7f3', '#1a1a1a', '#db2777', '#db2777'),
             'clean'  => array('#2563eb', '#1d4ed8', '#eff6ff', '#111827', '#2563eb', '#111827'),
@@ -658,7 +684,6 @@ class YATOON_Frontend {
             $banner_text    = $booking_template === 'luxury' ? '#5c4414' : ( $booking_template === 'clean' ? '#1e40af' : '#9d174d' );
             $banner_btn     = $primary;
             $textus_bg      = $primary;
-            $readmore_color = get_option('sbs_readmore_color', get_option('yatoon_readmore_color', $primary));
             $heading_color  = get_option('sbs_heading_color', get_option('yatoon_heading_color', $heading_color));
         }
 
@@ -673,36 +698,43 @@ class YATOON_Frontend {
         $conf_btn_font_key   = get_option('sbs_confirm_btn_font',  $btn_font_key);
 
         // -- Per-button settings ----------------------------------------------
+        $add_btn_has_custom_color = $is_custom_template;
         $add_btn_label    = get_option('yatoon_add_btn_label',          'Add');
         $add_btn_size     = intval(get_option('yatoon_add_btn_size',    14));
         $add_btn_color    = get_option('yatoon_add_btn_text_color',     '#ffffff');
         $add_btn_bg       = get_option('yatoon_add_btn_bg_color',       '#ec4899');
 
+        $back_btn_has_custom_color = $is_custom_template;
         $back_btn_label   = get_option('yatoon_back_btn_label',         'Back');
         $back_btn_size    = intval(get_option('yatoon_back_btn_size',   14));
         $back_btn_color   = get_option('yatoon_back_btn_text_color',    '#374151');
         $back_btn_bg      = get_option('yatoon_back_btn_bg_color',      '#f3f4f6');
 
+        $cont_btn_has_custom_color = $is_custom_template;
         $cont_btn_label   = get_option('sbs_continue_btn_label',     'Continue');
         $cont_btn_size    = intval(get_option('sbs_continue_btn_size', 15));
         $cont_btn_color   = get_option('sbs_continue_btn_text_color', '#ffffff');
         $cont_btn_bg      = get_option('sbs_continue_btn_bg_color',   '#008a00');
 
+        $more_btn_has_custom_color = $is_custom_template;
         $more_btn_label   = get_option('sbs_addmore_btn_label',      __( 'Add Another Appointment', 'yatoon-booking-system' ));
         $more_btn_size    = intval(get_option('sbs_addmore_btn_size', 14));
         $more_btn_color   = get_option('sbs_addmore_btn_text_color',  '#ffffff');
         $more_btn_bg      = get_option('sbs_addmore_btn_bg_color',    '#ec4899');
 
+        $more2_btn_has_custom_color = $is_custom_template;
         $more2_btn_label  = get_option('sbs_addmore2_btn_label',      '+ Add More Services');
         $more2_btn_size   = intval(get_option('sbs_addmore2_btn_size', 16));
         $more2_btn_color  = get_option('sbs_addmore2_btn_text_color',  '#ffffff');
         $more2_btn_bg     = get_option('sbs_addmore2_btn_bg_color',    '#e00000');
 
+        $more3_btn_has_custom_color = $is_custom_template;
         $more3_btn_label  = get_option('sbs_addmore3_btn_label',      '+ Add More Services');
         $more3_btn_size   = intval(get_option('sbs_addmore3_btn_size', 13));
         $more3_btn_color  = get_option('sbs_addmore3_btn_text_color',  '#ffffff');
         $more3_btn_bg     = get_option('sbs_addmore3_btn_bg_color',    '#e00000');
 
+        $add_for_person_btn_has_custom_color = $is_custom_template;
         $add_for_person_btn_label  = get_option('sbs_add_for_person_btn_label',      '+ Add Service for');
         if (trim($add_for_person_btn_label) === '+ Add Service for') {
             $add_for_person_btn_label = 'Add service for';
@@ -712,6 +744,7 @@ class YATOON_Frontend {
         $add_for_person_btn_bg     = get_option('sbs_add_for_person_btn_bg_color',    '#16a34a');
         $add_for_person_btn_radius = intval(get_option('sbs_add_for_person_btn_radius', 20));
 
+        $add_guest_btn_has_custom_color = $is_custom_template;
         $add_guest_btn_label  = get_option('sbs_add_guest_btn_label',      '+ Add Guest Together');
         if (in_array(trim($add_guest_btn_label), array('+ Add Guest', '+ Add Guest Together'), true)) {
             $add_guest_btn_label = __( 'Add guest together', 'yatoon-booking-system' );
@@ -722,11 +755,13 @@ class YATOON_Frontend {
         $add_guest_btn_radius = intval(get_option('sbs_add_guest_btn_radius', 20));
         $max_guests_together  = max(0, min(10, intval(get_option('yatoon_max_guests_together', 2))));
 
+        $conf_btn_has_custom_color = $is_custom_template;
         $conf_btn_label   = get_option('sbs_confirm_btn_label',      'Confirm All Bookings');
         $conf_btn_size    = intval(get_option('sbs_confirm_btn_size', 15));
         $conf_btn_color   = get_option('sbs_confirm_btn_text_color',  '#ffffff');
         $conf_btn_bg      = get_option('sbs_confirm_btn_bg_color',    '#16a34a');
 
+        $conf_single_btn_has_custom_color = $is_custom_template;
         $conf_single_btn_label = get_option('sbs_confirm_single_btn_label', 'Confirm Booking');
         $conf_single_btn_size  = intval(get_option('sbs_confirm_single_btn_size', 15));
         $conf_single_btn_color = get_option('sbs_confirm_single_btn_text_color',  '#ffffff');
@@ -805,7 +840,11 @@ class YATOON_Frontend {
         // builds; keep the existing composition variable empty.
         $all_imports = '';
 
-        $custom_css = "
+        // A specifically saved Read more colour is independent of the theme
+        // choice. All other merchant palette values are Custom-only so named
+        // themes cannot be recoloured by legacy default option rows.
+        $custom_css = $readmore_css ? ":root { {$readmore_css} }" : '';
+        $custom_css .= $is_custom_template ? "
         {$all_imports}
         :root {
             /* --primary-* mirrors --sbs-primary/secondary/light below so the
@@ -828,7 +867,6 @@ class YATOON_Frontend {
             --sbs-accent:           {$accent};
             --sbs-plugin-bg:        {$plugin_bg};
             --sbs-plugin-card-bg:   {$plugin_card_bg};
-            --sbs-readmore:         {$readmore_color};
             --sbs-btn-radius:       {$btn_r}px;
             --sbs-card-radius:      {$card_r}px;
             --sbs-font:             {$font_stack};
@@ -850,7 +888,6 @@ class YATOON_Frontend {
         /* Text Us button */
         #sbs-text-us-btn { background: var(--sbs-textus-bg) !important; color: var(--sbs-textus-text) !important; box-shadow: 0 4px 16px color-mix(in srgb, var(--sbs-textus-bg) 40%, transparent) !important; }
         .sbs-service-item.selected, .sbs-option-item.selected { border-color: var(--sbs-primary); }
-        .sbs-prog-step.active { background: var(--sbs-primary); }
         .sbs-cart-bar { border-top: 3px solid var(--sbs-primary); }
 
         /* Category section titles */
@@ -920,7 +957,7 @@ class YATOON_Frontend {
                 max-width: 94px !important;
             }
         }
-        ";
+        " : '';
 
         // Per-button dedicated overrides (Button Labels, Fonts & Colours admin
         // panel) - split out from $custom_css on purpose. Several later-loaded
@@ -957,7 +994,14 @@ class YATOON_Frontend {
 
         $sel_add         = yatoon_btn_sel( '.sbs-book-btn' );
         $sel_back        = yatoon_btn_sel( '.sbs-btn-back' );
-        $sel_next        = yatoon_btn_sel( '.sbs-btn-next' );
+        // The persistent desktop/mobile CTAs also carry IDs. Include those IDs
+        // in the existing override pipeline so the older ID-level skin rule
+        // cannot beat either a merchant's explicit colours or the Dark default.
+        $sel_next        = implode( ', ', array(
+            yatoon_btn_sel( '.sbs-btn-next' ),
+            yatoon_btn_sel( '#sbs-sidebar-next-btn' ),
+            yatoon_btn_sel( '#sbs-cart-next-btn' ),
+        ) );
         $sel_more        = yatoon_btn_sel( '.sbs-btn-add-more' );
         $sel_more2       = yatoon_btn_sel( '.sbs-btn-add-more-calendar', '.sbs-navigation-buttons' );
         $sel_more3       = yatoon_btn_sel( '.sbs-btn-add-more-banner', '#sbs-pending-services-banner' );
@@ -966,7 +1010,10 @@ class YATOON_Frontend {
         $sel_submit      = yatoon_btn_sel( '.sbs-btn-submit' );
         $sel_submit_one  = yatoon_btn_sel( '.sbs-btn-submit.sbs-btn-single' );
 
-        $btn_overrides_css = "
+        // Per-button colour overrides belong to the Custom theme. Rendering
+        // them for every template made a default #ec4899 row outrank a named
+        // theme's own Add/CTA skin with !important.
+        $btn_overrides_css = $is_custom_template ? "
         /* ADD / service button */
         {$sel_add} {
             background: {$add_btn_bg} !important;
@@ -1109,7 +1156,91 @@ class YATOON_Frontend {
         {$sel_back}:hover, {$sel_next}:hover, {$sel_more}:hover,
         {$sel_more2}:hover, {$sel_more3}:hover, {$sel_for_person}:hover,
         {$sel_add_guest}:hover, {$sel_submit}:hover, {$sel_add}:hover { filter: brightness(0.92); }
-        ";
+        " : '';
+
+        // The inline button block deliberately wins against host themes. Keep
+        // that protection, but make its neutral defaults scheme-aware. A site
+        // that has explicitly saved either colour in a pair keeps its exact
+        // choices in Light, Dark and Follow System modes.
+        if (!$back_btn_has_custom_color) {
+            $sel_back_dark   = yatoon_btn_sel('.sbs-btn-back', '.sbs-booking-container[data-yatoon-color-scheme="dark"]');
+            $sel_back_follow = yatoon_btn_sel('.sbs-btn-back', '.sbs-booking-container[data-yatoon-color-scheme="follow-system"]');
+            $btn_overrides_css .= "
+            {$sel_back_dark} {
+                background: var(--yatoon-scheme-surface-raised) !important;
+                border-color: var(--yatoon-scheme-border) !important;
+                color: var(--yatoon-scheme-text) !important;
+            }
+            @media (prefers-color-scheme: dark) {
+                {$sel_back_follow} {
+                    background: var(--yatoon-scheme-surface-raised) !important;
+                    border-color: var(--yatoon-scheme-border) !important;
+                    color: var(--yatoon-scheme-text) !important;
+                }
+            }
+            ";
+        }
+        if (!$add_guest_btn_has_custom_color) {
+            $sel_add_guest_dark   = yatoon_btn_sel('#sbs-banner-add-guest', '.sbs-booking-container[data-yatoon-color-scheme="dark"]');
+            $sel_add_guest_follow = yatoon_btn_sel('#sbs-banner-add-guest', '.sbs-booking-container[data-yatoon-color-scheme="follow-system"]');
+            $btn_overrides_css .= "
+            {$sel_add_guest_dark} {
+                background: var(--yatoon-scheme-surface-raised) !important;
+                border-color: var(--yatoon-scheme-border-strong) !important;
+                color: var(--yatoon-scheme-text) !important;
+            }
+            @media (prefers-color-scheme: dark) {
+                {$sel_add_guest_follow} {
+                    background: var(--yatoon-scheme-surface-raised) !important;
+                    border-color: var(--yatoon-scheme-border-strong) !important;
+                    color: var(--yatoon-scheme-text) !important;
+                }
+            }
+            ";
+        }
+
+        // Primary-action defaults follow the active theme in Dark mode, while
+        // any explicitly saved text/background pair remains untouched. Keep
+        // this in the existing specificity pipeline so host themes cannot
+        // override it, and mirror the same declarations for Follow System.
+        $dark_default_primary_buttons = array(
+            array( $add_btn_has_custom_color, '.sbs-book-btn' ),
+            array( $cont_btn_has_custom_color, '.sbs-btn-next' ),
+            array( $more_btn_has_custom_color, '.sbs-btn-add-more' ),
+            array( $more2_btn_has_custom_color, '.sbs-btn-add-more-calendar' ),
+            array( $more3_btn_has_custom_color, '.sbs-btn-add-more-banner' ),
+            array( $add_for_person_btn_has_custom_color, '.sbs-add-service-for-person' ),
+            array( $conf_btn_has_custom_color, '.sbs-btn-submit:not(.sbs-btn-single)' ),
+            array( $conf_single_btn_has_custom_color, '.sbs-btn-submit.sbs-btn-single' ),
+        );
+        foreach ($dark_default_primary_buttons as $dark_default_button) {
+            if ($dark_default_button[0]) {
+                continue;
+            }
+            $dark_target     = $dark_default_button[1];
+            $dark_selector   = yatoon_btn_sel($dark_target, '.sbs-booking-container[data-yatoon-color-scheme="dark"]');
+            $follow_selector = yatoon_btn_sel($dark_target, '.sbs-booking-container[data-yatoon-color-scheme="follow-system"]');
+            if ( '.sbs-btn-next' === $dark_target ) {
+                $dark_selector .= ', ' . yatoon_btn_sel( '#sbs-sidebar-next-btn', '.sbs-booking-container[data-yatoon-color-scheme="dark"]' );
+                $dark_selector .= ', ' . yatoon_btn_sel( '#sbs-cart-next-btn', '#sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"]' );
+                $follow_selector .= ', ' . yatoon_btn_sel( '#sbs-sidebar-next-btn', '.sbs-booking-container[data-yatoon-color-scheme="follow-system"]' );
+                $follow_selector .= ', ' . yatoon_btn_sel( '#sbs-cart-next-btn', '#sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"]' );
+            }
+            $btn_overrides_css .= "
+            {$dark_selector} {
+                background: var(--primary-color) !important;
+                border-color: var(--primary-color) !important;
+                color: var(--yatoon-scheme-primary-text, #fff) !important;
+            }
+            @media (prefers-color-scheme: dark) {
+                {$follow_selector} {
+                    background: var(--primary-color) !important;
+                    border-color: var(--primary-color) !important;
+                    color: var(--yatoon-scheme-primary-text, #fff) !important;
+                }
+            }
+            ";
+        }
 
         wp_add_inline_style('sbs-frontend-css', $custom_css);
         wp_add_inline_style( $final_style_handle, $btn_overrides_css );

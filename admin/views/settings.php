@@ -130,7 +130,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
 ?>
 <div class="wrap yatoon-settings-page">
     <h1 style="margin-bottom:0;"><?php esc_html_e( 'Yatoon Booking Settings', 'yatoon-booking-system' ); ?></h1>
-    <?php if ($is_pro): ?><p style="color:#6b7280;margin-top:4px;"><?php esc_html_e( 'Pro version active', 'yatoon-booking-system' ); ?></p><?php else: ?><p style="color:#6b7280;margin-top:4px;"><?php esc_html_e( 'Free version', 'yatoon-booking-system' ); ?></p><?php endif; ?>
+    <?php if ( $is_pro ) : ?><p style="color:#15803d;margin-top:4px;font-weight:600;"><?php esc_html_e( 'Pro license active', 'yatoon-booking-system' ); ?></p><?php elseif ( defined( 'YATOON_PACKAGE_TIER' ) && 'pro' === YATOON_PACKAGE_TIER ) : ?><p style="color:#b91c1c;margin-top:4px;font-weight:600;"><?php esc_html_e( 'Pro package installed — license inactive.', 'yatoon-booking-system' ); ?> <a href="<?php echo esc_url( YATOON_License::get_activation_url() ); ?>"><?php esc_html_e( 'Activate license', 'yatoon-booking-system' ); ?></a></p><?php else : ?><p style="color:#6b7280;margin-top:4px;"><?php esc_html_e( 'Free version', 'yatoon-booking-system' ); ?></p><?php endif; ?>
     <?php settings_errors(); ?>
     <?php
     // phpcs:disable WordPress.Security.NonceVerification.Recommended -- display-only redirect flags (same pattern as WP core's own settings-updated notice); nothing here changes state.
@@ -175,6 +175,12 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         <?php wp_nonce_field('yatoon_save_general_settings'); ?>
         <input type="hidden" name="action" value="yatoon_save_general_settings">
         <input type="hidden" name="yatoon_return_tab" value="<?php echo esc_attr($active_tab); ?>">
+        <div class="yatoon-settings-save-bar" role="region" aria-label="<?php echo esc_attr__( 'Settings save controls', 'yatoon-booking-system' ); ?>">
+            <span id="sbs-settings-save-msg" class="yatoon-settings-save-status" role="status" aria-live="polite"></span>
+            <button type="button" id="sbs-save-settings-sticky" class="button button-primary">
+                <?php esc_html_e( 'Save Settings', 'yatoon-booking-system' ); ?>
+            </button>
+        </div>
         <?php
         $active_platform = get_option('yatoon_active_platform', 'local');
         if ( ! $is_pro ) {
@@ -346,11 +352,218 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                 <tr>
                     <th><label for="yatoon_booking_template"><?php esc_html_e( 'Front-end style', 'yatoon-booking-system' ); ?></label></th>
                     <td>
+                        <?php
+                        $yatoon_selected_booking_template = sanitize_key( (string) get_option( 'yatoon_booking_template', 'beauty' ) );
+                        $yatoon_active_custom_theme_id = sanitize_key( (string) get_option( 'yatoon_active_custom_theme_id', '' ) );
+                        $yatoon_saved_custom_themes = get_option( 'yatoon_custom_themes', array() );
+                        $yatoon_saved_custom_themes = is_array( $yatoon_saved_custom_themes ) ? $yatoon_saved_custom_themes : array();
+                        $yatoon_saved_custom_themes = array_slice( $yatoon_saved_custom_themes, 0, ybs_is_pro() ? 5 : 1 );
+                        ?>
                         <select name="yatoon_booking_template" id="yatoon_booking_template" class="regular-text">
-                            <option value="beauty" <?php selected(get_option('yatoon_booking_template', 'beauty'), 'beauty'); ?>><?php esc_html_e( 'Beauty - soft salon polish', 'yatoon-booking-system' ); ?></option>
-                            <option value="clean" <?php selected(get_option('yatoon_booking_template', 'beauty'), 'clean'); ?>><?php esc_html_e( 'Clean - minimal and fast', 'yatoon-booking-system' ); ?></option>
-                            <option value="luxury" <?php selected(get_option('yatoon_booking_template', 'beauty'), 'luxury'); ?>><?php esc_html_e( 'Luxury - premium spa feel', 'yatoon-booking-system' ); ?></option>
+                            <optgroup label="<?php esc_attr_e( 'Core Themes', 'yatoon-booking-system' ); ?>">
+                                <option value="custom" <?php selected( $yatoon_selected_booking_template, 'custom' ); ?>><?php esc_html_e( 'Custom - use current saved color palette', 'yatoon-booking-system' ); ?></option>
+                                <option value="beauty" <?php selected( $yatoon_selected_booking_template, 'beauty' ); ?>><?php esc_html_e( 'Beauty - soft salon polish', 'yatoon-booking-system' ); ?></option>
+                                <option value="clean" <?php selected( $yatoon_selected_booking_template, 'clean' ); ?>><?php esc_html_e( 'Clean - minimal and fast', 'yatoon-booking-system' ); ?></option>
+                                <option value="luxury" <?php selected( $yatoon_selected_booking_template, 'luxury' ); ?>><?php esc_html_e( 'Luxury - premium spa feel', 'yatoon-booking-system' ); ?></option>
+                                <option value="modern" <?php selected( $yatoon_selected_booking_template, 'modern' ); ?>><?php esc_html_e( 'Modern - contemporary salon SaaS', 'yatoon-booking-system' ); ?></option>
+                            </optgroup>
+                            <?php if ( ! empty( $yatoon_saved_custom_themes ) ) : ?>
+                                <optgroup label="<?php esc_attr_e( 'Saved Custom Themes', 'yatoon-booking-system' ); ?>">
+                                <?php foreach ( $yatoon_saved_custom_themes as $yatoon_saved_custom_theme ) :
+                                    $yatoon_saved_custom_theme_id = isset( $yatoon_saved_custom_theme['id'] ) ? sanitize_key( $yatoon_saved_custom_theme['id'] ) : '';
+                                    $yatoon_saved_custom_theme_name = isset( $yatoon_saved_custom_theme['name'] ) ? sanitize_text_field( $yatoon_saved_custom_theme['name'] ) : __( 'Custom theme', 'yatoon-booking-system' );
+                                    if ( $yatoon_saved_custom_theme_id === '' ) { continue; }
+                                ?>
+                                    <option value="custom-theme-<?php echo esc_attr( $yatoon_saved_custom_theme_id ); ?>" data-yatoon-custom-theme-id="<?php echo esc_attr( $yatoon_saved_custom_theme_id ); ?>" <?php selected( $yatoon_selected_booking_template === 'custom' && $yatoon_active_custom_theme_id === $yatoon_saved_custom_theme_id ); ?>><?php echo esc_html( $yatoon_saved_custom_theme_name ); ?></option>
+                                <?php endforeach; ?>
+                                </optgroup>
+                            <?php endif; ?>
+                            <optgroup label="<?php esc_attr_e( 'Seasonal Themes', 'yatoon-booking-system' ); ?>">
+                                <option value="festive-red" <?php selected( $yatoon_selected_booking_template, 'festive-red' ); ?>><?php esc_html_e( 'Festive Red - warm seasonal polish', 'yatoon-booking-system' ); ?></option>
+                                <option value="halloween" <?php selected( $yatoon_selected_booking_template, 'halloween' ); ?>><?php esc_html_e( 'Halloween - polished pumpkin and plum', 'yatoon-booking-system' ); ?></option>
+                                <option value="emerald" <?php selected( $yatoon_selected_booking_template, 'emerald' ); ?>><?php esc_html_e( 'Emerald - refined forest green', 'yatoon-booking-system' ); ?></option>
+                            </optgroup>
                         </select>
+                        <span class="yatoon-settings-theme-save">
+                            <button type="button" class="button button-primary" id="sbs-save-theme-btn"><?php esc_html_e( 'Save Theme', 'yatoon-booking-system' ); ?></button>
+                            <span id="sbs-theme-save-status" class="yatoon-settings-theme-save-status" role="status" aria-live="polite"></span>
+                        </span>
+                        <?php
+                        $yatoon_preview_theme = $yatoon_selected_booking_template;
+                        if ( ! in_array( $yatoon_preview_theme, array( 'custom', 'beauty', 'clean', 'luxury', 'modern', 'festive-red', 'halloween', 'emerald' ), true ) ) {
+                            $yatoon_preview_theme = 'beauty';
+                        }
+                        $yatoon_preview_mode = get_option( 'yatoon_booking_color_scheme', 'follow-system' ) === 'dark' ? 'dark' : 'light';
+                        $yatoon_snowfall_enabled = get_option( 'yatoon_booking_snowfall_enabled', '0' ) === '1';
+                        $yatoon_bats_enabled = get_option( 'yatoon_booking_bats_enabled', '0' ) === '1';
+                        $yatoon_pumpkins_enabled = get_option( 'yatoon_booking_pumpkins_enabled', '0' ) === '1';
+                        $yatoon_emerald_effect_enabled = get_option( 'yatoon_booking_emerald_effect_enabled', '0' ) === '1';
+                        ?>
+                        <div id="yatoon-theme-preview" class="yatoon-theme-preview" data-yatoon-preview-theme="<?php echo esc_attr( $yatoon_preview_theme ); ?>" data-yatoon-preview-mode="<?php echo esc_attr( $yatoon_preview_mode ); ?>" data-yatoon-preview-snowfall="<?php echo $yatoon_snowfall_enabled ? '1' : '0'; ?>" data-yatoon-preview-bats="<?php echo $yatoon_bats_enabled ? '1' : '0'; ?>" data-yatoon-preview-pumpkins="<?php echo $yatoon_pumpkins_enabled ? '1' : '0'; ?>" data-yatoon-preview-sparkle="<?php echo $yatoon_emerald_effect_enabled ? '1' : '0'; ?>">
+                            <div class="yatoon-theme-preview-toolbar">
+                                <label><?php esc_html_e( 'Preview theme', 'yatoon-booking-system' ); ?>
+                                    <select id="yatoon-preview-theme">
+                                        <optgroup label="<?php esc_attr_e( 'Core Themes', 'yatoon-booking-system' ); ?>">
+                                            <option value="custom"><?php esc_html_e( 'Custom', 'yatoon-booking-system' ); ?></option>
+                                            <option value="beauty"><?php esc_html_e( 'Beauty', 'yatoon-booking-system' ); ?></option>
+                                            <option value="clean"><?php esc_html_e( 'Clean', 'yatoon-booking-system' ); ?></option>
+                                            <option value="luxury"><?php esc_html_e( 'Luxury', 'yatoon-booking-system' ); ?></option>
+                                            <option value="modern"><?php esc_html_e( 'Modern', 'yatoon-booking-system' ); ?></option>
+                                        </optgroup>
+                                        <?php if ( ! empty( $yatoon_saved_custom_themes ) ) : ?>
+                                            <optgroup label="<?php esc_attr_e( 'Saved Custom Themes', 'yatoon-booking-system' ); ?>">
+                                            <?php foreach ( $yatoon_saved_custom_themes as $yatoon_saved_custom_theme ) :
+                                                $yatoon_saved_custom_theme_id = isset( $yatoon_saved_custom_theme['id'] ) ? sanitize_key( $yatoon_saved_custom_theme['id'] ) : '';
+                                                $yatoon_saved_custom_theme_name = isset( $yatoon_saved_custom_theme['name'] ) ? sanitize_text_field( $yatoon_saved_custom_theme['name'] ) : __( 'Custom theme', 'yatoon-booking-system' );
+                                                if ( $yatoon_saved_custom_theme_id === '' ) { continue; }
+                                            ?>
+                                                <option value="custom-theme-<?php echo esc_attr( $yatoon_saved_custom_theme_id ); ?>" data-yatoon-custom-theme-id="<?php echo esc_attr( $yatoon_saved_custom_theme_id ); ?>"><?php echo esc_html( $yatoon_saved_custom_theme_name ); ?></option>
+                                            <?php endforeach; ?>
+                                            </optgroup>
+                                        <?php endif; ?>
+                                        <optgroup label="<?php esc_attr_e( 'Seasonal Themes', 'yatoon-booking-system' ); ?>">
+                                            <option value="festive-red"><?php esc_html_e( 'Festive Red', 'yatoon-booking-system' ); ?></option>
+                                            <option value="halloween"><?php esc_html_e( 'Halloween', 'yatoon-booking-system' ); ?></option>
+                                            <option value="emerald"><?php esc_html_e( 'Emerald', 'yatoon-booking-system' ); ?></option>
+                                        </optgroup>
+                                    </select>
+                                </label>
+                                <label><?php esc_html_e( 'Preview mode', 'yatoon-booking-system' ); ?>
+                                    <select id="yatoon-preview-mode">
+                                        <option value="light"><?php esc_html_e( 'Light', 'yatoon-booking-system' ); ?></option>
+                                        <option value="dark"><?php esc_html_e( 'Dark', 'yatoon-booking-system' ); ?></option>
+                                    </select>
+                                </label>
+                                <label class="yatoon-preview-toggle" data-yatoon-preview-effect="snowfall"><input type="checkbox" id="yatoon-preview-snowfall" aria-label="<?php esc_attr_e( 'Preview Seasonal Snowfall', 'yatoon-booking-system' ); ?>"> <?php esc_html_e( 'Seasonal Snowfall', 'yatoon-booking-system' ); ?></label>
+                                <label class="yatoon-preview-toggle" data-yatoon-preview-effect="bats"><input type="checkbox" id="yatoon-preview-bats" aria-label="<?php esc_attr_e( 'Preview Halloween Bats', 'yatoon-booking-system' ); ?>"> <?php esc_html_e( 'Halloween Bats', 'yatoon-booking-system' ); ?></label>
+                                <label class="yatoon-preview-toggle" data-yatoon-preview-effect="pumpkins"><input type="checkbox" id="yatoon-preview-pumpkins" aria-label="<?php esc_attr_e( 'Preview Halloween Pumpkins', 'yatoon-booking-system' ); ?>"> <?php esc_html_e( 'Halloween Pumpkins', 'yatoon-booking-system' ); ?></label>
+                                <label class="yatoon-preview-toggle" data-yatoon-preview-effect="sparkle"><input type="checkbox" id="yatoon-preview-sparkle" aria-label="<?php esc_attr_e( 'Preview Emerald Sparkle', 'yatoon-booking-system' ); ?>"> <?php esc_html_e( 'Emerald Sparkle', 'yatoon-booking-system' ); ?></label>
+                                <button type="button" class="button" id="yatoon-preview-use-theme"><?php esc_html_e( 'Use this theme', 'yatoon-booking-system' ); ?></button>
+                            </div>
+                            <p class="yatoon-theme-preview-note" id="yatoon-theme-preview-note"><?php esc_html_e( 'Preview only. Snowfall is available with Festive Red, Bats and Pumpkins with Halloween, and Sparkle with Emerald. Choosing a preview updates the unsaved Front-end style; Save Theme saves that selected theme and matching seasonal effects. Preview mode stays local.', 'yatoon-booking-system' ); ?></p>
+                            <div class="yatoon-theme-preview-stage" aria-label="<?php esc_attr_e( 'Booking theme preview', 'yatoon-booking-system' ); ?>">
+                                <div class="yatoon-preview-snowfall-layer" aria-hidden="true">
+                                    <span class="yatoon-preview-snowflake">❄</span><span class="yatoon-preview-snowflake">❅</span><span class="yatoon-preview-snowflake">❄</span><span class="yatoon-preview-snowflake">❆</span><span class="yatoon-preview-snowflake">❅</span><span class="yatoon-preview-snowflake">❄</span><span class="yatoon-preview-snowflake">❆</span>
+                                </div>
+                                <div class="yatoon-preview-bats-layer" aria-hidden="true">
+                                    <span class="yatoon-preview-bat"></span><span class="yatoon-preview-bat"></span><span class="yatoon-preview-bat"></span><span class="yatoon-preview-bat"></span><span class="yatoon-preview-bat"></span>
+                                </div>
+                                <div class="yatoon-preview-pumpkin-layer" aria-hidden="true">
+                                    <span class="yatoon-preview-pumpkin"></span><span class="yatoon-preview-pumpkin"></span><span class="yatoon-preview-pumpkin"></span><span class="yatoon-preview-pumpkin"></span>
+                                </div>
+                                <div class="yatoon-preview-sparkle-layer" aria-hidden="true">
+                                    <span class="yatoon-preview-sparkle">✦</span><span class="yatoon-preview-sparkle">·</span><span class="yatoon-preview-sparkle">✦</span><span class="yatoon-preview-sparkle">·</span><span class="yatoon-preview-sparkle">✦</span><span class="yatoon-preview-sparkle">·</span>
+                                </div>
+                                <div class="yatoon-preview-flow" aria-hidden="true">
+                                    <span class="is-active"><?php esc_html_e( '1 Services', 'yatoon-booking-system' ); ?></span>
+                                    <span><?php esc_html_e( '2 Staff', 'yatoon-booking-system' ); ?></span>
+                                    <span><?php esc_html_e( '3 Date & time', 'yatoon-booking-system' ); ?></span>
+                                    <span><?php esc_html_e( '4 Confirm', 'yatoon-booking-system' ); ?></span>
+                                </div>
+                                <div class="yatoon-preview-grid">
+                                    <section class="yatoon-preview-main">
+                                        <p class="yatoon-preview-kicker"><?php esc_html_e( 'Featured services', 'yatoon-booking-system' ); ?></p>
+                                        <h3><?php esc_html_e( 'Choose your appointment', 'yatoon-booking-system' ); ?></h3>
+                                        <p><?php esc_html_e( 'A compact sample of the selected booking theme.', 'yatoon-booking-system' ); ?></p>
+                                        <div class="yatoon-preview-service-list">
+                                            <article class="yatoon-preview-service is-selected">
+                                                <span class="yatoon-preview-thumb" aria-hidden="true">✦</span>
+                                                <span><strong><?php esc_html_e( 'Signature Gel Set', 'yatoon-booking-system' ); ?></strong><small><?php esc_html_e( '60 min · from $58', 'yatoon-booking-system' ); ?></small></span>
+                                                <span class="yatoon-preview-chip"><?php esc_html_e( 'Selected', 'yatoon-booking-system' ); ?></span>
+                                            </article>
+                                            <article class="yatoon-preview-service">
+                                                <span class="yatoon-preview-thumb" aria-hidden="true">◌</span>
+                                                <span><strong><?php esc_html_e( 'Express Manicure', 'yatoon-booking-system' ); ?></strong><small><?php esc_html_e( '35 min · from $36', 'yatoon-booking-system' ); ?></small></span>
+                                                <span class="yatoon-preview-chip"><?php esc_html_e( 'Available', 'yatoon-booking-system' ); ?></span>
+                                            </article>
+                                        </div>
+                                        <div class="yatoon-preview-fields">
+                                            <label><?php esc_html_e( 'Professional', 'yatoon-booking-system' ); ?><select aria-label="<?php esc_attr_e( 'Professional', 'yatoon-booking-system' ); ?>"><option><?php esc_html_e( 'Alex Morgan', 'yatoon-booking-system' ); ?></option></select></label>
+                                            <label><?php esc_html_e( 'Date', 'yatoon-booking-system' ); ?><input type="text" value="Jun 18, 2026" readonly aria-label="<?php esc_attr_e( 'Date', 'yatoon-booking-system' ); ?>"></label>
+                                        </div>
+                                        <div class="yatoon-preview-slots" aria-label="<?php esc_attr_e( 'Available times', 'yatoon-booking-system' ); ?>">
+                                            <button type="button" class="yatoon-preview-slot">9:30 AM</button>
+                                            <button type="button" class="yatoon-preview-slot is-selected">11:00 AM</button>
+                                            <button type="button" class="yatoon-preview-slot">2:30 PM</button>
+                                            <button type="button" class="yatoon-preview-slot">4:00 PM</button>
+                                        </div>
+                                        <div class="yatoon-preview-actions">
+                                            <button type="button" class="yatoon-preview-button"><?php esc_html_e( 'Continue', 'yatoon-booking-system' ); ?></button>
+                                            <button type="button" class="yatoon-preview-button is-secondary"><?php esc_html_e( 'Back', 'yatoon-booking-system' ); ?></button>
+                                            <button type="button" class="yatoon-preview-button is-disabled" disabled><?php esc_html_e( 'Unavailable', 'yatoon-booking-system' ); ?></button>
+                                        </div>
+                                        <div class="yatoon-preview-notice is-success"><?php esc_html_e( 'Great choice — this time is available.', 'yatoon-booking-system' ); ?></div>
+                                        <div class="yatoon-preview-notice is-error"><?php esc_html_e( 'Example error: please choose another time.', 'yatoon-booking-system' ); ?></div>
+                                    </section>
+                                    <aside class="yatoon-preview-summary">
+                                        <h4><?php esc_html_e( 'Your summary', 'yatoon-booking-system' ); ?></h4>
+                                        <div class="yatoon-preview-summary-row"><span><?php esc_html_e( 'Service', 'yatoon-booking-system' ); ?></span><strong><?php esc_html_e( 'Signature Gel Set', 'yatoon-booking-system' ); ?></strong></div>
+                                        <div class="yatoon-preview-summary-row"><span><?php esc_html_e( 'Professional', 'yatoon-booking-system' ); ?></span><strong><?php esc_html_e( 'Alex Morgan', 'yatoon-booking-system' ); ?></strong></div>
+                                        <div class="yatoon-preview-summary-row"><span><?php esc_html_e( 'When', 'yatoon-booking-system' ); ?></span><strong><?php esc_html_e( 'Jun 18 · 11:00 AM', 'yatoon-booking-system' ); ?></strong></div>
+                                        <div class="yatoon-preview-total"><span><?php esc_html_e( 'Estimated total', 'yatoon-booking-system' ); ?></span><strong>$58</strong></div>
+                                    </aside>
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <th><label for="yatoon_booking_color_scheme"><?php esc_html_e( 'Booking color mode', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <select name="yatoon_booking_color_scheme" id="yatoon_booking_color_scheme" class="regular-text">
+                            <option value="follow-system" <?php selected( get_option( 'yatoon_booking_color_scheme', 'follow-system' ), 'follow-system' ); ?>><?php esc_html_e( 'Follow system', 'yatoon-booking-system' ); ?></option>
+                            <option value="light" <?php selected( get_option( 'yatoon_booking_color_scheme', 'follow-system' ), 'light' ); ?>><?php esc_html_e( 'Light', 'yatoon-booking-system' ); ?></option>
+                            <option value="dark" <?php selected( get_option( 'yatoon_booking_color_scheme', 'follow-system' ), 'dark' ); ?>><?php esc_html_e( 'Dark', 'yatoon-booking-system' ); ?></option>
+                        </select>
+                        <p class="description"><?php esc_html_e( 'Controls only the Yatoon booking widget. Your WordPress theme is not changed.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <tr data-yatoon-theme-effect-row="snowfall">
+                    <th><label for="yatoon_booking_snowfall_enabled"><?php esc_html_e( 'Seasonal Snowfall', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <label><input type="checkbox" name="yatoon_booking_snowfall_enabled" id="yatoon_booking_snowfall_enabled" value="1" <?php checked( get_option( 'yatoon_booking_snowfall_enabled', '0' ), '1' ); ?>> <?php esc_html_e( 'Enable a subtle snowfall effect for the Festive Red booking theme', 'yatoon-booking-system' ); ?></label>
+                        <p class="description"><?php esc_html_e( 'Decoration stays inside the Yatoon Booking Widget, never blocks interaction, and automatically turns off when the visitor prefers reduced motion.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <tr data-yatoon-theme-effect-row="bats">
+                    <th><label for="yatoon_booking_bats_enabled"><?php esc_html_e( 'Halloween seasonal effect', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <label><input type="checkbox" name="yatoon_booking_bats_enabled" id="yatoon_booking_bats_enabled" value="1" <?php checked( get_option( 'yatoon_booking_bats_enabled', '0' ), '1' ); ?>> <?php esc_html_e( 'Enable subtle floating bats for the Halloween booking theme', 'yatoon-booking-system' ); ?></label>
+                        <p class="description"><?php esc_html_e( 'Decoration stays inside the Yatoon Booking Widget, never blocks interaction, and automatically turns off when the visitor prefers reduced motion.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <tr data-yatoon-theme-effect-row="pumpkins">
+                    <th><label for="yatoon_booking_pumpkins_enabled"><?php esc_html_e( 'Halloween pumpkins', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <label><input type="checkbox" name="yatoon_booking_pumpkins_enabled" id="yatoon_booking_pumpkins_enabled" value="1" <?php checked( get_option( 'yatoon_booking_pumpkins_enabled', '0' ), '1' ); ?>> <?php esc_html_e( 'Enable subtle floating pumpkins for the Halloween booking theme', 'yatoon-booking-system' ); ?></label>
+                        <p class="description"><?php esc_html_e( 'Decoration stays inside the Yatoon Booking Widget, never blocks interaction, and automatically turns off when the visitor prefers reduced motion.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <tr data-yatoon-theme-effect-row="sparkle">
+                    <th><label for="yatoon_booking_emerald_effect_enabled"><?php esc_html_e( 'Emerald seasonal effect', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <label><input type="checkbox" name="yatoon_booking_emerald_effect_enabled" id="yatoon_booking_emerald_effect_enabled" value="1" <?php checked( get_option( 'yatoon_booking_emerald_effect_enabled', '0' ), '1' ); ?>> <?php esc_html_e( 'Enable subtle gold-green sparkles for the Emerald booking theme', 'yatoon-booking-system' ); ?></label>
+                        <p class="description"><?php esc_html_e( 'Decoration stays inside the Yatoon Booking Widget, never blocks interaction, and automatically turns off when the visitor prefers reduced motion.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <tr>
+                    <th><label for="yatoon_admin_color_scheme"><?php esc_html_e( 'Yatoon Admin color mode', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <select name="yatoon_admin_color_scheme" id="yatoon_admin_color_scheme" class="regular-text">
+                            <option value="light" <?php selected( get_option( 'yatoon_admin_color_scheme', 'light' ), 'light' ); ?>><?php esc_html_e( 'Light', 'yatoon-booking-system' ); ?></option>
+                            <option value="dark" <?php selected( get_option( 'yatoon_admin_color_scheme', 'light' ), 'dark' ); ?>><?php esc_html_e( 'Dark', 'yatoon-booking-system' ); ?></option>
+                        </select>
+                        <p class="description"><?php esc_html_e( 'Applies only to Yatoon screens, never to native WordPress admin screens.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <tr>
+                    <th><label for="yatoon_staff_portal_color_scheme"><?php esc_html_e( 'Staff Portal color mode', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <select name="yatoon_staff_portal_color_scheme" id="yatoon_staff_portal_color_scheme" class="regular-text">
+                            <option value="light" <?php selected( get_option( 'yatoon_staff_portal_color_scheme', 'light' ), 'light' ); ?>><?php esc_html_e( 'Light', 'yatoon-booking-system' ); ?></option>
+                            <option value="dark" <?php selected( get_option( 'yatoon_staff_portal_color_scheme', 'light' ), 'dark' ); ?>><?php esc_html_e( 'Dark', 'yatoon-booking-system' ); ?></option>
+                        </select>
+                        <p class="description"><?php esc_html_e( 'Applies only inside the staff portal.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
                 <tr>
@@ -1850,7 +2063,6 @@ if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key
 
         <p>
             <button type="button" id="sbs-save-settings-btn" class="button button-primary button-large"><?php esc_html_e( 'Save Settings', 'yatoon-booking-system' ); ?></button>
-            <span id="sbs-settings-save-msg" style="margin-left:12px;font-size:13px;"></span>
             <button type="button" id="sbs-restore-defaults-btn" class="button" style="margin-left:8px;color:#9ca3af;">&#8635; <?php esc_html_e( 'Restore Default Templates', 'yatoon-booking-system' ); ?></button>
         </p>
     </form>
@@ -2812,11 +3024,11 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
     </form>
 
 <?php elseif ($active_tab === 'colors') : ?>
-    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" id="yatoon-brand-settings-form">
         <?php wp_nonce_field('yatoon_save_brand_settings'); ?>
         <input type="hidden" name="action" value="yatoon_save_brand_settings">
         <input type="hidden" name="yatoon_return_tab" value="colors">
-        <div class="sbs-card">
+        <div class="sbs-card" id="yatoon-brand-identity">
             <h2><?php esc_html_e( 'Business Identity', 'yatoon-booking-system' ); ?></h2>
             <table class="form-table">
                 <tr>
@@ -2837,7 +3049,7 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
                 </tr>
             </table>
         </div>
-        <div class="sbs-card">
+        <div class="sbs-card" id="yatoon-color-palette">
             <h2><?php esc_html_e( 'Color Palette', 'yatoon-booking-system' ); ?></h2>
             <table class="form-table">
                 <?php
@@ -2861,7 +3073,7 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
                 <?php endforeach; ?>
             </table>
         </div>
-        <div class="sbs-card">
+        <div class="sbs-card" id="yatoon-shape-typography">
             <h2><?php esc_html_e( 'Shape &amp; Typography', 'yatoon-booking-system' ); ?></h2>
             <table class="form-table">
                 <tr>
@@ -2908,6 +3120,62 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
                     <span id="preview-text"><?php esc_html_e( 'Sample body text', 'yatoon-booking-system' ); ?></span>
                 </div>
             </div>
+        </div>
+        <?php
+        $yatoon_custom_themes = get_option( 'yatoon_custom_themes', array() );
+        $yatoon_custom_themes = is_array( $yatoon_custom_themes ) ? $yatoon_custom_themes : array();
+        $yatoon_custom_theme_limit = ybs_is_pro() ? 5 : 1;
+        $yatoon_custom_themes = array_slice( $yatoon_custom_themes, 0, $yatoon_custom_theme_limit );
+        $yatoon_custom_theme_pending = get_option( 'yatoon_custom_theme_pending_save', '0' ) === '1';
+        $yatoon_active_custom_theme_id = sanitize_key( (string) get_option( 'yatoon_active_custom_theme_id', '' ) );
+        ?>
+        <div class="sbs-card" id="yatoon-custom-theme-library" data-theme-limit="<?php echo esc_attr( $yatoon_custom_theme_limit ); ?>">
+            <h2><?php esc_html_e( 'Custom theme library', 'yatoon-booking-system' ); ?></h2>
+            <p class="description"><?php echo esc_html( ybs_is_pro() ? __( 'Save up to 5 named custom themes. A saved theme includes the Color Palette, shape, typography, and button styling on this page.', 'yatoon-booking-system' ) : __( 'Free includes one named custom theme. A saved theme includes the Color Palette, shape, typography, and button styling on this page.', 'yatoon-booking-system' ) ); ?></p>
+            <?php if ( $yatoon_custom_theme_pending ) : ?>
+                <div class="notice notice-warning inline"><p><strong><?php esc_html_e( 'Your changes are now active as Custom.', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'Give this version a name and save it below so it remains in your theme library.', 'yatoon-booking-system' ); ?></p></div>
+            <?php endif; ?>
+            <div class="notice notice-info inline" id="yatoon-custom-theme-draft" hidden><p><?php esc_html_e( 'You have changed the palette. Click Save Brand Settings, then name and save this Custom theme here.', 'yatoon-booking-system' ); ?></p></div>
+            <p class="description"><?php esc_html_e( 'How it works: edit Brand & Colors, click Save Brand Settings, then save this Custom version here. To modify a saved theme, click Edit, adjust its settings, choose it in the selector, and click Update selected theme.', 'yatoon-booking-system' ); ?></p>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0;">
+                <select id="yatoon-custom-theme-target" aria-label="<?php esc_attr_e( 'Custom theme to update', 'yatoon-booking-system' ); ?>">
+                    <?php if ( count( $yatoon_custom_themes ) < $yatoon_custom_theme_limit ) : ?>
+                        <option value=""><?php esc_html_e( 'Create a new custom theme', 'yatoon-booking-system' ); ?></option>
+                    <?php endif; ?>
+                    <?php foreach ( $yatoon_custom_themes as $yatoon_custom_theme ) :
+                        $yatoon_custom_theme_id = isset( $yatoon_custom_theme['id'] ) ? sanitize_key( $yatoon_custom_theme['id'] ) : '';
+                        $yatoon_custom_theme_name = isset( $yatoon_custom_theme['name'] ) ? sanitize_text_field( $yatoon_custom_theme['name'] ) : __( 'Custom theme', 'yatoon-booking-system' );
+                        if ( $yatoon_custom_theme_id === '' ) { continue; }
+                    ?>
+                        <option value="<?php echo esc_attr( $yatoon_custom_theme_id ); ?>" <?php selected( $yatoon_active_custom_theme_id, $yatoon_custom_theme_id ); ?>><?php printf( esc_html__( 'Update saved: %s', 'yatoon-booking-system' ), esc_html( $yatoon_custom_theme_name ) ); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <input type="text" id="yatoon-custom-theme-name" class="regular-text" maxlength="80" placeholder="<?php esc_attr_e( 'Name this custom theme', 'yatoon-booking-system' ); ?>">
+                <button type="button" class="button button-primary" id="yatoon-save-custom-theme"><?php esc_html_e( 'Save new custom theme', 'yatoon-booking-system' ); ?></button>
+                <span id="yatoon-custom-theme-status" role="status" aria-live="polite"></span>
+            </div>
+            <?php if ( ! empty( $yatoon_custom_themes ) ) : ?>
+                <table class="widefat striped" style="max-width:760px;">
+                    <thead><tr><th><?php esc_html_e( 'Name', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Actions', 'yatoon-booking-system' ); ?></th></tr></thead>
+                    <tbody>
+                    <?php foreach ( $yatoon_custom_themes as $yatoon_custom_theme ) :
+                        $yatoon_custom_theme_id = isset( $yatoon_custom_theme['id'] ) ? sanitize_key( $yatoon_custom_theme['id'] ) : '';
+                        $yatoon_custom_theme_name = isset( $yatoon_custom_theme['name'] ) ? sanitize_text_field( $yatoon_custom_theme['name'] ) : __( 'Custom theme', 'yatoon-booking-system' );
+                        if ( $yatoon_custom_theme_id === '' ) { continue; }
+                    ?>
+                        <tr data-yatoon-custom-theme-id="<?php echo esc_attr( $yatoon_custom_theme_id ); ?>" data-yatoon-custom-theme-name="<?php echo esc_attr( $yatoon_custom_theme_name ); ?>">
+                            <td><strong><?php echo esc_html( $yatoon_custom_theme_name ); ?></strong></td>
+                            <td>
+                                <button type="button" class="button yatoon-apply-custom-theme"><?php esc_html_e( 'Use', 'yatoon-booking-system' ); ?></button>
+                                <button type="button" class="button yatoon-edit-custom-theme"><?php esc_html_e( 'Edit', 'yatoon-booking-system' ); ?></button>
+                                <button type="button" class="button yatoon-rename-custom-theme"><?php esc_html_e( 'Rename', 'yatoon-booking-system' ); ?></button>
+                                <button type="button" class="button-link-delete yatoon-delete-custom-theme"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></button>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php endif; ?>
         </div>
         <?php submit_button('Save Brand Settings'); ?>
     </form>

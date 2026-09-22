@@ -417,19 +417,29 @@ class YATOON_SaaS_Import {
         }
     }
 
+    /**
+     * Match an imported row to an existing client.
+     *
+     * Email is the reliable key. The fuzzy digits-only phone match stays as a
+     * fallback for exports that carry no email, but since 4.7.6 dropped the
+     * UNIQUE phone index it must confirm the number identifies exactly one
+     * client: merging an import row into a randomly chosen member of a
+     * household that shares a number is worse than creating a new record.
+     */
     private static function find_client_id( $email, $phone ) {
         global $wpdb;
         $email = sanitize_email( $email );
-        $digits = preg_replace( '/\D/', '', (string) $phone );
-        if ( '' !== $digits ) {
-            $id = (int) yatoon_db_get_var( $wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE REPLACE(REPLACE(REPLACE(customer_phone,' ',''),'-',''),'+','') LIKE %s LIMIT 1",
-                '%' . $wpdb->esc_like( $digits ) . '%'
-            ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        if ( '' !== $email ) {
+            $id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE customer_email=%s ORDER BY id ASC LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
             if ( $id ) { return $id; }
         }
-        if ( '' !== $email ) {
-            return (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE customer_email=%s LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $digits = preg_replace( '/\D/', '', (string) $phone );
+        if ( '' !== $digits ) {
+            $ids = (array) yatoon_db_get_col( $wpdb->prepare(
+                "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE REPLACE(REPLACE(REPLACE(customer_phone,' ',''),'-',''),'+','') LIKE %s ORDER BY id ASC LIMIT 2",
+                '%' . $wpdb->esc_like( $digits ) . '%'
+            ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            if ( 1 === count( $ids ) ) { return (int) $ids[0]; }
         }
         return 0;
     }

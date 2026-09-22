@@ -217,6 +217,108 @@ final class YATOON_Schedule_Repository {
         return self::commit();
     }
 
+    /** Return one staff member's explicit weekly booking hours, or null when none have been saved. */
+    public static function get_staff_weekly_hours( $staff_id ) {
+        $staff_id = absint( $staff_id );
+        if ( ! $staff_id || ! self::is_ready() ) {
+            return null;
+        }
+        global $wpdb;
+        $rows = yatoon_db_get_results(
+            $wpdb->prepare(
+                'SELECT day_of_week,start_time,end_time,is_available,sort_order FROM ' . self::table_name() . ' WHERE owner_type=%s AND owner_id=%d AND schedule_type=%s ORDER BY day_of_week,sort_order,id',
+                self::OWNER_STAFF,
+                $staff_id,
+                self::TYPE_WEEKLY
+            ),
+            ARRAY_A
+        );
+        if ( ! $rows ) {
+            return null;
+        }
+
+        $keys  = array( 1 => 'mon', 2 => 'tue', 3 => 'wed', 4 => 'thu', 5 => 'fri', 6 => 'sat', 7 => 'sun' );
+        $hours = array();
+        foreach ( $keys as $number => $key ) {
+            $day_rows = array_values( array_filter( $rows, static function ( $row ) use ( $number ) {
+                return (int) $row['day_of_week'] === $number;
+            } ) );
+            $segments = array();
+            foreach ( $day_rows as $row ) {
+                if ( ! empty( $row['is_available'] ) && $row['start_time'] && $row['end_time'] ) {
+                    $segments[] = array( 'start' => substr( $row['start_time'], 0, 5 ), 'end' => substr( $row['end_time'], 0, 5 ) );
+                }
+            }
+            $first = reset( $segments );
+            $last  = end( $segments );
+            $hours[ $key ] = array(
+                'open'     => ! empty( $segments ),
+                'start'    => $first ? $first['start'] : '09:00',
+                'end'      => $last ? $last['end'] : '18:00',
+                'segments' => $segments,
+            );
+        }
+        return $hours;
+    }
+
+    /** Save one staff member's weekly booking hours in the shared schedules table. */
+    public static function save_staff_weekly_hours( $staff_id, $hours ) {
+        $staff_id = absint( $staff_id );
+        if ( ! $staff_id || ! self::is_ready() || ! is_array( $hours ) ) {
+            return false;
+        }
+        $table = self::table_name();
+        $keys  = array( 'mon' => 1, 'tue' => 2, 'wed' => 3, 'thu' => 4, 'fri' => 5, 'sat' => 6, 'sun' => 7 );
+        if ( ! self::begin() ) {
+            return false;
+        }
+        if ( false === yatoon_db_delete( $table, array( 'owner_type' => self::OWNER_STAFF, 'owner_id' => $staff_id, 'schedule_type' => self::TYPE_WEEKLY ), array( '%s', '%d', '%s' ) ) ) {
+            self::rollback();
+            return false;
+        }
+        foreach ( $keys as $key => $number ) {
+            $day      = isset( $hours[ $key ] ) && is_array( $hours[ $key ] ) ? $hours[ $key ] : array();
+            $segments = empty( $day['open'] ) ? array() : self::normalize_segments( $day );
+            if ( ! empty( $day['open'] ) && ! $segments ) {
+                self::rollback();
+                return false;
+            }
+            foreach ( $segments as $order => $segment ) {
+                if ( false === yatoon_db_insert(
+                    $table,
+                    array(
+                        'owner_type'    => self::OWNER_STAFF,
+                        'owner_id'      => $staff_id,
+                        'schedule_type' => self::TYPE_WEEKLY,
+                        'day_of_week'   => $number,
+                        'start_time'    => $segment['start'],
+                        'end_time'      => $segment['end'],
+                        'is_available'  => 1,
+                        'sort_order'    => $order,
+                    ),
+                    array( '%s', '%d', '%s', '%d', '%s', '%s', '%d', '%d' )
+                ) ) {
+                    self::rollback();
+                    return false;
+                }
+            }
+        }
+        return self::commit();
+    }
+
+    public static function staff_has_weekly_availability( $staff_id ) {
+        if ( ! self::is_ready() ) {
+            return false;
+        }
+        global $wpdb;
+        return (bool) yatoon_db_get_var( $wpdb->prepare(
+            'SELECT id FROM ' . self::table_name() . ' WHERE owner_type=%s AND owner_id=%d AND schedule_type=%s AND is_available=1 AND start_time IS NOT NULL AND end_time IS NOT NULL LIMIT 1',
+            self::OWNER_STAFF,
+            absint( $staff_id ),
+            self::TYPE_WEEKLY
+        ) );
+    }
+
     private static function normalize_segments( $day ) {
         $segments = array();
         if ( ! empty( $day['segments'] ) && is_array( $day['segments'] ) ) {

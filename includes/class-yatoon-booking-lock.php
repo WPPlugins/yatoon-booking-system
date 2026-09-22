@@ -11,6 +11,39 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class YATOON_Booking_Lock {
     /**
+     * Serialize mutations of one existing booking independently of its date.
+     *
+     * Calendar-day locks protect slot conflict checks. They cannot by
+     * themselves serialize two requests that both move the same booking to
+     * different dates, because each request may lock a different target day.
+     * This stable booking-id lock is acquired before reading the row, then held
+     * alongside any target-day locks until the mutation has finished.
+     *
+     * @since 4.7.6
+     * @param int $booking_id Booking row id.
+     * @param int $timeout    Seconds to wait.
+     * @return string[]|false
+     */
+    public static function acquire_booking( $booking_id, $timeout = 8 ) {
+        global $wpdb;
+
+        $booking_id = absint( $booking_id );
+        if ( ! $booking_id ) {
+            return false;
+        }
+
+        $lock = 'yatoon_booking_' . md5( home_url() . '|' . $booking_id );
+        $raw  = yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, max( 1, (int) $timeout ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        if ( 1 !== (int) $raw ) {
+            self::$last_failure = ( null === $raw ) ? 'unsupported' : 'busy';
+            return false;
+        }
+
+        self::$last_failure = '';
+        return array( $lock );
+    }
+
+    /**
      * Acquire all calendar-day locks touched by an interval.
      *
      * @param DateTimeInterface|string $start_at Booking start in site time.
@@ -76,6 +109,63 @@ class YATOON_Booking_Lock {
 
     /** @var string '' | 'busy' | 'unsupported' */
     private static $last_failure = '';
+
+    /**
+     * Turn the last acquire() failure into the right thing to tell the caller.
+     *
+     * 4.7.0 taught the public booking form to tell 'busy' and 'unsupported'
+     * apart, because the advice differs completely: a busy calendar clears in
+     * seconds, while a database that cannot grant advisory locks never clears
+     * and "please try again" loops the customer forever while the operator
+     * sees nothing at all. Every other write path -- customer reschedule,
+     * service change, admin drag-and-drop, staff portal, REST -- still said
+     * "that calendar is being updated" for both, and logged nothing.
+     *
+     * The correctness behaviour is unchanged and was already right: all of
+     * those paths refuse the mutation. This only makes the refusal legible.
+     *
+     * @since 4.7.6
+     * @return array{message:string,error_code:string,status:int}
+     */
+    public static function failure_details() {
+        if ( 'unsupported' !== self::$last_failure ) {
+            return array(
+                'message'    => __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ),
+                'error_code' => 'booking_calendar_busy',
+                'status'     => 409,
+            );
+        }
+
+        // One log line an hour is enough to diagnose the host; this fires on
+        // every booking attempt while the database stays in this state.
+        if ( false === get_transient( 'yatoon_advisory_lock_logged' ) ) {
+            set_transient( 'yatoon_advisory_lock_logged', '1', HOUR_IN_SECONDS );
+            if ( function_exists( 'yatoon_safe_log' ) ) {
+                yatoon_safe_log( 'Yatoon: booking write refused because this database does not grant advisory locks (GET_LOCK returned NULL). See Tools > Site Health.' );
+            }
+        }
+
+        return array(
+            'message'    => __( 'Booking changes are temporarily unavailable. Please contact the salon.', 'yatoon-booking-system' ),
+            'error_code' => 'booking_locks_unavailable',
+            'status'     => 503,
+        );
+    }
+
+    /**
+     * The same failure as a WP_Error, for REST callers.
+     *
+     * @since 4.7.6
+     * @return WP_Error
+     */
+    public static function failure_wp_error() {
+        $details = self::failure_details();
+        return new WP_Error(
+            'unsupported' === self::$last_failure ? 'yatoon_booking_locks_unavailable' : 'yatoon_booking_busy',
+            $details['message'],
+            array( 'status' => $details['status'] )
+        );
+    }
 
     /**
      * Why the most recent acquire() returned false.

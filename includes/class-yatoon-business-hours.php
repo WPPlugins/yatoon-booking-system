@@ -238,8 +238,35 @@ class YATOON_Business_Hours {
         return update_option( self::get_staff_time_off_option_key( $staff_id ), $rules, false );
     }
 
+    /** Return explicit staff hours, falling back to business hours on upgraded sites. */
+    public static function get_staff_hours( $staff_id ) {
+        $hours = YATOON_Schedule_Repository::get_staff_weekly_hours( $staff_id );
+        return is_array( $hours ) ? $hours : self::get_hours();
+    }
+
+    /** Save the staff member's real weekly booking schedule. */
+    public static function save_staff_hours( $staff_id, $hours ) {
+        return YATOON_Schedule_Repository::save_staff_weekly_hours( $staff_id, $hours );
+    }
+
+    /** Whether this staff member has at least one explicitly saved weekly shift. */
+    public static function staff_has_weekly_availability( $staff_id ) {
+        return YATOON_Schedule_Repository::staff_has_weekly_availability( $staff_id );
+    }
+
+    /** True when a slot falls outside this staff member's weekly booking hours. */
+    public static function is_outside_staff_hours( $staff_id, $slot_start, $slot_end ) {
+        $staff_id = absint( $staff_id );
+        if ( ! $staff_id || ! ( $slot_start instanceof DateTime ) || ! ( $slot_end instanceof DateTime ) ) {
+            return true;
+        }
+        $key = strtolower( $slot_start->format( 'D' ) );
+        $day = self::get_staff_hours( $staff_id )[ $key ] ?? null;
+        return ! $day || ! self::window_fits_day_hours( $day, $slot_start, $slot_end );
+    }
+
     /**
-     * True when the slot overlaps a manual staff time-off block.
+     * True when the slot is outside weekly staff hours or overlaps time off.
      */
     public static function has_staff_time_off_conflict( $staff_id, $slot_start, $slot_end, $tz = null ) {
         $staff_id = absint( $staff_id );
@@ -252,6 +279,10 @@ class YATOON_Business_Hours {
         }
 
         if ( class_exists( 'YATOON_Group_Appointments' ) && YATOON_Group_Appointments::staff_has_session_conflict( $staff_id, $slot_start, $slot_end ) ) {
+            return true;
+        }
+
+        if ( self::is_outside_staff_hours( $staff_id, $slot_start, $slot_end ) ) {
             return true;
         }
 

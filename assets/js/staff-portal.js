@@ -526,6 +526,8 @@ var __ = (function () {
      * re-verifies and resumes, it doesn't need to reload everything. */
     let idleTimer = null;
     let idleWatchStarted = false;
+    // Guards against a second Sign out firing while the revoke request is open.
+    let logoutInFlight = false;
 
     function resetIdleTimer() {
         if (!state.staffId) return;
@@ -552,7 +554,55 @@ var __ = (function () {
         });
     }
 
+    /**
+     * Sign out.
+     *
+     * Clearing sessionStorage only ends the session in this browser: the token
+     * stays valid on the server until its TTL lapses, so anything that captured
+     * it still reaches schedule, clients and profile after the screen returns to
+     * the PIN pad. Revoke it server-side first and only tear down the local
+     * session once the server confirms.
+     *
+     * Fail-closed: if that request does not come back successful the session is
+     * still live, so the portal stays signed in and says so, rather than showing
+     * a PIN screen that implies a sign-out which did not happen.
+     */
     function logout() {
+        const token = state.portalToken;
+        const staffId = state.staffId;
+        if (!token || !staffId) { clearLocalSession(); return; }
+        if (logoutInFlight) { return; }
+        logoutInFlight = true;
+
+        // jQuery.ajax rather than jQuery.post purely for the timeout: without
+        // one a stalled request leaves the button inert until the browser's own
+        // TCP timeout, so the staff member gets no answer either way for a
+        // minute or more. Ten seconds turns that into the fail-closed message
+        // below, which still leaves them signed in.
+        jQuery.ajax({
+            url: yspData.ajaxUrl,
+            type: 'POST',
+            timeout: 10000,
+            data: {
+                action: 'yatoon_staff_portal_logout',
+                nonce: yspData.nonce,
+                staff_id: staffId,
+                portal_token: token,
+            },
+        }).done(function (resp) {
+            if (resp && resp.success) {
+                clearLocalSession();
+            } else {
+                toast(__('Could not sign out. You are still signed in - please try again.'), 4000);
+            }
+        }).fail(function () {
+            toast(__('Could not sign out. Check your connection and try again.'), 4000);
+        }).always(function () {
+            logoutInFlight = false;
+        });
+    }
+
+    function clearLocalSession() {
         stopPolling();
         state.scheduleRequest++;
         clientSearchRequest++;

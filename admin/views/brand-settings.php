@@ -107,7 +107,62 @@ body.yatoon-app-shell-on #yatoon-primary-action-preview{
 <h1>&#127912; Brand &amp; Button Settings</h1>
 <p class="description"><?php esc_html_e( 'Customise your booking system - logo, colours, typography, and every button label, font, size and colour.', 'yatoon-booking-system' ); ?></p>
 
-<form method="post" action="options.php" enctype="multipart/form-data">
+<?php
+$yatoon_brand_custom_themes = get_option( 'yatoon_custom_themes', array() );
+$yatoon_brand_custom_themes = is_array( $yatoon_brand_custom_themes ) ? $yatoon_brand_custom_themes : array();
+$yatoon_brand_custom_theme_limit = ybs_is_pro() ? 5 : 1;
+$yatoon_brand_custom_themes = array_slice( $yatoon_brand_custom_themes, 0, $yatoon_brand_custom_theme_limit );
+$yatoon_brand_custom_theme_pending = get_option( 'yatoon_custom_theme_pending_save', '0' ) === '1';
+$yatoon_brand_active_custom_theme_id = sanitize_key( (string) get_option( 'yatoon_active_custom_theme_id', '' ) );
+$yatoon_brand_active_custom_theme_name = '';
+foreach ( $yatoon_brand_custom_themes as $yatoon_brand_custom_theme ) {
+    if ( $yatoon_brand_active_custom_theme_id === sanitize_key( (string) ( $yatoon_brand_custom_theme['id'] ?? '' ) ) ) {
+        $yatoon_brand_active_custom_theme_name = sanitize_text_field( $yatoon_brand_custom_theme['name'] ?? __( 'Custom theme', 'yatoon-booking-system' ) );
+        break;
+    }
+}
+?>
+<section class="sbs-card" id="yatoon-brand-custom-theme-library" data-nonce="<?php echo esc_attr( wp_create_nonce( 'yatoon_admin_nonce' ) ); ?>" data-draft-key="yatoon-brand-custom-theme-draft" data-theme-limit="<?php echo esc_attr( $yatoon_brand_custom_theme_limit ); ?>" data-active-theme-id="<?php echo esc_attr( $yatoon_brand_active_custom_theme_id ); ?>" data-active-theme-name="<?php echo esc_attr( $yatoon_brand_active_custom_theme_name ); ?>">
+    <h2><?php esc_html_e( 'Custom theme library', 'yatoon-booking-system' ); ?></h2>
+    <p class="description"><?php echo esc_html( ybs_is_pro() ? __( 'Save up to 5 named custom themes. Each one includes the colours, skin, typography, and button styling below.', 'yatoon-booking-system' ) : __( 'Free includes one named custom theme. It includes the colours, skin, typography, and button styling below.', 'yatoon-booking-system' ) ); ?></p>
+    <?php if ( $yatoon_brand_custom_theme_pending ) : ?>
+        <div class="notice notice-warning inline"><p><strong><?php esc_html_e( 'Your saved Brand changes are active as Custom.', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'Name and save this version below to keep it in your library.', 'yatoon-booking-system' ); ?></p></div>
+    <?php endif; ?>
+    <div class="notice notice-info inline" id="yatoon-brand-custom-theme-draft" hidden><p><strong><?php esc_html_e( 'Custom theme changes detected.', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'Name and save this version here. The current theme controls are captured immediately.', 'yatoon-booking-system' ); ?></p></div>
+    <div class="notice notice-info inline"><p><strong><?php esc_html_e( 'How custom themes work:', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'Click Use and edit this theme. Its saved colours, fonts, radii, and button settings load below, it becomes active, and that theme is automatically selected for saving. Change the controls, then click Save changes to this theme. You never need to choose the theme a second time. Save All Settings is only for other Brand page settings such as the business name and logo.', 'yatoon-booking-system' ); ?></p></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0;">
+        <strong id="yatoon-brand-custom-theme-editing" aria-live="polite"></strong>
+        <input type="text" id="yatoon-brand-custom-theme-name" class="regular-text" maxlength="80" placeholder="<?php esc_attr_e( 'Name this custom theme', 'yatoon-booking-system' ); ?>">
+        <button type="button" class="button button-primary" id="yatoon-brand-save-custom-theme"><?php esc_html_e( 'Save new custom theme', 'yatoon-booking-system' ); ?></button>
+        <button type="button" class="button" id="yatoon-brand-new-custom-theme"><?php esc_html_e( 'Create another custom theme', 'yatoon-booking-system' ); ?></button>
+        <span id="yatoon-brand-custom-theme-status" role="status" aria-live="polite"></span>
+    </div>
+    <div id="yatoon-brand-custom-theme-table-wrap">
+    <?php if ( ! empty( $yatoon_brand_custom_themes ) ) : ?>
+        <table class="widefat striped" style="max-width:760px;">
+            <thead><tr><th><?php esc_html_e( 'Name', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Actions', 'yatoon-booking-system' ); ?></th></tr></thead>
+            <tbody>
+            <?php foreach ( $yatoon_brand_custom_themes as $yatoon_brand_custom_theme ) :
+                $yatoon_brand_custom_theme_id = isset( $yatoon_brand_custom_theme['id'] ) ? sanitize_key( $yatoon_brand_custom_theme['id'] ) : '';
+                $yatoon_brand_custom_theme_name = isset( $yatoon_brand_custom_theme['name'] ) ? sanitize_text_field( $yatoon_brand_custom_theme['name'] ) : __( 'Custom theme', 'yatoon-booking-system' );
+                if ( $yatoon_brand_custom_theme_id === '' ) { continue; }
+            ?>
+                <tr data-yatoon-brand-custom-theme-id="<?php echo esc_attr( $yatoon_brand_custom_theme_id ); ?>" data-yatoon-brand-custom-theme-name="<?php echo esc_attr( $yatoon_brand_custom_theme_name ); ?>">
+                    <td><strong><?php echo esc_html( $yatoon_brand_custom_theme_name ); ?></strong></td>
+                    <td>
+                        <button type="button" class="button yatoon-brand-edit-custom-theme"><?php esc_html_e( 'Use and edit this theme', 'yatoon-booking-system' ); ?></button>
+                        <button type="button" class="button yatoon-brand-rename-custom-theme"><?php esc_html_e( 'Rename', 'yatoon-booking-system' ); ?></button>
+                        <button type="button" class="button-link-delete yatoon-brand-delete-custom-theme"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></button>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+    </div>
+</section>
+
+<form method="post" action="options.php" enctype="multipart/form-data" id="yatoon-brand-options-form">
 <?php settings_fields('yatoon_brand_settings'); ?>
 <table class="form-table">
 
@@ -535,6 +590,195 @@ sbs_btn_row('&#9989; Confirm Button - 2 appointments (plural)', 'sbs_confirm_btn
 <script>
 jQuery(document).ready(function($) {
     var frame;
+
+    // This screen is its own WordPress Settings API form, rather than the
+    // older settings.php screen. Keep the Custom theme workflow here so it is
+    // visible and works even when no unrelated settings-page script is loaded.
+    var $customLibrary = $('#yatoon-brand-custom-theme-library');
+    if ($customLibrary.length) {
+        var customNonce = $customLibrary.data('nonce');
+        var draftStorageKey = $customLibrary.data('draft-key');
+        var editingThemeId = String($customLibrary.data('active-theme-id') || '');
+        var editingThemeName = String($customLibrary.data('active-theme-name') || '');
+        var $customDraft = $('#yatoon-brand-custom-theme-draft');
+        var $customEditing = $('#yatoon-brand-custom-theme-editing');
+        var $customName = $('#yatoon-brand-custom-theme-name');
+        var $customSave = $('#yatoon-brand-save-custom-theme');
+        var $customNew = $('#yatoon-brand-new-custom-theme');
+        var $customStatus = $('#yatoon-brand-custom-theme-status');
+        var $brandForm = $('#yatoon-brand-options-form');
+
+        function customStatus(message, isError) {
+            $customStatus.css({ color: isError ? '#b91c1c' : '#15803d', fontWeight: isError ? '' : '600' }).text(message || '');
+        }
+
+        function syncCustomControls() {
+            var updating = editingThemeId !== '';
+            $customEditing.text(updating ? 'Editing: ' + editingThemeName : 'New custom theme');
+            $customSave.text(updating ? 'Save changes to ' + editingThemeName : 'Save new custom theme');
+            $customName.prop('readonly', updating).attr('placeholder', updating ? 'Rename with the Rename button' : 'Name this custom theme');
+            if (updating) $customName.val(editingThemeName);
+        }
+
+        function setEditingTheme(themeId, themeName) {
+            editingThemeId = String(themeId || '');
+            editingThemeName = String(themeName || '');
+            $customName.val(editingThemeName);
+            syncCustomControls();
+        }
+
+        function showDraft() {
+            $customDraft.prop('hidden', false);
+        }
+
+        function currentThemeSettings() {
+            var settings = {};
+            $brandForm.serializeArray().forEach(function(field) {
+                settings[field.name] = field.value;
+            });
+            return settings;
+        }
+
+        function loadThemeSettings(settings) {
+            Object.keys(settings || {}).forEach(function(key) {
+                $brandForm.find(':input').filter(function() {
+                    return this.name === key;
+                }).each(function() {
+                    $(this).val(settings[key]).trigger('input').trigger('change');
+                });
+            });
+        }
+
+        function customThemeRow(theme) {
+            var $row = $('<tr>').attr({
+                'data-yatoon-brand-custom-theme-id': theme.id,
+                'data-yatoon-brand-custom-theme-name': theme.name
+            });
+            $('<td>').append($('<strong>').text(theme.name)).appendTo($row);
+            var $actions = $('<td>').appendTo($row);
+            $('<button type="button" class="button yatoon-brand-edit-custom-theme">').text('Use and edit this theme').appendTo($actions);
+            $('<button type="button" class="button yatoon-brand-rename-custom-theme">').text('Rename').appendTo($actions);
+            $('<button type="button" class="button-link-delete yatoon-brand-delete-custom-theme">').text('Delete').appendTo($actions);
+            return $row;
+        }
+
+        function refreshCustomThemeLibrary(themes, activeThemeId) {
+            themes = Array.isArray(themes) ? themes : [];
+            var limit = parseInt($customLibrary.data('theme-limit'), 10) || 1;
+            var activeTheme = themes.find(function(theme) { return theme.id === activeThemeId; });
+            var currentTheme = themes.find(function(theme) { return theme.id === editingThemeId; });
+            var $wrap = $('#yatoon-brand-custom-theme-table-wrap').empty();
+            if (themes.length) {
+                var $table = $('<table class="widefat striped" style="max-width:760px;">').appendTo($wrap);
+                $('<thead>').append($('<tr>').append($('<th>').text('Name'), $('<th>').text('Actions'))).appendTo($table);
+                var $body = $('<tbody>').appendTo($table);
+                themes.forEach(function(theme) { $body.append(customThemeRow(theme)); });
+            }
+            $customNew.prop('hidden', themes.length >= limit);
+            if (activeTheme) setEditingTheme(activeTheme.id, activeTheme.name);
+            else if (!currentTheme) setEditingTheme('', '');
+        }
+
+        function requestCustomTheme(action, payload, $button, onSuccess) {
+            $button.prop('disabled', true);
+            $.post(ajaxurl, $.extend({ action: action, nonce: customNonce }, payload)).done(function(response) {
+                if (response && response.success) {
+                    var data = response.data || {};
+                    customStatus(data.message || 'Saved.');
+                    try { window.sessionStorage.removeItem(draftStorageKey); } catch (ignore) {}
+                    if (typeof onSuccess === 'function') {
+                        onSuccess(data);
+                    } else if (Array.isArray(data.themes)) {
+                        refreshCustomThemeLibrary(data.themes, data.active_theme_id || '');
+                    }
+                    $button.prop('disabled', false);
+                } else {
+                    customStatus(response && response.data && response.data.message ? response.data.message : 'Could not save the custom theme.', true);
+                    $button.prop('disabled', false);
+                }
+            }).fail(function() {
+                customStatus('Network error. The custom theme was not changed.', true);
+                $button.prop('disabled', false);
+            });
+        }
+
+        try {
+            if (window.sessionStorage.getItem(draftStorageKey) === '1') showDraft();
+        } catch (ignore) {}
+        syncCustomControls();
+
+        $customNew.on('click', function() {
+            setEditingTheme('', '');
+            customStatus('Enter a name, then save the current controls as a new theme.');
+            $customName.trigger('focus');
+        });
+
+        // Business identity and category labels are not part of a reusable
+        // storefront theme. Visual controls are: colours, typography, skin,
+        // and every button row.
+        $brandForm.on('input change', 'input[type="color"], input[type="number"], input[type="range"], select, input[name$="_label"]', showDraft);
+        $brandForm.on('submit', function() {
+            if (!$customDraft.prop('hidden')) {
+                try { window.sessionStorage.setItem(draftStorageKey, '1'); } catch (ignore) {}
+            }
+        });
+
+        $customSave.on('click', function() {
+            var themeId = editingThemeId;
+            var name = $.trim($customName.val() || '');
+            if (!name && themeId) name = editingThemeName;
+            if (!name) {
+                customStatus('Enter a name for the new custom theme.', true);
+                $customName.trigger('focus');
+                return;
+            }
+            customStatus(themeId ? 'Saving changes to ' + editingThemeName + '...' : 'Saving new custom theme...');
+            requestCustomTheme('yatoon_save_custom_theme', {
+                theme_id: themeId,
+                name: name,
+                settings_json: JSON.stringify(currentThemeSettings())
+            }, $(this));
+        });
+
+        $(document).on('click', '.yatoon-brand-edit-custom-theme', function() {
+            var $button = $(this);
+            var $row = $button.closest('[data-yatoon-brand-custom-theme-id]');
+            customStatus('Loading this theme for editing...');
+            requestCustomTheme('yatoon_apply_custom_theme', { theme_id: $row.data('yatoon-brand-custom-theme-id') }, $button, function(data) {
+                if (!data.theme) {
+                    customStatus('The theme was applied, but its controls could not be loaded.', true);
+                    return;
+                }
+                loadThemeSettings(data.theme.settings);
+                setEditingTheme(data.theme.id, data.theme.name);
+                customStatus('Editing ' + data.theme.name + '. It is active, its values are loaded below, and changes will save only to this theme.');
+            });
+        });
+
+        $(document).on('click', '.yatoon-brand-rename-custom-theme', function() {
+            var $button = $(this);
+            var $row = $button.closest('[data-yatoon-brand-custom-theme-id]');
+            var name = window.prompt('Custom theme name', $row.data('yatoon-brand-custom-theme-name') || '');
+            if (name === null) return;
+            name = $.trim(name);
+            if (!name) {
+                customStatus('Enter a theme name.', true);
+                return;
+            }
+            customStatus('Renaming custom theme...');
+            requestCustomTheme('yatoon_rename_custom_theme', { theme_id: $row.data('yatoon-brand-custom-theme-id'), name: name }, $button);
+        });
+
+        $(document).on('click', '.yatoon-brand-delete-custom-theme', function() {
+            var $button = $(this);
+            var $row = $button.closest('[data-yatoon-brand-custom-theme-id]');
+            var name = $row.data('yatoon-brand-custom-theme-name') || 'this custom theme';
+            if (!window.confirm('Delete ' + name + '? This cannot be undone.')) return;
+            customStatus('Deleting custom theme...');
+            requestCustomTheme('yatoon_delete_custom_theme', { theme_id: $row.data('yatoon-brand-custom-theme-id') }, $button);
+        });
+    }
+
     $('#sbs-upload-logo').on('click', function(e) {
         e.preventDefault();
         if (typeof wp === 'undefined' || typeof wp.media === 'undefined') {

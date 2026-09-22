@@ -249,31 +249,37 @@ trait YATOON_Staff_Session {
         $session       = self::session_get( $token );
         $staff_id      = (int) $staff_id;
 
-        // 4.5.0: sessions became arrays (staff id + fingerprint + issued_at).
-        // Tokens minted by 4.4.x are bare integers and are still in flight for
-        // up to 12 hours after the update, so accept them rather than signing
-        // the whole salon out mid-shift. They simply carry no binding.
-        if ( is_array( $session ) ) {
-            $saved_staff_id = (int) ( $session['staff_id'] ?? 0 );
-            $issued_at      = (int) ( $session['issued_at'] ?? 0 );
-            $fingerprint    = (string) ( $session['fingerprint'] ?? '' );
+        // 4.5.0 replaced bare-integer sessions with arrays (staff id +
+        // fingerprint + issued_at), and kept accepting the old shape so an
+        // in-place update would not sign the whole salon out mid-shift.
+        //
+        // 4.7.6 stops accepting it. A bare-integer session could only come
+        // from a 4.4.x transient, and those carry SESSION_TTL (2 hours), so
+        // none can still exist several releases later. What the branch did
+        // still matter: it rebuilt the session with an empty fingerprint and
+        // issued_at = now on every request, which meant such a token had no
+        // binding AND no absolute lifetime -- it slid forever. Dead code that
+        // weakens the model is worth deleting. A session in the wrong shape is
+        // now simply not a session.
+        if ( ! is_array( $session ) ) {
+            if ( $session ) {
+                self::session_delete( $token );
+            }
+            return false;
+        }
 
-            // Absolute cap: sliding renewal must not make a session immortal.
-            if ( $issued_at && ( time() - $issued_at ) > self::SESSION_ABSOLUTE_TTL ) {
-                self::session_delete( $token );
-                return false;
-            }
-            if ( $fingerprint && ! hash_equals( $fingerprint, self::session_fingerprint() ) ) {
-                self::session_delete( $token );
-                return false;
-            }
-        } else {
-            $saved_staff_id = (int) $session;
-            $session        = array(
-                'staff_id'    => $saved_staff_id,
-                'fingerprint' => '',
-                'issued_at'   => time(),
-            );
+        $saved_staff_id = (int) ( $session['staff_id'] ?? 0 );
+        $issued_at      = (int) ( $session['issued_at'] ?? 0 );
+        $fingerprint    = (string) ( $session['fingerprint'] ?? '' );
+
+        // Absolute cap: sliding renewal must not make a session immortal.
+        if ( $issued_at && ( time() - $issued_at ) > self::SESSION_ABSOLUTE_TTL ) {
+            self::session_delete( $token );
+            return false;
+        }
+        if ( $fingerprint && ! hash_equals( $fingerprint, self::session_fingerprint() ) ) {
+            self::session_delete( $token );
+            return false;
         }
 
         if ( ! $saved_staff_id || $saved_staff_id !== $staff_id ) {

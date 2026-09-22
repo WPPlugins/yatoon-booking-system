@@ -39,6 +39,17 @@ class YATOON_REST_API {
                 'methods' => WP_REST_Server::EDITABLE,
                 'callback' => array( __CLASS__, 'update_booking' ),
                 'permission_callback' => array( __CLASS__, 'can_manage_bookings' ),
+                'args'     => array(
+                    // Optional optimistic-concurrency token. Send back the
+                    // updated_at this client last read and a booking that
+                    // changed in the meantime answers 409 instead of being
+                    // silently overwritten. Omitting it keeps the historic
+                    // behaviour, so existing integrations are unaffected.
+                    'expected_updated_at' => array(
+                        'required' => false,
+                        'type'     => 'string',
+                    ),
+                ),
             ),
             array(
                 'methods' => WP_REST_Server::DELETABLE,
@@ -373,7 +384,7 @@ class YATOON_REST_API {
         }
         $booking_locks = YATOON_Booking_Lock::acquire( $start, $end );
         if ( false === $booking_locks ) {
-            return new WP_Error( 'yatoon_booking_busy', __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
+            return YATOON_Booking_Lock::failure_wp_error();
         }
         register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $booking_locks );
         $staff_conflict = class_exists( 'YATOON_Business_Hours' )
@@ -442,12 +453,46 @@ class YATOON_REST_API {
     public static function update_booking( WP_REST_Request $request ) {
         global $wpdb;
         $id = absint( $request['id'] );
-        $external_mode = 'local' !== sanitize_key( get_option( 'yatoon_active_platform', 'local' ) );
-        $existing = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id ) );
-        if ( ! $existing ) {
-            return new WP_Error( 'yatoon_not_found', __( 'Booking not found.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
+        $booking_locks = array();
+        $booking_row_locks = YATOON_Booking_Lock::acquire_booking( $id );
+        if ( false === $booking_row_locks ) {
+            return YATOON_Booking_Lock::failure_wp_error();
         }
-        $changes = array();
+        register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $booking_row_locks );
+
+        try {
+            // This read deliberately happens after the stable booking-id lock.
+            // Every decision below must observe the row left by the previous
+            // updater, not a snapshot captured while that updater held the lock.
+            $external_mode = 'local' !== sanitize_key( get_option( 'yatoon_active_platform', 'local' ) );
+            $existing = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id ) );
+            if ( ! $existing ) {
+                return new WP_Error( 'yatoon_not_found', __( 'Booking not found.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
+            }
+
+            // Optimistic concurrency. The booking-id lock above serializes
+            // concurrent writers, but it cannot tell whether this caller built
+            // its payload from a row that somebody else has since changed --
+            // the admin screen, a Square sync or another API client. A caller
+            // that echoes back the updated_at it read gets a 409 instead of
+            // silently overwriting the newer record.
+            $expected_updated_at = $request->get_param( 'expected_updated_at' );
+            if ( null !== $expected_updated_at && '' !== trim( (string) $expected_updated_at ) ) {
+                $expected = self::normalize_row_timestamp( $expected_updated_at );
+                $current  = self::normalize_row_timestamp( isset( $existing->updated_at ) ? $existing->updated_at : '' );
+                if ( '' === $current || $expected !== $current ) {
+                    return new WP_Error(
+                        'yatoon_booking_stale',
+                        __( 'This booking changed after it was loaded. Reload it and retry.', 'yatoon-booking-system' ),
+                        array(
+                            'status'              => 409,
+                            'expected_updated_at' => $expected,
+                            'current_updated_at'  => $current,
+                        )
+                    );
+                }
+            }
+            $changes = array();
         foreach ( array( 'customer_name', 'customer_phone' ) as $field ) {
             if ( null !== $request->get_param( $field ) ) { $changes[ $field ] = sanitize_text_field( $request->get_param( $field ) );
             }
@@ -494,7 +539,7 @@ class YATOON_REST_API {
             $end->modify( '+' . (int) $duration . ' minutes' );
             $booking_locks = YATOON_Booking_Lock::acquire( $start, $end );
             if ( false === $booking_locks ) {
-                return new WP_Error( 'yatoon_booking_busy', __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
+                return YATOON_Booking_Lock::failure_wp_error();
             }
             register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $booking_locks );
             $staff_conflict = class_exists( 'YATOON_Business_Hours' )
@@ -528,15 +573,16 @@ class YATOON_REST_API {
             $changes = array_merge( $changes, array( 'staff_id' => $staff_id, 'service_id' => $service_id, 'location_id' => $location_id ?: null, 'start_time' => $start->format( 'Y-m-d H:i:s' ), 'end_time' => $end->format( 'Y-m-d H:i:s' ), 'booking_timezone' => $start->getTimezone()->getName() ) );
         }
         if ( $changes && false === yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', $changes, array( 'id' => $id ) ) ) {
-            if ( isset( $booking_locks ) ) { YATOON_Booking_Lock::release( $booking_locks ); }
             return new WP_Error( 'yatoon_update_failed', __( 'Booking could not be updated. Please try again.', 'yatoon-booking-system' ), array( 'status' => 500 ) );
-        }
-        if ( isset( $booking_locks ) ) { YATOON_Booking_Lock::release( $booking_locks );
         }
         if ( isset( $changes['status'] ) && $changes['status'] !== $existing->status ) { do_action( 'yatoon_booking_status_changed', $id, $changes['status'], $existing->status );
         }
         YATOON_Activity_Log::record( 'booking_api_updated', __( 'Booking updated through REST API.', 'yatoon-booking-system' ), array( 'booking_id' => $id ) );
         return self::get_booking( $request );
+        } finally {
+            YATOON_Booking_Lock::release( $booking_locks );
+            YATOON_Booking_Lock::release( $booking_row_locks );
+        }
     }
 
     public static function cancel_booking( WP_REST_Request $request ) {
@@ -552,6 +598,28 @@ class YATOON_REST_API {
         }
         $result = YATOON_Commerce::process_provider_refund( absint( $request['id'] ), (float) $request->get_param( 'amount' ), sanitize_key( $request->get_param( 'provider' ) ), sanitize_text_field( $request->get_param( 'reason' ) ) );
         return is_wp_error( $result ) ? $result : new WP_REST_Response( $result, 201 );
+    }
+
+    /**
+     * Normalize a row timestamp for equality comparison.
+     *
+     * Clients echo back whatever the API handed them, which may be respelled
+     * by their HTTP/JSON layer ("2026-09-16T01:02:03" instead of a space
+     * separator). Comparing parsed values instead of raw strings keeps the
+     * stale-write check from rejecting an honest caller. Both sides are naive
+     * site-local strings, so the interpretation cancels out.
+     *
+     * @since 4.7.6
+     * @param mixed $value Raw timestamp.
+     * @return string Normalized 'Y-m-d H:i:s', or '' when unusable.
+     */
+    private static function normalize_row_timestamp( $value ) {
+        $value = trim( sanitize_text_field( (string) $value ) );
+        if ( '' === $value || '0000-00-00 00:00:00' === $value ) {
+            return '';
+        }
+        $timestamp = strtotime( $value );
+        return $timestamp ? gmdate( 'Y-m-d H:i:s', $timestamp ) : $value;
     }
 
     private static function parse_datetime( $value, $location_id = 0 ) {
@@ -658,6 +726,13 @@ $data = array();
 $data['price'] = max( 0, (float) ( $data['price'] ?? 0 ) ); }
         if ( 'customers' === $entity && empty( $data['customer_name'] ) ) { return new WP_Error( 'yatoon_name_required', __( 'Customer name is required.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
         }
+        if ( 'staff' === $entity && class_exists( 'YATOON_License' ) && ! YATOON_License::can_create_staff( $data['is_active'] ?? 1 ) ) {
+            return new WP_Error(
+                'yatoon_staff_limit_reached',
+                __( 'Unlimited staff requires an active Pro license.', 'yatoon-booking-system' ),
+                array( 'status' => 403 )
+            );
+        }
         if ( false === yatoon_db_insert( $wpdb->prefix . $config['table'], $data ) ) { return new WP_Error( 'yatoon_insert_failed', __( 'Resource could not be created.', 'yatoon-booking-system' ), array( 'status' => 500 ) );
         }
         $request->set_param( 'id', (int) $wpdb->insert_id );
@@ -671,6 +746,13 @@ $data['price'] = max( 0, (float) ( $data['price'] ?? 0 ) ); }
         }
         $config = self::entity_config( $entity );
         $data = self::entity_data( $entity, $request );
+        if ( 'staff' === $entity && ! empty( $data['is_active'] ) && class_exists( 'YATOON_License' ) && ! YATOON_License::can_create_staff( 1, absint( $request['id'] ) ) ) {
+            return new WP_Error(
+                'yatoon_staff_limit_reached',
+                __( 'Unlimited staff requires an active Pro license.', 'yatoon-booking-system' ),
+                array( 'status' => 403 )
+            );
+        }
         if ( $data ) { yatoon_db_update( $wpdb->prefix . $config['table'], $data, array( 'id' => absint( $request['id'] ) ) );
         }
         return self::get_entity( $entity, $request );

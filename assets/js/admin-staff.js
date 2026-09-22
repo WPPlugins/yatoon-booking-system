@@ -23,6 +23,31 @@ jQuery(document).ready(function($) {
             .appendTo($('#sbs-staff-save-status').empty());
     }
 
+    function renderWeeklyHours(raw) {
+        let hours = raw;
+        if (typeof hours === 'string') {
+            try { hours = JSON.parse(hours); } catch (e) { hours = null; }
+        }
+        const defaults = { mon:1, tue:1, wed:1, thu:1, fri:1, sat:0, sun:0 };
+        $('.sbs-staff-weekday').each(function() {
+            const day = $(this).val();
+            $(this).prop('checked', hours && hours[day] ? !!hours[day].open : !!defaults[day]);
+        });
+        const first = hours && Object.keys(hours).map(k => hours[k]).find(day => day && day.open);
+        $('#sbs-staff-weekly-start').val(first && first.start ? first.start : '09:00');
+        $('#sbs-staff-weekly-end').val(first && first.end ? first.end : '18:00');
+    }
+
+    function serializeWeeklyHours() {
+        const start = $('#sbs-staff-weekly-start').val() || '09:00';
+        const end = $('#sbs-staff-weekly-end').val() || '18:00';
+        const hours = {};
+        $('.sbs-staff-weekday').each(function() {
+            hours[$(this).val()] = { open: $(this).is(':checked') ? 1 : 0, start: start, end: end };
+        });
+        return JSON.stringify(hours);
+    }
+
     function setStaffServicesDirty(dirty) {
         staffServicesDirty = !!dirty;
         $('#sbs-staff-services-dirty').text(staffServicesDirty ? 'Unsaved changes' : '');
@@ -426,6 +451,7 @@ jQuery(document).ready(function($) {
             applyPortalRole(role || 'staff');
         }
         renderTimeOffEditor(timeoff || '');
+        renderWeeklyHours(access && access.weekly ? access.weekly : null);
         applyPortalAccess(id, name, email, access || {});
         $('#sbs-staff-modal-title').text(id ? 'Edit Staff Member' : 'Add Staff Member');
         $('#sbs-staff-save-status').empty();
@@ -525,6 +551,7 @@ jQuery(document).ready(function($) {
             allow_google_login: $('#sbs-staff-allow-google').is(':checked') ? 1 : 0,
             allow_otp_login: $('#sbs-staff-allow-otp').is(':checked') ? 1 : 0,
             time_off_rules: serializeTimeOffEditor()
+            ,weekly_hours: serializeWeeklyHours()
         }, function(resp) {
             $btn.prop('disabled', false).text('Save');
             if (resp.success) {

@@ -46,7 +46,7 @@ final class YATOON_Schema_Manifest {
      * version so an unreleased build can correct the schema without forcing a
      * public version number.
      */
-    const REVISION = '16';
+    const REVISION = '17';
 
     /** Tables that must exist. Suffixes, without the WordPress prefix. */
     public static function tables() {
@@ -208,6 +208,9 @@ final class YATOON_Schema_Manifest {
             ),
             'yatoon_staff' => array(
                 'portal_pin_lookup' => array( 'columns' => '(portal_pin_lookup)', 'unique' => false ),
+            ),
+            'yatoon_clients' => array(
+                'customer_phone' => array( 'columns' => '(customer_phone)', 'unique' => false ),
             ),
             'yatoon_waitlist' => array(
                 'claim_expiry'    => array( 'columns' => '(claim_status, claim_expires_at)', 'unique' => false ),

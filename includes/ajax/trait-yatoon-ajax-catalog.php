@@ -398,8 +398,8 @@ $var_ver = $svc->square_version ?? null; }
             wp_send_json_error(array('message' => __( 'Unauthorized', 'yatoon-booking-system' )));
         }
         global $wpdb;
-        $staff_id = intval($_POST['staff_id']);
-        $bookable  = intval($_POST['bookable']) ? 1 : 0;
+        $staff_id = absint( wp_unslash( $_POST['staff_id'] ?? 0 ) );
+        $bookable = absint( wp_unslash( $_POST['bookable'] ?? 0 ) ) ? 1 : 0;
         $result = yatoon_db_update(
             $wpdb->prefix . 'yatoon_staff',
             array('is_bookable' => $bookable),

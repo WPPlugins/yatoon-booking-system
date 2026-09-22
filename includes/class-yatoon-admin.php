@@ -30,11 +30,17 @@ class YATOON_Admin {
         $this->square_api = new YATOON_Square_API();
 
         add_action('admin_menu', array($this, 'add_admin_menu'));
+        add_action('admin_post_yatoon_quick_start_save', array($this, 'handle_quick_start_save'));
         add_action('admin_post_yatoon_wizard_save',    array($this, 'handle_wizard_save'));
         add_action('admin_post_yatoon_dismiss_wizard', array($this, 'handle_wizard_dismiss'));
         add_action('admin_post_yatoon_start_test_booking', array($this, 'handle_start_test_booking'));
         add_action('admin_notices', array($this, 'show_wizard_notice'));
         add_action('admin_init', array($this, 'register_settings'));
+        // Brand & Colors uses WordPress' Settings API (options.php), rather
+        // than the admin-post handler used by the older Settings tab. Watch
+        // those saved visual fields so a real Brand save becomes a pending
+        // Custom theme just like a save from the other appearance entry point.
+        add_action( 'updated_option', array( $this, 'mark_custom_theme_from_brand_option_update' ), 10, 3 );
         // Redirect back to plugin page after options.php saves yatoon_settings
         add_action('admin_init', array($this, 'redirect_after_settings_save'));
         add_action('admin_notices', array($this, 'maybe_render_setup_notice'));
@@ -49,6 +55,10 @@ class YATOON_Admin {
         add_action('wp_ajax_yatoon_update_staff_services', array($this, 'ajax_update_staff_services'));
         add_action('wp_ajax_yatoon_update_option', array($this, 'ajax_update_option'));
         add_action('wp_ajax_yatoon_save_general_settings', array($this, 'ajax_save_general_settings'));
+        add_action('wp_ajax_yatoon_save_custom_theme', array($this, 'ajax_save_custom_theme'));
+        add_action('wp_ajax_yatoon_apply_custom_theme', array($this, 'ajax_apply_custom_theme'));
+        add_action('wp_ajax_yatoon_rename_custom_theme', array($this, 'ajax_rename_custom_theme'));
+        add_action('wp_ajax_yatoon_delete_custom_theme', array($this, 'ajax_delete_custom_theme'));
         add_action('wp_ajax_yatoon_create_staff_portal_page', array($this, 'ajax_create_staff_portal_page'));
         add_action('wp_ajax_yatoon_add_option',    array($this, 'ajax_add_option'));
         add_action('wp_ajax_yatoon_delete_option', array($this, 'ajax_delete_option'));

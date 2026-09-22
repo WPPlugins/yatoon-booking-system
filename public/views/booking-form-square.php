@@ -158,14 +158,42 @@ if (!function_exists('yatoon_service_option_summary')) {
 ?>
 <?php
 $yatoon_booking_template = sanitize_key((string) get_option('yatoon_booking_template', 'beauty'));
-if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true)) {
+if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury', 'modern', 'festive-red', 'halloween', 'emerald'), true)) {
     $yatoon_booking_template = 'beauty';
+}
+$yatoon_booking_color_scheme = sanitize_key((string) get_option('yatoon_booking_color_scheme', 'follow-system'));
+if (!in_array($yatoon_booking_color_scheme, array('follow-system', 'light', 'dark'), true)) {
+    $yatoon_booking_color_scheme = 'follow-system';
 }
 $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
     && current_user_can('manage_options')
     && !empty($_GET['yatoon_test_booking']); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display toggle already gated by manage_options + an explicit admin-enabled option; no state change.
+$yatoon_snowfall_enabled = get_option('yatoon_booking_snowfall_enabled', '0') === '1';
+$yatoon_bats_enabled = get_option('yatoon_booking_bats_enabled', '0') === '1';
+$yatoon_pumpkins_enabled = get_option('yatoon_booking_pumpkins_enabled', '0') === '1';
+$yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabled', '0') === '1';
 ?>
-<div class="sbs-booking-container yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?> yatoon-booking-mode-<?php echo esc_attr( $atts['mode'] ?? 'standard' ); ?><?php echo $yatoon_test_mode_active ? ' yatoon-test-mode' : ''; ?>" data-preselect-service="<?php echo esc_attr( absint( $atts['service_id'] ?? 0 ) ); ?>" data-preselect-staff="<?php echo esc_attr( absint( $atts['staff_id'] ?? 0 ) ); ?>" data-preselect-category="<?php echo esc_attr( sanitize_text_field( $atts['category'] ?? '' ) ); ?>">
+<div class="sbs-booking-container yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?> yatoon-booking-mode-<?php echo esc_attr( $atts['mode'] ?? 'standard' ); ?><?php echo $yatoon_test_mode_active ? ' yatoon-test-mode' : ''; ?><?php echo $yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template ? ' yatoon-festive-snowfall' : ''; ?><?php echo $yatoon_bats_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-bats' : ''; ?><?php echo $yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-pumpkins' : ''; ?><?php echo $yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-sparkles' : ''; ?>" data-yatoon-color-scheme="<?php echo esc_attr( $yatoon_booking_color_scheme ); ?>" data-preselect-service="<?php echo esc_attr( absint( $atts['service_id'] ?? 0 ) ); ?>" data-preselect-staff="<?php echo esc_attr( absint( $atts['staff_id'] ?? 0 ) ); ?>" data-preselect-category="<?php echo esc_attr( sanitize_text_field( $atts['category'] ?? '' ) ); ?>">
+    <?php if ($yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template) : ?>
+    <div class="yatoon-snowfall-layer" aria-hidden="true">
+        <span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_bats_enabled && 'halloween' === $yatoon_booking_template) : ?>
+    <div class="yatoon-bat-layer" aria-hidden="true">
+        <span class="yatoon-bat"></span><span class="yatoon-bat"></span><span class="yatoon-bat"></span><span class="yatoon-bat"></span><span class="yatoon-bat"></span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template) : ?>
+    <div class="yatoon-pumpkin-layer" aria-hidden="true">
+        <span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template) : ?>
+    <div class="yatoon-sparkle-layer" aria-hidden="true">
+        <span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span>
+    </div>
+    <?php endif; ?>
     <?php if ($yatoon_test_mode_active) : ?>
         <div class="yatoon-test-ribbon"><?php esc_html_e( 'Test booking mode', 'yatoon-booking-system' ); ?></div>
     <?php endif; ?>
@@ -1280,9 +1308,9 @@ $label = trim($label);
 </div>
 
 <!-- Mobile bottom floating cart -->
-<div id="sbs-drawer-backdrop"></div>
+<div id="sbs-drawer-backdrop" data-yatoon-color-scheme="<?php echo esc_attr( $yatoon_booking_color_scheme ); ?>"></div>
 
-<div id="sbs-mobile-drawer" role="region" aria-label="<?php echo esc_attr__( 'View booking summary', 'yatoon-booking-system' ); ?>" inert style="display:none">
+<div id="sbs-mobile-drawer" data-yatoon-color-scheme="<?php echo esc_attr( $yatoon_booking_color_scheme ); ?>" role="region" aria-label="<?php echo esc_attr__( 'View booking summary', 'yatoon-booking-system' ); ?>" inert style="display:none">
     <div class="sbs-drawer-handle"></div>
     <div class="sbs-drawer-toolbar"><button type="button" id="sbs-drawer-close-btn"><?php esc_html_e( 'Close', 'yatoon-booking-system' ); ?></button></div>
     <div class="sbs-booking-summary">
@@ -1290,7 +1318,7 @@ $label = trim($label);
     </div>
 </div>
 
-<div id="sbs-mobile-cart-bar" style="display:none">
+<div id="sbs-mobile-cart-bar" data-yatoon-color-scheme="<?php echo esc_attr( $yatoon_booking_color_scheme ); ?>" style="display:none">
     <button type="button" id="sbs-cart-info" aria-controls="sbs-mobile-drawer" aria-expanded="false" aria-label="<?php echo esc_attr__( 'View selected services', 'yatoon-booking-system' ); ?>">
         <span id="sbs-cart-avatar" aria-hidden="true"><span class="sbs-cart-icon"></span><span class="sbs-cart-count">0</span></span>
         <span id="sbs-cart-name"><?php esc_html_e( 'Selected services', 'yatoon-booking-system' ); ?></span>
@@ -1315,7 +1343,7 @@ $label = trim($label);
 //     already resolve through the brand variable; the hex is only a fallback.
 ?>
 <!-- Text Us floating button (desktop + mobile) -->
-<button type="button" id="sbs-text-us-btn" aria-label="<?php echo esc_attr__( 'Text us', 'yatoon-booking-system' ); ?>">
+<button type="button" id="sbs-text-us-btn" data-yatoon-color-scheme="<?php echo esc_attr( $yatoon_booking_color_scheme ); ?>" aria-label="<?php echo esc_attr__( 'Text us', 'yatoon-booking-system' ); ?>">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
     </svg>
@@ -1323,7 +1351,7 @@ $label = trim($label);
 </button>
 
 <!-- Text Us modal form -->
-<div id="sbs-text-us-modal" class="sbs-text-modal" role="dialog" aria-modal="true" aria-labelledby="sbs-text-us-title">
+<div id="sbs-text-us-modal" class="sbs-text-modal" data-yatoon-color-scheme="<?php echo esc_attr( $yatoon_booking_color_scheme ); ?>" role="dialog" aria-modal="true" aria-labelledby="sbs-text-us-title">
     <div class="sbs-text-modal-content">
         <div class="sbs-text-modal-header">
             <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--sbs-surface-mute);">
@@ -1362,7 +1390,7 @@ $label = trim($label);
 <?php endif; ?>
 
 <!-- Waitlist modal (Enhanced) -->
-<div id="sbs-waitlist-modal" class="sbs-text-modal" role="dialog" aria-modal="true" aria-labelledby="sbs-waitlist-title" style="display:none;">
+<div id="sbs-waitlist-modal" class="sbs-text-modal" data-yatoon-color-scheme="<?php echo esc_attr( $yatoon_booking_color_scheme ); ?>" role="dialog" aria-modal="true" aria-labelledby="sbs-waitlist-title" style="display:none;">
     <div class="sbs-text-modal-content" style="max-width:520px; max-height:90vh; overflow-y:auto;">
         <div class="sbs-text-modal-header">
             <div style="width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--sbs-surface-mute); flex-shrink:0;">

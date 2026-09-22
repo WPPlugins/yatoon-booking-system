@@ -1541,6 +1541,18 @@ var _x = (function () {
             $('#sbs-booking-recovery').remove();
         }
 
+        _clearTransientErrorFeedback() {
+            this._clearBookingRecovery();
+            const $toast = $('#sbs-toast');
+            if ($toast.length) {
+                $toast.stop(true, true).removeClass('show error success info').text('');
+            }
+            const $alert = $('#sbs-a11y-alert');
+            if ($alert.length) {
+                $alert.text('');
+            }
+        }
+
         _showBookingRecovery(details = {}) {
             const self = this;
             const reference = String(details.reference || this._newBookingReference());
@@ -7093,14 +7105,14 @@ var _x = (function () {
                     const svcSummary = services.map(function(s) {
                         const label     = self._svcDisplayLabelHtml(s.service, s.options);
                         const staffName = s.staff ? self.getFirstName(s.staff.name) : '-';
-                        return '<div style="font-size:12px;color:#374151;"><strong>' + label + '</strong><br><span style="color:#6b7280;">' + self._esc(staffName) + '</span></div>';
+                        return '<div style="font-size:12px;color:var(--yatoon-scheme-text,#374151);"><strong>' + label + '</strong><br><span style="color:var(--yatoon-scheme-muted,#6b7280);">' + self._esc(staffName) + '</span></div>';
                     }).join('');
                     const parts = item.dateTime.date.split('-');
                     const dObj  = new Date(parts[0], parts[1]-1, parts[2]);
                     const dStr  = dObj.toLocaleDateString(undefined, { month:'short', day:'numeric' });
                     cartRows += '<div class="sbs-checkout-appt-card" style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;margin-bottom:8px;background:#fff;">'
                         + '<div class="sbs-checkout-appt-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
-                        + '<span class="sbs-checkout-appt-title" style="font-size:12px;font-weight:700;color:#111;">' + title + '</span>'
+                        + '<span class="sbs-checkout-appt-title" style="font-size:12px;font-weight:700;color:var(--yatoon-scheme-text,#111);">' + title + '</span>'
                         + '<div class="sbs-checkout-actions" style="display:flex;gap:4px;">'
                         + '<button type="button" class="sbs-sidebar-cart-edit" data-index="' + idx + '" style="background:#e0e7ff;color:#4338ca;border:none;padding:2px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">' + self._esc(__('Edit')) + '</button>'
                         + '<button type="button" class="sbs-sidebar-cart-remove" data-index="' + idx + '" style="background:#fee2e2;color:#dc2626;border:none;padding:2px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">' + self._esc(__('Remove')) + '</button>'
@@ -8440,6 +8452,11 @@ var _x = (function () {
                     // All done
                     const allOk = responses.every(r => r && r.success);
                     if (allOk) {
+                        // A retry can arrive here after a previous validation or
+                        // partial-submit error. Clear that transient feedback so
+                        // a confirmed booking never shows an old failure below
+                        // the success state.
+                        this._clearTransientErrorFeedback();
                         const wooCheckout = responses.find(r => r && r.success && r.data && r.data.woocommerce_checkout_url);
                         if (wooCheckout && wooCheckout.data.woocommerce_checkout_url) {
                             this.bookingConfirmed = true;

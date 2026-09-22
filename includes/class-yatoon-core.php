@@ -356,6 +356,51 @@ if ( !function_exists( 'yatoon_db_get_var' ) ) {
 }
 
 /**
+ * Resolve one client row id from the contact details a caller supplied.
+ *
+ * 4.7.6 dropped the UNIQUE index on clients.customer_phone: a household, a
+ * couple or a parent booking for a child legitimately share one number, and
+ * phone-less imports all stored ''. A phone number is therefore an identity
+ * *hint*, never a key. Every lookup that used to lean on the old constraint
+ * must go through this resolver so it cannot silently pick an arbitrary
+ * sibling row.
+ *
+ * Order of trust: an exact email match wins. Phone is consulted only when it
+ * resolves to exactly one client; an ambiguous number returns 0 so the caller
+ * can create a fresh record or ask a human, rather than mutating the wrong
+ * customer's balance or history.
+ *
+ * @since 4.7.6
+ * @param string $email Customer email, may be empty.
+ * @param string $phone Customer phone as entered, may be empty.
+ * @return int Client id, or 0 when unresolved or ambiguous.
+ */
+if ( ! function_exists( 'yatoon_resolve_client_id' ) ) {
+    function yatoon_resolve_client_id( $email, $phone ) {
+        global $wpdb;
+
+        $email = sanitize_email( (string) $email );
+        $phone = trim( sanitize_text_field( (string) $phone ) );
+        $table = $wpdb->prefix . 'yatoon_clients';
+
+        if ( '' !== $email ) {
+            $id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id ASC LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            if ( $id ) {
+                return $id;
+            }
+        }
+
+        if ( '' === $phone ) {
+            return 0;
+        }
+
+        // Two rows is all we need to know the number is shared.
+        $ids = (array) yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE customer_phone=%s ORDER BY id ASC LIMIT 2", $phone ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        return ( 1 === count( $ids ) ) ? (int) $ids[0] : 0;
+    }
+}
+
+/**
  * Resolve the business location attached to the current booking request.
  *
  * @param int|string|null $location_id Yatoon location id/slug. Null reads the request.
@@ -953,8 +998,13 @@ if ( ! function_exists( 'yatoon_price_varies_suffix' ) ) {
 
 if ( !function_exists( 'yatoon_track_created_booking_milestone' ) ) {
     function yatoon_track_created_booking_milestone( $booking_data ) {
-        unset( $booking_data );
-        $test_flag = filter_input( INPUT_POST, 'yatoon_test_booking', FILTER_SANITIZE_NUMBER_INT );
+        $request_test_flag = isset( $_POST['yatoon_test_booking'] )
+            ? sanitize_text_field( wp_unslash( $_POST['yatoon_test_booking'] ) )
+            : '';
+        $booking_test_flag = is_array( $booking_data ) && isset( $booking_data['yatoon_test_booking'] )
+            ? sanitize_text_field( (string) $booking_data['yatoon_test_booking'] )
+            : '';
+        $test_flag = $request_test_flag ?: $booking_test_flag;
         $is_test = current_user_can( 'manage_options' )
             && '1' === get_option( 'yatoon_test_booking_mode', '0' )
             && '1' === (string) $test_flag;

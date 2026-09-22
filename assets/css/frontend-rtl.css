@@ -503,7 +503,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-read-more {
-    color: var(--sbs-readmore, #16a34a);
+    color: var(--sbs-readmore, var(--primary-color));
     font-size: 12px;
     font-weight: 500;
     text-decoration: none;
@@ -2223,9 +2223,9 @@ html, body { overscroll-behavior-y: contain; }
     background: #f8f9fb;
 }
 
-.sbs-staff-card.selected::after {
-    color: #111827 !important;
-}
+/* 4.7.6: removed a leftover monochrome override that forced this badge's
+   checkmark to a fixed near-black, fighting the themed accent-color circle
+   badge in yatoon-design-system.css across every theme, scheme and mode. */
 
 .sbs-staff-card.selected .sbs-staff-avatar-wrap::after {
     border-color: #111827 !important;
@@ -6496,10 +6496,10 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 }
 
 .sbs-prog-step.active .sbs-prog-dot {
-  background: var(--apple-ink);
-  border-color: var(--apple-ink);
-  color: #fff;
-  box-shadow: 0 0 0 5px rgba(15,23,42,.08), var(--apple-shadow-sm);
+  background: var(--primary-color);
+  border-color: var(--primary-color);
+  color: var(--yatoon-scheme-primary-text, #fff);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--primary-color) 18%, transparent), var(--apple-shadow-sm);
 }
 
 .sbs-prog-step.completed .sbs-prog-dot {
@@ -6511,7 +6511,15 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 .sbs-prog-line { background: rgba(0,0,0,.1); }
 .sbs-prog-line.done { background: #10b981; }
 
-.sbs-prog-step.active .sbs-prog-label { color: var(--apple-ink); font-weight: 800; }
+.sbs-prog-step.active {
+  background: color-mix(in srgb, var(--primary-color) 12%, var(--yatoon-scheme-surface-raised, var(--apple-surface)));
+  border: 1px solid color-mix(in srgb, var(--primary-color) 24%, var(--border-color));
+  border-radius: var(--sbs-card-radius, var(--apple-radius-sm));
+  box-shadow: inset 0 -2px var(--primary-color);
+  color: var(--sbs-ink);
+}
+
+.sbs-prog-step.active .sbs-prog-label { color: var(--sbs-ink); font-weight: 800; }
 
 .sbs-step.active .sbs-step-bubble {
   background: #111827 !important;
@@ -7281,7 +7289,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
 /* ============================================================
    YATOON BOOKING THEMES  —  appended to frontend.css
-   Three distinct visual identities via .yatoon-template-*
+   Four distinct visual identities via .yatoon-template-*
    ============================================================ */
 
 /* ────────────────────────────────────────────────────────────
@@ -7733,6 +7741,295 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 
 /* Success */
 .yatoon-template-luxury .sbs-success-icon { color: #92722a; }
+
+
+/* ────────────────────────────────────────────────────────────
+   MODERN  (contemporary salon SaaS — structured, calm, polished)
+   ──────────────────────────────────────────────────────────── */
+.sbs-booking-container.yatoon-template-modern {
+    --primary-color:  #0f766e;
+    --primary-hover:  #115e59;
+    --primary-light:  #ccfbf1;
+    --border-color:   #cbd5e1;
+    --y4-canvas:      #f4f7fb;
+    --y4-surface:     #ffffff;
+    --y4-surface-raised: #f8fafc;
+    --y4-text:        #172033;
+    --y4-muted:       #64748b;
+    --y4-border:      #dbe4ef;
+    --y4-border-strong: #94a3b8;
+    background: var(--y4-canvas);
+    color: var(--y4-text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.yatoon-template-modern .sbs-step-progress { background: #dbe4ef; height: 5px; }
+.yatoon-template-modern .sbs-bar-visible { background: linear-gradient(-90deg, #14b8a6, #0f766e); }
+.yatoon-template-modern .sbs-step-number {
+    background: #e6fffb;
+    border: 1px solid #99f6e4;
+    color: #115e59;
+}
+.yatoon-template-modern .sbs-step-title { color: #334155; font-weight: 700; }
+
+.yatoon-template-modern .sbs-service-item,
+.yatoon-template-modern .sbs-staff-card,
+.yatoon-template-modern .sbs-time-slot,
+.yatoon-template-modern .sbs-appt-type-card {
+    background: var(--y4-surface) !important;
+    border: 1px solid var(--y4-border) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, .06) !important;
+    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease, background .18s ease;
+}
+.yatoon-template-modern .sbs-service-item:hover,
+.yatoon-template-modern .sbs-staff-card:hover,
+.yatoon-template-modern .sbs-time-slot:hover,
+.yatoon-template-modern .sbs-appt-type-card:hover {
+    border-color: #5eead4 !important;
+    box-shadow: 0 12px 30px rgba(15, 118, 110, .13) !important;
+    transform: translateY(-2px);
+}
+.yatoon-template-modern .sbs-service-item.selected,
+.yatoon-template-modern .sbs-staff-card.selected,
+.yatoon-template-modern .sbs-appt-type-card.selected {
+    background: color-mix(in srgb, var(--primary-color) 9%, var(--y4-surface)) !important;
+    border-color: var(--primary-color) !important;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color) 14%, transparent), 0 10px 26px rgba(15, 118, 110, .1) !important;
+}
+.yatoon-template-modern .sbs-time-slot { border-radius: 12px !important; color: #334155; box-shadow: none !important; }
+.yatoon-template-modern .sbs-time-slot.selected { background: var(--primary-color) !important; border-color: var(--primary-color) !important; color: #fff !important; }
+
+.yatoon-template-modern .sbs-day-button.available { border-color: var(--y4-border); color: #334155; }
+.yatoon-template-modern .sbs-day-button:hover,
+.yatoon-template-modern .sbs-day-button.available:hover { border-color: #5eead4; background: #f0fdfa; }
+.yatoon-template-modern .sbs-day-button.selected { background: var(--primary-color) !important; border-color: var(--primary-color) !important; color: #fff !important; }
+
+.yatoon-template-modern .sbs-category-tab {
+    border: 1px solid var(--y4-border);
+    border-radius: 10px;
+    color: #475569;
+    font-weight: 700;
+}
+.yatoon-template-modern .sbs-category-tab:hover { border-color: #5eead4; background: #f0fdfa; }
+.yatoon-template-modern .sbs-category-tab.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+
+.yatoon-template-modern .sbs-btn-next,
+.yatoon-template-modern .sbs-btn-submit,
+.yatoon-template-modern .sbs-book-btn {
+    background: linear-gradient(-135deg, #14b8a6, #0f766e) !important;
+    border: 1px solid #0f766e !important;
+    border-radius: 12px !important;
+    box-shadow: 0 8px 16px rgba(15, 118, 110, .2) !important;
+    letter-spacing: .1px;
+}
+.yatoon-template-modern .sbs-btn-next:hover,
+.yatoon-template-modern .sbs-btn-submit:hover,
+.yatoon-template-modern .sbs-book-btn:hover { background: #115e59 !important; border-color: #115e59 !important; transform: translateY(-1px); }
+.yatoon-template-modern .sbs-btn-back { border: 1px solid var(--y4-border-strong) !important; border-radius: 12px !important; color: #475569 !important; }
+
+.yatoon-template-modern .sbs-booking-summary {
+    background: var(--y4-surface) !important;
+    border: 1px solid var(--y4-border) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, .07) !important;
+}
+.yatoon-template-modern .sbs-summary-total { color: var(--primary-color); font-weight: 800; }
+.yatoon-template-modern input,
+.yatoon-template-modern select,
+.yatoon-template-modern textarea { border-radius: 12px !important; border-color: var(--y4-border) !important; background: var(--y4-surface) !important; color: var(--y4-text) !important; }
+.yatoon-template-modern input:focus,
+.yatoon-template-modern select:focus,
+.yatoon-template-modern textarea:focus { border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 20%, transparent) !important; outline: 0; }
+.yatoon-template-modern .sbs-venue-hero { background: linear-gradient(-135deg, #164e63, #0f766e) !important; border-radius: 18px !important; }
+.yatoon-template-modern .sbs-venue-kicker { color: #99f6e4 !important; letter-spacing: 1.2px; text-transform: uppercase; }
+.yatoon-template-modern .sbs-success-icon { color: var(--primary-color); }
+.yatoon-template-modern :disabled,
+.yatoon-template-modern .is-disabled { cursor: not-allowed; opacity: .55; }
+
+/* ────────────────────────────────────────────────────────────
+   FESTIVE RED  (warm seasonal red with restrained champagne detail)
+   ──────────────────────────────────────────────────────────── */
+.sbs-booking-container.yatoon-template-festive-red {
+    --primary-color: #b4232f;
+    --primary-hover: #8f1d28;
+    --primary-light: #fbe4e2;
+    --border-color: #ead8d1;
+    --y4-canvas: #fffaf5;
+    --y4-surface: #fffdf9;
+    --y4-surface-raised: #fff4ec;
+    --y4-text: #2b1719;
+    --y4-muted: #7a5c60;
+    --y4-border: #ead8d1;
+    --y4-border-strong: #caa59e;
+    --yatoon-festive-gold: #b78b4a;
+    background: var(--y4-canvas);
+    color: var(--y4-text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.yatoon-template-festive-red .sbs-step-progress { background: #f1ddd5; height: 5px; }
+.yatoon-template-festive-red .sbs-bar-visible { background: linear-gradient(-90deg, #d45755, #a8202c); }
+.yatoon-template-festive-red .sbs-step-number { background: #fff1ed; border: 1px solid #e6b8ad; color: #8f1d28; }
+.yatoon-template-festive-red .sbs-step-title { color: #6f3438; font-weight: 700; }
+.yatoon-template-festive-red :is(.sbs-service-item, .sbs-option-item, .sbs-staff-card, .sbs-time-slot, .sbs-appt-type-card) {
+    background: var(--y4-surface) !important;
+    border: 1px solid var(--y4-border) !important;
+    border-radius: 14px !important;
+    box-shadow: 0 8px 22px rgba(91, 28, 36, .07) !important;
+    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease, background .18s ease;
+}
+.yatoon-template-festive-red :is(.sbs-service-item, .sbs-option-item, .sbs-staff-card, .sbs-time-slot, .sbs-appt-type-card):hover {
+    border-color: #d77b78 !important;
+    box-shadow: 0 12px 28px rgba(180, 35, 47, .13) !important;
+    transform: translateY(-1px);
+}
+.yatoon-template-festive-red :is(.sbs-service-item.selected, .sbs-option-item.selected, .sbs-staff-card.selected, .sbs-appt-type-card.selected) {
+    background: color-mix(in srgb, var(--primary-color) 10%, var(--y4-surface)) !important;
+    border-color: var(--primary-color) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 14%, transparent), 0 10px 26px rgba(180, 35, 47, .1) !important;
+}
+.yatoon-template-festive-red .sbs-time-slot { border-radius: 10px !important; color: #633338; box-shadow: none !important; }
+.yatoon-template-festive-red .sbs-time-slot.selected { background: var(--primary-color) !important; border-color: var(--primary-color) !important; color: #fff !important; }
+.yatoon-template-festive-red .sbs-day-button.available { border-color: var(--y4-border); color: #71363c; }
+.yatoon-template-festive-red .sbs-day-button:hover,
+.yatoon-template-festive-red .sbs-day-button.available:hover { border-color: #d77b78; background: #fff1ed; }
+.yatoon-template-festive-red .sbs-day-button.selected { background: var(--primary-color) !important; border-color: var(--primary-color) !important; color: #fff !important; }
+.yatoon-template-festive-red .sbs-category-tab { border: 1px solid var(--y4-border); border-radius: 10px; color: #71363c; font-weight: 700; }
+.yatoon-template-festive-red .sbs-category-tab:hover { border-color: #d77b78; background: #fff1ed; }
+.yatoon-template-festive-red .sbs-category-tab.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+.yatoon-template-festive-red :is(.sbs-btn-next, .sbs-btn-submit, .sbs-book-btn) {
+    background: linear-gradient(-135deg, #c63a42, #a8202c) !important;
+    border: 1px solid #a8202c !important;
+    border-radius: 11px !important;
+    box-shadow: 0 8px 17px rgba(180, 35, 47, .22) !important;
+}
+.yatoon-template-festive-red :is(.sbs-btn-next, .sbs-btn-submit, .sbs-book-btn):hover { background: #8f1d28 !important; border-color: #8f1d28 !important; transform: translateY(-1px); }
+.yatoon-template-festive-red .sbs-btn-back { border: 1px solid var(--y4-border-strong) !important; border-radius: 11px !important; color: #71363c !important; }
+.yatoon-template-festive-red .sbs-booking-summary { background: var(--y4-surface) !important; border: 1px solid var(--y4-border) !important; border-top: 3px solid var(--yatoon-festive-gold) !important; border-radius: 14px !important; box-shadow: 0 10px 26px rgba(91, 28, 36, .08) !important; }
+.yatoon-template-festive-red .sbs-summary-total { color: var(--primary-color); font-weight: 800; }
+.yatoon-template-festive-red :is(input, select, textarea) { border-radius: 10px !important; border-color: var(--y4-border) !important; background: var(--y4-surface) !important; color: var(--y4-text) !important; }
+.yatoon-template-festive-red :is(input, select, textarea):focus { border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 20%, transparent) !important; outline: 0; }
+.yatoon-template-festive-red .sbs-venue-hero { background: linear-gradient(-135deg, #6f1d2a, #a8202c) !important; border-radius: 16px !important; }
+.yatoon-template-festive-red .sbs-venue-kicker { color: #f2d09b !important; letter-spacing: 1.2px; text-transform: uppercase; }
+.yatoon-template-festive-red :is(.sbs-popular-badge, .sbs-staff-badge) { background: #fff1ed; border-color: #e6b8ad; color: #8f1d28; }
+.yatoon-template-festive-red .sbs-success-icon { color: var(--primary-color); }
+.yatoon-template-festive-red :disabled,
+.yatoon-template-festive-red .is-disabled { cursor: not-allowed; opacity: .55; }
+
+/* Seasonal snowfall is a decorative, low-density overlay owned by the widget. */
+.sbs-booking-container.yatoon-template-festive-red.yatoon-festive-snowfall { position: relative; }
+.yatoon-festive-snowfall > .yatoon-snowfall-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; }
+.yatoon-festive-snowfall > *:not(.yatoon-snowfall-layer) { position: relative; z-index: 3; }
+.yatoon-snowflake { position: absolute; top: -1.5rem; right: var(--yatoon-snow-left); color: rgba(183, 139, 74, .68); font-size: var(--yatoon-snow-size); line-height: 1; opacity: .84; pointer-events: none; user-select: none; animation: yatoon-snowfall var(--yatoon-snow-duration) linear var(--yatoon-snow-delay) infinite; will-change: transform; }
+.yatoon-snowflake:nth-child(1) { --yatoon-snow-left: 8%; --yatoon-snow-size: 13px; --yatoon-snow-duration: 17s; --yatoon-snow-delay: -3s; }
+.yatoon-snowflake:nth-child(2) { --yatoon-snow-left: 22%; --yatoon-snow-size: 10px; --yatoon-snow-duration: 21s; --yatoon-snow-delay: -12s; }
+.yatoon-snowflake:nth-child(3) { --yatoon-snow-left: 39%; --yatoon-snow-size: 16px; --yatoon-snow-duration: 19s; --yatoon-snow-delay: -8s; }
+.yatoon-snowflake:nth-child(4) { --yatoon-snow-left: 56%; --yatoon-snow-size: 11px; --yatoon-snow-duration: 23s; --yatoon-snow-delay: -15s; }
+.yatoon-snowflake:nth-child(5) { --yatoon-snow-left: 71%; --yatoon-snow-size: 14px; --yatoon-snow-duration: 18s; --yatoon-snow-delay: -5s; }
+.yatoon-snowflake:nth-child(6) { --yatoon-snow-left: 84%; --yatoon-snow-size: 9px; --yatoon-snow-duration: 24s; --yatoon-snow-delay: -18s; }
+.yatoon-snowflake:nth-child(7) { --yatoon-snow-left: 94%; --yatoon-snow-size: 12px; --yatoon-snow-duration: 20s; --yatoon-snow-delay: -10s; }
+@keyframes yatoon-snowfall { 0% { transform: translate3d(0, -12px, 0) rotate(0deg); } 22% { transform: translate3d(-26px, 18vh, 0) rotate(-100deg); } 46% { transform: translate3d(22px, 42vh, 0) rotate(-215deg); } 71% { transform: translate3d(-30px, 67vh, 0) rotate(-315deg); } 100% { transform: translate3d(16px, calc(100% + 28px), 0) rotate(-430deg); } }
+.sbs-booking-container.yatoon-template-festive-red[data-yatoon-color-scheme="dark"] .yatoon-snowflake { color: rgba(255, 247, 243, .8); }
+@media (prefers-color-scheme: dark) { .sbs-booking-container.yatoon-template-festive-red[data-yatoon-color-scheme="follow-system"] .yatoon-snowflake { color: rgba(255, 247, 243, .8); } }
+@media (prefers-reduced-motion: reduce) { .yatoon-festive-snowfall > .yatoon-snowfall-layer { display: none !important; } }
+
+/* ────────────────────────────────────────────────────────────
+   HALLOWEEN  (polished pumpkin, plum and charcoal seasonal theme)
+   ──────────────────────────────────────────────────────────── */
+.sbs-booking-container.yatoon-template-halloween {
+    --primary-color: #c45a16;
+    --primary-hover: #9a3f0d;
+    --primary-light: #ffedd5;
+    --border-color: #e4d8e7;
+    --y4-canvas: #fffbf5;
+    --y4-surface: #fffdf9;
+    --y4-surface-raised: #f5efe8;
+    --y4-text: #24182b;
+    --y4-muted: #6f6475;
+    --y4-border: #e4d8e7;
+    --y4-border-strong: #b9a8bf;
+    --yatoon-halloween-purple: #5b2a86;
+    --yatoon-halloween-green: #789b25;
+    background: var(--y4-canvas);
+    color: var(--y4-text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.yatoon-template-halloween .sbs-step-progress { background: #eadff0; height: 5px; }
+.yatoon-template-halloween .sbs-bar-visible { background: linear-gradient(-90deg, #c45a16, #5b2a86); }
+.yatoon-template-halloween .sbs-step-number { background: #f4eafa; border: 1px solid #cbb5d8; color: #5b2a86; }
+.yatoon-template-halloween .sbs-step-title { color: #5b2a86; font-weight: 700; }
+.yatoon-template-halloween :is(.sbs-service-item, .sbs-option-item, .sbs-staff-card, .sbs-time-slot, .sbs-appt-type-card) {
+    background: var(--y4-surface) !important;
+    border: 1px solid var(--y4-border) !important;
+    border-radius: 12px !important;
+    box-shadow: 0 9px 24px rgba(49, 28, 61, .09) !important;
+    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease, background .18s ease;
+}
+.yatoon-template-halloween :is(.sbs-service-item, .sbs-option-item, .sbs-staff-card, .sbs-time-slot, .sbs-appt-type-card):hover { border-color: #c45a16 !important; box-shadow: 0 12px 28px rgba(196, 90, 22, .14) !important; transform: translateY(-1px); }
+.yatoon-template-halloween :is(.sbs-service-item.selected, .sbs-option-item.selected, .sbs-staff-card.selected, .sbs-appt-type-card.selected) { background: color-mix(in srgb, var(--primary-color) 11%, var(--y4-surface)) !important; border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 15%, transparent), 0 10px 26px rgba(196, 90, 22, .12) !important; }
+.yatoon-template-halloween .sbs-time-slot { border-radius: 9px !important; color: #5b2a86; box-shadow: none !important; }
+.yatoon-template-halloween .sbs-time-slot.selected,
+.yatoon-template-halloween .sbs-day-button.selected { background: var(--primary-color) !important; border-color: var(--primary-color) !important; color: #fff !important; }
+.yatoon-template-halloween .sbs-day-button.available { border-color: var(--y4-border); color: #5b2a86; }
+.yatoon-template-halloween .sbs-day-button:hover,
+.yatoon-template-halloween .sbs-day-button.available:hover { border-color: #c45a16; background: #fff1df; }
+.yatoon-template-halloween .sbs-category-tab { border: 1px solid var(--y4-border); border-radius: 9px; color: #5b2a86; font-weight: 700; }
+.yatoon-template-halloween .sbs-category-tab:hover { border-color: #c45a16; background: #fff1df; }
+.yatoon-template-halloween .sbs-category-tab.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+.yatoon-template-halloween :is(.sbs-btn-next, .sbs-btn-submit, .sbs-book-btn) { background: linear-gradient(-135deg, #d36b20, #b24b10) !important; border: 1px solid #a8440d !important; border-radius: 10px !important; box-shadow: 0 8px 17px rgba(196, 90, 22, .22) !important; }
+.yatoon-template-halloween :is(.sbs-btn-next, .sbs-btn-submit, .sbs-book-btn):hover { background: #9a3f0d !important; border-color: #9a3f0d !important; transform: translateY(-1px); }
+.yatoon-template-halloween .sbs-btn-back { border: 1px solid var(--y4-border-strong) !important; border-radius: 10px !important; color: #5b2a86 !important; }
+.yatoon-template-halloween .sbs-booking-summary { background: var(--y4-surface) !important; border: 1px solid var(--y4-border) !important; border-top: 3px solid var(--yatoon-halloween-purple) !important; border-radius: 12px !important; box-shadow: 0 10px 26px rgba(49, 28, 61, .1) !important; }
+.yatoon-template-halloween .sbs-summary-total { color: var(--primary-color); font-weight: 800; }
+.yatoon-template-halloween :is(input, select, textarea) { border-radius: 9px !important; border-color: var(--y4-border) !important; background: var(--y4-surface) !important; color: var(--y4-text) !important; }
+.yatoon-template-halloween :is(input, select, textarea):focus { border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 20%, transparent) !important; outline: 0; }
+.yatoon-template-halloween .sbs-venue-hero { background: linear-gradient(-135deg, #3d2055, #5b2a86) !important; border-radius: 14px !important; }
+.yatoon-template-halloween .sbs-venue-kicker { color: #f6c58c !important; letter-spacing: 1.2px; text-transform: uppercase; }
+.yatoon-template-halloween :is(.sbs-popular-badge, .sbs-staff-badge) { background: #f4eafa; border-color: #cbb5d8; color: #5b2a86; }
+.yatoon-template-halloween .sbs-success-icon { color: var(--yatoon-halloween-green); }
+.yatoon-template-halloween :disabled,
+.yatoon-template-halloween .is-disabled { cursor: not-allowed; opacity: .55; }
+
+/* Optional low-density Halloween decorations, scoped to the booking widget. */
+.sbs-booking-container.yatoon-template-halloween.yatoon-halloween-bats,
+.sbs-booking-container.yatoon-template-halloween.yatoon-halloween-pumpkins { position: relative; }
+.yatoon-halloween-bats > .yatoon-bat-layer,
+.yatoon-halloween-pumpkins > .yatoon-pumpkin-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; }
+.yatoon-halloween-bats > *:not(.yatoon-bat-layer):not(.yatoon-pumpkin-layer),
+.yatoon-halloween-pumpkins > *:not(.yatoon-bat-layer):not(.yatoon-pumpkin-layer) { position: relative; z-index: 3; }
+.yatoon-bat { position: absolute; top: -1.25rem; right: var(--yatoon-bat-left); width: 19px; height: 11px; background: rgba(91, 42, 134, .52); clip-path: polygon(0 35%, 20% 42%, 35% 18%, 50% 40%, 65% 18%, 80% 42%, 100% 35%, 86% 67%, 70% 60%, 50% 100%, 30% 60%, 14% 67%); pointer-events: none; user-select: none; animation: yatoon-bats var(--yatoon-bat-duration) ease-in-out var(--yatoon-bat-delay) infinite; will-change: transform; }
+.yatoon-bat:nth-child(1) { --yatoon-bat-left: 10%; --yatoon-bat-duration: 24s; --yatoon-bat-delay: -6s; }
+.yatoon-bat:nth-child(2) { --yatoon-bat-left: 29%; --yatoon-bat-duration: 28s; --yatoon-bat-delay: -18s; width: 15px; height: 9px; opacity: .7; }
+.yatoon-bat:nth-child(3) { --yatoon-bat-left: 52%; --yatoon-bat-duration: 26s; --yatoon-bat-delay: -12s; }
+.yatoon-bat:nth-child(4) { --yatoon-bat-left: 73%; --yatoon-bat-duration: 30s; --yatoon-bat-delay: -22s; width: 16px; height: 9px; opacity: .66; }
+.yatoon-bat:nth-child(5) { --yatoon-bat-left: 89%; --yatoon-bat-duration: 27s; --yatoon-bat-delay: -9s; width: 14px; height: 8px; opacity: .62; }
+@keyframes yatoon-bats { 0% { transform: translate3d(0, -12px, 0) rotate(15deg); } 20% { transform: translate3d(-38px, 17vh, 0) rotate(-16deg); } 43% { transform: translate3d(31px, 39vh, 0) rotate(10deg); } 68% { transform: translate3d(-42px, 64vh, 0) rotate(-18deg); } 100% { transform: translate3d(28px, calc(100% + 24px), 0) rotate(13deg); } }
+.yatoon-pumpkin { position: absolute; top: -1.2rem; right: var(--yatoon-pumpkin-left); width: var(--yatoon-pumpkin-size); height: calc(var(--yatoon-pumpkin-size) * .82); border: 1px solid color-mix(in srgb, var(--primary-color) 58%, var(--yatoon-halloween-purple)); border-radius: 46% 46% 42% 42%; background: radial-gradient(ellipse at 31% 35%, #ffd085 0 10%, transparent 12%), linear-gradient(-90deg, color-mix(in srgb, var(--primary-color) 76%, #ff9f43), var(--primary-color), #a8460e); box-shadow: inset 2px -2px 0 rgba(91, 42, 134, .22); pointer-events: none; user-select: none; animation: yatoon-pumpkins var(--yatoon-pumpkin-duration) ease-in-out var(--yatoon-pumpkin-delay) infinite; will-change: transform; }
+.yatoon-pumpkin::before { content: ''; position: absolute; width: 24%; height: 32%; top: -26%; right: 38%; border-radius: 4px 4px 1px 1px; background: var(--yatoon-halloween-green); transform: rotate(12deg); }
+.yatoon-pumpkin:nth-child(1) { --yatoon-pumpkin-left: 13%; --yatoon-pumpkin-size: 16px; --yatoon-pumpkin-duration: 25s; --yatoon-pumpkin-delay: -6s; }
+.yatoon-pumpkin:nth-child(2) { --yatoon-pumpkin-left: 38%; --yatoon-pumpkin-size: 12px; --yatoon-pumpkin-duration: 29s; --yatoon-pumpkin-delay: -17s; }
+.yatoon-pumpkin:nth-child(3) { --yatoon-pumpkin-left: 65%; --yatoon-pumpkin-size: 18px; --yatoon-pumpkin-duration: 27s; --yatoon-pumpkin-delay: -11s; }
+.yatoon-pumpkin:nth-child(4) { --yatoon-pumpkin-left: 88%; --yatoon-pumpkin-size: 11px; --yatoon-pumpkin-duration: 31s; --yatoon-pumpkin-delay: -23s; }
+@keyframes yatoon-pumpkins { 0% { transform: translate3d(0, -12px, 0) rotate(10deg); } 24% { transform: translate3d(28px, 21vh, 0) rotate(-18deg); } 49% { transform: translate3d(-33px, 48vh, 0) rotate(14deg); } 75% { transform: translate3d(25px, 73vh, 0) rotate(-22deg); } 100% { transform: translate3d(-20px, calc(100% + 24px), 0) rotate(8deg); } }
+@media (prefers-reduced-motion: reduce) { .yatoon-halloween-bats > .yatoon-bat-layer, .yatoon-halloween-pumpkins > .yatoon-pumpkin-layer { display: none !important; } }
+
+/* Appointment type cards use the active booking theme tokens instead of the
+ * legacy pink defaults. The .active state is intentional: the shared markup
+ * uses .active while other booking cards use .selected. */
+/* 4.7.6: outer frame removed - only the background stays, for Light/Dark/
+   Follow-system contrast; the two option cards below keep their own
+   borders and selected-state styling untouched. */
+.sbs-booking-container .sbs-appt-type-wrap { background: var(--y4-surface-raised, var(--sbs-surface-soft, #f8fafc)) !important; }
+.sbs-booking-container .sbs-appt-type-card { background: var(--y4-surface, var(--sbs-surface, #fff)) !important; border-color: var(--y4-border, var(--border-color, #e5e7eb)) !important; color: var(--y4-text, var(--text-primary, #111827)) !important; }
+.sbs-booking-container :is(.sbs-appt-type-card.active, .sbs-appt-type-card.selected, .sbs-appt-type-card.is-selected) { background: color-mix(in srgb, var(--primary-color, #2563eb) 10%, var(--y4-surface, #fff)) !important; border-color: var(--primary-color, #2563eb) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, #2563eb) 14%, transparent) !important; }
+.sbs-booking-container .sbs-appt-type-card:hover,
+.sbs-booking-container .sbs-appt-type-card:focus-visible { border-color: var(--primary-color, #2563eb) !important; }
+.sbs-booking-container .sbs-appt-type-icon { background: color-mix(in srgb, var(--primary-color, #2563eb) 10%, var(--y4-surface, #fff)) !important; color: var(--primary-color, #2563eb) !important; }
+.sbs-booking-container .sbs-appt-type-card[data-type="group"] .sbs-appt-type-icon { background: color-mix(in srgb, var(--primary-color, #2563eb) 16%, var(--y4-surface, #fff)) !important; }
+.sbs-booking-container .sbs-appt-type-title { color: var(--y4-text, var(--text-primary, #111827)) !important; }
+.sbs-booking-container .sbs-appt-type-sub,
+.sbs-booking-container .sbs-appt-type-label { color: var(--y4-muted, var(--text-secondary, #6b7280)) !important; }
+.sbs-booking-container .sbs-appt-type-card.active .sbs-appt-type-check { background: var(--primary-color, #2563eb) !important; border-color: var(--primary-color, #2563eb) !important; }
 
 
 .yatoon-test-ribbon {
@@ -9317,3 +9614,77 @@ body:has(.yatoon-booking-dialog[open]){overflow:hidden}
 .sbs-signin-options .sbs-code-signin-icon{border-radius:8px;background:#f1f5f9;color:#475569;font-size:16px}.sbs-signin-return-note{padding:2px 3px;color:#7b8494;font-size:11px;line-height:1.35}
 .sbs-signin-menu-wide{width:100%;margin:0 0 14px}.sbs-signin-menu-wide>summary{width:100%}.sbs-signin-menu-wide .sbs-signin-options{position:static;width:100%!important;margin-top:8px;box-shadow:0 8px 24px rgba(15,23,42,.1)!important}
 @media(max-width:640px){.sbs-portal-banner .sbs-signin-menu,.sbs-signin-menu{width:100%;min-width:0;flex-basis:100%}.sbs-signin-menu>summary{width:100%}.sbs-signin-menu>summary .sbs-signin-trigger-label{white-space:normal!important}.sbs-signin-options{position:static;width:100%!important;margin-top:8px;box-shadow:0 8px 24px rgba(15,23,42,.12)!important}}
+
+/* 4.7.6 Seasonal Emerald theme: a token-driven, evergreen salon palette. */
+.sbs-booking-container.yatoon-template-emerald {
+    --primary-color: #167a5a;
+    --primary-hover: #0f5f46;
+    --primary-light: #e4f3eb;
+    --border-color: #cfe3d8;
+    --y4-canvas: #fbf8ef;
+    --y4-surface: #fffdf7;
+    --y4-surface-raised: #f3f0e7;
+    --y4-text: #17382d;
+    --y4-muted: #587266;
+    --y4-border: #cfe3d8;
+    --y4-border-strong: #a9cbbb;
+    --yatoon-emerald-gold: #b38a3b;
+    --yatoon-emerald-forest: #123f31;
+    background: var(--y4-canvas);
+    color: var(--y4-text);
+}
+.sbs-booking-container.yatoon-template-emerald[data-yatoon-color-scheme="dark"] {
+    --primary-color: #4fbb87; --primary-hover: #78d6a4; --primary-light: #26533f;
+    --border-color: #386451; --y4-canvas: #11251d; --y4-surface: #183328;
+    --y4-surface-raised: #214638; --y4-text: #eff9f1; --y4-muted: #b4d0bf;
+    --y4-border: #386451; --y4-border-strong: #54836a; --yatoon-emerald-forest: #b8e2ca;
+}
+@media (prefers-color-scheme: dark) {
+    .sbs-booking-container.yatoon-template-emerald[data-yatoon-color-scheme="follow-system"] {
+        --primary-color: #4fbb87; --primary-hover: #78d6a4; --primary-light: #26533f;
+        --border-color: #386451; --y4-canvas: #11251d; --y4-surface: #183328;
+        --y4-surface-raised: #214638; --y4-text: #eff9f1; --y4-muted: #b4d0bf;
+        --y4-border: #386451; --y4-border-strong: #54836a; --yatoon-emerald-forest: #b8e2ca;
+    }
+}
+.yatoon-template-emerald .sbs-step-progress { background: #dcebe2; height: 5px; }
+.yatoon-template-emerald .sbs-bar-visible { background: linear-gradient(-90deg, #167a5a, #b38a3b); }
+.yatoon-template-emerald .sbs-step-number { background: var(--primary-light); border: 1px solid var(--y4-border-strong); color: var(--primary-color); }
+.yatoon-template-emerald .sbs-step-title { color: var(--yatoon-emerald-forest); font-weight: 700; }
+.yatoon-template-emerald :is(.sbs-service-item, .sbs-option-item, .sbs-staff-card, .sbs-time-slot, .sbs-appt-type-card) { border: 1px solid var(--y4-border) !important; border-radius: 13px !important; background: var(--y4-surface) !important; color: var(--y4-text) !important; box-shadow: 0 6px 18px rgba(18, 63, 49, .06) !important; }
+.yatoon-template-emerald :is(.sbs-service-item, .sbs-option-item, .sbs-staff-card, .sbs-time-slot, .sbs-appt-type-card):hover { border-color: var(--primary-color) !important; box-shadow: 0 10px 24px rgba(22, 122, 90, .14) !important; transform: translateY(-1px); }
+.yatoon-template-emerald :is(.sbs-service-item.selected, .sbs-option-item.selected, .sbs-staff-card.selected, .sbs-appt-type-card.selected) { background: color-mix(in srgb, var(--primary-color) 11%, var(--y4-surface)) !important; border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 17%, transparent), 0 10px 24px rgba(22, 122, 90, .12) !important; }
+.yatoon-template-emerald .sbs-time-slot { color: var(--yatoon-emerald-forest); box-shadow: none !important; }
+.yatoon-template-emerald .sbs-time-slot.selected, .yatoon-template-emerald .sbs-day-button.selected { background: var(--primary-color) !important; border-color: var(--primary-color) !important; color: #fff !important; }
+.yatoon-template-emerald .sbs-day-button.available { border-color: var(--y4-border); color: var(--yatoon-emerald-forest); }
+.yatoon-template-emerald .sbs-day-button:hover, .yatoon-template-emerald .sbs-day-button.available:hover { border-color: var(--primary-color); background: var(--primary-light); }
+.yatoon-template-emerald .sbs-category-tab { border: 1px solid var(--y4-border); border-radius: 11px; color: var(--yatoon-emerald-forest); font-weight: 700; }
+.yatoon-template-emerald .sbs-category-tab:hover { border-color: var(--primary-color); background: var(--primary-light); }
+.yatoon-template-emerald .sbs-category-tab.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+.yatoon-template-emerald :is(.sbs-btn-next, .sbs-btn-submit, .sbs-book-btn) { background: linear-gradient(-135deg, #167a5a, #0f5f46) !important; border: 1px solid #0f5f46 !important; border-radius: 11px !important; box-shadow: 0 8px 17px rgba(18, 63, 49, .20) !important; }
+.yatoon-template-emerald :is(.sbs-btn-next, .sbs-btn-submit, .sbs-book-btn):hover { background: var(--primary-hover) !important; border-color: var(--primary-hover) !important; transform: translateY(-1px); }
+.yatoon-template-emerald .sbs-btn-back { border: 1px solid var(--y4-border-strong) !important; border-radius: 11px !important; color: var(--yatoon-emerald-forest) !important; background: transparent !important; }
+.yatoon-template-emerald .sbs-booking-summary { background: var(--y4-surface) !important; border: 1px solid var(--y4-border) !important; border-top: 3px solid var(--yatoon-emerald-gold) !important; border-radius: 14px !important; box-shadow: 0 10px 26px rgba(18, 63, 49, .10) !important; }
+.yatoon-template-emerald .sbs-summary-total { color: var(--primary-color); font-weight: 800; }
+.yatoon-template-emerald :is(input, select, textarea) { border-radius: 10px !important; border-color: var(--y4-border) !important; background: var(--y4-surface) !important; color: var(--y4-text) !important; }
+.yatoon-template-emerald :is(input, select, textarea):focus { border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 20%, transparent) !important; outline: 0; }
+.yatoon-template-emerald .sbs-venue-hero { background: linear-gradient(-135deg, #123f31, #167a5a) !important; border-radius: 15px !important; }
+.yatoon-template-emerald .sbs-venue-kicker { color: #e8d4a3 !important; letter-spacing: 1.2px; text-transform: uppercase; }
+.yatoon-template-emerald :is(.sbs-popular-badge, .sbs-staff-badge) { background: var(--primary-light); border-color: var(--y4-border-strong); color: var(--primary-color); }
+.yatoon-template-emerald .sbs-success-icon { color: var(--primary-color); }
+.yatoon-template-emerald :disabled, .yatoon-template-emerald .is-disabled { cursor: not-allowed; opacity: .55; }
+.sbs-booking-container.yatoon-template-emerald.yatoon-emerald-sparkles { position: relative; }
+.yatoon-emerald-sparkles > .yatoon-sparkle-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; }
+.yatoon-emerald-sparkles > *:not(.yatoon-sparkle-layer) { position: relative; z-index: 3; }
+.yatoon-sparkle { position: absolute; top: -1.25rem; right: var(--yatoon-sparkle-left); color: rgba(179, 138, 59, .72); font-size: var(--yatoon-sparkle-size); line-height: 1; opacity: .78; pointer-events: none; user-select: none; animation: yatoon-emerald-sparkle var(--yatoon-sparkle-duration) ease-in-out var(--yatoon-sparkle-delay) infinite; will-change: transform, opacity; }
+.yatoon-template-emerald[data-yatoon-color-scheme="dark"] .yatoon-sparkle { color: rgba(211, 186, 111, .84); }
+@media (prefers-color-scheme: dark) { .yatoon-template-emerald[data-yatoon-color-scheme="follow-system"] .yatoon-sparkle { color: rgba(211, 186, 111, .84); } }
+.yatoon-sparkle:nth-child(1) { --yatoon-sparkle-left: 8%; --yatoon-sparkle-size: 13px; --yatoon-sparkle-duration: 14s; --yatoon-sparkle-delay: -3s; }
+.yatoon-sparkle:nth-child(2) { --yatoon-sparkle-left: 23%; --yatoon-sparkle-size: 8px; --yatoon-sparkle-duration: 18s; --yatoon-sparkle-delay: -11s; }
+.yatoon-sparkle:nth-child(3) { --yatoon-sparkle-left: 40%; --yatoon-sparkle-size: 11px; --yatoon-sparkle-duration: 16s; --yatoon-sparkle-delay: -7s; }
+.yatoon-sparkle:nth-child(4) { --yatoon-sparkle-left: 58%; --yatoon-sparkle-size: 7px; --yatoon-sparkle-duration: 20s; --yatoon-sparkle-delay: -15s; }
+.yatoon-sparkle:nth-child(5) { --yatoon-sparkle-left: 74%; --yatoon-sparkle-size: 12px; --yatoon-sparkle-duration: 15s; --yatoon-sparkle-delay: -6s; }
+.yatoon-sparkle:nth-child(6) { --yatoon-sparkle-left: 88%; --yatoon-sparkle-size: 8px; --yatoon-sparkle-duration: 21s; --yatoon-sparkle-delay: -17s; }
+.yatoon-sparkle:nth-child(7) { --yatoon-sparkle-left: 96%; --yatoon-sparkle-size: 10px; --yatoon-sparkle-duration: 17s; --yatoon-sparkle-delay: -9s; }
+@keyframes yatoon-emerald-sparkle { 0% { transform: translate3d(0, -12px, 0) rotate(0deg); opacity: 0; } 18% { transform: translate3d(24px, 15vh, 0) rotate(-70deg); opacity: .78; } 44% { transform: translate3d(-28px, 42vh, 0) rotate(-165deg); opacity: .64; } 72% { transform: translate3d(25px, 70vh, 0) rotate(-255deg); opacity: .72; } 100% { transform: translate3d(-18px, calc(100% + 26px), 0) rotate(-360deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .yatoon-emerald-sparkles > .yatoon-sparkle-layer { display: none !important; } }

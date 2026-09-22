@@ -47,11 +47,40 @@ class YATOON_License {
         $limit = self::free_limit( $type );
         return self::is_pro() || ( $limit > 0 && absint( $count ) <= $limit );
     }
+
+    /**
+     * Whether another active staff member may be created.
+     *
+     * Both AJAX and REST creation paths use this shared policy. Inactive staff
+     * do not consume an operational seat until they are activated.
+     *
+     * @param int|bool $is_active  Whether the staff member is active.
+     * @param int      $exclude_id Existing staff ID to exclude when activating.
+     * @return bool
+     */
+    public static function can_create_staff( $is_active = 1, $exclude_id = 0 ) {
+        if ( self::is_pro() || ! $is_active ) {
+            return true;
+        }
+
+        global $wpdb;
+        $table      = $wpdb->prefix . 'yatoon_staff';
+        $exclude_id = absint( $exclude_id );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- live license boundary must use the current active staff count.
+        $active_staff = $exclude_id
+            ? (int) yatoon_db_get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE is_active = 1 AND id <> %d", $exclude_id ) )
+            : (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$table} WHERE is_active = 1" );
+        return self::check_limit( 'staff', $active_staff + 1 );
+    }
     public static function has_feature( $feature ) {
  return self::is_pro(); }
 
     public static function get_upgrade_url() {
         return defined( 'YBS_UPGRADE_URL' ) ? YBS_UPGRADE_URL : 'https://checkout.freemius.com/plugin/24668/plan/40958/';
+    }
+
+    public static function get_activation_url() {
+        return function_exists( 'yatoon_license_activation_url' ) ? yatoon_license_activation_url() : admin_url( 'admin.php?page=yatoon-booking-system' );
     }
 
     public static function get_status_text() {
@@ -69,8 +98,13 @@ class YATOON_License {
             }
         }
 
+        $pro_package = defined( 'YATOON_PACKAGE_TIER' ) && 'pro' === YATOON_PACKAGE_TIER;
         if ( self::is_pro() ) {
             return array( 'state' => 'active', 'label' => 'Active Pro License', 'color' => '#10b981' );
+        }
+
+        if ( $pro_package ) {
+            return array( 'state' => 'inactive', 'label' => 'Pro Installed - License Inactive', 'color' => '#dc2626' );
         }
 
         if ( $registered ) {

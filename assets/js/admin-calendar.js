@@ -78,6 +78,39 @@ jQuery(function($) {
         $card.toggleClass('is-popover-end', scrollerRect.right - cardRect.left < 320);
     }
 
+    /**
+     * Re-run the flip decision for whichever popover is currently showing.
+     *
+     * positionCardPopover() reads getBoundingClientRect() once, at open time.
+     * Scrolling the time grid moves the card without reopening it, so a popover
+     * opened near the bottom keeps is-popover-above after the card has scrolled
+     * back into open space (and vice versa), leaving it clipped or pointing the
+     * wrong way. Recomputing on scroll and resize only toggles the same two
+     * presentational classes the open path already sets - no state, no request.
+     */
+    function repositionOpenCardPopovers() {
+        const $open = $('.yc-card.is-open, .yc-card.is-hover-preview');
+        if (!$open.length) return;
+        $open.each(function() { positionCardPopover($(this)); });
+    }
+
+    let repositionFrame = null;
+    function scheduleCardPopoverReposition() {
+        // Scroll fires far faster than layout needs; coalesce to one frame so a
+        // long drag-scroll across a busy day does not thrash the grid.
+        if (repositionFrame !== null) return;
+        repositionFrame = window.requestAnimationFrame(function() {
+            repositionFrame = null;
+            repositionOpenCardPopovers();
+        });
+    }
+
+    // Capture phase: scroll does not bubble, so a delegated handler would never
+    // see the grid scroller move. Capturing on document catches it and the page
+    // scroll alike. Both handlers no-op unless a popover is actually open.
+    document.addEventListener('scroll', scheduleCardPopoverReposition, true);
+    window.addEventListener('resize', scheduleCardPopoverReposition);
+
     function showHoverPreview($card) {
         if (!desktopQuery.matches || !hoverQuery.matches || $('.yc-card.is-dragging').length || $card.hasClass('is-dragging') || $card.hasClass('is-saving')) return;
         clearHoverHideTimer();

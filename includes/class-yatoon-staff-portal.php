@@ -82,6 +82,7 @@ class YATOON_Staff_Portal {
         // PWA: manifest + SW rewrite rules
         add_action( 'init',              array( __CLASS__, 'add_rewrite_rules' ) );
         add_filter( 'query_vars',        array( __CLASS__, 'add_query_vars' ) );
+        add_filter( 'redirect_canonical', array( __CLASS__, 'prevent_canonical_redirect' ) );
         add_action( 'template_redirect', array( __CLASS__, 'serve_pwa_files' ) );
 
         // Enqueue assets on portal page

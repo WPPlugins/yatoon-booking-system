@@ -486,7 +486,7 @@ trait YATOON_Admin_Catalog {
             wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
         }
 
-        $service_id = intval($_POST['service_id']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+        $service_id = absint( wp_unslash( $_POST['service_id'] ?? 0 ) );
 
         global $wpdb;
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
@@ -517,22 +517,22 @@ trait YATOON_Admin_Catalog {
 
         global $wpdb;
 
-        $name = sanitize_text_field( wp_unslash( $_POST['name'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-        $description = sanitize_textarea_field( wp_unslash( $_POST['description'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-        $duration = intval($_POST['duration']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-	        $price = floatval($_POST['price']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+        $name = sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) );
+        $description = sanitize_textarea_field( wp_unslash( $_POST['description'] ?? '' ) );
+        $duration = absint( wp_unslash( $_POST['duration'] ?? 30 ) );
+	        $price = (float) wp_unslash( $_POST['price'] ?? 0 );
 	        $tax_rate = isset( $_POST['tax_rate'] ) && '' !== trim( (string) $_POST['tax_rate'] )
 	            ? max( 0, min( 100, (float) $_POST['tax_rate'] ) )
 	            : null;
 	        $estimated_cost = isset( $_POST['estimated_cost'] ) ? max( 0, (float) $_POST['estimated_cost'] ) : 0; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-        $category = sanitize_text_field( wp_unslash( $_POST['category'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+        $category = sanitize_text_field( wp_unslash( $_POST['category'] ?? '' ) );
         $image_url = isset($_POST['image_url']) ? esc_url_raw( wp_unslash( $_POST['image_url'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
         $image_crop = array(
             'x'    => isset( $_POST['image_crop_x'] ) ? (float) $_POST['image_crop_x'] : 50, // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
             'y'    => isset( $_POST['image_crop_y'] ) ? (float) $_POST['image_crop_y'] : 50, // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
             'zoom' => isset( $_POST['image_crop_zoom'] ) ? (float) $_POST['image_crop_zoom'] : 1, // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
         );
-        $is_active = intval($_POST['is_active']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+        $is_active = absint( wp_unslash( $_POST['is_active'] ?? 0 ) );
         $is_addon_only = isset($_POST['is_addon_only']) ? intval($_POST['is_addon_only']) : 0;
         $require_policy = isset($_POST['require_policy']) ? intval($_POST['require_policy']) : 0;
         $require_consent = isset($_POST['require_consent']) ? intval($_POST['require_consent']) : 0;
@@ -915,8 +915,8 @@ trait YATOON_Admin_Catalog {
             wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
         }
 
-        $service_id = intval($_POST['service_id']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-        $is_active = intval($_POST['is_active']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+        $service_id = absint( wp_unslash( $_POST['service_id'] ?? 0 ) );
+        $is_active = absint( wp_unslash( $_POST['is_active'] ?? 0 ) );
 
         global $wpdb;
         $result = yatoon_db_update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching

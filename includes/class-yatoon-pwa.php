@@ -31,6 +31,7 @@ class YATOON_PWA {
         add_action( 'init',                   array( $this, 'add_rewrite_rules' ) );
         add_action( 'init',                   array( $this, 'maybe_flush_rewrite_rules' ), 99 );
         add_filter( 'query_vars',             array( $this, 'add_query_vars' ) );
+        add_filter( 'redirect_canonical',     array( $this, 'prevent_canonical_redirect' ) );
         add_action( 'template_redirect',      array( $this, 'serve_pwa_files' ) );
 
         // -- Admin: SW proxy served from /wp-admin/ path -----------------------
@@ -192,6 +193,24 @@ class YATOON_PWA {
     public function add_query_vars( $vars ) {
         $vars[] = 'yatoon_pwa_file';
         return $vars;
+    }
+
+    /**
+     * Keep WordPress from bouncing the virtual PWA files to a trailing slash.
+     *
+     * add_rewrite_rule() makes these look like ordinary page URLs, so on the
+     * usual trailing-slash permalink structure redirect_canonical() answers
+     * /yatoon-booking-sw.js with a 301 to /yatoon-booking-sw.js/. A Service
+     * Worker script may not be served behind a redirect: the browser rejects
+     * the registration outright ("The script resource is behind a redirect,
+     * which is disallowed"), so the offline app silently never installs and
+     * every booking page logs the failure. Suppressing the canonical redirect
+     * for exactly these requests is what lets the script be served directly.
+     *
+     * Scoped to requests our own rewrite matched, so no other URL is affected.
+     */
+    public function prevent_canonical_redirect( $redirect_url ) {
+        return get_query_var( 'yatoon_pwa_file' ) ? false : $redirect_url;
     }
 
     public function serve_pwa_files() {

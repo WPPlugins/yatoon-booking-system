@@ -140,6 +140,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $time_off_rules = class_exists('YATOON_Business_Hours') ? YATOON_Business_Hours::get_staff_time_off_rules($member->id) : '';
                 $time_off_blocks = class_exists('YATOON_Business_Hours') ? YATOON_Business_Hours::get_staff_time_off_blocks($member->id) : array();
+                $weekly_hours = class_exists('YATOON_Schedule_Repository') ? YATOON_Schedule_Repository::get_staff_weekly_hours($member->id) : null;
                 // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 ?>
                 <tr id="sbs-staff-row-<?php echo esc_html( $member->id ); ?>"
@@ -154,6 +155,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                     data-role="<?php echo esc_attr($member->portal_role ?? 'staff'); ?>"
                     data-permissions="<?php echo esc_attr($member->portal_permissions ?? 'view_schedule'); ?>"
                     data-timeoff="<?php echo esc_attr($time_off_rules); ?>"
+                    data-weekly="<?php echo esc_attr( wp_json_encode( $weekly_hours ) ); ?>"
                     data-status="<?php echo esc_attr($member->is_active ? 'active' : 'inactive'); ?>"
                     data-online="<?php echo esc_attr($member->is_bookable ? 'visible' : 'hidden'); ?>"
                     data-sort-order="<?php echo esc_attr( intval( $member->sort_order ?? 0 ) ); ?>"
@@ -294,6 +296,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                                 data-has-pin="<?php echo empty( $member->portal_pin ) ? '0' : '1'; ?>"
                                 data-google-login="<?php echo in_array( (int) $member->id, $yatoon_google_login_ids, true ) ? '1' : '0'; ?>"
                                 data-otp-login="<?php echo in_array( (int) $member->id, $yatoon_otp_login_ids, true ) ? '1' : '0'; ?>"
+                                data-weekly="<?php echo esc_attr( wp_json_encode( $weekly_hours ) ); ?>"
                                 data-timeoff="<?php echo esc_attr($time_off_rules); ?>">
                             <?php esc_html_e( 'Edit', 'yatoon-booking-system' ); ?>
                         </button>
@@ -425,6 +428,18 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                                 <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-identity' ) ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Configure Google, Apple, and Facebook credentials', 'yatoon-booking-system' ); ?> &rarr;</a>
                             </p>
                         </div>
+                    </td>
+                </tr>
+                <tr>
+                    <th><?php esc_html_e( 'Bookable Hours', 'yatoon-booking-system' ); ?></th>
+                    <td>
+                        <div id="sbs-staff-weekly-hours" class="sbs-staff-weekly-hours">
+                            <?php foreach ( array( 'mon'=>'Mon','tue'=>'Tue','wed'=>'Wed','thu'=>'Thu','fri'=>'Fri','sat'=>'Sat','sun'=>'Sun' ) as $day_key=>$day_label ) : ?>
+                                <label style="display:inline-flex;align-items:center;gap:4px;margin:0 10px 8px 0;"><input type="checkbox" class="sbs-staff-weekday" value="<?php echo esc_attr( $day_key ); ?>"> <?php echo esc_html( $day_label ); ?></label>
+                            <?php endforeach; ?>
+                            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;"><label><?php esc_html_e( 'Start', 'yatoon-booking-system' ); ?> <input type="time" id="sbs-staff-weekly-start" value="09:00"></label><label><?php esc_html_e( 'End', 'yatoon-booking-system' ); ?> <input type="time" id="sbs-staff-weekly-end" value="18:00"></label></div>
+                        </div>
+                        <p class="description"><?php esc_html_e( 'These hours control when customers can book this team member. Business hours still act as the salon-wide limit.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
                 <tr>

@@ -114,22 +114,31 @@ class YATOON_Salon_Operations {
     /**
      * 4.6.1: nonce verification moved back inside this guard.
      *
-     * Pro had split it into `require_admin()` plus a separate
+     * Pro had split it into a capability check plus a separate
      * `check_admin_referer()` at each of the four call sites. Two guards that
      * must both be remembered is one guard too many -- a new handler that
      * copies only the first line is a CSRF hole, and the split also made this
      * file impossible to diff against the Free build. One call, both checks.
      */
-    private static function require_admin( $nonce_action ) {
-        if ( ! YATOON_Access::can( 'yatoon_view_reports' ) ) {
+    private static function require_write( $nonce_action ) {
+        // Reuse the established settings-management capability so existing
+        // administrators and Yatoon owners/managers retain access after an
+        // in-place 4.7.6 update. Report-only users intentionally fail here.
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
             wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( $nonce_action );
     }
 
+    private static function require_read() {
+        if ( ! YATOON_Access::can( 'yatoon_view_reports' ) ) {
+            wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
+        }
+    }
+
     public static function save_compensation() {
-        self::require_admin( 'yatoon_save_compensation' );
-        // phpcs:disable WordPress.Security.NonceVerification.Missing -- require_admin() verifies this action's capability and nonce before the form payload is read.
+        self::require_write( 'yatoon_save_compensation' );
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- require_write() verifies this action's capability and nonce before the form payload is read.
         $strategies = array( 'service_order', 'round_robin', 'least_loaded', 'preferred_staff', 'random' );
         $strategy = sanitize_key( wp_unslash( $_POST['assignment_strategy'] ?? 'service_order' ) );
         update_option( 'yatoon_assignment_strategy', in_array( $strategy, $strategies, true ) ? $strategy : 'service_order' );
@@ -172,8 +181,8 @@ class YATOON_Salon_Operations {
     }
 
     public static function save_inventory_item() {
-        self::require_admin( 'yatoon_save_inventory_item' );
-        // phpcs:disable WordPress.Security.NonceVerification.Missing -- require_admin() verifies this action's capability and nonce before the form payload is read.
+        self::require_write( 'yatoon_save_inventory_item' );
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- require_write() verifies this action's capability and nonce before the form payload is read.
         global $wpdb;
         $id = absint( wp_unslash( $_POST['item_id'] ?? 0 ) );
         $data = array(
@@ -206,8 +215,8 @@ class YATOON_Salon_Operations {
     }
 
     public static function adjust_inventory() {
-        self::require_admin( 'yatoon_adjust_inventory' );
-        // phpcs:disable WordPress.Security.NonceVerification.Missing -- require_admin() verifies this action's capability and nonce before the form payload is read.
+        self::require_write( 'yatoon_adjust_inventory' );
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- require_write() verifies this action's capability and nonce before the form payload is read.
         global $wpdb;
         $item_id = absint( wp_unslash( $_POST['item_id'] ?? 0 ) );
         $change = floatval( wp_unslash( $_POST['quantity_change'] ?? 0 ) );
@@ -233,7 +242,7 @@ class YATOON_Salon_Operations {
     }
 
     public static function delete_inventory_item() {
-        self::require_admin( 'yatoon_delete_inventory_item' );
+        self::require_write( 'yatoon_delete_inventory_item' );
         global $wpdb;
         // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         $item_id = absint( wp_unslash( $_GET['item_id'] ?? 0 ) );
@@ -363,7 +372,7 @@ class YATOON_Salon_Operations {
         if ( 'preferred_staff' === $strategy && '' !== $customer_email ) {
             global $wpdb;
             $email = sanitize_email( $customer_email );
-            $preferred = yatoon_db_get_var( $wpdb->prepare( "SELECT preferred_staff FROM {$wpdb->prefix}yatoon_clients WHERE email=%s LIMIT 1", $email ) );
+            $preferred = yatoon_db_get_var( $wpdb->prepare( "SELECT preferred_staff FROM {$wpdb->prefix}yatoon_clients WHERE customer_email=%s ORDER BY id ASC LIMIT 1", $email ) );
             if ( $preferred ) {
                 usort( $staff, static function ( $a, $b ) use ( $preferred ) {
                     $am = (string) $a->id === (string) $preferred || 0 === strcasecmp( (string) $a->name, (string) $preferred );
@@ -408,9 +417,7 @@ class YATOON_Salon_Operations {
     }
 
     public static function render_admin() {
-        if ( ! YATOON_Access::can( 'yatoon_view_reports' ) ) {
-            return;
-        }
+        self::require_read();
         global $wpdb;
         // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
         $tab = sanitize_key( wp_unslash( $_GET['tab'] ?? 'compensation' ) );

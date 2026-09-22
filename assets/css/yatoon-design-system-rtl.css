@@ -248,7 +248,7 @@ body.yatoon-app-shell-on :is(button, a, input, select, textarea):focus-visible {
   border: 0 !important;
   box-shadow: none !important;
   background: transparent !important;
-  color: var(--sbs-readmore, var(--y4-primary)) !important;
+  color: var(--sbs-readmore, var(--primary-color, var(--y4-primary))) !important;
   font: inherit;
   font-size: 12px !important;
   font-weight: 750 !important;

@@ -112,6 +112,8 @@ add_action('wp_ajax_yatoon_save_staff', function () {
     $is_active = intval($_POST['is_active'] ?? 1);
     $is_bookable = intval($_POST['is_bookable'] ?? 1);
     $time_off_rules = isset($_POST['time_off_rules']) ? wp_unslash($_POST['time_off_rules']) : '';
+    $weekly_hours_raw = isset($_POST['weekly_hours']) ? wp_unslash($_POST['weekly_hours']) : null;
+    $weekly_hours = is_string($weekly_hours_raw) ? json_decode($weekly_hours_raw, true) : null;
     $portal_role = isset($_POST['portal_role']) ? sanitize_key(wp_unslash($_POST['portal_role'])) : 'staff';
     if (!in_array($portal_role, array('staff', 'manager', 'owner'), true)) {
         $portal_role = 'staff';
@@ -175,10 +177,19 @@ add_action('wp_ajax_yatoon_save_staff', function () {
         $formats[] = '%s';
     }
 
+    if ( class_exists( 'YATOON_License' ) && ! YATOON_License::can_create_staff( $is_active, $id ) ) {
+        wp_send_json_error( array(
+            'message' => __( 'Unlimited staff requires an active Pro license.', 'yatoon-booking-system' ),
+        ) );
+    }
+
     if ($id > 0) {
         $result = yatoon_db_update($table, $data, array('id' => $id), $formats, array('%d'));
         if (class_exists('YATOON_Business_Hours')) {
             YATOON_Business_Hours::save_staff_time_off_rules( $id, $time_off_rules );
+            if ( is_array( $weekly_hours ) && ! YATOON_Business_Hours::save_staff_hours( $id, $weekly_hours ) ) {
+                wp_send_json_error(array('message' => __( 'Staff details were saved, but bookable hours could not be saved.', 'yatoon-booking-system' )));
+            }
         }
         if ($manages_login) {
             yatoon_sync_staff_login_authorization($id, $allow_google, $allow_otp);
@@ -186,13 +197,6 @@ add_action('wp_ajax_yatoon_save_staff', function () {
         wp_send_json_success(array('message' => __( 'Staff updated.', 'yatoon-booking-system' ), 'id' => $id));
     } else {
         // New staff member
-        $current_staff_count = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM $table" );
-        if ( class_exists( 'YATOON_License' ) && ! YATOON_License::check_limit( 'staff', $current_staff_count + 1 ) ) {
-            wp_send_json_error( array(
-                'message' => __( 'Unlimited staff requires an active Pro license.', 'yatoon-booking-system' ),
-            ) );
-        }
-
         $manual_external_id = 'manual_' . wp_generate_password(12, false, false);
 
         if (in_array('square_id', $staff_columns, true)) {
@@ -209,6 +213,9 @@ add_action('wp_ajax_yatoon_save_staff', function () {
         }
         if (class_exists('YATOON_Business_Hours')) {
             YATOON_Business_Hours::save_staff_time_off_rules( $wpdb->insert_id, $time_off_rules );
+            if ( is_array( $weekly_hours ) && ! YATOON_Business_Hours::save_staff_hours( $wpdb->insert_id, $weekly_hours ) ) {
+                wp_send_json_error(array('message' => __( 'Staff member was added, but bookable hours could not be saved.', 'yatoon-booking-system' )));
+            }
         }
         if ($manages_login) {
             yatoon_sync_staff_login_authorization($wpdb->insert_id, $allow_google, $allow_otp);

@@ -16,7 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 class YATOON_Notifications {
 
     const DELIVERY_LOG_OPTION = 'yatoon_notification_delivery_log_v1';
-    const DELIVERY_LOG_LIMIT  = 200;
+    const DELIVERY_LOG_LIMIT  = 1000;
+    const DELIVERY_LOG_SCHEMA = '1';
     const DELIVERY_RETRY_TTL  = 3 * DAY_IN_SECONDS;
     const DELIVERY_RETRY_MAX_MESSAGE_BYTES = 65536;
     private static $mail_hooks_registered = false;
@@ -24,6 +25,7 @@ class YATOON_Notifications {
     private static $tracked_mail_outcomes = array();
 
     public function __construct() {
+        self::maybe_create_delivery_log_table();
         // Register the two custom cron hooks
         add_action( 'yatoon_send_reminder',       array( $this, 'send_reminder_email' ),      10, 1 );
         add_action( 'yatoon_send_review_request', array( $this, 'send_review_request_email' ), 10, 1 );
@@ -39,6 +41,7 @@ class YATOON_Notifications {
         // Admin AJAX: send test emails
         add_action( 'wp_ajax_yatoon_test_reminder_email',       array( $this, 'ajax_test_reminder' ) );
         add_action( 'wp_ajax_yatoon_test_review_request_email', array( $this, 'ajax_test_review' ) );
+        add_action( 'wp_ajax_yatoon_preview_review_request_email', array( $this, 'ajax_preview_review' ) );
         add_action( 'wp_ajax_yatoon_test_cancel_email',         array( $this, 'ajax_test_cancel_email' ) );
         add_action( 'wp_ajax_yatoon_test_reschedule_email',     array( $this, 'ajax_test_reschedule_email' ) );
         add_action( 'wp_ajax_yatoon_test_no_show_email',        array( $this, 'ajax_test_no_show_email' ) );
@@ -70,10 +73,82 @@ class YATOON_Notifications {
      *
      * The log is intentionally stored as a bounded option so this feature does
      * not require a schema change or retain message bodies/customer notes.
+     * Older installations keep the records already retained; entries that were
+     * never logged before this feature was enabled cannot be reconstructed.
      */
     public static function recent_delivery_logs( $limit = 50 ) {
+        return self::delivery_log_page( $limit );
+    }
+
+    /**
+     * Return one delivery-log page. Database-backed logs retain their full
+     * history; legacy option logs remain available during upgrade fallback.
+     */
+    public static function delivery_log_page( $limit = 25, $page = 1, $status = 'all' ) {
+        $limit  = max( 1, absint( $limit ) );
+        $page   = max( 1, absint( $page ) );
+        $status = in_array( $status, array( 'sent', 'failed' ), true ) ? $status : 'all';
+        if ( self::delivery_log_table_ready() ) {
+            global $wpdb;
+            $where = '';
+            $args  = array();
+            if ( 'all' !== $status ) {
+                $where  = 'WHERE status = %s';
+                $args[] = $status;
+            }
+            $args[] = $limit;
+            $args[] = ( $page - 1 ) * $limit;
+            $rows  = yatoon_db_get_results( $wpdb->prepare(
+                "SELECT delivery_id AS id, created_at AS time, last_attempt_at, channel, status, recipient, subject, reason, booking_id, service_id, template_type, variables_missing, retryable, retry_count, last_retry_at, tracked
+                 FROM {$wpdb->prefix}yatoon_delivery_log
+                 {$where}
+                 ORDER BY created_at DESC, delivery_id DESC LIMIT %d OFFSET %d",
+                $args
+            ), ARRAY_A );
+            foreach ( $rows as &$row ) {
+                $row['to'] = $row['recipient'] ?? '';
+                unset( $row['recipient'] );
+            }
+            unset( $row );
+            return $rows;
+        }
         $rows = get_option( self::DELIVERY_LOG_OPTION, array() );
-        return is_array( $rows ) ? array_slice( $rows, 0, max( 1, absint( $limit ) ) ) : array();
+        if ( ! is_array( $rows ) ) {
+            return array();
+        }
+        if ( 'all' !== $status ) {
+            $rows = array_values( array_filter( $rows, static function ( $row ) use ( $status ) {
+                return $status === ( $row['status'] ?? '' );
+            } ) );
+        }
+        return array_slice( $rows, ( $page - 1 ) * $limit, $limit );
+    }
+
+    /**
+     * Count delivery activity without loading every retained row.
+     */
+    public static function delivery_log_count( $status = 'all' ) {
+        $status = in_array( $status, array( 'sent', 'failed' ), true ) ? $status : 'all';
+        if ( self::delivery_log_table_ready() ) {
+            global $wpdb;
+            if ( 'all' === $status ) {
+                return absint( yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_delivery_log" ) );
+            }
+            return absint( yatoon_db_get_var( $wpdb->prepare(
+                "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_delivery_log WHERE status = %s",
+                $status
+            ) ) );
+        }
+        $rows = get_option( self::DELIVERY_LOG_OPTION, array() );
+        if ( ! is_array( $rows ) ) {
+            return 0;
+        }
+        if ( 'all' === $status ) {
+            return count( $rows );
+        }
+        return count( array_filter( $rows, static function ( $row ) use ( $status ) {
+            return $status === ( $row['status'] ?? '' );
+        } ) );
     }
 
     /**
@@ -82,6 +157,10 @@ class YATOON_Notifications {
      * a safe, short-lived retry payload.
      */
     public static function failed_delivery_count() {
+        if ( self::delivery_log_table_ready() ) {
+            global $wpdb;
+            return absint( yatoon_db_get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_delivery_log WHERE status = 'failed' AND tracked = 1" ) );
+        }
         $count = 0;
         foreach ( self::recent_delivery_logs( self::DELIVERY_LOG_LIMIT ) as $row ) {
             if ( 'failed' === ( $row['status'] ?? '' ) && ! empty( $row['tracked'] ) ) {
@@ -107,14 +186,18 @@ class YATOON_Notifications {
      * @param string       $retry_of Failed delivery UUID when this is a retry.
      * @return bool
      */
-    public static function send_tracked_mail( $to, $subject, $message, $headers = array(), $attachments = array(), $retry_of = '' ) {
+    public static function send_tracked_mail( $to, $subject, $message, $headers = array(), $attachments = array(), $retry_of = '', $context = array() ) {
         self::register_mail_hooks();
 
         $delivery_id = wp_generate_uuid4();
         $headers     = self::strip_delivery_headers( $headers );
         $headers[]   = 'X-Yatoon-Delivery: ' . self::delivery_header_value( $delivery_id );
         self::$tracked_mail_context[ $delivery_id ] = array(
-            'retry_of' => self::is_delivery_id( $retry_of ) ? $retry_of : '',
+            'retry_of'          => self::is_delivery_id( $retry_of ) ? $retry_of : '',
+            'booking_id'        => absint( $context['booking_id'] ?? 0 ),
+            'service_id'        => absint( $context['service_id'] ?? 0 ),
+            'template_type'     => sanitize_key( $context['template_type'] ?? '' ),
+            'variables_missing' => is_array( $context['variables_missing'] ?? null ) ? array_values( array_map( 'sanitize_key', $context['variables_missing'] ) ) : array(),
         );
 
         $mail_data = array(
@@ -264,6 +347,7 @@ class YATOON_Notifications {
                 }
                 $rows[ $index ] = $row;
                 self::save_delivery_rows( $rows );
+                self::persist_delivery_row( $row );
                 unset( self::$tracked_mail_context[ $delivery_id ] );
                 return;
             }
@@ -283,11 +367,13 @@ class YATOON_Notifications {
             'retry_count'     => 0,
             'last_retry_at'   => '',
         );
+        $row = array_merge( $row, self::delivery_row_context( $context ) );
         if ( 'failed' === $status && $retryable ) {
             set_transient( self::retry_transient_key( $delivery_id ), $payload, self::DELIVERY_RETRY_TTL );
         }
         array_unshift( $rows, $row );
         self::save_delivery_rows( $rows );
+        self::persist_delivery_row( $row );
         unset( self::$tracked_mail_context[ $delivery_id ] );
     }
 
@@ -298,6 +384,108 @@ class YATOON_Notifications {
 
     private static function save_delivery_rows( array $rows ) {
         update_option( self::DELIVERY_LOG_OPTION, array_slice( $rows, 0, self::DELIVERY_LOG_LIMIT ), false );
+    }
+
+    /**
+     * Create a durable, queryable delivery ledger and migrate the bounded
+     * option history once. The option remains for short-lived retry payload
+     * state and for a safe rollback path on existing installations.
+     */
+    public static function maybe_create_delivery_log_table() {
+        if ( self::delivery_log_table_ready() || ! defined( 'ABSPATH' ) ) {
+            return;
+        }
+
+        global $wpdb;
+        if ( ! isset( $wpdb ) || empty( $wpdb->prefix ) ) {
+            return;
+        }
+
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $table           = $wpdb->prefix . 'yatoon_delivery_log';
+        $charset_collate = $wpdb->get_charset_collate();
+        $sql             = "CREATE TABLE {$table} (
+            delivery_id char(36) NOT NULL,
+            created_at datetime NOT NULL,
+            last_attempt_at datetime DEFAULT NULL,
+            channel varchar(20) NOT NULL DEFAULT 'email',
+            status varchar(20) NOT NULL DEFAULT 'sent',
+            recipient varchar(320) NOT NULL DEFAULT '',
+            subject varchar(255) NOT NULL DEFAULT '',
+            reason text DEFAULT NULL,
+            booking_id bigint(20) DEFAULT NULL,
+            service_id bigint(20) DEFAULT NULL,
+            template_type varchar(50) NOT NULL DEFAULT '',
+            variables_missing text DEFAULT NULL,
+            tracked tinyint(1) NOT NULL DEFAULT 1,
+            retryable tinyint(1) NOT NULL DEFAULT 0,
+            retry_count int(11) NOT NULL DEFAULT 0,
+            last_retry_at datetime DEFAULT NULL,
+            PRIMARY KEY  (delivery_id),
+            KEY created_at (created_at),
+            KEY status_created (status, created_at),
+            KEY booking_id (booking_id)
+        ) {$charset_collate};";
+        dbDelta( $sql );
+
+        $exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+        if ( ! $exists ) {
+            return;
+        }
+
+        $legacy_rows = get_option( self::DELIVERY_LOG_OPTION, array() );
+        if ( is_array( $legacy_rows ) ) {
+            foreach ( $legacy_rows as $legacy_row ) {
+                self::persist_delivery_row( $legacy_row, true );
+            }
+        }
+        update_option( 'yatoon_delivery_log_schema', self::DELIVERY_LOG_SCHEMA, false );
+    }
+
+    private static function delivery_log_table_ready() {
+        return self::DELIVERY_LOG_SCHEMA === (string) get_option( 'yatoon_delivery_log_schema', '' );
+    }
+
+    private static function delivery_row_context( array $context ) {
+        return array(
+            'booking_id'        => absint( $context['booking_id'] ?? 0 ),
+            'service_id'        => absint( $context['service_id'] ?? 0 ),
+            'template_type'     => sanitize_key( $context['template_type'] ?? '' ),
+            'variables_missing' => implode( ',', is_array( $context['variables_missing'] ?? null ) ? array_map( 'sanitize_key', $context['variables_missing'] ) : array() ),
+        );
+    }
+
+    private static function persist_delivery_row( array $row, $allow_before_schema = false ) {
+        if ( ! $allow_before_schema && ! self::delivery_log_table_ready() ) {
+            return;
+        }
+        global $wpdb;
+        if ( ! isset( $wpdb ) || empty( $wpdb->prefix ) ) {
+            return;
+        }
+
+        $delivery_id = sanitize_text_field( $row['id'] ?? '' );
+        if ( ! self::is_delivery_id( $delivery_id ) ) {
+            return;
+        }
+        yatoon_db_replace( $wpdb->prefix . 'yatoon_delivery_log', array(
+            'delivery_id'       => $delivery_id,
+            'created_at'        => sanitize_text_field( $row['time'] ?? current_time( 'mysql' ) ),
+            'last_attempt_at'   => sanitize_text_field( $row['last_attempt_at'] ?? $row['time'] ?? current_time( 'mysql' ) ),
+            'channel'           => sanitize_key( $row['channel'] ?? 'email' ),
+            'status'            => sanitize_key( $row['status'] ?? 'sent' ),
+            'recipient'         => sanitize_text_field( $row['to'] ?? '' ),
+            'subject'           => sanitize_text_field( $row['subject'] ?? '' ),
+            'reason'            => sanitize_textarea_field( $row['reason'] ?? '' ),
+            'booking_id'        => absint( $row['booking_id'] ?? 0 ) ?: null,
+            'service_id'        => absint( $row['service_id'] ?? 0 ) ?: null,
+            'template_type'     => sanitize_key( $row['template_type'] ?? '' ),
+            'variables_missing' => sanitize_text_field( $row['variables_missing'] ?? '' ),
+            'tracked'           => ! empty( $row['tracked'] ) ? 1 : 0,
+            'retryable'         => ! empty( $row['retryable'] ) ? 1 : 0,
+            'retry_count'       => absint( $row['retry_count'] ?? 0 ),
+            'last_retry_at'     => sanitize_text_field( $row['last_retry_at'] ?? '' ) ?: null,
+        ) );
     }
 
     private static function delivery_row_index( array $rows, $delivery_id ) {
@@ -464,11 +652,17 @@ if ( false === $end_ts ) { return;
 
     public static function get_booking( $booking_id ) {
         global $wpdb;
-        $table = $wpdb->prefix . 'yatoon_bookings';
+        $table         = $wpdb->prefix . 'yatoon_bookings';
+        $services_table = $wpdb->prefix . 'yatoon_services';
+        $staff_table    = $wpdb->prefix . 'yatoon_staff';
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( is_numeric( $booking_id ) ) {
             return yatoon_db_get_row( $wpdb->prepare(
-                "SELECT * FROM $table WHERE id = %d LIMIT 1",
+                "SELECT b.*, s.name AS service_name, st.name AS staff_name
+                 FROM $table b
+                 LEFT JOIN $services_table s ON s.id = b.service_id
+                 LEFT JOIN $staff_table st ON st.id = b.staff_id
+                 WHERE b.id = %d LIMIT 1",
                 absint( $booking_id )
             ) );
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -476,7 +670,11 @@ if ( false === $end_ts ) { return;
         }
 
         return yatoon_db_get_row( $wpdb->prepare(
-            "SELECT * FROM $table WHERE square_booking_id = %s LIMIT 1",
+            "SELECT b.*, s.name AS service_name, st.name AS staff_name
+             FROM $table b
+             LEFT JOIN $services_table s ON s.id = b.service_id
+             LEFT JOIN $staff_table st ON st.id = b.staff_id
+             WHERE b.square_booking_id = %s LIMIT 1",
             sanitize_text_field( $booking_id )
         ) );
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -756,30 +954,96 @@ We look forward to seeing you!
         if ( ! $booking || empty( $booking->customer_email ) ) { return;
         }
 
-        $subject  = $this->replace_vars( get_option( 'yatoon_review_subject', __( 'How was your visit to {business_name}?', 'yatoon-booking-system' ) ), $booking );
-        $template = get_option( 'yatoon_review_template', $this->default_review_template() );
-        $body     = $this->replace_vars( $template, $booking );
+        $payload = $this->review_email_payload( $booking );
 
-        // Render review button if link is set
+        $headers = array( 'Content-Type: text/html; charset=UTF-8' );
+        self::send_tracked_mail(
+            $booking->customer_email,
+            $payload['subject'],
+            $payload['html'],
+            $headers,
+            array(),
+            '',
+            array(
+                'booking_id'        => absint( $booking->id ?? 0 ),
+                'service_id'        => absint( $booking->service_id ?? 0 ),
+                'template_type'     => 'review_request',
+                'variables_missing' => $payload['missing_variables'],
+            )
+        );
+    }
+
+    /**
+     * Build one review email for sending and for the administrator preview.
+     *
+     * A missing service is shown as a safe fallback rather than leaving a
+     * broken sentence in a customer email. The preview exposes that condition
+     * to the administrator before a template is sent.
+     *
+     * @param object|array $booking Booking row, including joined names.
+     * @return array{subject:string,body:string,html:string,warnings:array,missing_variables:array}
+     */
+    public function review_email_payload( $booking ) {
+        $booking_data = is_object( $booking ) ? get_object_vars( $booking ) : (array) $booking;
+        $warnings     = array();
+        $missing_variables = array();
+        if ( empty( $booking_data['service_name'] ) ) {
+            $booking_data['service_name'] = __( 'your appointment', 'yatoon-booking-system' );
+            $missing_variables[] = 'service_name';
+            $warnings[] = __( 'This booking has no linked service name. The email uses “your appointment” instead.', 'yatoon-booking-system' );
+        }
+        if ( empty( $booking_data['customer_first_name'] ) && empty( $booking_data['customer_name'] ) ) {
+            $warnings[] = __( 'This booking has no customer name.', 'yatoon-booking-system' );
+        }
+
+        $subject  = $this->replace_vars( get_option( 'yatoon_review_subject', __( 'How was your visit to {business_name}?', 'yatoon-booking-system' ) ), $booking_data );
+        $template = $this->get_review_template();
+        $body     = $this->replace_vars( $template, $booking_data );
+        if ( preg_match_all( '/\{[a-z_]+\}/i', $subject . "\n" . $body, $matches ) ) {
+            $missing_variables = array_merge( $missing_variables, array_map( static function ( $variable ) {
+                return trim( $variable, '{}' );
+            }, $matches[0] ) );
+            $warnings[] = sprintf(
+                /* translators: %s: unresolved placeholder list. */
+                __( 'Unresolved template variable(s): %s.', 'yatoon-booking-system' ),
+                implode( ', ', array_unique( $matches[0] ) )
+            );
+        }
+
         $review_link = get_option( 'yatoon_review_google_link', '' );
         $btn_html    = '';
         if ( $review_link ) {
             $btn_color = get_option( 'yatoon_primary_color', '#ec4899' );
-            $btn_html  = '<p style="text-align:center;margin:28px 0;">
-                <a href="' . esc_url( $review_link ) . '" target="_blank"
-                   style="background:' . esc_attr( $btn_color ) . ';color:#fff;padding:12px 28px;
-                          border-radius:6px;text-decoration:none;font-weight:600;font-size:15px;
-                          display:inline-block;">* Leave a Google Review</a>
-            </p>';
+            $btn_html  = '<p style="text-align:center;margin:28px 0;"><a href="' . esc_url( $review_link ) . '" target="_blank" rel="noopener noreferrer" style="background:' . esc_attr( $btn_color ) . ';color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:15px;display:inline-block;">' . esc_html__( 'Share your feedback on Google', 'yatoon-booking-system' ) . '</a></p>';
+        } else {
+            $warnings[] = __( 'No Google review link is configured, so the email has no feedback button.', 'yatoon-booking-system' );
         }
 
-        $html = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#333;">'
-              . nl2br( esc_html( $body ) )
-              . $btn_html
-              . '</div>';
+        return array(
+            'subject'  => $subject,
+            'body'     => $body,
+            'html'     => '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#333;">' . nl2br( esc_html( $body ) ) . $btn_html . '</div>',
+            'warnings' => $warnings,
+            'missing_variables' => array_values( array_unique( $missing_variables ) ),
+        );
+    }
 
-        $headers = array( 'Content-Type: text/html; charset=UTF-8' );
-        self::send_tracked_mail( $booking->customer_email, $subject, $html, $headers );
+    /**
+     * Return recent bookings with service and staff names for template checks.
+     *
+     * @return array
+     */
+    public static function review_preview_bookings( $limit = 30 ) {
+        global $wpdb;
+        $limit = min( 100, max( 1, absint( $limit ) ) );
+        return yatoon_db_get_results( $wpdb->prepare(
+            "SELECT b.id, b.customer_name, b.start_time, s.name AS service_name, st.name AS staff_name
+             FROM {$wpdb->prefix}yatoon_bookings b
+             LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
+             LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id = b.staff_id
+             ORDER BY b.id DESC LIMIT %d",
+            $limit
+        ) );
     }
 
     // -------------------------------------------------------------------------
@@ -813,6 +1077,33 @@ We look forward to seeing you!
 
 Thank you for visiting {business_name}!
 
+We hope you enjoyed your {service_name} on {date}. If you have a moment, we would appreciate your honest feedback. It helps us improve and helps other clients know what to expect.
+
+If you would like to share your experience on Google, you can use the button below.
+
+Thank you for your time.
+
+- {business_name}';
+    }
+
+    /**
+     * Return the review template without replacing a store's custom wording.
+     * Sites that still have the previous built-in default get the calmer copy.
+     */
+    public function get_review_template() {
+        $saved = get_option( 'yatoon_review_template', null );
+        if ( null === $saved || $saved === $this->legacy_review_template() ) {
+            return $this->default_review_template();
+        }
+
+        return $saved;
+    }
+
+    private function legacy_review_template() {
+        return 'Hi {customer_first_name},
+
+Thank you for visiting {business_name}!
+
 We hope you loved your {service_name} on {date}. Your feedback means the world to us and helps other clients find us.
 
 Could you take 30 seconds to leave us a Google review? It would make our day! 🙏
@@ -841,6 +1132,10 @@ Thank you so much!
             'yatoon_review_subject'        => 'sanitize_text_field',
             'yatoon_review_template'       => 'sanitize_textarea_field',
             'yatoon_review_google_link'    => 'esc_url_raw',
+            'yatoon_rating_enabled'        => 'sanitize_text_field',
+            'yatoon_rating_hours_after'    => 'absint',
+            'yatoon_rating_auto_approve'   => 'sanitize_text_field',
+            'yatoon_rating_subject'        => 'sanitize_text_field',
             'yatoon_cancel_subject'        => 'sanitize_text_field',
             'yatoon_cancel_template'       => 'sanitize_textarea_field',
             'yatoon_reschedule_subject'    => 'sanitize_text_field',
@@ -856,7 +1151,7 @@ Thank you so much!
                 update_option( $key, $fn( wp_unslash( $_POST[ $key ] ) ) );
             } else {
                 // Unchecked checkboxes won't be in POST
-                if ( in_array( $key, array( 'yatoon_reminder_enabled', 'yatoon_review_enabled', 'yatoon_no_show_followup_enabled' ), true ) ) {
+                if ( in_array( $key, array( 'yatoon_reminder_enabled', 'yatoon_review_enabled', 'yatoon_rating_enabled', 'yatoon_rating_auto_approve', 'yatoon_no_show_followup_enabled' ), true ) ) {
                     update_option( $key, '0' );
                 }
             }
@@ -895,32 +1190,39 @@ Thank you so much!
         }
 
         $fake = $this->fake_booking();
-        $subject  = $this->replace_vars( get_option( 'yatoon_review_subject', 'How was your visit to {business_name}?' ), $fake );
-        $template = get_option( 'yatoon_review_template', $this->default_review_template() );
-        $body     = $this->replace_vars( $template, $fake );
-
-        $review_link = get_option( 'yatoon_review_google_link', '' );
-        $btn_html    = '';
-        if ( $review_link ) {
-            $btn_color = get_option( 'yatoon_primary_color', '#ec4899' );
-            $btn_html  = '<p style="text-align:center;margin:28px 0;">
-                <a href="' . esc_url( $review_link ) . '" target="_blank"
-                   style="background:' . esc_attr( $btn_color ) . ';color:#fff;padding:12px 28px;
-                          border-radius:6px;text-decoration:none;font-weight:600;">* Leave a Google Review</a>
-            </p>';
-        }
-
-        $html    = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#333;">'
-                 . nl2br( esc_html( $body ) ) . $btn_html . '</div>';
+        $payload = $this->review_email_payload( $fake );
         $headers = array( 'Content-Type: text/html; charset=UTF-8' );
         $to      = get_option( 'admin_email' );
 
-        $sent = self::send_tracked_mail( $to, '[TEST] ' . $subject, $html, $headers );
+        $sent = self::send_tracked_mail( $to, '[TEST] ' . $payload['subject'], $payload['html'], $headers );
         if ( $sent ) {
             wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test review request sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {
             wp_send_json_error( array( 'message' => __( 'Failed to send. Check your WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
+    }
+
+    /**
+     * Render the configured review email with a real, recent booking.
+     */
+    public function ajax_preview_review() {
+        check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ), 403 );
+        }
+
+        $booking_id = absint( $_POST['booking_id'] ?? 0 );
+        $booking    = $booking_id ? self::get_booking( $booking_id ) : null;
+        if ( ! $booking ) {
+            wp_send_json_error( array( 'message' => __( 'Choose a valid booking to preview this email.', 'yatoon-booking-system' ) ), 404 );
+        }
+
+        $payload = $this->review_email_payload( $booking );
+        wp_send_json_success( array(
+            'subject'  => $payload['subject'],
+            'html'     => $payload['html'],
+            'warnings' => $payload['warnings'],
+        ) );
     }
 
     private function fake_booking() {

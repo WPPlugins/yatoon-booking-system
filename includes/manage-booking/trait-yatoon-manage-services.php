@@ -319,7 +319,7 @@ break; }
             if ( $change_lock && class_exists( 'YATOON_Change_Service_Safety' ) ) {
                 YATOON_Change_Service_Safety::release( $change_lock );
             }
-            wp_send_json_error( array( 'message' => __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ) ) );
+            wp_send_json_error( YATOON_Booking_Lock::failure_details() );
         }
         if ( $day_locks ) {
             // Shutdown release keeps this correct across the ~20 exit points

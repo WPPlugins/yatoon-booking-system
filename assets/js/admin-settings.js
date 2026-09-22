@@ -11,10 +11,33 @@ jQuery(function($) {
     const nonce = yatoonSettingsData.adminNonce;
     const ajaxUrl = yatoonSettingsData.ajaxUrl;
 
+    // Saved Custom themes are represented by a temporary selector value so a
+    // merchant can see their name. WordPress still stores the canonical
+    // `custom` template after the named snapshot is applied.
+    function normalizedTheme(value) {
+        return String(value || 'beauty').indexOf('custom-theme-') === 0 ? 'custom' : (value || 'beauty');
+    }
+
+    function selectedCustomThemeId($select) {
+        return String($select.find('option:selected').data('yatoon-custom-theme-id') || '');
+    }
+
     function setInlineStatus($target, message, color, strong) {
         const $span = $('<span>').css('color', color || '').text(message == null ? '' : String(message));
         if (strong) $span.css('font-weight', '600');
         $target.empty().append($span);
+    }
+
+    function showSettingsStatus(message, type, clearAfter) {
+        const $status = $('#sbs-settings-save-msg');
+        if (!$status.length) return;
+        $status.removeClass('is-saving is-success is-error').addClass('is-' + type).text(String(message || ''));
+        window.clearTimeout($status.data('yatoon-clear-timer'));
+        if (clearAfter) {
+            $status.data('yatoon-clear-timer', window.setTimeout(function() {
+                $status.removeClass('is-' + type).text('');
+            }, clearAfter));
+        }
     }
 
     // Color picker hex input sync
@@ -39,8 +62,263 @@ jQuery(function($) {
         $('#preview-btn-outline').css({'border': '2px solid ' + primary, color: primary, 'border-radius': radius + 'px'});
         $('#preview-tag').css({background: secondary, color: primary});
         $('#preview-text').css('color', text);
+        if ($('#yatoon-preview-theme').val() === 'custom') {
+            syncThemePreview();
+        }
     }
     updatePreview();
+
+    // The preview is deliberately unsaved state. Keep it synchronized with
+    // the Front-end style field so Save Theme always persists the theme the
+    // merchant is actually looking at, without submitting the long form.
+    function syncThemeEffectControls() {
+        const previewTheme = normalizedTheme($('#yatoon-preview-theme').val());
+        const selectedTheme = normalizedTheme($('#yatoon_booking_template').val());
+        const previewSnowfallAvailable = previewTheme === 'festive-red';
+        const previewBatsAvailable = previewTheme === 'halloween';
+        const previewPumpkinsAvailable = previewTheme === 'halloween';
+        const previewSparkleAvailable = previewTheme === 'emerald';
+
+        $('[data-yatoon-preview-effect="snowfall"]').prop('hidden', !previewSnowfallAvailable);
+        $('[data-yatoon-preview-effect="bats"]').prop('hidden', !previewBatsAvailable);
+        $('[data-yatoon-preview-effect="pumpkins"]').prop('hidden', !previewPumpkinsAvailable);
+        $('[data-yatoon-preview-effect="sparkle"]').prop('hidden', !previewSparkleAvailable);
+        $('[data-yatoon-theme-effect-row="snowfall"]').prop('hidden', selectedTheme !== 'festive-red');
+        $('[data-yatoon-theme-effect-row="bats"]').prop('hidden', selectedTheme !== 'halloween');
+        $('[data-yatoon-theme-effect-row="pumpkins"]').prop('hidden', selectedTheme !== 'halloween');
+        $('[data-yatoon-theme-effect-row="sparkle"]').prop('hidden', selectedTheme !== 'emerald');
+
+        // Preview-only toggles must never suggest that an effect can run on a
+        // mismatched theme. Saved settings for the other seasonal theme stay
+        // untouched until that theme is explicitly saved again.
+        if (!previewSnowfallAvailable) $('#yatoon-preview-snowfall').prop('checked', false);
+        if (!previewBatsAvailable) $('#yatoon-preview-bats').prop('checked', false);
+        if (!previewPumpkinsAvailable) $('#yatoon-preview-pumpkins').prop('checked', false);
+        if (!previewSparkleAvailable) $('#yatoon-preview-sparkle').prop('checked', false);
+    }
+
+    function syncThemePreview() {
+        const $preview = $('#yatoon-theme-preview');
+        if (!$preview.length) return;
+        const theme = normalizedTheme($('#yatoon-preview-theme').val());
+        const mode = $('#yatoon-preview-mode').val() === 'dark' ? 'dark' : 'light';
+        const snowfall = $('#yatoon-preview-snowfall').prop('checked') ? '1' : '0';
+        const bats = $('#yatoon-preview-bats').prop('checked') ? '1' : '0';
+        const pumpkins = $('#yatoon-preview-pumpkins').prop('checked') ? '1' : '0';
+        const sparkle = $('#yatoon-preview-sparkle').prop('checked') ? '1' : '0';
+        $preview.attr('data-yatoon-preview-theme', theme).attr('data-yatoon-preview-mode', mode).attr('data-yatoon-preview-snowfall', snowfall).attr('data-yatoon-preview-bats', bats).attr('data-yatoon-preview-pumpkins', pumpkins).attr('data-yatoon-preview-sparkle', sparkle);
+        // Custom is a real storefront choice, not an implicit override of a
+        // named theme. Its preview uses the saved Color Palette controls.
+        const customTheme = theme === 'custom';
+        const primary = $('#yatoon_primary_color').val() || '#ec4899';
+        const secondary = $('#yatoon_secondary_color').val() || '#f9a8d4';
+        const text = $('#yatoon_text_color').val() || '#1a1a1a';
+        $preview.css({
+            '--preview-accent': customTheme ? primary : '',
+            '--preview-accent-hover': customTheme ? secondary : '',
+            '--preview-accent-soft': customTheme ? 'color-mix(in srgb, ' + primary + ' 12%, var(--preview-surface))' : '',
+            '--preview-text': customTheme && mode !== 'dark' ? text : '',
+            '--preview-radius': customTheme ? (($('#sbs_card_radius').val() || 12) + 'px') : ''
+        });
+    }
+    $('#yatoon-preview-theme').on('change', function() {
+        $('#yatoon_booking_template').val($(this).val() || 'beauty');
+        syncThemeEffectControls();
+        syncThemePreview();
+    });
+    $('#yatoon-preview-mode, #yatoon-preview-snowfall, #yatoon-preview-bats, #yatoon-preview-pumpkins, #yatoon-preview-sparkle').on('change', syncThemePreview);
+    $('#yatoon_booking_template').on('change', function() {
+        $('#yatoon-preview-theme').val($(this).val() || 'beauty');
+        syncThemeEffectControls();
+        syncThemePreview();
+    });
+    $('#yatoon-preview-use-theme').on('click', function() {
+        const theme = $('#yatoon-preview-theme').val() || 'beauty';
+        $('#yatoon_booking_template').val(theme).trigger('change');
+        $('#yatoon-theme-preview-note').text('Preview only. The theme field is updated but not saved until you click Save Theme.');
+    });
+    if ($('#yatoon-theme-preview').length) {
+        $('#yatoon-preview-theme').val($('#yatoon_booking_template').val() || $('#yatoon-theme-preview').attr('data-yatoon-preview-theme') || 'beauty');
+        $('#yatoon-preview-mode').val($('#yatoon-theme-preview').attr('data-yatoon-preview-mode') || 'light');
+        $('#yatoon-preview-snowfall').prop('checked', $('#yatoon-theme-preview').attr('data-yatoon-preview-snowfall') === '1');
+        $('#yatoon-preview-bats').prop('checked', $('#yatoon-theme-preview').attr('data-yatoon-preview-bats') === '1');
+        $('#yatoon-preview-pumpkins').prop('checked', $('#yatoon-theme-preview').attr('data-yatoon-preview-pumpkins') === '1');
+        $('#yatoon-preview-sparkle').prop('checked', $('#yatoon-theme-preview').attr('data-yatoon-preview-sparkle') === '1');
+        syncThemeEffectControls();
+        syncThemePreview();
+    }
+
+    // Save the selected booking theme and the previewed seasonal effects. This
+    // deliberately sends a partial payload through the existing,
+    // nonce-protected general-settings handler so unrelated unsaved fields in
+    // the long settings form are not persisted. Preview mode remains local.
+    $('#sbs-save-theme-btn').on('click', function() {
+        const $button = $(this);
+        const $status = $('#sbs-theme-save-status');
+        const $previewTheme = $('#yatoon-preview-theme');
+        const selectedCustomId = selectedCustomThemeId($previewTheme);
+        const theme = normalizedTheme($previewTheme.val() || $('#yatoon_booking_template').val());
+        const previewTheme = theme;
+        $('#yatoon_booking_template').val(theme);
+        if (selectedCustomId) {
+            $button.prop('disabled', true).text('Applying...');
+            setInlineStatus($status, 'Applying saved custom theme...', '#6b7280');
+            $.post(ajaxUrl, { action: 'yatoon_apply_custom_theme', nonce: nonce, theme_id: selectedCustomId }).done(function(response) {
+                if (response && response.success) {
+                    setInlineStatus($status, 'Saved custom theme applied.', '#15803d', true);
+                    $('#yatoon-theme-preview-note').text('Saved custom theme applied. Its complete palette and button styling are now active.');
+                } else {
+                    setInlineStatus($status, response && response.data && response.data.message ? response.data.message : 'Could not apply the saved custom theme.', '#b91c1c');
+                }
+            }).fail(function() {
+                setInlineStatus($status, 'Network error. The saved custom theme was not applied.', '#b91c1c');
+            }).always(function() {
+                $button.prop('disabled', false).text('Save Theme');
+            });
+            return;
+        }
+        const request = {
+            action: 'yatoon_save_general_settings',
+            nonce: nonce,
+            yatoon_booking_template: theme
+        };
+        if (theme === previewTheme && theme === 'festive-red') {
+            request.yatoon_booking_snowfall_enabled = $('#yatoon-preview-snowfall').prop('checked') ? '1' : '';
+        }
+        if (theme === previewTheme && theme === 'halloween') {
+            request.yatoon_booking_bats_enabled = $('#yatoon-preview-bats').prop('checked') ? '1' : '';
+            request.yatoon_booking_pumpkins_enabled = $('#yatoon-preview-pumpkins').prop('checked') ? '1' : '';
+        }
+        if (theme === previewTheme && theme === 'emerald') {
+            request.yatoon_booking_emerald_effect_enabled = $('#yatoon-preview-sparkle').prop('checked') ? '1' : '';
+        }
+        $button.prop('disabled', true).text('Saving...');
+        setInlineStatus($status, 'Saving theme and effects...', '#6b7280');
+
+        $.post(ajaxUrl, request).done(function(response) {
+            if (response && response.success) {
+                if (theme === previewTheme && theme === 'festive-red') $('#yatoon_booking_snowfall_enabled').prop('checked', $('#yatoon-preview-snowfall').prop('checked'));
+                if (theme === previewTheme && theme === 'halloween') $('#yatoon_booking_bats_enabled').prop('checked', $('#yatoon-preview-bats').prop('checked'));
+                if (theme === previewTheme && theme === 'halloween') $('#yatoon_booking_pumpkins_enabled').prop('checked', $('#yatoon-preview-pumpkins').prop('checked'));
+                if (theme === previewTheme && theme === 'emerald') $('#yatoon_booking_emerald_effect_enabled').prop('checked', $('#yatoon-preview-sparkle').prop('checked'));
+                setInlineStatus($status, 'Theme and effects saved.', '#15803d', true);
+                $('#yatoon-theme-preview-note').text('Theme and seasonal effects saved. Preview mode remains local and is not persisted by this button.');
+                setTimeout(function() { $status.empty(); }, 3500);
+            } else {
+                setInlineStatus($status, response && response.data && response.data.message ? response.data.message : 'Save failed.', '#b91c1c');
+            }
+        }).fail(function() {
+            setInlineStatus($status, 'Network error. Theme and effects were not saved.', '#b91c1c');
+        }).always(function() {
+            $button.prop('disabled', false).text('Save Theme');
+        });
+    });
+
+    function customThemeStatus(message, isError) {
+        setInlineStatus($('#yatoon-custom-theme-status'), message, isError ? '#b91c1c' : '#15803d', !isError);
+    }
+
+    function returnToCustomThemeLibrary(hash) {
+        const url = window.location.href.split('#')[0];
+        window.location.assign(url + (hash || ''));
+    }
+
+    function saveCustomThemeRequest(action, payload, $button, returnHash) {
+        $button.prop('disabled', true);
+        return $.post(ajaxUrl, $.extend({action: action, nonce: nonce}, payload)).done(function(response) {
+            if (response && response.success) {
+                customThemeStatus(response.data && response.data.message ? response.data.message : 'Saved.');
+                window.setTimeout(function() { returnToCustomThemeLibrary(returnHash); }, 450);
+            } else {
+                customThemeStatus(response && response.data && response.data.message ? response.data.message : 'Could not save the custom theme.', true);
+                $button.prop('disabled', false);
+            }
+        }).fail(function() {
+            customThemeStatus('Network error. The custom theme was not changed.', true);
+            $button.prop('disabled', false);
+        });
+    }
+
+    function syncCustomThemeLibraryControls() {
+        const $target = $('#yatoon-custom-theme-target');
+        const $name = $('#yatoon-custom-theme-name');
+        const $button = $('#yatoon-save-custom-theme');
+        if (!$target.length || !$button.length) return;
+        const updating = String($target.val() || '') !== '';
+        const selectedName = String($target.find('option:selected').text() || '').replace(/^Update saved:\s*/, '');
+        $button.text(updating ? 'Update selected theme' : 'Save new custom theme');
+        $name.attr('placeholder', updating ? 'Optional new name' : 'Name this custom theme');
+        if (updating) $name.val(selectedName);
+        else $name.val('');
+    }
+
+    // Keep the library in sight. It is rendered after the color controls so
+    // it remains within their form, then moved immediately below Business
+    // Identity where it is discoverable before a merchant starts editing.
+    const $customThemeLibrary = $('#yatoon-custom-theme-library');
+    const $brandIdentity = $('#yatoon-brand-identity');
+    if ($customThemeLibrary.length && $brandIdentity.length) {
+        $customThemeLibrary.insertAfter($brandIdentity);
+        syncCustomThemeLibraryControls();
+    }
+
+    $('#yatoon-custom-theme-target').on('change', syncCustomThemeLibraryControls);
+    $('#yatoon-brand-settings-form').on('input change', '#yatoon-color-palette :input, #yatoon-shape-typography :input', function() {
+        $('#yatoon-custom-theme-draft').prop('hidden', false);
+    });
+
+    $('#yatoon-save-custom-theme').on('click', function() {
+        const $button = $(this);
+        const $target = $('#yatoon-custom-theme-target');
+        const themeId = String($target.val() || '');
+        let name = $.trim($('#yatoon-custom-theme-name').val() || '');
+        if (!name && themeId) {
+            name = $.trim($target.find('option:selected').text().replace(/^Update saved:\s*/, ''));
+        }
+        if (!name) {
+            customThemeStatus('Enter a name for the new custom theme.', true);
+            $('#yatoon-custom-theme-name').trigger('focus');
+            return;
+        }
+        customThemeStatus('Saving custom theme...');
+        saveCustomThemeRequest('yatoon_save_custom_theme', {theme_id: themeId, name: name}, $button);
+    });
+
+    $(document).on('click', '.yatoon-apply-custom-theme', function() {
+        const $button = $(this);
+        const $row = $button.closest('[data-yatoon-custom-theme-id]');
+        customThemeStatus('Applying custom theme...');
+        saveCustomThemeRequest('yatoon_apply_custom_theme', {theme_id: $row.data('yatoon-custom-theme-id')}, $button);
+    });
+
+    $(document).on('click', '.yatoon-edit-custom-theme', function() {
+        const $button = $(this);
+        const $row = $button.closest('[data-yatoon-custom-theme-id]');
+        customThemeStatus('Opening this theme for editing...');
+        saveCustomThemeRequest('yatoon_apply_custom_theme', {theme_id: $row.data('yatoon-custom-theme-id')}, $button, '#yatoon-color-palette');
+    });
+
+    $(document).on('click', '.yatoon-rename-custom-theme', function() {
+        const $button = $(this);
+        const $row = $button.closest('[data-yatoon-custom-theme-id]');
+        const name = window.prompt('Custom theme name', $row.data('yatoon-custom-theme-name') || '');
+        if (name === null) return;
+        if (!$.trim(name)) {
+            customThemeStatus('Enter a theme name.', true);
+            return;
+        }
+        customThemeStatus('Renaming custom theme...');
+        saveCustomThemeRequest('yatoon_rename_custom_theme', {theme_id: $row.data('yatoon-custom-theme-id'), name: $.trim(name)}, $button);
+    });
+
+    $(document).on('click', '.yatoon-delete-custom-theme', function() {
+        const $button = $(this);
+        const $row = $button.closest('[data-yatoon-custom-theme-id]');
+        const name = $row.data('yatoon-custom-theme-name') || 'this custom theme';
+        if (!window.confirm('Delete ' + name + '? This cannot be undone.')) return;
+        customThemeStatus('Deleting custom theme...');
+        saveCustomThemeRequest('yatoon_delete_custom_theme', {theme_id: $row.data('yatoon-custom-theme-id')}, $button);
+    });
 
     $(document).on('click', '.yatoon-webhook-test', function() {
         const $button = $(this);
@@ -179,8 +457,7 @@ jQuery(function($) {
         }, function(resp) {
             $btn.prop('disabled', false).text('Save');
             if (resp.success) {
-                $('#sbs-staff-save-status').html('<span style="color:#10b981;font-weight:600;">Saved!</span>');
-                setTimeout(function() { location.reload(); }, 800);
+                setInlineStatus($('#sbs-staff-save-status'), 'Staff saved. Reload this page when you are ready to refresh the list.', '#15803d', true);
             } else {
                 setInlineStatus($('#sbs-staff-save-status'), resp.data && resp.data.message ? resp.data.message : 'Error', '#dc2626');
             }
@@ -217,8 +494,15 @@ jQuery(function($) {
         $.each($form.serializeArray(), function(i, field) {
             data[field.name] = field.value;
         });
+        // Preserve an effect belonging to another seasonal theme. Its settings
+        // row is intentionally hidden while this theme is active, so a broad
+        // General save must not turn it off just because its checkbox was not
+        // visible to the merchant.
+        $form.find('[data-yatoon-theme-effect-row][hidden] :input[name]').each(function() {
+            delete data[this.name];
+        });
         $form.find('input[type="checkbox"]').each(function() {
-            if (!this.checked) {
+            if (!$(this).closest('[data-yatoon-theme-effect-row][hidden]').length && !this.checked) {
                 data[this.name] = '';
             }
         });
@@ -258,36 +542,61 @@ jQuery(function($) {
 
     // Save Settings (General tab) - AJAX, same handler as Save Square API area button
     function doSaveGeneralSettings() {
-        var $btn = $('#sbs-save-settings-btn, #sbs-save-settings-btn-api').prop('disabled', true).text('Saving...');
-        var $msg = $('#sbs-settings-save-msg');
-        $msg.html('<span style="color:#6b7280;">Saving...</span>');
+        var $btn = $('#sbs-save-settings-btn, #sbs-save-settings-btn-api, #sbs-save-settings-sticky').prop('disabled', true).text('Saving...');
+        showSettingsStatus('Saving settings...', 'saving');
 
         var $form = $('form[action*="admin-post.php"]').first();
         var data = { action: 'yatoon_save_general_settings', nonce: nonce };
         $.each($form.serializeArray(), function(i, field) {
             data[field.name] = field.value;
         });
+        // Hidden seasonal rows belong to another theme; leave their saved
+        // preference intact when the current General form is saved.
+        $form.find('[data-yatoon-theme-effect-row][hidden] :input[name]').each(function() {
+            delete data[this.name];
+        });
         // Unchecked checkboxes are not serialized - send empty string explicitly
         $form.find('input[type="checkbox"]').each(function() {
-            if (!this.checked) {
+            if (!$(this).closest('[data-yatoon-theme-effect-row][hidden]').length && !this.checked) {
                 data[this.name] = '';
             }
         });
 
         $.post(ajaxUrl, data, function(resp) {
             if (resp.success) {
-                $msg.html('<span class="yatoon-inline-status"><span aria-hidden="true">&#10003;</span> Saved</span>');
-                setTimeout(function() { $msg.html(''); }, 3000);
+                savedFingerprint = generalFormFingerprint();
+                showSettingsStatus(resp.data && resp.data.message ? resp.data.message : 'Settings saved successfully.', 'success', 4500);
             } else {
-                setInlineStatus($msg, resp.data && resp.data.message ? resp.data.message : 'Save failed', '#ef4444');
+                showSettingsStatus(resp.data && resp.data.message ? resp.data.message : 'Settings could not be saved.', 'error');
             }
         }).fail(function() {
-            $msg.html('<span style="color:#ef4444;">Network error - please try again.</span>');
+            showSettingsStatus('Network error. Settings were not saved; please try again.', 'error');
         }).always(function() {
-            $('#sbs-save-settings-btn, #sbs-save-settings-btn-api').prop('disabled', false).text('Save Settings');
+            $('#sbs-save-settings-btn, #sbs-save-settings-btn-api, #sbs-save-settings-sticky').prop('disabled', false).text('Save Settings');
         });
     }
-    $('#sbs-save-settings-btn, #sbs-save-settings-btn-api').on('click', doSaveGeneralSettings);
+    $('#sbs-save-settings-btn, #sbs-save-settings-btn-api, #sbs-save-settings-sticky').on('click', doSaveGeneralSettings);
+
+    // Unsaved-change tracking for the partial save actions.
+    //
+    // "Save Platform" deliberately posts only the platform radio, and the
+    // server only writes option keys that are present in the request, so
+    // nothing already stored is clobbered. What used to happen instead is
+    // quieter and just as damaging: an admin edits three fields, clicks Save
+    // Platform, reads "Platform saved!", and navigates away believing the
+    // whole page was saved. Those edits were never in the request at all.
+    // Compare the form against its last-saved state and make the choice
+    // explicit rather than letting the edits disappear.
+    var $generalForm = $('form[action*="admin-post.php"]').first();
+    function generalFormFingerprint() {
+        if (!$generalForm.length) { return ''; }
+        // The platform radio is excluded: Save Platform is what persists it.
+        return $generalForm.find(':input[name]').not('[name="yatoon_active_platform"]').serialize();
+    }
+    var savedFingerprint = generalFormFingerprint();
+    function generalFormHasUnsavedChanges() {
+        return !!$generalForm.length && generalFormFingerprint() !== savedFingerprint;
+    }
 
     // Save Platform button (AJAX)
     $('#sbs-save-platform-btn').on('click', function() {
@@ -298,6 +607,14 @@ jQuery(function($) {
             $msg.html('<span style="color:#ef4444;">Please select a platform first.</span>');
             return;
         }
+        var hadUnsavedChanges = generalFormHasUnsavedChanges();
+        if (hadUnsavedChanges && !window.confirm(
+            'Save Platform saves the booking platform only.\n\n' +
+            'Your other unsaved changes on this page are not included and stay unsaved. ' +
+            'Click Cancel, then Save Settings, to save everything.\n\nSave the platform anyway?'
+        )) {
+            return;
+        }
         $btn.prop('disabled', true).text('Saving...');
         $msg.html('<span style="color:#6b7280;">Saving...</span>');
         $.post(ajaxUrl, {
@@ -306,14 +623,22 @@ jQuery(function($) {
             yatoon_active_platform: platform
         }, function(resp) {
             if (resp.success) {
-                $msg.html('<span style="color:#10b981;font-weight:600;">Platform saved!</span>');
-                setTimeout(function() { location.reload(); }, 800);
+                // switchPlatform() already updates every platform-dependent
+                // section in place. Reloading here discarded unrelated edits.
+                $btn.prop('disabled', false).text('Save Platform');
+                if (hadUnsavedChanges) {
+                    // Persistent on purpose: this one must not fade away.
+                    setInlineStatus($msg, 'Platform saved. Your other changes on this page are still unsaved - click Save Settings.', '#b45309', true);
+                } else {
+                    $msg.html('<span style="color:#10b981;font-weight:600;">Platform saved!</span>');
+                    setTimeout(function() { $msg.html(''); }, 3500);
+                }
             } else {
-                $msg.html('<span style="color:#ef4444;">Save failed</span>');
+                setInlineStatus($msg, resp.data && resp.data.message ? resp.data.message : 'Platform could not be saved.', '#b91c1c', true);
                 $btn.prop('disabled', false).text('Save Platform');
             }
         }).fail(function() {
-            $msg.html('<span style="color:#ef4444;">Network error</span>');
+            setInlineStatus($msg, 'Network error. Platform was not saved.', '#b91c1c', true);
             $btn.prop('disabled', false).text('Save Platform');
         });
     });

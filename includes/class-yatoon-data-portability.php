@@ -586,9 +586,29 @@ class YATOON_Data_Portability {
 			}
 			$existing = (int) ( $matches[0] ?? 0 );
 			$data = array( 'square_id' => $key, 'name' => $name, 'email' => $email, 'phone' => sanitize_text_field( self::value( $row, array( 'phone', 'phone_number' ) ) ), 'is_active' => in_array( strtolower( self::value( $row, array( 'status', 'active', 'is_active' ), 'active' ) ), array( '0', 'inactive', 'disabled' ), true ) ? 0 : 1, 'is_bookable' => in_array( strtolower( self::value( $row, array( 'visibility', 'bookable', 'is_bookable' ), 'public' ) ), array( '0', 'private', 'disabled', 'hidden' ), true ) ? 0 : 1 );
+
+			// The Free plan's active-staff cap is a server-side business rule,
+			// not a disabled button on the Staff screen. The admin and REST
+			// paths both ask YATOON_License::can_create_staff() before writing;
+			// a CSV import must ask too, or the cap is one upload away from
+			// being irrelevant. Nothing is deleted and no row is refused: the
+			// person is imported as inactive, which costs no seat, and the
+			// report row says so. Activating them later goes through the Staff
+			// screen, where the same rule applies.
+			$seat_limited = false;
+			if ( class_exists( 'YATOON_License' ) && ! empty( $data['is_active'] )
+				&& ! YATOON_License::can_create_staff( 1, $existing ) ) {
+				$data['is_active']   = 0;
+				$data['is_bookable'] = 0;
+				$seat_limited        = true;
+			}
+
 			if ( ! $dry_run ) { $existing ? yatoon_db_update( $wpdb->prefix . 'yatoon_staff', $data, array( 'id' => $existing ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_staff', $data ); }
 			$detail['type']    = $existing ? 'update' : 'create';
 			$detail['message'] = $existing ? __( 'Matched an existing staff member by source ID or email.', 'yatoon-booking-system' ) : '';
+			if ( $seat_limited ) {
+				$detail['message'] = trim( $detail['message'] . ' ' . __( 'Imported as inactive: the Free plan active-staff limit is already reached. Upgrade to Pro, or deactivate another staff member, then activate this one on the Staff screen.', 'yatoon-booking-system' ) );
+			}
 			return $existing ? 'updated' : 'created';
 		}
 		$name = sanitize_text_field( self::value( $row, array( 'name', 'full_name', 'customer_name' ) ) );
@@ -618,7 +638,7 @@ class YATOON_Data_Portability {
 		$matches = array_values( array_unique( array_map( 'intval', $matches ) ) );
 		if ( count( $matches ) > 1 ) {
 			$detail['type']    = 'ambiguous';
-			$detail['message'] = __( 'The email and phone number match different existing clients.', 'yatoon-booking-system' );
+			$detail['message'] = __( 'This row matches more than one existing client (a shared phone number, or an email and phone belonging to different records). Import it with a unique email address, or merge the clients first.', 'yatoon-booking-system' );
 			return 'skipped';
 		}
 		$existing = (int) ( $matches[0] ?? 0 );

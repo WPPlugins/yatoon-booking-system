@@ -43,7 +43,10 @@ body.yatoon-app-shell-on #wpcontent{
   padding: 0 !important;
   max-width: none !important;
   min-width: 0;
-  overflow-x: hidden;
+  /* `hidden` makes this ancestor a scroll container and prevents descendants
+     such as the settings Save bar from sticking to the viewport. `clip` keeps
+     the shell's horizontal containment without changing sticky's scroll root. */
+  overflow-x: clip;
   box-sizing: border-box;
 }
 body.yatoon-app-shell-on #wpbody,
@@ -57,7 +60,7 @@ body.yatoon-app-shell-on #wpbody-content{
 body.yatoon-app-shell-on #wpbody-content{
   padding-top: var(--yapp-topbar-h) !important;
   background: var(--yapp-surface-2);
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 body.yatoon-app-shell-on #wpbody-content{ padding-bottom: 40px; }
 body.yatoon-app-shell-on .wrap{

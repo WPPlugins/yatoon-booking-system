@@ -644,7 +644,7 @@ trait Yatoon_Manage_Lifecycle {
             ? YATOON_Booking_Lock::acquire( $new_start_local, $new_end_local )
             : array();
         if ( false === $booking_locks ) {
-            wp_send_json_error( array( 'message' => __( 'That calendar is being updated. Please try again.', 'yatoon-booking-system' ) ) );
+            wp_send_json_error( YATOON_Booking_Lock::failure_details() );
         }
         if ( $booking_locks ) {
             // Released on shutdown so every wp_send_json_* exit below is covered.

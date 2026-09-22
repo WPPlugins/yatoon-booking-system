@@ -144,6 +144,7 @@ trait YATOON_Admin_Menu {
 
         $service_count = (int) yatoon_db_get_var('SELECT COUNT(*) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $services_table . ' WHERE is_active = 1');
         $staff_count   = (int) yatoon_db_get_var('SELECT COUNT(*) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $staff_table . ' WHERE is_active = 1 AND is_bookable = 1');
+        $onboarding_state = $this->get_onboarding_state();
         $booking_page_id = (int) get_option('yatoon_booking_page_id', 0);
         $booking_page_ok = $booking_page_id > 0 && get_post_status($booking_page_id) === 'publish';
         $booking_preview_url = $booking_page_ok ? get_permalink($booking_page_id) : '';
@@ -161,43 +162,43 @@ trait YATOON_Admin_Menu {
             $platform_label = 'Vagaro sync';
             $platform_ready = YATOON_Vagaro_API::is_configured();
         }
-        $notifications_ready = get_option('yatoon_send_confirmation_email', '1') === '1'
-            || get_option('yatoon_twilio_enabled', '0') === '1'
-            || get_option('yatoon_whatsapp_cloud_enabled', '0') === '1';
+        $onboarding_milestones = get_option( 'yatoon_onboarding_milestones', array() );
+        $onboarding_milestones = is_array( $onboarding_milestones ) ? $onboarding_milestones : array();
+        $test_booking_ready = ! empty( $onboarding_milestones['first_test_booking'] ) || ! empty( $onboarding_milestones['first_real_booking'] );
         /* translators: %d: number of active services. */
         $service_count_label = sprintf(_n('%d service', '%d services', $service_count, 'yatoon-booking-system'), $service_count);
         /* translators: %d: number of bookable staff members. */
         $staff_count_label = sprintf(_n('%d staff member', '%d staff members', $staff_count, 'yatoon-booking-system'), $staff_count);
         $setup_checklist = array(
             array(
-                'label' => __('Active services', 'yatoon-booking-system'),
-                'ok'    => $service_count > 0,
-                'meta'  => $service_count_label,
-                'url'   => admin_url('admin.php?page=sbs-services'),
+                'label' => __('Team', 'yatoon-booking-system'),
+                'ok'    => $staff_count > 0 && $onboarding_state['assigned_count'] > 0,
+                'meta'  => $staff_count_label,
+                'url'   => admin_url('admin.php?page=yatoon-setup-wizard&wizard_step=2'),
             ),
             array(
-                'label' => __('Bookable staff', 'yatoon-booking-system'),
-                'ok'    => $staff_count > 0,
-                'meta'  => $staff_count_label,
-                'url'   => admin_url('admin.php?page=sbs-staff'),
+                'label' => __('Services', 'yatoon-booking-system'),
+                'ok'    => $service_count > 0,
+                'meta'  => $service_count_label,
+                'url'   => admin_url('admin.php?page=yatoon-setup-wizard&wizard_step=3'),
+            ),
+            array(
+                'label' => __('Availability', 'yatoon-booking-system'),
+                'ok'    => $onboarding_state['availability_ready'],
+                'meta'  => 'local' === $platform ? __('Staff bookable hours', 'yatoon-booking-system') : $platform_label,
+                'url'   => admin_url('admin.php?page=yatoon-setup-wizard&wizard_step=4'),
             ),
             array(
                 'label' => __('Booking page', 'yatoon-booking-system'),
                 'ok'    => $booking_page_ok,
                 'meta'  => $booking_page_ok ? __('Published', 'yatoon-booking-system') : __('Create or select a page', 'yatoon-booking-system'),
-                'url'   => admin_url('admin.php?page=yatoon-booking-system'),
+                'url'   => admin_url('admin.php?page=yatoon-setup-wizard&wizard_step=5'),
             ),
             array(
-                'label' => $platform_label,
-                'ok'    => $platform_ready,
-                'meta'  => $platform_ready ? __('Ready', 'yatoon-booking-system') : __('Needs credentials', 'yatoon-booking-system'),
-                'url'   => admin_url('admin.php?page=yatoon-booking-system'),
-            ),
-            array(
-                'label' => __('Customer notifications', 'yatoon-booking-system'),
-                'ok'    => $notifications_ready,
-                'meta'  => $notifications_ready ? __('Enabled', 'yatoon-booking-system') : __('Email, SMS, and WhatsApp are off', 'yatoon-booking-system'),
-                'url'   => admin_url('admin.php?page=sbs-notifications'),
+                'label' => __('Test booking', 'yatoon-booking-system'),
+                'ok'    => $test_booking_ready,
+                'meta'  => $test_booking_ready ? __('Booking flow tested', 'yatoon-booking-system') : __('Place one test booking', 'yatoon-booking-system'),
+                'url'   => $booking_preview_url ? wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_start_test_booking' ), 'yatoon_start_test_booking' ) : admin_url('admin.php?page=yatoon-setup-wizard&quick_start=1'),
             ),
         );
         $setup_ready_count = count(array_filter($setup_checklist, function ( $item ) {
@@ -1314,11 +1315,8 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
     public function display_brand_page() {
         if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { return;
         }
-        if (!function_exists('ybs_is_pro') || !ybs_is_pro()) {
-        self::render_pro_gate( __( 'Brand & Colors', 'yatoon-booking-system' ), __( 'Custom branding, logo styling, and advanced visual controls stay in Pro.', 'yatoon-booking-system' ) );
-            return;
-        }
-
+        // Free includes one named Custom theme; Pro raises that library limit
+        // to five. The page must therefore be reachable in both editions.
         include SBS_PLUGIN_DIR . 'admin/views/brand-settings.php';
     }
 

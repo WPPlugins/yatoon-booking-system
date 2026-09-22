@@ -941,3 +941,51 @@ body #sbs-next-openings .sbs-next-opening-chip strong { margin: 0 !important; fo
 .sbs-booking-container .sbs-option-section-addon .sbs-option-duration::before {
     content: '+ ';
 }
+
+/* ==================================================================
+ * 4.7.6 front-end polish pass.
+ * ================================================================== */
+
+/* The structural desktop selector in the booking-core layer has higher
+ * specificity than the earlier semantic rule in this file. These declarations
+ * intentionally settle that conflict so every desktop summary remains readable. */
+.sbs-booking-container .sbs-step-accordion-summary {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    line-height: 1.45;
+}
+
+/* Follow the active template instead of the unrelated hard-coded green. */
+.sbs-booking-container .sbs-mobile-flow-step,
+.sbs-booking-container .sbs-prog-step.completed .sbs-prog-label {
+    color: var(--primary-color) !important;
+}
+
+/* #aaa on white is 2.32:1; this remains muted while meeting AA for small text. */
+.sbs-booking-container .sbs-prog-label {
+    color: #6b7280;
+}
+
+/* Expand mobile hit areas without changing the read-more link's visual size. */
+@media (max-width: 980px), (pointer: coarse) {
+    .sbs-booking-container .sbs-read-more {
+        position: relative;
+    }
+
+    .sbs-booking-container .sbs-read-more::after {
+        content: '';
+        position: absolute;
+        inset: -8px -4px;
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .sbs-booking-container .sbs-cat-tab {
+        min-height: 44px !important;
+    }
+
+    body.sbs-booking-immersive .sbs-booking-container .sbs-cat-tab {
+        min-height: 44px !important;
+    }
+}

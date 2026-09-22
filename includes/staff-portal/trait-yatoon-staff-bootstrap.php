@@ -58,6 +58,7 @@ trait YATOON_Staff_Bootstrap {
         $portal_asset_version = YATOON_VERSION . '-staff-editor-2-booked-source-1';
         wp_enqueue_style( 'yatoon-staff-portal-css', YATOON_PLUGIN_URL . 'assets/css/staff-portal' . $min . '.css', array(), $portal_asset_version );
         wp_enqueue_style( 'yatoon-design-system', YATOON_PLUGIN_URL . 'assets/css/yatoon-design-system' . YATOON_ASSET_SUFFIX . '.css', array( 'yatoon-staff-portal-css' ), YATOON_VERSION );
+        wp_enqueue_style( 'yatoon-color-schemes', YATOON_PLUGIN_URL . 'assets/css/yatoon-color-schemes' . YATOON_ASSET_SUFFIX . '.css', array( 'yatoon-design-system' ), YATOON_VERSION );
 
         $min_js = ( ! defined( 'SCRIPT_DEBUG' ) || ! SCRIPT_DEBUG ) && file_exists( YATOON_PLUGIN_DIR . 'assets/js/staff-portal.min.js' ) ? '.min' : '';
         wp_enqueue_script( 'yatoon-staff-portal-js', YATOON_PLUGIN_URL . 'assets/js/staff-portal' . $min_js . '.js', array( 'jquery' ), $portal_asset_version, true );
@@ -105,6 +106,18 @@ trait YATOON_Staff_Bootstrap {
     public static function add_query_vars( $vars ) {
         $vars[] = 'yatoon_staff_pwa';
         return $vars;
+    }
+
+    /**
+     * Same trailing-slash guard the booking PWA needs, for the staff routes.
+     *
+     * redirect_canonical() treats the rewritten /yatoon-staff-sw.js as a page
+     * and 301s it to /yatoon-staff-sw.js/; a Service Worker behind a redirect
+     * is refused by the browser, so the staff app never installs offline.
+     * Only requests our own rewrite matched are affected.
+     */
+    public static function prevent_canonical_redirect( $redirect_url ) {
+        return get_query_var( 'yatoon_staff_pwa' ) ? false : $redirect_url;
     }
 
     public static function serve_pwa_files() {

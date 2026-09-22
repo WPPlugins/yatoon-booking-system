@@ -462,7 +462,7 @@ trait YATOON_Admin_Bookings {
         $location_id = absint( $booking->location_id ?? 0 );
         $booking_locks = class_exists( 'YATOON_Booking_Lock' ) ? YATOON_Booking_Lock::acquire( $start_dt, $end_dt ) : false;
         if ( false === $booking_locks ) {
-            wp_send_json_error( array( 'message' => __( 'The calendar is busy. Please try the move again.', 'yatoon-booking-system' ) ) );
+            wp_send_json_error( YATOON_Booking_Lock::failure_details() );
         }
         register_shutdown_function( static function () use ( $booking_locks ) {
             if ( class_exists( 'YATOON_Booking_Lock' ) ) {

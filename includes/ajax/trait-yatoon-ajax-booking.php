@@ -267,12 +267,52 @@ trait YATOON_Ajax_Booking {
         );
     }
 
+    /**
+     * Site-wide ceiling on anonymous design uploads per day.
+     *
+     * The per-IP limit above is the right control for one abusive client, but
+     * it is per-IP: a botnet, or anyone behind rotating addresses, multiplies
+     * it by however many addresses they have, and every accepted image is a
+     * write into wp-content/uploads. This counter is not attacker-controllable
+     * -- there is no header to rotate -- so it is the backstop that actually
+     * bounds worst-case disk growth. It is set well above any real salon's
+     * traffic and is filterable for the rare site that needs more.
+     *
+     * Deliberately NOT a hard block on legitimate volume: the orphan sweep
+     * still reclaims unused images after two days, so this only has to stop
+     * runaway abuse, not shave normal usage.
+     *
+     * @since 4.7.6
+     * @return void
+     */
+    private function enforce_design_upload_site_ceiling() {
+        $ceiling = (int) apply_filters( 'yatoon_design_upload_daily_site_limit', 500 );
+        if ( $ceiling <= 0 ) {
+            return; // Filtered off on purpose.
+        }
+
+        $key   = 'yatoon_design_uploads_' . gmdate( 'Ymd' );
+        $count = (int) get_transient( $key );
+        if ( $count >= $ceiling ) {
+            if ( function_exists( 'yatoon_safe_log' ) ) {
+                yatoon_safe_log( 'Yatoon: design reference uploads hit the daily site ceiling (' . $ceiling . ').' );
+            }
+            wp_send_json_error( array(
+                'message' => __( 'Reference photo uploads are paused for today. Please contact the salon to send your photo.', 'yatoon-booking-system' ),
+                'error_code' => 'design_upload_daily_limit',
+            ) );
+        }
+        // Two days so the window survives a late-night booking crossing UTC midnight.
+        set_transient( $key, $count + 1, 2 * DAY_IN_SECONDS );
+    }
+
     public function upload_design_reference() {
         check_ajax_referer('yatoon_frontend_nonce', 'nonce');
         $this->enforce_public_rate_limit('design_upload', 8, 10);
         if (get_option('yatoon_allow_design_upload', '1') !== '1') {
             wp_send_json_error(array('message' => __('Design image uploads are currently disabled.', 'yatoon-booking-system')));
         }
+        $this->enforce_design_upload_site_ceiling();
 
         // 4.6.1: this is an unauthenticated write into the media library. It
         // used to check only the site-wide switch, never the per-service

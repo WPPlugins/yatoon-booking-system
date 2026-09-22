@@ -9,8 +9,10 @@ if ( ! isset( $portal_data ) ) { $portal_data = array();
 $pin_length = in_array( (int) get_option( 'yatoon_staff_pin_length', 6 ), array( 4, 6 ), true ) ? (int) get_option( 'yatoon_staff_pin_length', 6 ) : 6;
 $staff_portal_path = wp_parse_url( get_permalink(), PHP_URL_PATH );
 $staff_portal_scope = trailingslashit( $staff_portal_path ? $staff_portal_path : '/' );
+$staff_portal_color_scheme = sanitize_key( (string) get_option( 'yatoon_staff_portal_color_scheme', 'light' ) );
+$staff_portal_color_scheme = 'dark' === $staff_portal_color_scheme ? 'dark' : 'light';
 ?>
-<div class="yatoon-staff-portal-page" lang="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>">
+<div class="yatoon-staff-portal-page" data-yatoon-color-scheme="<?php echo esc_attr( $staff_portal_color_scheme ); ?>" lang="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>">
 
 <div class="ysp-install-banner" id="ysp-install-banner">
     <span class="ysp-install-banner-icon" aria-hidden="true">📲</span>

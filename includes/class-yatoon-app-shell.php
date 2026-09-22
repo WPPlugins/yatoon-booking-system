@@ -101,7 +101,8 @@ class YATOON_App_Shell {
 
 	public function maybe_add_body_class( $classes ) {
 		if ( $this->is_yatoon_screen() && YATOON_Access::can( 'yatoon_access_admin' ) ) {
-			$classes .= ' yatoon-app-shell-on';
+			$scheme = sanitize_key( (string) get_option( 'yatoon_admin_color_scheme', 'light' ) );
+			$classes .= ' yatoon-app-shell-on yatoon-color-scheme-' . ( 'dark' === $scheme ? 'dark' : 'light' );
 		}
 		return $classes;
 	}

@@ -81,7 +81,7 @@ class YATOON_Recurring {
             "SELECT * FROM $bookings_table
              WHERE id = %d
                AND manage_token = %s
-               AND (manage_token_expires IS NULL OR manage_token_expires = '' OR manage_token_expires >= %s)
+               AND (manage_token_expires IS NULL OR manage_token_expires = '0000-00-00 00:00:00' OR manage_token_expires >= %s)
              LIMIT 1",
             $booking_id, $manage_token, gmdate( 'Y-m-d H:i:s' )
         ));
@@ -276,7 +276,7 @@ yatoon_db_get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
              JOIN $bookings_table b ON b.id = r.booking_id
              WHERE r.series_id = %s
                AND b.manage_token = %s
-               AND (b.manage_token_expires IS NULL OR b.manage_token_expires >= %s)
+               AND (b.manage_token_expires IS NULL OR b.manage_token_expires = '0000-00-00 00:00:00' OR b.manage_token_expires >= %s)
              LIMIT 1",
             $series_id, $manage_token, gmdate( 'Y-m-d H:i:s' )
         ));

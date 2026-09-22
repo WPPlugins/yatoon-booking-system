@@ -11,11 +11,39 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 <?php
 $yatoon_booking_template = sanitize_key((string) get_option('yatoon_booking_template', 'beauty'));
-if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury'), true)) {
+if (!in_array($yatoon_booking_template, array('clean', 'beauty', 'luxury', 'modern', 'festive-red', 'halloween', 'emerald'), true)) {
     $yatoon_booking_template = 'beauty';
 }
+$yatoon_booking_color_scheme = sanitize_key((string) get_option('yatoon_booking_color_scheme', 'follow-system'));
+if (!in_array($yatoon_booking_color_scheme, array('follow-system', 'light', 'dark'), true)) {
+    $yatoon_booking_color_scheme = 'follow-system';
+}
+$yatoon_snowfall_enabled = get_option('yatoon_booking_snowfall_enabled', '0') === '1';
+$yatoon_bats_enabled = get_option('yatoon_booking_bats_enabled', '0') === '1';
+$yatoon_pumpkins_enabled = get_option('yatoon_booking_pumpkins_enabled', '0') === '1';
+$yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabled', '0') === '1';
 ?>
-<div class="sbs-booking-container sbs-hybrid-mode yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?>">
+<div class="sbs-booking-container sbs-hybrid-mode yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?><?php echo $yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template ? ' yatoon-festive-snowfall' : ''; ?><?php echo $yatoon_bats_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-bats' : ''; ?><?php echo $yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-pumpkins' : ''; ?><?php echo $yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-sparkles' : ''; ?>" data-yatoon-color-scheme="<?php echo esc_attr($yatoon_booking_color_scheme); ?>">
+    <?php if ($yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template) : ?>
+    <div class="yatoon-snowfall-layer" aria-hidden="true">
+        <span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_bats_enabled && 'halloween' === $yatoon_booking_template) : ?>
+    <div class="yatoon-bat-layer" aria-hidden="true">
+        <span class="yatoon-bat"></span><span class="yatoon-bat"></span><span class="yatoon-bat"></span><span class="yatoon-bat"></span><span class="yatoon-bat"></span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template) : ?>
+    <div class="yatoon-pumpkin-layer" aria-hidden="true">
+        <span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template) : ?>
+    <div class="yatoon-sparkle-layer" aria-hidden="true">
+        <span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span>
+    </div>
+    <?php endif; ?>
     <!-- Services Section - managed by WordPress -->
     <section class="sbs-services-section">
         <h2 class="sbs-section-title"><?php esc_html_e('Services', 'yatoon-booking-system'); ?></h2>
