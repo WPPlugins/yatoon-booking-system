@@ -417,6 +417,17 @@ class YATOON_SaaS_Import {
         }
     }
 
+    /** Add visit duration in the business timezone, preserving wall time. */
+    public static function imported_end_datetime( $start, $duration ) {
+        $zone = function_exists( 'yatoon_timezone' ) ? yatoon_timezone() : wp_timezone();
+        $date = DateTime::createFromFormat( '!Y-m-d H:i:s', (string) $start, $zone );
+        if ( ! $date || array_sum( DateTime::getLastErrors() ?: array() ) ) {
+            return '';
+        }
+        $date->modify( '+' . max( 1, absint( $duration ) ) . ' minutes' );
+        return $date->format( 'Y-m-d H:i:s' );
+    }
+
     /**
      * Match an imported row to an existing client.
      *
@@ -534,9 +545,8 @@ class YATOON_SaaS_Import {
             $start = self::parse_datetime( $get( 'start' ) );
             if ( '' === $start ) { return 'skipped'; }
             $duration = max( 0, (int) $get( 'duration' ) );
-            $end = $duration > 0
-                ? gmdate( 'Y-m-d H:i:s', strtotime( $start . ' +' . $duration . ' minutes' ) )
-                : gmdate( 'Y-m-d H:i:s', strtotime( $start . ' +60 minutes' ) );
+            $end = self::imported_end_datetime( $start, $duration > 0 ? $duration : 60 );
+            if ( '' === $end ) { return 'skipped'; }
 
             // An imported appointment must not look like a live one to the
             // availability engine: past history is recorded as completed, and

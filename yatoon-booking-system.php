@@ -3,7 +3,7 @@
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
  * Description: Local salon appointment booking with services, staff schedules, reminders, customer self-service, and a mobile-friendly booking form.
- * Version:     4.7.6
+ * Version:     4.7.7
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -33,7 +33,7 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.7.6' );
+define( 'YATOON_VERSION', '4.7.7' );
 define( 'YATOON_CAPABILITY_SCHEMA_VERSION', '3' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
@@ -800,7 +800,7 @@ function yatoon_purge_frontend_caches() {
     // WooCommerce, theme and unrelated plugin state on Redis/Memcached sites.
 }
 function yatoon_purge_caches_on_build_change() {
-    $build = YATOON_VERSION . '-4782';
+    $build = YATOON_VERSION . '-4781';
     if ( get_option( 'yatoon_asset_build' ) === $build ) {
         return;
     }
@@ -866,6 +866,8 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-asset-fingerprint.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-frontend.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-request-guard.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-share-booking.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-p1-growth.php';
+YATOON_P1_Growth::init();
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-booking-creator.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ajax.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-cron.php';

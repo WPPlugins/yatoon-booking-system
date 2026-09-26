@@ -599,6 +599,8 @@ class YATOON_Cron {
 
         $services_count = 0;
         $options_count  = 0;
+        $local_option_overrides = get_option( 'yatoon_square_option_local_overrides', array() );
+        $local_option_overrides = is_array( $local_option_overrides ) ? $local_option_overrides : array();
 
         if (isset($response['objects']) && is_array($response['objects'])) {
             // 4.6.2: pre-pass over the payload to collect every id the loop
@@ -780,6 +782,20 @@ class YATOON_Cron {
                                                   : ( $sq_variation_price - $service_data['price'] ),
                         );
                         if ($existing_opt_row) {
+                            $local_override = $local_option_overrides[ (string) $existing_opt_row->id ] ?? array();
+                            if ( is_array( $local_override ) ) {
+                                if ( isset( $local_override['name'] ) ) {
+                                    $option_data['name'] = (string) $local_override['name'];
+                                }
+                                if ( isset( $local_override['duration_minutes'] ) ) {
+                                    $option_data['duration_minutes'] = max( 1, (int) $local_override['duration_minutes'] );
+                                }
+                                if ( isset( $local_override['price'] ) ) {
+                                    $option_data['price_modifier'] = $is_addon_opt
+                                        ? (float) $local_override['price']
+                                        : (float) $local_override['price'] - (float) $service_data['price'];
+                                }
+                            }
                             yatoon_db_update($table_options, $option_data, array('id' => $existing_opt_row->id));
                         } else {
                             yatoon_db_insert($table_options, $option_data);
@@ -821,7 +837,7 @@ class YATOON_Cron {
             foreach ($profiles_resp['team_member_booking_profiles'] as $profile) {
                 $tid = isset($profile['team_member_id']) ? $profile['team_member_id'] : '?';
                 $bookable = !empty($profile['is_bookable']);
-                $has_services = isset($profile['service_variation_ids']) && is_array($profile['service_variation_ids']) && count($profile['service_variation_ids']) > 0;
+                $has_services = array_key_exists( 'service_variation_ids', $profile ) && is_array( $profile['service_variation_ids'] );
                 yatoon_safe_log("SBS profile: $tid bookable=" . ( $bookable?'true':'false' ) . ' service_variation_ids=' . ( $has_services ? implode(',', $profile['service_variation_ids']) : 'none' ));
 
                 if ( $bookable && !empty($tid) ) {
@@ -868,7 +884,6 @@ class YATOON_Cron {
             // the old "LIMIT 1" with no ORDER BY.
             $variation_service_map = $this->prefetch_by_square_id($table_options, $all_variation_sqids, 'service_id');
             $service_by_sqid_map   = $this->prefetch_by_square_id($table_svc, $all_variation_sqids, 'id');
-
             foreach ($response['team_members'] as $member) {
                 $square_id  = $member['id'];
                 // Determine online booking permission from Square booking profile
@@ -915,10 +930,9 @@ class YATOON_Cron {
                 // the correct local service_id. Without this fix the match always fails and the
                 // yatoon_staff_services table stays empty, causing ALL staff to appear eligible for ALL services.
                 //
-                // IMPORTANT: We only auto-sync if Square provides data for this staff member.
-                // If Square returns no service_variation_ids for this member, we PRESERVE whatever
-                // the admin has manually configured in the local yatoon_staff_services table.
-                if ($local_staff_id && isset($staff_service_map[ $square_id ]) && !empty($staff_service_map[ $square_id ])) {
+                // Square owns employee/service membership. Preserve employee-specific
+                // duration, price and option-duration values for matching assignments.
+                if ( $local_staff_id && array_key_exists( $square_id, $staff_service_map ) ) {
                     $new_service_ids = array();
 
                     foreach ($staff_service_map[ $square_id ] as $square_variation_id) {
@@ -943,16 +957,56 @@ class YATOON_Cron {
 
                     $new_service_ids = array_unique($new_service_ids);
 
-                    if (!empty($new_service_ids)) {
-                        // Replace associations only when we successfully resolved at least one service
-                        yatoon_db_delete($table_staff_services, array('staff_id' => $local_staff_id));
-                        foreach ($new_service_ids as $svc_id) {
-                            yatoon_db_insert($table_staff_services, array(
-                                'staff_id'   => $local_staff_id,
-                                'service_id' => $svc_id,
-                            ), array('%d', '%d'));
+                    // A non-empty Square list that cannot be resolved locally is
+                    // likely a catalog mismatch; keep existing assignments. An
+                    // explicit empty list is authoritative and clears them.
+                    if ( ! $staff_service_map[ $square_id ] || $new_service_ids ) {
+                        if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
+                            yatoon_safe_log("SBS Sync: could not start assignment update for {$data['name']}; existing services were kept.");
+                            continue;
                         }
-                        yatoon_safe_log("SBS Sync: staff {$data['name']} (local_id=$local_staff_id) -> " . count($new_service_ids) . ' service(s) from Square');
+                        $existing_rows = yatoon_db_get_results( $wpdb->prepare(
+                            "SELECT service_id, duration_minutes, price_override, option_duration_overrides FROM {$table_staff_services} WHERE staff_id = %d FOR UPDATE",
+                            $local_staff_id
+                        ) );
+                        if ( null === $existing_rows || $wpdb->last_error ) {
+                            yatoon_db_query( 'ROLLBACK' );
+                            yatoon_safe_log("SBS Sync: could not read saved employee overrides for {$data['name']}; existing services were kept.");
+                            continue;
+                        }
+                        $saved_settings = array();
+                        foreach ( (array) $existing_rows as $saved_row ) {
+                            $saved_settings[ (string) absint( $saved_row->service_id ) ] = $saved_row;
+                        }
+                        if ( false === yatoon_db_delete( $table_staff_services, array( 'staff_id' => $local_staff_id ), array( '%d' ) ) ) {
+                            yatoon_db_query( 'ROLLBACK' );
+                            yatoon_safe_log("SBS Sync: could not replace assignments for {$data['name']}; existing services were kept.");
+                            continue;
+                        }
+                        $save_failed = false;
+                        foreach ( $new_service_ids as $svc_id ) {
+                            $row = array( 'staff_id' => $local_staff_id, 'service_id' => $svc_id );
+                            $saved = $saved_settings[ (string) $svc_id ] ?? null;
+                            if ( $saved && null !== $saved->duration_minutes ) {
+                                $row['duration_minutes'] = absint( $saved->duration_minutes );
+                            }
+                            if ( $saved && null !== $saved->price_override ) {
+                                $row['price_override'] = (float) $saved->price_override;
+                            }
+                            if ( $saved && ! empty( $saved->option_duration_overrides ) ) {
+                                $row['option_duration_overrides'] = (string) $saved->option_duration_overrides;
+                            }
+                            if ( false === yatoon_db_insert( $table_staff_services, $row ) ) {
+                                $save_failed = true;
+                                break;
+                            }
+                        }
+                        if ( $save_failed || false === yatoon_db_query( 'COMMIT' ) ) {
+                            yatoon_db_query( 'ROLLBACK' );
+                            yatoon_safe_log("SBS Sync: could not finish assignment update for {$data['name']}; existing services were kept.");
+                            continue;
+                        }
+                        yatoon_safe_log("SBS Sync: staff {$data['name']} (local_id=$local_staff_id) -> " . count($new_service_ids) . ' service(s) from Square; matching employee overrides retained.');
                     } else {
                         // Square returned variation IDs but none matched local services - do NOT clear existing manual config
                         yatoon_safe_log("SBS Sync: staff {$data['name']} - Square returned " . count($staff_service_map[ $square_id ]) . ' variation ID(s) but none matched local services. Preserving existing manual staff-service config.');

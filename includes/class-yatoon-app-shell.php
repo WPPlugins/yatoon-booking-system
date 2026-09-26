@@ -113,6 +113,7 @@ class YATOON_App_Shell {
 	 */
 	public static function get_nav_groups() {
 		$is_pro = function_exists( 'ybs_is_pro' ) ? ybs_is_pro() : false;
+		$first_booking_complete = self::first_booking_complete();
 		$people_items = array(
 			array( 'slug' => 'yatoon-clients', 'label' => 'Clients', 'icon' => 'dashicons-groups' ),
 			array( 'slug' => 'sbs-staff', 'label' => 'Staff', 'icon' => 'dashicons-businessperson' ),
@@ -179,6 +180,14 @@ class YATOON_App_Shell {
 		} else {
 			$growth_items[] = array( 'slug' => 'yatoon-addons', 'label' => 'Explore Pro', 'icon' => 'dashicons-star-filled' );
 		}
+		if ( ! $first_booking_complete ) {
+			$people_items = array_values( array_filter( $people_items, static function ( $item ) { return 'sbs-staff' === $item['slug']; } ) );
+			$catalog_items = array_values( array_filter( $catalog_items, static function ( $item ) { return 'sbs-services' === $item['slug']; } ) );
+			$schedule_items = array_values( array_filter( $schedule_items, static function ( $item ) { return in_array( $item['slug'], array( 'yatoon-calendar', 'sbs-bookings' ), true ); } ) );
+			$settings_items = array_values( array_filter( $settings_items, static function ( $item ) { return in_array( $item['slug'], array( 'yatoon-booking-system', 'yatoon-booking-channels', 'sbs-brand', 'yatoon-setup-wizard' ), true ); } ) );
+			$growth_items = array();
+			$advanced_items = array();
+		}
 
 		$groups = array(
 			array(
@@ -240,6 +249,15 @@ class YATOON_App_Shell {
 		return array_values( array_filter( $groups, static function ( $group ) {
 			return ! empty( $group['items'] );
 		} ) );
+	}
+
+	public static function first_booking_complete() {
+		$milestones = get_option( 'yatoon_onboarding_milestones', array() );
+		if ( is_array( $milestones ) && ( ! empty( $milestones['first_test_booking'] ) || ! empty( $milestones['first_real_booking'] ) ) ) {
+			return true;
+		}
+		global $wpdb;
+		return (bool) yatoon_db_get_var( "SELECT id FROM {$wpdb->prefix}yatoon_bookings LIMIT 1" );
 	}
 
 	public function render() {
@@ -334,8 +352,8 @@ class YATOON_App_Shell {
 		echo '<button type="button" class="yatoon-app-menu-toggle" aria-label="Menu" aria-controls="yatoon-app-sidebar" aria-expanded="false"><span class="dashicons dashicons-menu"></span></button>';
 		echo '<div class="yatoon-app-search">';
 		echo '<span class="dashicons dashicons-search"></span>';
-		echo '<input type="text" id="yatoon-app-search-input" placeholder="' . esc_attr( $is_front_desk ? __( 'Search Front Desk pages... (press /)', 'yatoon-booking-system' ) : __( 'Search all Yatoon pages and settings... (press /)', 'yatoon-booking-system' ) ) . '" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" />';
-		echo '<div class="yatoon-app-search-results" id="yatoon-app-search-results"></div>';
+		echo '<input type="search" id="yatoon-app-search-input" placeholder="' . esc_attr( $is_front_desk ? __( 'Search Front Desk pages... (press /)', 'yatoon-booking-system' ) : __( 'Search all Yatoon pages and settings... (press /)', 'yatoon-booking-system' ) ) . '" aria-label="' . esc_attr( $is_front_desk ? __( 'Search Front Desk pages', 'yatoon-booking-system' ) : __( 'Search all Yatoon pages and settings', 'yatoon-booking-system' ) ) . '" aria-expanded="false" aria-controls="yatoon-app-search-results" autocomplete="off" />';
+		echo '<div class="yatoon-app-search-results" id="yatoon-app-search-results" role="listbox" aria-label="' . esc_attr__( 'Search results', 'yatoon-booking-system' ) . '"></div>';
 		echo '</div>';
 		echo '<div class="yatoon-app-topbar-spacer"></div>';
 		if ( ! $is_front_desk ) {
@@ -432,6 +450,10 @@ class YATOON_App_Shell {
 			array( 'Loyalty', 'yatoon-loyalty', 'dashicons-awards', 'points rewards retention 会员积分 忠诚度 奖励', true ),
 			array( 'Broadcasts', 'yatoon-broadcasts', 'dashicons-megaphone', 'campaign bulk email sms marketing 群发 营销 活动', true ),
 		);
+		if ( ! self::first_booking_complete() ) {
+			$first_run_pages = array( 'yatoon-dashboard', 'sbs-bookings', 'yatoon-calendar', 'sbs-services', 'sbs-staff', 'yatoon-booking-system', 'yatoon-booking-channels', 'sbs-brand', 'yatoon-setup-wizard' );
+			$pages = array_values( array_filter( $pages, static function ( $page ) use ( $first_run_pages ) { return in_array( $page[1], $first_run_pages, true ); } ) );
+		}
 		$index = array();
 		$module_pages = array(
 			'yatoon-reports'=>'insights', 'yatoon-performance'=>'insights', 'yatoon-insights'=>'insights', 'yatoon-salon-operations'=>'insights',
@@ -457,13 +479,26 @@ class YATOON_App_Shell {
 
 		$settings = array(
 			array( 'General Settings', 'general', '', 'general settings business details currency timezone 常规设置 商家设置' ),
-			array( 'Platform & Booking Setup', 'general', 'platform', 'square vagaro local platform connection api booking setup 平台 连接 预约设置' ),
-			array( 'Rules & Policies', 'general', 'rules', 'booking rules cancellation policy consent lead time 规则 政策 取消 同意' ),
+			array( __( 'Booking Provider & Connections', 'yatoon-booking-system' ), 'general', 'platform', 'platform & booking setup booking provider square vagaro local connection api sync 平台 预约设置 预约提供商 连接 同步' ),
+			array( 'Database Concurrency', 'general', 'platform', 'database concurrency single writer mysql duplicate booking lock 数据库 并发 单写节点 防重复预约', false, 'yatoon-database-concurrency' ),
+			array( __( 'Booking Theme', 'yatoon-booking-system' ), 'general', 'experience', 'booking theme booking experience storefront appearance style preview color mode seasonal effects custom theme 预约主题 预约体验 外观 样式 预览 深色模式 季节效果', false, 'yt-sec-experience' ),
+			array( __( 'Apps & PWA', 'yatoon-booking-system' ), 'general', 'apps', 'pwa progressive web app customer app staff app admin app install push manifest service worker 应用 渐进式网页应用 客户应用 员工应用 后台推送' ),
+			array( __( 'Staff Access & Security', 'yatoon-booking-system' ), 'general', 'apps', 'staff portal pin security idle lock login access employee app 员工门户 PIN 安全 自动锁定 登录 权限', false, 'yt-sec-staff-security' ),
+			array( 'Rules & Policies', 'general', 'rules', 'booking rules cancellation policy consent lead time verification waitlist no show 规则 政策 取消 同意 验证 候补 爽约' ),
+			array( 'Phone & Booking Verification', 'general', 'rules', 'phone otp verification sms email one time password 电话 验证 一次性密码' ),
+			array( 'Cancellation & No-show Policy', 'general', 'rules', 'cancel cancellation reschedule no show policy late cancel 取消 改期 爽约 政策' ),
+			array( 'Waitlist Automation', 'general', 'rules', 'waitlist notify automation 候补 自动通知' ),
+			array( 'Consent & Waiver', 'general', 'rules', 'consent waiver terms acknowledgement 同意书 免责声明 条款 确认' ),
 			array( 'Customer Portal & Messaging', 'general', 'portal', 'customer portal manage booking text us whatsapp link 客户门户 管理预约 消息' ),
-			array( 'Payments Settings', 'general', 'deposit', 'payments tax invoice tips gifts coupons deposit 支付 税 发票 小费 押金' ),
+			array( 'Checkout Options', 'general', 'portal', 'checkout payment tips contact information booking page 结账 支付 小费 联系信息 预约页' ),
+			array( 'Payments Settings', 'general', 'deposit', 'payments tax invoice tips deposit prepay stripe paypal square payment gateway 支付 税 发票 小费 押金 预付 支付网关', false ),
+			array( 'Deposit & Prepay Rules', 'general', 'deposit', 'deposit prepay cancellation fee refund payment rules 押金 预付 取消费 退款 支付规则', true ),
 			array( 'AI Assistant Setup', 'general', '', 'ai artificial intelligence connectors models assistant service helper 人工智能 助手 模型 连接器', false, 'yatoon-ai-settings' ),
-			array( 'Business Hours', 'hours', '', 'opening closing breaks schedule hours 营业时间 休息时间' ),
-			array( 'Email Settings', 'email', '', 'email confirmation reminder cancellation reschedule review 邮件 确认 提醒' ),
+			array( 'Availability & Scheduling', 'hours', '', 'business hours opening closing breaks schedule slot interval advance booking auto confirm availability 营业时间 开门 关门 休息 排班 时间间隔 提前预约 自动确认 可用性' ),
+			array( 'Business Hours', 'hours', '', 'opening closing breaks schedule hours weekly hours 营业时间 工作时间 休息时间 每周时间' ),
+			array( 'Booking Limits & Confirmation', 'hours', '', 'multiple appointments guests advance booking latest end time auto confirm booking limits 多个预约 客人数 提前预约 结束时间 自动确认 预约限制' ),
+			array( 'Email Notifications', 'email', '', 'email confirmation reminder cancellation reschedule review notifications 邮件 确认 提醒 取消 改期 评价 通知' ),
+			array( 'Customer Self-Service', 'email', '', 'cancel reschedule customer self service booking recovery 客户自助 取消 改期 预约恢复' ),
 			array( 'SMS & WhatsApp', 'sms', '', 'sms twilio whatsapp meta cloud api messaging templates 短信 whatsapp 模板', true ),
 			array( 'WhatsApp Cloud API', 'sms', '', 'whatsapp meta cloud api access token phone number id templates business messaging', true, 'yatoon-whatsapp-cloud-api' ),
 			array( 'Google Calendar Settings', 'calendar', '', 'google calendar oauth two way busy sync 谷歌日历 同步' ),
@@ -472,8 +507,8 @@ class YATOON_App_Shell {
 			array( 'Webhook Automation', 'integrations', '', 'webhook zapier make n8n hmac api automation 网络钩子 自动化', true ),
 			array( 'Zoom Meetings', 'integrations', '', 'zoom virtual appointment video meeting 视频会议 在线预约', true ),
 			array( 'Google Meet', 'integrations', '', 'google meet conference virtual appointment 谷歌会议 视频会议', true ),
-			array( 'Brand & Colors Settings', 'colors', '', 'brand colors logo typography buttons 品牌 颜色 标志' ),
-			array( 'Staff Settings', 'staff_crud', '', 'staff employee profile schedule 员工设置 员工资料' ),
+			array( __( 'Brand & Design', 'yatoon-booking-system' ), 'colors', '', 'brand & colors brand colors logo typography buttons custom theme library appearance design 品牌 颜色 标志 字体 按钮 自定义主题 外观 设计' ),
+			array( 'Staff Settings', 'staff_crud', '', 'staff employee profile schedule team 员工设置 员工资料 团队' ),
 		);
 		foreach ( $settings as $setting ) {
 			if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { continue;
@@ -537,6 +572,30 @@ class YATOON_App_Shell {
 		// alone. Keep English names plus common Chinese terms used by merchants.
 		$feature_index = array(
 			array(
+				'label'    => __( 'Booking Provider & Connections', 'yatoon-booking-system' ),
+				'url'      => admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=platform' ) . '#yt-sec-platform',
+				'icon'     => 'dashicons-admin-settings',
+				'keywords' => 'booking platform provider square vagaro local connection oauth sync 预约平台 连接 方块支付 本地 同步 平台',
+			),
+			array(
+				'label'    => __( 'Booking Theme', 'yatoon-booking-system' ),
+				'url'      => admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=experience' ) . '#yt-sec-experience',
+				'icon'     => 'dashicons-art',
+				'keywords' => 'booking experience booking theme front end style theme preview booking page appearance 预约体验 预约主题 主题 样式 预览 页面 外观',
+			),
+			array(
+				'label'    => __( 'Apps & PWA', 'yatoon-booking-system' ),
+				'url'      => admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=apps' ) . '#yt-sec-pwa',
+				'icon'     => 'dashicons-smartphone',
+				'keywords' => 'pwa app install offline service worker mobile 手机 应用 离线 安装',
+			),
+			array(
+				'label'    => __( 'Staff Access & Security', 'yatoon-booking-system' ),
+				'url'      => admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=apps' ) . '#yt-sec-staff-security',
+				'icon'     => 'dashicons-lock',
+				'keywords' => 'staff portal pin auto lock security employee 员工 门户 密码 安全 自动锁定',
+			),
+			array(
 				'label'    => 'Complete Backup & Restore',
 				'url'      => admin_url( 'admin.php?page=yatoon-import' ) . '#yatoon-complete-backup',
 				'icon'     => 'dashicons-backup',
@@ -579,6 +638,21 @@ class YATOON_App_Shell {
 				'keywords' => 'database concurrency single writer multi writer mysql slot guard 数据库 单写节点 多写节点 并发 防重复预约',
 			),
 		);
+
+		if ( $runtime_is_pro ) {
+			$feature_index[] = array(
+				'label'    => 'Square OAuth connection',
+				'url'      => admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=platform' ) . '#yt-sec-connection',
+				'icon'     => 'dashicons-admin-links',
+				'keywords' => 'square oauth sign in connect production sandbox token location sync square登录 授权 连接 生产环境 沙盒 令牌 门店 同步',
+			);
+			$feature_index[] = array(
+				'label'    => 'Vagaro connection',
+				'url'      => admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=platform' ) . '#yt-sec-platform',
+				'icon'     => 'dashicons-admin-links',
+				'keywords' => 'vagaro import booking platform connection sync 导入 预约平台 连接',
+			);
+		}
 
 		if ( ! ( function_exists( 'ybs_is_pro' ) && ybs_is_pro() && is_dir( YATOON_PLUGIN_DIR . 'includes/pro' ) ) ) {
 			$feature_index = array_values( array_filter( $feature_index, static function ( $feature ) {

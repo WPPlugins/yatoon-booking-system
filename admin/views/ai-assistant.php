@@ -37,10 +37,12 @@ foreach ( array_keys( $provider_labels ) as $provider_key ) {
 }
 $model_choices = array(
     'google' => array(
-        'gemini-3.7-flash'      => 'Gemini 3.7 Flash — recommended, latest stable',
-        'gemini-3.6-flash'      => 'Gemini 3.6 Flash — stable',
+        'gemini-3.8-flash'      => 'Gemini 3.8 Flash — recommended, latest stable',
+        'gemini-3.7-flash'      => 'Gemini 3.7 Flash — previous generation',
+        'gemini-3.6-flash'      => 'Gemini 3.6 Flash — previous generation',
+        'gemini-3.1-flash-lite' => 'Gemini 3.1 Flash-Lite — lowest Google cost',
         'gemini-3.5-flash'      => 'Gemini 3.5 Flash — stable',
-        'gemini-3.5-flash-lite' => 'Gemini 3.5 Flash-Lite — lowest cost',
+        'gemini-3.5-flash-lite' => 'Gemini 3.5 Flash-Lite — previous generation',
         'gemini-2.5-flash'      => 'Gemini 2.5 Flash — compatibility, proven stable',
         'gemini-2.5-flash-lite' => 'Gemini 2.5 Flash-Lite — compatibility, low cost',
         'gemini-2.0-flash'      => 'Gemini 2.0 Flash — original compatibility',
@@ -49,7 +51,8 @@ $model_choices = array(
         'gemini-1.5-flash-8b'   => 'Gemini 1.5 Flash-8B — legacy fallback',
     ),
     'openai' => array(
-        'gpt-5.6-luna'  => 'GPT-5.6 Luna — recommended, lowest cost',
+        'gpt-6-luna'    => 'GPT-6 Luna — recommended, lowest cost',
+        'gpt-5.6-luna'  => 'GPT-5.6 Luna — previous generation',
         'gpt-5.6-terra' => 'GPT-5.6 Terra — balanced',
         'gpt-5.6-sol'   => 'GPT-5.6 Sol — highest quality',
         'gpt-5-mini'    => 'GPT-5 Mini — compatibility, balanced',
@@ -70,8 +73,8 @@ $model_choices = array(
     ),
 );
 $model_defaults = array(
-    'google'    => 'gemini-3.7-flash',
-    'openai'    => 'gpt-5.6-luna',
+    'google'    => 'gemini-3.8-flash',
+    'openai'    => 'gpt-6-luna',
     'anthropic' => 'claude-haiku-4-5',
 );
 $concierge_display_scope = sanitize_key( (string) get_option( 'yatoon_concierge_display_scope', 'sitewide' ) );
@@ -309,7 +312,7 @@ $concierge_pages = get_pages( array(
                                     </select>
                                 </div>
                             <?php endforeach; ?>
-                            <p class="description"><?php esc_html_e( 'For the lowest practical cost, put Google Gemini first and keep Gemini 2.0 Flash if it is the model proven to work with your Connector. Flash-Lite can be faster and cheaper when your connected account supports it. A provider-wide rate limit now moves directly to the next provider instead of retrying several models on the same exhausted quota.', 'yatoon-booking-system' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'Recommended: GPT-6 Luna for the lowest OpenAI cost, or Gemini 3.8 Flash for Google’s latest stable model. Gemini 3.1 Flash-Lite is the lower-cost Google option. Availability depends on the connected provider account; if a model is unavailable, Yatoon tries the next compatible route. A provider-wide rate limit moves to the next provider instead of retrying models on the exhausted quota.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>

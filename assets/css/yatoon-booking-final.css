@@ -989,3 +989,11 @@ body #sbs-next-openings .sbs-next-opening-chip strong { margin: 0 !important; fo
         min-height: 44px !important;
     }
 }
+
+/* 4.7.7: Square mobile service cards use the card and content padding. */
+@media (max-width: 640px) {
+    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) { padding-inline: 9px !important; }
+    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) > .sbs-service-content { padding-inline: 10px !important; }
+    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) .sbs-service-right-col .sbs-book-btn { margin-top: 8px !important; }
+    .sbs-booking-container .sbs-service-item.ybs-svc-card .sbs-service-layout { padding-inline: 10px !important; }
+}

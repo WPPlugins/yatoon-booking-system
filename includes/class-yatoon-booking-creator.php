@@ -638,8 +638,12 @@ final class YATOON_Booking_Creator {
         $policy_should_save = $policy_enabled || $service_requires_policy;
         $consent_required = $consent_enabled || $service_requires_consent;
 
-        if (!$service_id || !$start_at || !$customer_name || !$customer_email || !$customer_phone) {
-            wp_send_json_error(array('message' => __('Please fill in all required fields (including phone number)', 'yatoon-booking-system')));
+        $phone_required = get_option( 'yatoon_phone_required', '1' ) === '1';
+        if (!$service_id || !$start_at || !$customer_name || !$customer_email || ( $phone_required && !$customer_phone )) {
+            $required_fields_message = $phone_required
+                ? __( 'Please fill in all required fields (including phone number)', 'yatoon-booking-system' )
+                : __( 'Please fill in all required fields.', 'yatoon-booking-system' );
+            wp_send_json_error(array('message' => $required_fields_message));
         }
         $requires_email_otp = get_option('yatoon_verify_email_otp', '0') === '1';
         $requires_sms_otp   = get_option('yatoon_verify_sms_otp', '0') === '1';

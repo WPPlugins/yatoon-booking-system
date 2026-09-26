@@ -300,6 +300,9 @@ $var_ver = $svc->square_version ?? null; }
         if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
             wp_send_json_error(array('message' => __( 'Unauthorized', 'yatoon-booking-system' )));
         }
+        if ( 'square' !== sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) ) ) {
+            wp_send_json_error( array( 'message' => __( 'Staff service assignments can only be rebuilt in Square mode.', 'yatoon-booking-system' ) ) );
+        }
 
         global $wpdb;
         $table_staff          = $wpdb->prefix . 'yatoon_staff';
@@ -316,8 +319,8 @@ $var_ver = $svc->square_version ?? null; }
         $staff_service_map = array(); // square_staff_id => [square_variation_ids]
         if (isset($profiles_resp['team_member_booking_profiles'])) {
             foreach ($profiles_resp['team_member_booking_profiles'] as $profile) {
-                if (!empty($profile['is_bookable']) && !empty($profile['team_member_id']) && !empty($profile['service_variation_ids'])) {
-                    $staff_service_map[ $profile['team_member_id'] ] = $profile['service_variation_ids'];
+                if (!empty($profile['is_bookable']) && !empty($profile['team_member_id']) && array_key_exists( 'service_variation_ids', $profile ) && is_array( $profile['service_variation_ids'] )) {
+                    $staff_service_map[ $profile['team_member_id'] ] = array_values( $profile['service_variation_ids'] );
                 }
             }
         }
@@ -335,7 +338,7 @@ $var_ver = $svc->square_version ?? null; }
             $new_service_ids = array();
 
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-            if (!empty($square_id) && isset($staff_service_map[ $square_id ]) && !empty($staff_service_map[ $square_id ])) {
+            if (!empty($square_id) && array_key_exists( $square_id, $staff_service_map )) {
                 // Square has service data for this staff - use it
                 foreach ($staff_service_map[ $square_id ] as $square_variation_id) {
                     $opt_row = yatoon_db_get_row($wpdb->prepare(
@@ -366,18 +369,61 @@ $var_ver = $svc->square_version ?? null; }
                 continue;
             }
 
-            if (!empty($new_service_ids)) {
-                yatoon_db_delete($table_staff_services, array('staff_id' => $staff_row->id));
-                foreach ($new_service_ids as $svc_id) {
-                    yatoon_db_insert($table_staff_services, array(
-                        'staff_id'   => $staff_row->id,
-                        'service_id' => $svc_id,
-                    ), array('%d', '%d'));
-                }
-                ++$updated;
-            } else {
+            // If Square sent services but none can be mapped to local rows,
+            // keep the current assignments. An explicit empty array means
+            // Square assigned no services and should clear them.
+            if ( $staff_service_map[ $square_id ] && ! $new_service_ids ) {
+                ++$preserved;
                 ++$skipped;
+                continue;
             }
+
+            if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
+                ++$skipped;
+                continue;
+            }
+            $existing_rows = yatoon_db_get_results( $wpdb->prepare(
+                "SELECT service_id, duration_minutes, price_override, option_duration_overrides FROM {$table_staff_services} WHERE staff_id = %d FOR UPDATE",
+                $staff_row->id
+            ) );
+            if ( null === $existing_rows || $wpdb->last_error ) {
+                yatoon_db_query( 'ROLLBACK' );
+                ++$skipped;
+                continue;
+            }
+            $saved_settings = array();
+            foreach ( (array) $existing_rows as $saved_row ) {
+                $saved_settings[ (string) absint( $saved_row->service_id ) ] = $saved_row;
+            }
+            if ( false === yatoon_db_delete( $table_staff_services, array( 'staff_id' => $staff_row->id ), array( '%d' ) ) ) {
+                yatoon_db_query( 'ROLLBACK' );
+                ++$skipped;
+                continue;
+            }
+            $save_failed = false;
+            foreach ( $new_service_ids as $svc_id ) {
+                $row = array( 'staff_id' => (int) $staff_row->id, 'service_id' => (int) $svc_id );
+                $saved = $saved_settings[ (string) $svc_id ] ?? null;
+                if ( $saved && null !== $saved->duration_minutes ) {
+                    $row['duration_minutes'] = absint( $saved->duration_minutes );
+                }
+                if ( $saved && null !== $saved->price_override ) {
+                    $row['price_override'] = (float) $saved->price_override;
+                }
+                if ( $saved && ! empty( $saved->option_duration_overrides ) ) {
+                    $row['option_duration_overrides'] = (string) $saved->option_duration_overrides;
+                }
+                if ( false === yatoon_db_insert( $table_staff_services, $row ) ) {
+                    $save_failed = true;
+                    break;
+                }
+            }
+            if ( $save_failed || false === yatoon_db_query( 'COMMIT' ) ) {
+                yatoon_db_query( 'ROLLBACK' );
+                ++$skipped;
+                continue;
+            }
+            ++$updated;
         }
 
         $note = $preserved ? ' ' . sprintf( __( 'Preserved existing assignments for %d staff member(s) without explicit Square service data.', 'yatoon-booking-system' ), $preserved ) : '';

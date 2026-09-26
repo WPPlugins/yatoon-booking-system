@@ -73,6 +73,7 @@ foreach ( $yd_launch_items as $yd_launch_item ) {
 <p class="yatoon-admin-subtitle"><?php esc_html_e("Today's schedule, this month's performance, and action items.", 'yatoon-booking-system'); ?></p>
 <?php if ( $yd_package_pro && ! $is_pro ) : ?><div class="notice notice-warning inline"><p><strong><?php esc_html_e( 'Pro package installed — license inactive.', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'The plugin is running in local/free mode until the Pro license is activated.', 'yatoon-booking-system' ); ?> <a href="<?php echo esc_url( $yd_license_url ); ?>"><?php esc_html_e( 'Activate license', 'yatoon-booking-system' ); ?></a></p></div><?php endif; ?>
 
+<?php YATOON_P1_Growth::render_booking_share_tools( $yd_preview_url ); ?>
 
 <section class="yd-command">
     <div>

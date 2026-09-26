@@ -175,23 +175,19 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         <?php wp_nonce_field('yatoon_save_general_settings'); ?>
         <input type="hidden" name="action" value="yatoon_save_general_settings">
         <input type="hidden" name="yatoon_return_tab" value="<?php echo esc_attr($active_tab); ?>">
-        <div class="yatoon-settings-save-bar" role="region" aria-label="<?php echo esc_attr__( 'Settings save controls', 'yatoon-booking-system' ); ?>">
-            <span id="sbs-settings-save-msg" class="yatoon-settings-save-status" role="status" aria-live="polite"></span>
-            <button type="button" id="sbs-save-settings-sticky" class="button button-primary">
-                <?php esc_html_e( 'Save Settings', 'yatoon-booking-system' ); ?>
-            </button>
-        </div>
         <?php
         $active_platform = get_option('yatoon_active_platform', 'local');
         if ( ! $is_pro ) {
             $active_platform = 'local';
         }
         $yatoon_general_subtabs = array(
-            'overview' => 'Overview',
-            'platform' => 'Platform & Booking Setup',
-            'rules'    => 'Rules & Policies',
-            'portal'   => 'Customer Portal & Messaging',
-            'deposit'  => 'Payments',
+            'overview' => __( 'Overview', 'yatoon-booking-system' ),
+            'platform' => __( 'Provider & Connections', 'yatoon-booking-system' ),
+            'experience' => __( 'Booking Theme', 'yatoon-booking-system' ),
+            'apps'     => __( 'Apps & PWA', 'yatoon-booking-system' ),
+            'rules'    => __( 'Rules & Policies', 'yatoon-booking-system' ),
+            'portal'   => __( 'Customer Portal & Messaging', 'yatoon-booking-system' ),
+            'deposit'  => __( 'Payments', 'yatoon-booking-system' ),
         );
         ?>
 
@@ -247,14 +243,12 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         <!-- Platform selector -->
 
         <div class="yatoon-jump-nav" role="navigation" aria-label="<?php echo esc_attr__( 'Jump to section', 'yatoon-booking-system' ); ?>">
-            <a href="#yt-sec-platform"><?php esc_html_e( 'Platform', 'yatoon-booking-system' ); ?></a>
-            <a href="#yt-sec-experience"><?php esc_html_e( 'Booking Experience', 'yatoon-booking-system' ); ?></a>
-            <a href="#yt-sec-pwa">PWA</a>
+            <a href="#yt-sec-platform"><?php esc_html_e( 'Booking Provider', 'yatoon-booking-system' ); ?></a>
             <a href="#yt-sec-connection"><?php esc_html_e( 'Connection Settings', 'yatoon-booking-system' ); ?></a>
         </div>
 
         <div class="sbs-card" id="yt-sec-platform" style="border:2px solid #e5e7eb;">
-            <h2 style="margin-bottom:4px;"><?php esc_html_e( 'Booking Platform', 'yatoon-booking-system' ); ?></h2>
+            <h2 style="margin-bottom:4px;"><?php esc_html_e( 'Booking Provider', 'yatoon-booking-system' ); ?></h2>
             <p style="color:#6b7280;font-size:13px;margin:0 0 20px;">
                 <?php esc_html_e( 'Select one platform. Only that platform\'s settings will be active. `Square` uses Square API data and sync behavior. `Local Only` keeps services, bookings, availability, and calendar entirely inside WordPress.', 'yatoon-booking-system' ); ?>
             </p>
@@ -336,21 +330,19 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                 </label>
             </div>
 
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb;">
-                <span id="sbs-platform-save-msg" style="font-size:13px;"></span>
-                <button type="button" id="sbs-save-platform-btn" class="button button-primary" style="padding:0 20px;height:36px;">
-                    <?php esc_html_e( 'Save Platform', 'yatoon-booking-system' ); ?>
-                </button>
-            </div>
         </div>
 
-
+        </div><!-- /platform selection -->
+        <div class="yatoon-subtab-panel" data-yatoon-subtab-panel="experience" style="display:none;">
+        <div class="yatoon-jump-nav" role="navigation" aria-label="<?php echo esc_attr__( 'Jump to section', 'yatoon-booking-system' ); ?>">
+            <a href="#yt-sec-experience"><?php esc_html_e( 'Booking Theme', 'yatoon-booking-system' ); ?></a>
+        </div>
         <div class="sbs-card" id="yt-sec-experience" style="border:2px solid #e5e7eb;margin-top:16px;">
-            <h2 style="margin-bottom:4px;"><?php esc_html_e( 'Booking Experience', 'yatoon-booking-system' ); ?></h2>
-            <p style="color:#6b7280;font-size:13px;margin:0 0 16px;"><?php esc_html_e( 'Choose the storefront style and keep launch/testing controls close to the booking page.', 'yatoon-booking-system' ); ?></p>
+            <h2 style="margin-bottom:4px;"><?php esc_html_e( 'Booking Theme', 'yatoon-booking-system' ); ?></h2>
+            <p style="color:#6b7280;font-size:13px;margin:0 0 16px;"><?php esc_html_e( 'Choose the visual theme, preview mode, and seasonal effects for the customer booking page.', 'yatoon-booking-system' ); ?></p>
             <table class="form-table">
                 <tr>
-                    <th><label for="yatoon_booking_template"><?php esc_html_e( 'Front-end style', 'yatoon-booking-system' ); ?></label></th>
+                    <th><label for="yatoon_booking_template"><?php esc_html_e( 'Booking page theme', 'yatoon-booking-system' ); ?></label></th>
                     <td>
                         <?php
                         $yatoon_selected_booking_template = sanitize_key( (string) get_option( 'yatoon_booking_template', 'beauty' ) );
@@ -607,7 +599,12 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
             </table>
         </div>
 
-
+        </div><!-- /booking theme -->
+        <div class="yatoon-subtab-panel" data-yatoon-subtab-panel="apps" style="display:none;">
+        <div class="yatoon-jump-nav" role="navigation" aria-label="<?php echo esc_attr__( 'Jump to section', 'yatoon-booking-system' ); ?>">
+            <a href="#yt-sec-pwa"><?php esc_html_e( 'Apps & PWA', 'yatoon-booking-system' ); ?></a>
+            <a href="#yt-sec-staff-security"><?php esc_html_e( 'Staff Access & Security', 'yatoon-booking-system' ); ?></a>
+        </div>
         <!-- Shortcode quick reference -->
         <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 18px;margin-top:16px;">
             <div style="font-weight:600;font-size:13px;color:#166534;margin-bottom:10px;"><?php esc_html_e( 'Shortcodes: paste these onto any page', 'yatoon-booking-system' ); ?></div>
@@ -673,21 +670,22 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         </div>
 
         <div class="sbs-card" id="yt-sec-pwa" style="border:2px solid #e5e7eb;margin-top:16px;">
-            <h2 style="margin-bottom:4px;"><?php esc_html_e( 'Yatoon PWA', 'yatoon-booking-system' ); ?> <span style="background:#f3f4f6;color:#6b7280;font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px;vertical-align:middle;"><?php esc_html_e( 'Off by default', 'yatoon-booking-system' ); ?></span></h2>
+            <h2 style="margin-bottom:4px;"><?php esc_html_e( 'Apps & PWA', 'yatoon-booking-system' ); ?> <span style="background:#f3f4f6;color:#6b7280;font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px;vertical-align:middle;"><?php esc_html_e( 'Admin push optional', 'yatoon-booking-system' ); ?></span></h2>
             <p style="color:#6b7280;font-size:13px;margin:0 0 14px;">
-                <?php esc_html_e( 'Keep this off if you use SuperPWA or another site-wide PWA plugin. Turn it on only if you want Yatoon to provide its own booking/admin manifest and service worker.', 'yatoon-booking-system' ); ?>
+                <?php esc_html_e( 'The customer booking app is available from the published booking page, and the Staff Portal has its own installable app. This switch controls the optional Yatoon admin app and new-booking push notifications.', 'yatoon-booking-system' ); ?>
             </p>
             <label style="display:flex;align-items:flex-start;gap:10px;">
                 <input type="checkbox" name="yatoon_pwa_enabled" value="1" <?php checked(get_option('yatoon_pwa_enabled', '0'), '1'); ?> style="margin-top:2px;">
                 <span>
-                    <strong><?php esc_html_e( 'Enable Yatoon PWA', 'yatoon-booking-system' ); ?></strong><br>
+                    <strong><?php esc_html_e( 'Enable Yatoon admin app & push notifications', 'yatoon-booking-system' ); ?></strong><br>
                     <span style="color:#6b7280;font-size:13px;"><?php esc_html_e( 'When enabled, visit', 'yatoon-booking-system' ); ?> <strong><?php esc_html_e( 'Settings &gt; Permalinks', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'and click', 'yatoon-booking-system' ); ?> <strong><?php esc_html_e( 'Save Changes', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'once.', 'yatoon-booking-system' ); ?></span>
                 </span>
             </label>
         </div>
 
+        
         <div class="sbs-card" id="yt-sec-staff-security" style="border:2px solid #e5e7eb;margin-top:16px;">
-            <h2 style="margin-bottom:4px;"><?php esc_html_e( 'Staff Portal Security', 'yatoon-booking-system' ); ?></h2>
+            <h2 style="margin-bottom:4px;"><?php esc_html_e( 'Staff Access & Security', 'yatoon-booking-system' ); ?></h2>
             <p style="color:#6b7280;font-size:13px;margin:0 0 14px;">
                 Staff sign in with a bcrypt-hashed PIN that is never stored in plain text. Repeated wrong guesses are locked out automatically (5 min after 6 tries, 15 min after 9, 60 min after 12) and tracked by device, network, and a site-wide backstop. Use a 6-digit PIN for stronger protection on shared or busy salon devices.
             </p>
@@ -709,6 +707,9 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
             </select>
         </div>
 
+        </div><!-- /staff access & security -->
+        </div><!-- /apps & pwa -->
+        <div class="yatoon-subtab-panel" data-yatoon-subtab-panel="platform" style="display:none;">
         <!-- SQUARE settings (only shown when Square is selected) -->
         <div id="yt-sec-connection"></div>
         <div id="platform-config-square" <?php if($active_platform!=='square') { echo 'style="display:none;"';} ?>>
@@ -2064,6 +2065,7 @@ if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key
         <p>
             <button type="button" id="sbs-save-settings-btn" class="button button-primary button-large"><?php esc_html_e( 'Save Settings', 'yatoon-booking-system' ); ?></button>
             <button type="button" id="sbs-restore-defaults-btn" class="button" style="margin-left:8px;color:#9ca3af;">&#8635; <?php esc_html_e( 'Restore Default Templates', 'yatoon-booking-system' ); ?></button>
+            <span id="sbs-settings-save-msg" class="yatoon-settings-save-status" role="status" aria-live="polite"></span>
         </p>
     </form>
 

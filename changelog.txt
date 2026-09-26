@@ -1,3 +1,16 @@
+= 4.7.7 =
+* Reorganized Settings into clearer groups, including Booking Theme and Apps & PWA, and expanded keyword search across settings.
+* PWA icons now use the merchant's uploaded logo, then the WordPress Site Icon, with Yatoon's icon as the final fallback.
+* Added translations for the new settings and migration guidance across all seven maintained language catalogs.
+* Fixed zero-minute Add-on durations being treated as blank during save.
+* Square now controls each employee's assigned services; matching employee-specific durations, prices, and option durations survive scheduled syncs and manual rebuilds.
+* Fixed service option edits and employee-specific service times/prices being reverted by later Square catalog and staff synchronization.
+* Tightened spacing inside narrow-screen service cards so descriptions, images, and Add buttons use the available width more comfortably.
+* Fixed booking submission to respect the optional-phone setting.
+* Added starter service templates, CSV import for services and staff, and one-click booking-link, QR, Facebook, WhatsApp, and X sharing tools.
+* Added a first-booking celebration and kept advanced features out of the initial setup path.
+* Added clearer deactivation feedback focused on setup friction, failed test bookings, missing features, and competing plugins.
+
 = 4.7.6 =
 * Signing out of the Staff Portal now ends the session on the server, not just in the browser. Previously the sign-out button only cleared local data, leaving the staff token usable until it expired on its own; if the sign-out request fails the portal now stays signed in and says so rather than implying it worked.
 * Fixed the installable offline app never registering: the Service Worker scripts are served through a rewrite rule, so WordPress redirected them to a trailing slash and the browser refused them. Both the booking and staff workers now load, and the error they logged on every page is gone.

@@ -4,15 +4,17 @@ Tags: booking, appointments, salon, spa, beauty
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.7.6
+Stable tag: 4.7.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Salon booking for WordPress with local scheduling, reminders, and customer self-service.
+Create your first local appointment in about 5 minutes—no Square account or complex setup required.
 
 == Description ==
 
-**Run your salon's bookings, schedules, payments, and customer relationships from WordPress.**
+**From activation to your first test booking in about 5 minutes.**
+
+Choose a service template, add one staff member, confirm hours, and Yatoon creates the booking page for you. Preview it, run a test booking, then copy the link or generate a QR code—without connecting Square, payments, AI, or other advanced tools.
 
 Yatoon gives salons a polished booking experience for clients and a practical local booking toolkit for the team. Clients choose services, add-ons, professionals, dates, and times on mobile; staff manage the day from WordPress.
 
@@ -68,12 +70,10 @@ Use the native block, Elementor widget, or one of these shortcodes:
 == Installation ==
 
 1. Install and activate **Yatoon Salon Booking & Appointments**.
-2. Complete **Yatoon Booking > Setup Wizard**.
-3. Add your services, prices, durations, staff, schedules, business hours, breaks, and closed dates.
-4. Connect only the payment, calendar, messaging, or platform integrations your workflow needs.
-5. Add the booking block, Elementor widget, builder element, or `[yatoon_booking]` shortcode to a public page.
-6. Run a test booking, customer self-service, and staff workflow before launch.
-7. Exclude booking and portal pages from full-page caching and delayed JavaScript optimization.
+2. Open **Yatoon Booking > Launch Center** and start the 3-minute local setup.
+3. Pick a service template, add your first staff member, and confirm availability.
+4. Preview the automatically created booking page and complete one test booking.
+5. Copy the booking link or generate its QR code. Add optional payments, calendars, AI, and growth tools later.
 
 == Screenshots ==
 
@@ -142,6 +142,10 @@ Yes. Major booking surfaces are available through Gutenberg blocks, Elementor wi
 
 Yes. Yatoon is translation-ready and includes maintained catalogs for Simplified Chinese, Traditional Chinese, Spanish (Spain and Mexico), and Vietnamese. English is the source language, and site owners can edit their own service names, descriptions, policies, and labels.
 
+= Can I move from another booking plugin? =
+
+Yes. Import & Migration can read services, staff, and customers from Bookly, Amelia, and LatePoint on the same WordPress site, or import services, staff, and customers from CSV. The migration guide describes preview, conflict review, and what is not transferred.
+
 = Where can I get help? =
 
 Downloads, licensing, updates, and priority support are available through [Yatoon.com](https://yatoon.com/). Copy the privacy-safe technical summary from Operations when reporting an integration problem.
@@ -175,6 +179,19 @@ Before any customer text can reach an AI provider, an administrator must enable 
 Site owners are responsible for obtaining required consent, publishing an accurate privacy notice, configuring retention, and complying with the rules of their region and chosen providers.
 
 == Changelog ==
+
+= 4.7.7 =
+* Reorganized Settings around Booking Theme and Apps & PWA, and expanded keyword search across settings.
+* PWA icons now use the business logo, with WordPress Site Icon and Yatoon fallback options.
+* Added translations for new settings and migration guidance in all seven maintained language catalogs.
+* Added regression tests and a release gate for upgrades, migration, concurrency, payments, webhooks, time zones, and API permissions.
+* Added a migration guide and linked existing migration paths from quick setup.
+* Sensitive customer, note, consent, design, and payment-reference fields are omitted from REST booking/customer responses unless explicitly requested by an authorized caller.
+
+* Added starter service templates, CSV import for services and staff, and one-click booking-link, QR, Facebook, WhatsApp, and X sharing tools.
+* Added a first-booking celebration and kept advanced AI, membership, loyalty, inventory, automation, and operations screens out of the initial setup path.
+* Added clearer deactivation feedback focused on setup friction, failed test bookings, missing features, and competing plugins.
+* Pro adds Square OAuth with encrypted credentials, automatic token refresh, local disconnect controls, instructions for revoking access in Square, and a safe local fallback for definite pre-booking authentication failures.
 
 = 4.7.6 =
 * Signing out of the Staff Portal now ends the session on the server, not just in the browser. Previously the sign-out button only cleared local data, leaving the staff token usable until it expired on its own; if the sign-out request fails the portal now stays signed in and says so rather than implying it worked.

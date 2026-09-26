@@ -23,6 +23,8 @@ if (class_exists('YATOON_Service_Categories')) {
     }
 }
 $is_pro = class_exists( 'YATOON_License' ) ? YATOON_License::is_pro() : false;
+$active_platform = sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) );
+$is_square_mode = 'square' === $active_platform;
 $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 ?>
 <div class="wrap sbs-admin-page sbs-services-page">
@@ -40,10 +42,12 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
         <?php esc_html_e( 'Services', 'yatoon-booking-system' ); ?>
         <button type="button" id="sbs-add-service" class="page-title-action"><?php esc_html_e( 'Add New', 'yatoon-booking-system' ); ?></button>
         <button type="button" id="sbs-manage-categories" class="page-title-action"><?php esc_html_e( 'Manage Categories', 'yatoon-booking-system' ); ?></button>
-        <?php if ( $is_pro ) : ?>
-            <button type="button" id="sbs-sync-services" class="page-title-action"><?php esc_html_e( 'Sync from Square', 'yatoon-booking-system' ); ?></button>
-        <?php else : ?>
-            <a href="<?php echo esc_url( YATOON_License::get_upgrade_url() ); ?>" target="_blank" rel="noopener noreferrer" class="page-title-action"><?php esc_html_e( 'Sync from Square - Pro', 'yatoon-booking-system' ); ?></a>
+        <?php if ( $is_square_mode ) : ?>
+            <?php if ( $is_pro ) : ?>
+                <button type="button" id="sbs-sync-services" class="page-title-action"><?php esc_html_e( 'Sync from Square', 'yatoon-booking-system' ); ?></button>
+            <?php else : ?>
+                <a href="<?php echo esc_url( YATOON_License::get_upgrade_url() ); ?>" target="_blank" rel="noopener noreferrer" class="page-title-action"><?php esc_html_e( 'Sync from Square - Pro', 'yatoon-booking-system' ); ?></a>
+            <?php endif; ?>
         <?php endif; ?>
     </h1>
 
@@ -51,6 +55,8 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
         <?php esc_html_e( 'Click any service row to edit details, options, add-ons, and category.
         Drag rows to reorder services. Changes save automatically.', 'yatoon-booking-system' ); ?>
     </p>
+
+    <?php YATOON_P1_Growth::render_services_tools(); ?>
 
     <?php if (empty($services)) : ?>
         <div class="notice notice-warning">

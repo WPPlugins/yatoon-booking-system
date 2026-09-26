@@ -49,7 +49,8 @@ class YATOON_PWA {
         $name        = esc_attr( get_bloginfo( 'name' ) . ' - Customer App' );
         $color       = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
         $manifest    = esc_url( home_url( '/yatoon-booking-manifest.json' ) );
-        $icon_192    = esc_url( YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png' );
+        $icons       = self::get_business_pwa_icons();
+        $icon_192    = ! empty( $icons[0]['src'] ) ? esc_url( $icons[0]['src'] ) : '';
         ?>
         <!-- Yatoon PWA: Booking Side -->
         <link rel="manifest" href="<?php echo esc_url( $manifest ); ?>">
@@ -58,7 +59,7 @@ class YATOON_PWA {
         <meta name="apple-mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-status-bar-style" content="default">
         <meta name="apple-mobile-web-app-title" content="<?php echo esc_attr( $name ); ?>">
-        <link rel="apple-touch-icon" href="<?php echo esc_url( $icon_192 ); ?>">
+        <?php if ( $icon_192 ) : ?><link rel="apple-touch-icon" href="<?php echo esc_url( $icon_192 ); ?>"><?php endif; ?>
         <?php
     }
 
@@ -102,7 +103,8 @@ class YATOON_PWA {
         $name     = esc_attr( get_bloginfo( 'name' ) . ' - Yatoon Admin' );
         $color    = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
         $manifest = esc_url( home_url( '/yatoon-admin-manifest.json' ) );
-        $icon_192 = esc_url( YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png' );
+        $icons    = self::get_business_pwa_icons();
+        $icon_192 = ! empty( $icons[0]['src'] ) ? esc_url( $icons[0]['src'] ) : '';
         ?>
         <!-- Yatoon PWA: Admin Side -->
         <link rel="manifest" href="<?php echo esc_url( $manifest ); ?>">
@@ -111,7 +113,7 @@ class YATOON_PWA {
         <meta name="apple-mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-status-bar-style" content="default">
         <meta name="apple-mobile-web-app-title" content="<?php echo esc_attr( $name ); ?>">
-        <link rel="apple-touch-icon" href="<?php echo esc_url( $icon_192 ); ?>">
+        <?php if ( $icon_192 ) : ?><link rel="apple-touch-icon" href="<?php echo esc_url( $icon_192 ); ?>"><?php endif; ?>
         <?php
     }
 
@@ -220,8 +222,6 @@ class YATOON_PWA {
 
         $site_name    = html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES, 'UTF-8' );
         $primary      = get_option( 'yatoon_primary_color', '#ec4899' );
-        $icon_192     = YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png';
-        $icon_512     = YATOON_PLUGIN_URL . 'assets/images/pwa-icon-512.png';
         $booking_url  = $this->get_booking_page_url();
 
         switch ( $file ) {
@@ -240,14 +240,11 @@ class YATOON_PWA {
                     'theme_color'      => $primary,
                     'orientation'      => 'portrait-primary',
                     'lang'             => get_bloginfo( 'language' ),
-                    'icons'            => array(
-                        array( 'src' => $icon_192, 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any maskable' ),
-                        array( 'src' => $icon_512, 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable' ),
-                    ),
+                    'icons'            => self::get_business_pwa_icons(),
                     'screenshots'      => array(),
                     'categories'       => array( 'beauty', 'lifestyle' ),
                     'shortcuts'        => array_values( array_filter( array(
-                        array( 'name' => 'Book now', 'short_name' => 'Book', 'url' => $booking_url, 'icons' => array( array( 'src' => $icon_192, 'sizes' => '192x192', 'type' => 'image/png' ) ) ),
+                        array( 'name' => 'Book now', 'short_name' => 'Book', 'url' => $booking_url, 'icons' => self::get_business_pwa_icons() ),
                         class_exists( 'YATOON_Customer_Portal' ) && YATOON_Customer_Portal::portal_url() ? array( 'name' => 'My appointments', 'short_name' => 'Appointments', 'url' => YATOON_Customer_Portal::portal_url() ) : null,
                         'publish' === get_post_status( absint( get_option( 'yatoon_discovery_page_id', 0 ) ) ) ? array( 'name' => 'Discover services', 'short_name' => 'Discover', 'url' => get_permalink( absint( get_option( 'yatoon_discovery_page_id', 0 ) ) ) ) : null,
                     ) ) ),
@@ -271,10 +268,7 @@ class YATOON_PWA {
                     'theme_color'      => $primary,
                     'orientation'      => 'portrait-primary',
                     'lang'             => get_bloginfo( 'language' ),
-                    'icons'            => array(
-                        array( 'src' => $icon_192, 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any maskable' ),
-                        array( 'src' => $icon_512, 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable' ),
-                    ),
+                    'icons'            => self::get_business_pwa_icons(),
                     'categories'       => array( 'business', 'productivity' ),
                 );
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode,WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -294,6 +288,62 @@ class YATOON_PWA {
                 echo file_get_contents( $sw_file );
                 exit;
         }
+    }
+
+    /**
+     * Return the merchant's uploaded logo, WordPress Site Icon, or Yatoon
+     * fallback artwork for every merchant-facing installable app.
+     *
+     * @return array<int,array<string,string>> Manifest icon entries.
+     */
+    public static function get_business_pwa_icons() {
+        $icon_url = '';
+        $icon     = array();
+        $logo_id  = absint( get_option( 'yatoon_business_logo_id', 0 ) );
+
+        if ( $logo_id && wp_attachment_is_image( $logo_id ) ) {
+            $image = wp_get_attachment_image_src( $logo_id, 'full' );
+            if ( $image && ! empty( $image[0] ) ) {
+                $icon_url = $image[0];
+                if ( ! empty( $image[1] ) && ! empty( $image[2] ) ) {
+                    $icon['sizes'] = absint( $image[1] ) . 'x' . absint( $image[2] );
+                }
+                $mime = get_post_mime_type( $logo_id );
+                if ( is_string( $mime ) && 0 === strpos( $mime, 'image/' ) ) {
+                    $icon['type'] = $mime;
+                }
+            }
+        }
+
+        if ( ! $icon_url ) {
+            $logo_url = (string) get_option( 'yatoon_business_logo', '' );
+            if ( $logo_url && wp_http_validate_url( $logo_url ) ) {
+                $icon_url = $logo_url;
+                $file     = wp_check_filetype( wp_parse_url( $logo_url, PHP_URL_PATH ) );
+                if ( ! empty( $file['type'] ) && 0 === strpos( $file['type'], 'image/' ) ) {
+                    $icon['type'] = $file['type'];
+                }
+            }
+        }
+
+        if ( ! $icon_url && function_exists( 'get_site_icon_url' ) ) {
+            $site_icon = get_site_icon_url( 512 );
+            if ( $site_icon ) {
+                $icon_url       = $site_icon;
+                $icon['sizes']  = '512x512';
+                $icon['type']   = 'image/png';
+            }
+        }
+
+        if ( ! $icon_url ) {
+            $icon_url      = YATOON_PLUGIN_URL . 'assets/images/pwa-icon-yatoon.png';
+            $icon['sizes'] = '512x512';
+            $icon['type']  = 'image/png';
+        }
+
+        $icon['src']     = esc_url_raw( $icon_url );
+        $icon['purpose'] = 'any';
+        return array( $icon );
     }
 
     // ════════════════════════════════════════════════════════════════════════

@@ -1410,6 +1410,8 @@ class YATOON_Frontend {
             'whatsappNumber'    => preg_replace('/[^0-9]/', '', get_option('yatoon_whatsapp_number', get_option('yatoon_business_phone', ''))),
             'whatsappLabel'     => sanitize_text_field(get_option('yatoon_whatsapp_label', 'Message us on WhatsApp')),
             'successNote'       => sanitize_text_field(get_option('yatoon_success_action_note', __( 'Your booking is confirmed. You can add it to your calendar, manage changes, or book another visit.', 'yatoon-booking-system' ))),
+			'testBookingMode'   => current_user_can( 'manage_options' ) && '1' === get_option( 'yatoon_test_booking_mode', '0' ) && ! empty( $_GET['yatoon_test_booking'] ), // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only UI state.
+			'launchCenterUrl'   => current_user_can( 'manage_options' ) ? admin_url( 'admin.php?page=yatoon-dashboard' ) : '',
             'isPro'             => yatoon_is_pro(),
             'rebookingNudgeText'=> sanitize_text_field(get_option('yatoon_rebooking_nudge_text', __( 'Most clients rebook every 2-3 weeks. Want us to remind you?', 'yatoon-booking-system' ))),
             'rebookingNudgeBtn' => sanitize_text_field(get_option('yatoon_rebooking_nudge_btn', 'Book next visit')),

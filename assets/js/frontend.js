@@ -1553,6 +1553,24 @@ var _x = (function () {
             }
         }
 
+        _celebrateBookingSuccess() {
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            const host = document.createElement('div');
+            host.className = 'yatoon-booking-celebration';
+            host.setAttribute('aria-hidden', 'true');
+            const colors = ['#ec4899', '#111827', '#10b981', '#f59e0b', '#8b5cf6'];
+            for (let i = 0; i < 34; i += 1) {
+                const piece = document.createElement('span');
+                piece.style.setProperty('--yatoon-confetti-x', (Math.random() * 100) + 'vw');
+                piece.style.setProperty('--yatoon-confetti-delay', (Math.random() * 0.45) + 's');
+                piece.style.setProperty('--yatoon-confetti-spin', (240 + Math.random() * 520) + 'deg');
+                piece.style.backgroundColor = colors[i % colors.length];
+                host.appendChild(piece);
+            }
+            document.body.appendChild(host);
+            setTimeout(function() { host.remove(); }, 2600);
+        }
+
         _showBookingRecovery(details = {}) {
             const self = this;
             const reference = String(details.reference || this._newBookingReference());
@@ -2934,6 +2952,7 @@ var _x = (function () {
                     <span class="sbs-banner-disclosure-label">${this._esc(__('Edit'))}<span class="sbs-banner-chevron" aria-hidden="true"></span></span>
                 </summary>
                 <div id="sbs-banner-rows">${lines}</div>
+                </details>
                 <div class="sbs-banner-add-actions">
                     ${personOrder.map(lbl => `<button type="button" class="sbs-add-service-for-person sbs-btn sbs-btn-add-more-banner sbs-add-service-to-appt" data-person-label="${this._esc(lbl)}"
                         >${this._esc((yatoonData.btnLabels && yatoonData.btnLabels.add_for_person) || __('Add service for'))} ${this._esc(this._displayGuestLabel(lbl))}</button>`).join('')}
@@ -2941,7 +2960,6 @@ var _x = (function () {
                         >${this._esc((yatoonData.btnLabels && yatoonData.btnLabels.add_guest) || __('Add guest together'))}
                     </button>
                 </div>
-                </details>
             </section>`;
             if (existing.length) existing.replaceWith(html);
             else $('.sbs-step-4 h2').after(html);
@@ -8467,6 +8485,7 @@ var _x = (function () {
                         this.bookingConfirmed = true;
                         $('.sbs-form-step').removeClass('active');
                         $('.sbs-step-success').show();
+                        this._celebrateBookingSuccess();
                         this._updateStepAccordion();
                         this._markBookingFlowComplete();
                         $('#sbs-success-count').text(cartItems.length);
@@ -8488,6 +8507,13 @@ var _x = (function () {
                             class: 'sbs-success-action-note',
                             text: yatoonData.successNote || __('Your appointment is booked. Save this page or use the manage link below if you need to change services, reschedule, or cancel.')
                         }).appendTo($successActions);
+
+						if (yatoonData.testBookingMode && yatoonData.launchCenterUrl) {
+							const $firstBookingGuide = $('<div/>', { class: 'yatoon-first-booking-guide' }).appendTo($successActions);
+							$('<strong/>', { text: __('Great — your booking flow works!') }).appendTo($firstBookingGuide);
+							$('<span/>', { text: __('Return to Launch Center to copy your public link, generate a QR code, and start sharing.') }).appendTo($firstBookingGuide);
+							$('<a/>', { class: 'sbs-success-action-link primary', href: yatoonData.launchCenterUrl, text: __('Open Launch Center') }).appendTo($firstBookingGuide);
+						}
 
                         if (firstManageUrl && manageResponses.length === 1) {
                             // Single booking: one clear action button
