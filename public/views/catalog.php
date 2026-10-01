@@ -16,6 +16,7 @@ if ($category_filter) {
 }
 
 $services = yatoon_db_get_results("SELECT * FROM $services_table $where ORDER BY is_featured DESC, sort_order ASC, name ASC LIMIT $limit");
+YATOON_Service_Pricing::preload( $services );
 
 $primary_color = get_option('yatoon_primary_color', '#C2185B');
 $business_name = get_option('yatoon_business_name', get_bloginfo('name'));
@@ -45,8 +46,9 @@ if ( class_exists( 'YATOON_Service_Categories' ) ) {
 
 <div class="ycat-grid" style="--cols:<?php echo esc_attr($cols); ?>">
 <?php foreach ($services as $svc):
-    $price_label = $svc->price > 0 ? 'from $' . number_format($svc->price, 0) : 'Price varies';
-    $duration    = $svc->duration_minutes ? $svc->duration_minutes . ' min' : '';
+    $summary     = YATOON_Service_Pricing::summary( $svc );
+    $price_label = $summary['price_label'];
+    $duration    = $summary['duration_label'];
     $cat_slug    = strtolower($svc->category ?? '');
     $service_image_url = yatoon_full_size_image_url( $svc->image_url ?? '' );
     $service_image_style = yatoon_service_image_style( $svc->id );

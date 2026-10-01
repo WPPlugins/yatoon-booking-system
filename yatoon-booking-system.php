@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
- * Description: Local salon appointment booking with services, staff schedules, reminders, customer self-service, and a mobile-friendly booking form.
- * Version:     4.7.7
+ * Description: Salon booking with unlimited staff, Square and Vagaro workflows, online payments, reminders, and customer self-service.
+ * Version:     4.7.8
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -33,7 +33,7 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.7.7' );
+define( 'YATOON_VERSION', '4.7.8' );
 define( 'YATOON_CAPABILITY_SCHEMA_VERSION', '3' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
@@ -194,6 +194,7 @@ if ( version_compare( (string) get_bloginfo( 'version' ), '6.7', '>=' ) ) {
     add_action( 'plugins_loaded', 'yatoon_load_textdomain', 0 );
 }
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-core.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-email-layout.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-option-groups.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-schema-verifier.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-google-identity.php';
@@ -592,85 +593,56 @@ if ( !function_exists( 'ybs_fs' ) ) {
     add_action( 'plugins_loaded', function () {
         ybs_fs();
         do_action( 'ybs_fs_loaded' );
+        // Covers a site that already has WP_ENVIRONMENT_TYPE=local set at the
+        // time it's browsed (works on every page load, not just activation).
+        if ( function_exists( 'wp_get_environment_type' ) && 'local' === wp_get_environment_type() ) {
+            try {
+                if ( method_exists( ybs_fs(), 'skip_connection' ) && !ybs_fs()->is_registered() ) {
+                    ybs_fs()->skip_connection();
+                }
+            } catch ( \Throwable $e ) {
+            }
+        }
     }, 1 );
 
-    // Yatoon must remain usable before an owner decides whether to connect a
-    // Freemius account. Persist anonymous mode on activation; the Account page
-    // can still reset it later when the owner chooses to connect or license.
-    register_activation_hook( __FILE__, function ( $network_wide = false ) {
-        $nonblocking_ready = false;
+    // Until the Freemius opt-in/connect decision is made, its own admin_menu
+    // handler (Freemius::_prepare_admin_menu, priority 999999999) leaves the
+    // plugin in "activation mode": every submenu page under
+    // 'yatoon-booking-system' except the top-level Settings screen -- Dashboard,
+    // Bookings, Calendar, Clients, Services, Staff, Reports, AI Assistant,
+    // Add-ons, and Brand & Colors -- 403s with WordPress's generic "Sorry, you
+    // are not allowed to access this page", and Settings itself just shows
+    // Freemius's own connect/skip prompt instead of the real settings UI. A
+    // real admin normally clears this the moment they load wp-admin after
+    // clicking Activate, by seeing that prompt and choosing Skip or Connect.
+    // An activation run through WP-CLI (`wp plugin activate`), which hosts,
+    // staging clones, and migration scripts commonly use, never shows that
+    // prompt to anyone, so the site is left stuck with no explanation
+    // anywhere in the UI -- found this session by activating the plugin
+    // headlessly end to end and confirming every one of those pages 403s.
+    //
+    // This has to run from register_activation_hook, not plugins_loaded:
+    // WordPress fires 'plugins_loaded' for already-active plugins BEFORE
+    // include()-ing the file of the plugin currently being activated, so a
+    // plugins_loaded callback registered in this file never runs during the
+    // activation request itself -- and by the next request WP_CLI is no
+    // longer defined (it's only true inside the wp-cli process), so a
+    // WP_CLI check placed in plugins_loaded can never observe a WP-CLI
+    // activation. register_activation_hook's callback, by contrast, runs
+    // synchronously in the same WP-CLI process that ran the activation, so
+    // WP_CLI is still correctly set when it checks.
+    register_activation_hook( __FILE__, function () {
+        if ( ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+            return;
+        }
         try {
             $fs = ybs_fs();
-            if ( method_exists( $fs, 'is_registered' ) && $fs->is_registered() ) {
-                $nonblocking_ready = true;
-            } elseif ( method_exists( $fs, 'skip_connection' ) ) {
-                $fs->skip_connection( $network_wide ? true : false );
-                $nonblocking_ready = ! method_exists( $fs, 'is_activation_mode' ) || ! $fs->is_activation_mode( false );
-            } else {
-                $nonblocking_ready = true;
+            if ( method_exists( $fs, 'skip_connection' ) && !$fs->is_registered() ) {
+                $fs->skip_connection();
             }
         } catch ( \Throwable $e ) {
-        }
-        if ( $nonblocking_ready ) {
-            update_option( 'yatoon_freemius_nonblocking', '1', false );
-        }
-        if ( ! $network_wide && '1' !== get_option( 'yatoon_wizard_done', '0' ) && ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
-            update_option( 'yatoon_first_run_redirect', '1', false );
         }
     } );
-
-    // Repair sites upgraded from an older build while they are still trapped
-    // in Freemius activation mode. Run once so a later explicit Connect action
-    // is never intercepted.
-    add_action( 'admin_init', function () {
-        if ( '1' === get_option( 'yatoon_freemius_nonblocking', '0' ) || ! current_user_can( 'manage_options' ) ) {
-            return;
-        }
-        $nonblocking_ready = false;
-        try {
-            $fs = ybs_fs();
-            if ( method_exists( $fs, 'is_registered' ) && $fs->is_registered() ) {
-                $nonblocking_ready = true;
-            } elseif ( method_exists( $fs, 'is_activation_mode' ) && method_exists( $fs, 'skip_connection' ) && $fs->is_activation_mode( false ) ) {
-                $fs->skip_connection();
-                $nonblocking_ready = ! $fs->is_activation_mode( false );
-            } else {
-                $nonblocking_ready = true;
-            }
-        } catch ( \Throwable $e ) {
-        }
-        if ( $nonblocking_ready ) {
-            update_option( 'yatoon_freemius_nonblocking', '1', false );
-        }
-    }, 0 );
-
-    add_action( 'admin_init', function () {
-        if ( '1' !== get_option( 'yatoon_first_run_redirect', '0' ) || ! current_user_can( 'manage_options' ) || is_network_admin() || wp_doing_ajax() ) {
-            return;
-        }
-        delete_option( 'yatoon_first_run_redirect' );
-        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-setup-wizard&quick_start=1' ) );
-        exit;
-    }, 20 );
-
-    // Final guard: an unconnected SDK must never replace Yatoon's menus with
-    // an activation screen. Explicit Account/Activate links opt back into the
-    // Freemius screen for that request only.
-    $yatoon_keep_admin_menu_open = static function () {
-        $explicit_freemius_action = isset( $_GET['require_license'] ) || isset( $_GET['fs_action'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- routing check only; Freemius validates its own actions.
-        if ( $explicit_freemius_action ) {
-            return;
-        }
-        try {
-            $fs = ybs_fs();
-            if ( method_exists( $fs, 'is_registered' ) && ! $fs->is_registered() && method_exists( $fs, '_prepare_admin_menu' ) ) {
-                remove_action( current_action(), array( $fs, '_prepare_admin_menu' ), defined( 'WP_FS__LOWEST_PRIORITY' ) ? WP_FS__LOWEST_PRIORITY : 999999999 );
-            }
-        } catch ( \Throwable $e ) {
-        }
-    };
-    add_action( 'admin_menu', $yatoon_keep_admin_menu_open, 999999998 );
-    add_action( 'network_admin_menu', $yatoon_keep_admin_menu_open, 999999998 );
     add_action( 'admin_notices', function () {
         if ( file_exists( YATOON_PLUGIN_DIR . 'vendor/freemius/start.php' ) ) {
             return;
@@ -698,21 +670,6 @@ function ybs_is_pro() {
 
 function yatoon_is_pro() {
     return ybs_is_pro();
-}
-
-/** Return the explicit Freemius connect/license URL without gating Yatoon. */
-function yatoon_license_activation_url() {
-    try {
-        $fs = ybs_fs();
-        if ( method_exists( $fs, 'get_activation_url' ) ) {
-            return $fs->get_activation_url( array( 'require_license' => true ) );
-        }
-        if ( method_exists( $fs, 'get_account_url' ) ) {
-            return $fs->get_account_url();
-        }
-    } catch ( \Throwable $e ) {
-    }
-    return admin_url( 'admin.php?page=yatoon-booking-system' );
 }
 
 // -- Load Core Classes ------------------------------------------------------
@@ -800,7 +757,7 @@ function yatoon_purge_frontend_caches() {
     // WooCommerce, theme and unrelated plugin state on Redis/Memcached sites.
 }
 function yatoon_purge_caches_on_build_change() {
-    $build = YATOON_VERSION . '-4781';
+    $build = YATOON_VERSION . '-4786';
     if ( get_option( 'yatoon_asset_build' ) === $build ) {
         return;
     }
@@ -844,6 +801,7 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-growth-storefront.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-customer-wallet.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-change-service-safety.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-service-categories.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-service-pricing.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-manage-service-catalog.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-manage-booking.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-calendar-links.php';
@@ -866,8 +824,6 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-asset-fingerprint.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-frontend.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-request-guard.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-share-booking.php';
-require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-p1-growth.php';
-YATOON_P1_Growth::init();
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-booking-creator.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-ajax.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-cron.php';
@@ -1068,7 +1024,11 @@ function yatoon_is_plugin_admin_request() {
 function yatoon_should_load_optional_integration( $integration ) {
     if ( yatoon_is_plugin_admin_request() ) { return true; }
     $integration = sanitize_key( $integration );
-    if ( 'square_api' === $integration ) { return 'square' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) ); }
+    if ( 'square_api' === $integration ) {
+        $action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        return 'square' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) )
+            || 0 === strpos( $action, 'yatoon_square_oauth_' );
+    }
     if ( 'vagaro' === $integration ) { return 'vagaro' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) ); }
     if ( 'google_calendar' === $integration ) { return '1' === get_option( 'yatoon_google_cal_enabled', '0' ); }
     if ( 'twilio' === $integration ) { return '1' === get_option( 'yatoon_twilio_enabled', '0' ); }
@@ -1117,6 +1077,9 @@ function yatoon_load_feature_classes() {
     $is_pro_package = defined( 'YATOON_PACKAGE_TIER' ) && 'pro' === YATOON_PACKAGE_TIER;
     if ( $is_pro_package && ybs_is_pro() && is_dir( YATOON_PLUGIN_DIR . 'includes/pro' ) ) {
         if ( yatoon_should_load_optional_integration( 'square_api' ) ) { yatoon_require_integration_file( 'includes/pro/class-yatoon-square-api.php', 'YATOON_Square_API', 'Square' ); } else { yatoon_define_safe_integration_stub( 'YATOON_Square_API', 'Square', false ); }
+		if ( class_exists( 'YATOON_Square_API' ) && file_exists( YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-square-oauth.php' ) ) {
+			require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-square-oauth.php';
+		}
         if ( yatoon_should_load_optional_integration( 'vagaro' ) ) { yatoon_require_integration_file( 'includes/pro/class-yatoon-vagaro-api.php', 'YATOON_Vagaro_API', 'Vagaro' ); } else { yatoon_define_safe_integration_stub( 'YATOON_Vagaro_API', 'Vagaro', false ); }
         if ( yatoon_should_load_optional_integration( 'google_calendar' ) ) { yatoon_require_integration_file( 'includes/pro/class-yatoon-google-calendar.php', 'YATOON_Google_Calendar', 'Google Calendar' ); } else { yatoon_define_safe_integration_stub( 'YATOON_Google_Calendar', 'Google Calendar', false ); }
         if ( yatoon_should_load_optional_integration( 'twilio' ) ) { yatoon_require_integration_file( 'includes/pro/class-yatoon-twilio.php', 'YATOON_Twilio', 'Twilio' ); } else { yatoon_define_safe_integration_stub( 'YATOON_Twilio', 'Twilio', false ); }

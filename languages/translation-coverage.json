@@ -1,60 +1,60 @@
 {
-  "version": "4.7.7",
-  "generated_at": "2026-09-25T03:12:00Z",
+  "version": "4.7.6",
+  "generated_at": "2026-09-12T00:00:00Z",
   "distribution": "focused-maintained-locales",
   "source_language": "en_US",
   "native_review_note": "Technical and contextual review is not native-speaker certification.",
   "locales": {
     "zh_CN": {
-      "total": 4926,
-      "translated": 3011,
-      "technical_percent": 61.1,
+      "total": 3455,
+      "translated": 3353,
+      "technical_percent": 97.0,
       "review_status": "maintainer-reviewed Chinese",
       "tier": "pro"
     },
     "zh_SG": {
-      "total": 4926,
-      "translated": 3015,
-      "technical_percent": 61.2,
+      "total": 3455,
+      "translated": 3353,
+      "technical_percent": 97.0,
       "review_status": "maintainer-reviewed Chinese",
       "tier": "pro"
     },
     "zh_TW": {
-      "total": 4926,
-      "translated": 3011,
-      "technical_percent": 61.1,
+      "total": 3455,
+      "translated": 3353,
+      "technical_percent": 97.0,
       "review_status": "maintainer-reviewed Chinese",
       "tier": "pro"
     },
     "zh_HK": {
-      "total": 4926,
-      "translated": 3015,
-      "technical_percent": 61.2,
+      "total": 3455,
+      "translated": 3353,
+      "technical_percent": 97.0,
       "review_status": "maintainer-reviewed Chinese",
       "tier": "pro"
     },
     "es_ES": {
-      "total": 4926,
-      "translated": 3015,
-      "technical_percent": 61.2,
+      "total": 3455,
+      "translated": 3316,
+      "technical_percent": 96.0,
       "review_status": "WordPress Current translations plus contextual product review; native review welcome",
       "tier": "pro"
     },
     "es_MX": {
-      "total": 4926,
-      "translated": 3015,
-      "technical_percent": 61.2,
+      "total": 3455,
+      "translated": 3317,
+      "technical_percent": 96.0,
       "review_status": "WordPress Current translations plus contextual product review; native review welcome",
       "tier": "pro"
     },
     "vi": {
-      "total": 4926,
-      "translated": 3015,
-      "technical_percent": 61.2,
+      "total": 3455,
+      "translated": 3314,
+      "technical_percent": 95.9,
       "review_status": "WordPress translation memory plus contextual product review; native review required",
       "tier": "pro"
     }
   },
-  "source_catalog_entries": 4926,
-  "coverage_note": "Counts are based on the clean 4.7.7 source catalog after removing prior duplicate/invalid POT entries; untranslated entries intentionally fall back to English and remain queued for native review and WordPress.org GlotPress import."
+  "source_catalog_entries": 3455,
+  "coverage_note": "Counts are based on non-empty translated msgstr values matching the source catalog; untranslated entries intentionally fall back to English."
 }

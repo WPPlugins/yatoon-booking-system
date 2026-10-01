@@ -1252,6 +1252,9 @@ $var_ver = $opt->square_version ?? null; }
             );
         }
         $booking_id = $result;
+        // Email and reminder payloads need the option IDs, but the selection is
+        // stored in yatoon_booking_options rather than a bookings table column.
+        $booking_data['selected_options'] = array_values( array_map( 'absint', (array) $selected_options ) );
         $gift_remote_finish();
         if ($gift_card_amount > 0) {
             $booking_data['gift_card_amount'] = $gift_card_amount;

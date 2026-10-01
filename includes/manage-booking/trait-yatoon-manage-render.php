@@ -281,12 +281,15 @@ trait Yatoon_Manage_Render {
                     <?php if ( $can_change_services ) : ?>
                     <div id="yatoon-change-services-panel" style="display:none;" class="yatoon-reschedule-panel yatoon-change-services-panel" aria-labelledby="yatoon-change-services-heading">
                         <h3 id="yatoon-change-services-heading"><?php esc_html_e( 'Change Services', 'yatoon-booking-system' ); ?></h3>
-                        <p class="yatoon-change-services-help"><?php esc_html_e( 'Choose replacement services for this appointment. To remove a service, use Cancel Selected Items.', 'yatoon-booking-system' ); ?></p>
+                        <p class="yatoon-change-services-help"><?php esc_html_e( 'Choose replacement services for this appointment. Changes take effect only after Save Services succeeds. To remove a service, use Cancel Selected Items.', 'yatoon-booking-system' ); ?></p>
                         <div id="yatoon-change-services-list"></div>
+                        <div id="yatoon-change-services-status" class="yatoon-change-services-status" role="status" aria-live="polite" style="display:none;"></div>
+                        <button type="button" class="yatoon-btn yatoon-btn-outline yatoon-btn-sm" id="yatoon-retry-service-staff-btn" style="display:none;"><?php esc_html_e( 'Check availability again', 'yatoon-booking-system' ); ?></button>
+                        <button type="button" class="yatoon-btn yatoon-btn-outline yatoon-btn-sm" id="yatoon-reload-appointment-btn" style="display:none;"><?php esc_html_e( 'Refresh appointment', 'yatoon-booking-system' ); ?></button>
                         <div class="yatoon-reschedule-confirm-row">
-                            <button type="button" class="yatoon-btn yatoon-btn-sm" id="yatoon-add-service-row-btn"><?php esc_html_e( 'Add Service', 'yatoon-booking-system' ); ?></button>
-                            <button type="button" class="yatoon-btn yatoon-btn-primary" id="yatoon-save-services-btn"><?php esc_html_e( 'Save Services', 'yatoon-booking-system' ); ?></button>
-                            <button type="button" class="yatoon-btn yatoon-btn-ghost" id="yatoon-cancel-services-btn"><?php esc_html_e( 'Back', 'yatoon-booking-system' ); ?></button>
+                            <button type="button" class="yatoon-btn yatoon-btn-outline yatoon-btn-sm" id="yatoon-add-service-row-btn" disabled><?php esc_html_e( 'Add Service', 'yatoon-booking-system' ); ?></button>
+                            <button type="button" class="yatoon-btn yatoon-btn-primary" id="yatoon-save-services-btn" disabled><?php esc_html_e( 'Save Services', 'yatoon-booking-system' ); ?></button>
+                            <button type="button" class="yatoon-btn yatoon-btn-ghost" id="yatoon-cancel-services-btn"><?php esc_html_e( 'Back Without Saving', 'yatoon-booking-system' ); ?></button>
                         </div>
                     </div>
                     <?php endif; ?>

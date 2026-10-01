@@ -79,10 +79,6 @@ class YATOON_License {
         return defined( 'YBS_UPGRADE_URL' ) ? YBS_UPGRADE_URL : 'https://checkout.freemius.com/plugin/24668/plan/40958/';
     }
 
-    public static function get_activation_url() {
-        return function_exists( 'yatoon_license_activation_url' ) ? yatoon_license_activation_url() : admin_url( 'admin.php?page=yatoon-booking-system' );
-    }
-
     public static function get_status_text() {
         $detail = self::get_status_detail();
         return '<span style="color:' . esc_attr( $detail['color'] ) . ';font-weight:600;">' . esc_html( $detail['label'] ) . '</span>';
@@ -98,13 +94,8 @@ class YATOON_License {
             }
         }
 
-        $pro_package = defined( 'YATOON_PACKAGE_TIER' ) && 'pro' === YATOON_PACKAGE_TIER;
         if ( self::is_pro() ) {
             return array( 'state' => 'active', 'label' => 'Active Pro License', 'color' => '#10b981' );
-        }
-
-        if ( $pro_package ) {
-            return array( 'state' => 'inactive', 'label' => 'Pro Installed - License Inactive', 'color' => '#dc2626' );
         }
 
         if ( $registered ) {

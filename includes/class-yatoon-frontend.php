@@ -617,8 +617,20 @@ class YATOON_Frontend {
         // a 270+ KiB monolith and forced a full redownload when either changed.
         // Payment-provider code is a third, lazy chunk localized below.
         YATOON_Share_Booking::enqueue_assets( $final_style_handle );
+        // Loaded after the production core and final theme layers. The fresh filename
+        // also bypasses caches that strip query-string version parameters.
+        $seasonal_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-seasonal-viewport-4781.css';
+        YATOON_Asset_Fingerprint::enqueue_style(
+            'yatoon-seasonal-viewport-4781',
+            'assets/css/yatoon-seasonal-viewport-4781.css',
+            array( $final_style_handle ),
+            SBS_VERSION . '.' . filemtime( $seasonal_css_file )
+        );
         YATOON_Asset_Fingerprint::enqueue_script( 'yatoon-category-bar-423', 'assets/js/' . $category_slug . $category_min_js . '.js', array( 'jquery' ), $category_bar_js_ver, true );
         YATOON_Asset_Fingerprint::enqueue_script( 'sbs-frontend-js', 'assets/js/frontend' . $min_js . '.js', array( 'jquery', 'yatoon-category-bar-423', 'yatoon-share-booking' ), $frontend_js_ver, true );
+        // Seasonal decorations live at the document level so transformed or clipped page-builder wrappers
+        // cannot confine them to the booking widget's first viewport.
+        wp_add_inline_script( 'sbs-frontend-js', '(function(){function mount(){if(!document.body)return;document.querySelectorAll(".yatoon-snowfall-layer,.yatoon-bat-layer,.yatoon-pumpkin-layer,.yatoon-leaf-layer").forEach(function(layer){if(layer.dataset.yatoonViewportLayer)return;var root=layer.closest(".sbs-booking-container");if(!root)return;var theme=(root.className.match(/yatoon-template-[a-z0-9-]+/)||[])[0]||"";layer.dataset.yatoonTemplate=theme.replace("yatoon-template-","");layer.dataset.yatoonColorScheme=root.getAttribute("data-yatoon-color-scheme")||"follow-system";layer.classList.add("yatoon-effect-viewport-layer");layer.dataset.yatoonViewportLayer="1";document.body.appendChild(layer);});}if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount,{once:true});else mount();})();', 'after' );
         // If a browser has a corrupt/stale stylesheet cached, the booking HTML
         // is still present but every step becomes visible as plain checkboxes.
         // Detect that unmistakable state and load a fresh full stylesheet once,
@@ -1410,8 +1422,6 @@ class YATOON_Frontend {
             'whatsappNumber'    => preg_replace('/[^0-9]/', '', get_option('yatoon_whatsapp_number', get_option('yatoon_business_phone', ''))),
             'whatsappLabel'     => sanitize_text_field(get_option('yatoon_whatsapp_label', 'Message us on WhatsApp')),
             'successNote'       => sanitize_text_field(get_option('yatoon_success_action_note', __( 'Your booking is confirmed. You can add it to your calendar, manage changes, or book another visit.', 'yatoon-booking-system' ))),
-			'testBookingMode'   => current_user_can( 'manage_options' ) && '1' === get_option( 'yatoon_test_booking_mode', '0' ) && ! empty( $_GET['yatoon_test_booking'] ), // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only UI state.
-			'launchCenterUrl'   => current_user_can( 'manage_options' ) ? admin_url( 'admin.php?page=yatoon-dashboard' ) : '',
             'isPro'             => yatoon_is_pro(),
             'rebookingNudgeText'=> sanitize_text_field(get_option('yatoon_rebooking_nudge_text', __( 'Most clients rebook every 2-3 weeks. Want us to remind you?', 'yatoon-booking-system' ))),
             'rebookingNudgeBtn' => sanitize_text_field(get_option('yatoon_rebooking_nudge_btn', 'Book next visit')),

@@ -30,7 +30,6 @@ class YATOON_Admin {
         $this->square_api = new YATOON_Square_API();
 
         add_action('admin_menu', array($this, 'add_admin_menu'));
-        add_action('admin_post_yatoon_quick_start_save', array($this, 'handle_quick_start_save'));
         add_action('admin_post_yatoon_wizard_save',    array($this, 'handle_wizard_save'));
         add_action('admin_post_yatoon_dismiss_wizard', array($this, 'handle_wizard_dismiss'));
         add_action('admin_post_yatoon_start_test_booking', array($this, 'handle_start_test_booking'));

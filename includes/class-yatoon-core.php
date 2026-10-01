@@ -3,6 +3,19 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit; // Direct access is not allowed.
 }
 
+
+/** Only explicitly public employee fields may cross the frontend boundary. */
+function yatoon_public_staff_record( $member ) {
+    $source = (array) $member;
+    $allowed = array(
+        'id', 'name', 'bio', 'image_url', 'square_id', 'is_any_staff',
+        'is_active', 'is_bookable', 'duration_minutes', 'default_duration_minutes',
+        'duration_min_minutes', 'duration_max_minutes', 'option_durations',
+        'price_override', 'avg_rating', 'review_count', 'booking_count',
+    );
+    return (object) array_intersect_key( $source, array_fill_keys( $allowed, true ) );
+}
+
 /**
  * Return the duration of the appointment that was actually booked.
  *
@@ -41,6 +54,24 @@ function yatoon_effective_booking_duration_minutes( $booking, $service = null ) 
     if ( $explicit > 0 ) { return $explicit;
     }
     return max( 1, absint( is_object( $service ) ? ( $service->duration_minutes ?? 0 ) : 0 ) );
+}
+
+/**
+ * Classify a Square segment as an option of the current service.
+ * A public Nail Art service may follow Builder Gel as a separate service;
+ * its name alone must never cause the second local row to be cancelled.
+ *
+ * @param object|null $option Mapped local option and service names.
+ * @param int         $current_service_id Current primary service ID.
+ * @return bool
+ */
+function yatoon_square_segment_is_addon( $option, $current_service_id ) {
+    if ( ! $option || ! $current_service_id || intval( $option->service_id ?? 0 ) !== intval( $current_service_id ) ) {
+        return false;
+    }
+    $label = (string) ( $option->option_name ?? '' ) . ' ' . (string) ( $option->service_name ?? '' );
+    return 'Add-on' === (string) ( $option->group_name ?? '' )
+        || (bool) preg_match( '/(?:custom\s*design|nail\s*art)/i', $label );
 }
 
 /**
@@ -116,12 +147,9 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
              WHERE o.square_id = %s LIMIT 1", $seg_var
         ) ) : null;
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $design_label = $seg_opt ? ( (string) $seg_opt->option_name . ' ' . (string) $seg_opt->service_name ) : '';
-        $is_design_segment = $seg_opt && preg_match( '/(?:custom\s*design|nail\s*art)/i', $design_label );
-        // Some older Square catalogs stored design choices as a regular option
-        // instead of group_name=Add-on. They still belong to the preceding
-        // manicure/service and must not replace its parent service locally.
-        $is_addon = $seg_opt && ( (string) $seg_opt->group_name === 'Add-on' || $is_design_segment );
+        // Only an option mapped to this primary service can be folded into
+        // it. A separately bookable Design/Nail Art service starts a new row.
+        $is_addon = yatoon_square_segment_is_addon( $seg_opt, $current['service_id'] ?? 0 );
         if ( $seg_dur <= 0 ) { $seg_dur = $seg_opt ? intval( $seg_opt->duration_minutes ) : 0;
         }
 
@@ -146,6 +174,37 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
     if ( $current !== null ) { $groups[] = $current;
     }
     if ( empty( $groups ) ) { return 0;
+    }
+
+    // Older reconciliation could cancel a real second service after folding
+    // every Nail Art segment into the first. Reuse those cancelled rows when
+    // the live Square segments map to the same ordered services; backfilling
+    // instead would create a duplicate local appointment.
+    $square_status = strtoupper( (string) ( $square_booking['status'] ?? '' ) );
+    if ( in_array( $square_status, array( 'ACCEPTED', 'PENDING' ), true ) ) {
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table name is built from the trusted WordPress prefix.
+        $all_rows = yatoon_db_get_results( $wpdb->prepare(
+            "SELECT id, service_id, staff_id, start_time, end_time, service_order,
+                    status, group_booking_id, customer_name, customer_email,
+                    customer_phone, notes, payment_status
+             FROM {$bookings_table}
+             WHERE square_booking_id = %s
+             ORDER BY service_order ASC, start_time ASC, id ASC",
+            $square_id
+        ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        if ( count( (array) $all_rows ) === count( $groups ) ) {
+            $same_services = true;
+            foreach ( $groups as $position => $group ) {
+                if ( ! $group['service_id'] || intval( $all_rows[ $position ]->service_id ) !== intval( $group['service_id'] ) ) {
+                    $same_services = false;
+                    break;
+                }
+            }
+            if ( $same_services ) {
+                $rows = $all_rows;
+            }
+        }
     }
 
     // Turn each group's duration into a concrete start/end time by walking
@@ -197,12 +256,16 @@ break; }
         }
         if ( empty( $row->group_booking_id ) ) { $update['group_booking_id'] = $group_booking_id;
         }
+        if ( ! yatoon_status_occupies_slot( $row->status ) && in_array( $square_status, array( 'ACCEPTED', 'PENDING' ), true ) ) {
+            $update['status'] = 'ACCEPTED' === $square_status ? 'confirmed' : 'pending';
+        }
 
         if ( $update['start_time'] !== $row->start_time
             || $update['end_time'] !== $row->end_time
             || ( isset( $update['service_id'] ) && intval( $update['service_id'] ) !== intval( $row->service_id ) )
             || ( isset( $update['staff_id'] ) && intval( $update['staff_id'] ) !== intval( $row->staff_id ) )
-            || isset( $update['group_booking_id'] ) ) {
+            || isset( $update['group_booking_id'] )
+            || isset( $update['status'] ) ) {
             yatoon_db_update( $bookings_table, $update, array( 'id' => $row->id ) );
             ++$changed;
         }
@@ -998,13 +1061,8 @@ if ( ! function_exists( 'yatoon_price_varies_suffix' ) ) {
 
 if ( !function_exists( 'yatoon_track_created_booking_milestone' ) ) {
     function yatoon_track_created_booking_milestone( $booking_data ) {
-        $request_test_flag = isset( $_POST['yatoon_test_booking'] )
-            ? sanitize_text_field( wp_unslash( $_POST['yatoon_test_booking'] ) )
-            : '';
-        $booking_test_flag = is_array( $booking_data ) && isset( $booking_data['yatoon_test_booking'] )
-            ? sanitize_text_field( (string) $booking_data['yatoon_test_booking'] )
-            : '';
-        $test_flag = $request_test_flag ?: $booking_test_flag;
+        unset( $booking_data );
+        $test_flag = filter_input( INPUT_POST, 'yatoon_test_booking', FILTER_SANITIZE_NUMBER_INT );
         $is_test = current_user_can( 'manage_options' )
             && '1' === get_option( 'yatoon_test_booking_mode', '0' )
             && '1' === (string) $test_flag;

@@ -448,15 +448,8 @@ trait YATOON_Admin_Catalog {
             $overrides_by_service[ $sid ][ $option_key ] = min( 1440, $custom_duration );
         }
 
-        // Replace atomically: a failed insert must never leave the employee
-        // without the service assignments that were saved before this request.
-        if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
-            wp_send_json_error( array( 'message' => __( 'Could not start the staff service save. No changes were made.', 'yatoon-booking-system' ) ) );
-        }
-        if ( false === yatoon_db_delete($table, array('staff_id' => $staff_id)) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            yatoon_db_query( 'ROLLBACK' );
-            wp_send_json_error( array( 'message' => __( 'Could not update staff services. Existing settings were kept.', 'yatoon-booking-system' ) ) );
-        }
+        // Delete all old associations
+        yatoon_db_delete($table, array('staff_id' => $staff_id)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
         // Insert new associations
         foreach ($service_ids as $service_id) {
@@ -474,14 +467,7 @@ trait YATOON_Admin_Catalog {
             if ( ! empty( $overrides_by_service[ (string) $service_id ] ) ) {
                 $row['option_duration_overrides'] = wp_json_encode( $overrides_by_service[ (string) $service_id ] );
             }
-            if ( false === yatoon_db_insert($table, $row) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-                yatoon_db_query( 'ROLLBACK' );
-                wp_send_json_error( array( 'message' => __( 'Could not save all staff services. Existing settings were kept.', 'yatoon-booking-system' ) ) );
-            }
-        }
-        if ( false === yatoon_db_query( 'COMMIT' ) ) {
-            yatoon_db_query( 'ROLLBACK' );
-            wp_send_json_error( array( 'message' => __( 'Could not finish saving staff services. Please check the settings before retrying.', 'yatoon-booking-system' ) ) );
+            yatoon_db_insert($table, $row); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
         }
 
         wp_send_json_success(array(

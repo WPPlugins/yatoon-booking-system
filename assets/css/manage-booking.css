@@ -191,6 +191,22 @@
     line-height: 1.45;
 }
 
+.yatoon-change-services-status {
+    margin: 12px 0;
+    padding: 12px 14px;
+    border-radius: 10px;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.yatoon-change-services-panel .yatoon-reschedule-confirm-row {
+    flex-wrap: wrap;
+}
+
+.yatoon-change-services-panel .yatoon-reschedule-confirm-row .yatoon-btn {
+    flex: 1 1 150px;
+}
+
 .yatoon-service-change-row {
     display: grid;
     grid-template-columns: 92px minmax(0, 1fr);

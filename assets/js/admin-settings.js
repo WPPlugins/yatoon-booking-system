@@ -29,7 +29,7 @@ jQuery(function($) {
     }
 
     function showSettingsStatus(message, type, clearAfter) {
-        const $status = $('.yatoon-settings-save-status');
+        const $status = $('#sbs-settings-save-msg');
         if (!$status.length) return;
         $status.removeClass('is-saving is-success is-error').addClass('is-' + type).text(String(message || ''));
         window.clearTimeout($status.data('yatoon-clear-timer'));
@@ -87,6 +87,7 @@ jQuery(function($) {
         $('[data-yatoon-theme-effect-row="bats"]').prop('hidden', selectedTheme !== 'halloween');
         $('[data-yatoon-theme-effect-row="pumpkins"]').prop('hidden', selectedTheme !== 'halloween');
         $('[data-yatoon-theme-effect-row="sparkle"]').prop('hidden', selectedTheme !== 'emerald');
+        $('[data-yatoon-theme-effect-row="leaves"]').prop('hidden', selectedTheme !== 'emerald');
 
         // Preview-only toggles must never suggest that an effect can run on a
         // mismatched theme. Saved settings for the other seasonal theme stay
@@ -191,6 +192,7 @@ jQuery(function($) {
         }
         if (theme === previewTheme && theme === 'emerald') {
             request.yatoon_booking_emerald_effect_enabled = $('#yatoon-preview-sparkle').prop('checked') ? '1' : '';
+            request.yatoon_booking_leaves_enabled = $('#yatoon_booking_leaves_enabled').prop('checked') ? '1' : '';
         }
         $button.prop('disabled', true).text('Saving...');
         setInlineStatus($status, 'Saving theme and effects...', '#6b7280');
@@ -542,7 +544,7 @@ jQuery(function($) {
 
     // Save Settings (General tab) - AJAX, same handler as Save Square API area button
     function doSaveGeneralSettings() {
-        var $btn = $('#sbs-save-settings-btn, #sbs-save-settings-btn-api').prop('disabled', true).text('Saving...');
+        var $btn = $('#sbs-save-settings-btn, #sbs-save-settings-btn-api, #sbs-save-settings-sticky').prop('disabled', true).text('Saving...');
         showSettingsStatus('Saving settings...', 'saving');
 
         var $form = $('form[action*="admin-post.php"]').first();
@@ -564,6 +566,7 @@ jQuery(function($) {
 
         $.post(ajaxUrl, data, function(resp) {
             if (resp.success) {
+                savedFingerprint = generalFormFingerprint();
                 showSettingsStatus(resp.data && resp.data.message ? resp.data.message : 'Settings saved successfully.', 'success', 4500);
             } else {
                 showSettingsStatus(resp.data && resp.data.message ? resp.data.message : 'Settings could not be saved.', 'error');
@@ -571,11 +574,76 @@ jQuery(function($) {
         }).fail(function() {
             showSettingsStatus('Network error. Settings were not saved; please try again.', 'error');
         }).always(function() {
-            $('#sbs-save-settings-btn').prop('disabled', false).text('Save Settings');
-            $('#sbs-save-settings-btn-api').prop('disabled', false).text('Save Yatoon Connect setup');
+            $('#sbs-save-settings-btn, #sbs-save-settings-btn-api, #sbs-save-settings-sticky').prop('disabled', false).text('Save Settings');
         });
     }
-    $('#sbs-save-settings-btn, #sbs-save-settings-btn-api').on('click', doSaveGeneralSettings);
+    $('#sbs-save-settings-btn, #sbs-save-settings-btn-api, #sbs-save-settings-sticky').on('click', doSaveGeneralSettings);
+
+    // Unsaved-change tracking for the partial save actions.
+    //
+    // "Save Platform" deliberately posts only the platform radio, and the
+    // server only writes option keys that are present in the request, so
+    // nothing already stored is clobbered. What used to happen instead is
+    // quieter and just as damaging: an admin edits three fields, clicks Save
+    // Platform, reads "Platform saved!", and navigates away believing the
+    // whole page was saved. Those edits were never in the request at all.
+    // Compare the form against its last-saved state and make the choice
+    // explicit rather than letting the edits disappear.
+    var $generalForm = $('form[action*="admin-post.php"]').first();
+    function generalFormFingerprint() {
+        if (!$generalForm.length) { return ''; }
+        // The platform radio is excluded: Save Platform is what persists it.
+        return $generalForm.find(':input[name]').not('[name="yatoon_active_platform"]').serialize();
+    }
+    var savedFingerprint = generalFormFingerprint();
+    function generalFormHasUnsavedChanges() {
+        return !!$generalForm.length && generalFormFingerprint() !== savedFingerprint;
+    }
+
+    // Save Platform button (AJAX)
+    $('#sbs-save-platform-btn').on('click', function() {
+        var platform = $('input[name="yatoon_active_platform"]:checked').val();
+        var $btn = $(this);
+        var $msg = $('#sbs-platform-save-msg');
+        if (!platform) {
+            $msg.html('<span style="color:#ef4444;">Please select a platform first.</span>');
+            return;
+        }
+        var hadUnsavedChanges = generalFormHasUnsavedChanges();
+        if (hadUnsavedChanges && !window.confirm(
+            'Save Platform saves the booking platform only.\n\n' +
+            'Your other unsaved changes on this page are not included and stay unsaved. ' +
+            'Click Cancel, then Save Settings, to save everything.\n\nSave the platform anyway?'
+        )) {
+            return;
+        }
+        $btn.prop('disabled', true).text('Saving...');
+        $msg.html('<span style="color:#6b7280;">Saving...</span>');
+        $.post(ajaxUrl, {
+            action: 'yatoon_save_general_settings',
+            nonce: nonce,
+            yatoon_active_platform: platform
+        }, function(resp) {
+            if (resp.success) {
+                // switchPlatform() already updates every platform-dependent
+                // section in place. Reloading here discarded unrelated edits.
+                $btn.prop('disabled', false).text('Save Platform');
+                if (hadUnsavedChanges) {
+                    // Persistent on purpose: this one must not fade away.
+                    setInlineStatus($msg, 'Platform saved. Your other changes on this page are still unsaved - click Save Settings.', '#b45309', true);
+                } else {
+                    $msg.html('<span style="color:#10b981;font-weight:600;">Platform saved!</span>');
+                    setTimeout(function() { $msg.html(''); }, 3500);
+                }
+            } else {
+                setInlineStatus($msg, resp.data && resp.data.message ? resp.data.message : 'Platform could not be saved.', '#b91c1c', true);
+                $btn.prop('disabled', false).text('Save Platform');
+            }
+        }).fail(function() {
+            setInlineStatus($msg, 'Network error. Platform was not saved.', '#b91c1c', true);
+            $btn.prop('disabled', false).text('Save Platform');
+        });
+    });
 
     // Save Square API settings directly via AJAX (bypass options.php)
     $('#sbs-save-square-api').on('click', function() {
@@ -592,6 +660,9 @@ jQuery(function($) {
         }, function(resp) {
             $btn.prop('disabled', false).text('Save Square API');
             if (resp.success) {
+                $('#yatoon_square_access_token').val('');
+                $('#yatoon_square_location_id').attr('data-saved-value', String(locId || ''));
+                $('select[name="sbs_square_environment"]').attr('data-saved-value', String(env || ''));
                 $('#sbs-connection-status').html('<span class="yatoon-inline-status"><span aria-hidden="true">&#10003;</span> Saved</span>');
                 setTimeout(() => $('#sbs-connection-status').html(''), 3000);
             } else {
@@ -669,9 +740,7 @@ jQuery(function($) {
             panel.style.display = (panel.getAttribute('data-yatoon-subtab-panel') === slug) ? '' : 'none';
         });
         document.querySelectorAll('.yatoon-subtab-btn').forEach(function(btn) {
-            var isActive = btn.getAttribute('data-yatoon-subtab') === slug;
-            btn.classList.toggle('is-active', isActive);
-            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            btn.classList.toggle('is-active', btn.getAttribute('data-yatoon-subtab') === slug);
         });
         try { localStorage.setItem(STORAGE_KEY, slug); } catch (e) {}
     }
@@ -698,15 +767,7 @@ jQuery(function($) {
     if (window.location.hash) {
         setTimeout(function() {
             var target = document.getElementById(window.location.hash.slice(1));
-            if (target) {
-                if (target.closest('.yatoon-advanced-setting')) setAdvanced(true);
-                var details = target.closest('details');
-                while (details) {
-                    details.open = true;
-                    details = details.parentElement ? details.parentElement.closest('details') : null;
-                }
-                target.scrollIntoView({ block: 'start' });
-            }
+            if (target) target.scrollIntoView({ block: 'start' });
         }, 0);
     }
     var advancedToggle = document.getElementById('yatoon-toggle-advanced');
@@ -780,7 +841,6 @@ jQuery(function($) {
             // Show/hide config section
             $('#platform-config-' + pl).toggle(active);
         });
-        $(document).trigger('yatoon:settings-search-refresh');
     }
 
     // Card click

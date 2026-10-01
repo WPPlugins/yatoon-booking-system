@@ -138,11 +138,11 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
     $tab_fields = array(
         'general' => array(
             'yatoon_active_platform', 'yatoon_booking_template', 'yatoon_show_advanced_menu', 'yatoon_test_booking_mode', 'yatoon_square_environment', 'sbs_square_environment',
-            'yatoon_square_access_token', 'yatoon_square_location_id',
+            'yatoon_square_access_token', 'yatoon_square_location_id', 'yatoon_square_oauth_client_id', 'yatoon_square_oauth_sandbox_client_id', 'yatoon_square_oauth_client_secret',
             'yatoon_vagaro_api_key', 'yatoon_vagaro_client_secret', 'yatoon_vagaro_region', 'yatoon_vagaro_business_id', 'yatoon_vagaro_timezone',
             'yatoon_auto_sync_enabled', 'yatoon_sync_interval',
             'yatoon_booking_sync_enabled', 'yatoon_booking_sync_interval',
-            'yatoon_phone_mode', 'yatoon_phone_required', 'yatoon_phone_preset_country',
+            'yatoon_phone_mode', 'yatoon_phone_preset_country',
             'yatoon_verify_email_otp', 'yatoon_verify_sms_otp', 'yatoon_otp_expiry_minutes',
             'yatoon_staff_pin_length', 'yatoon_staff_idle_lock_minutes',
             'yatoon_policy_enabled', 'yatoon_policy_require_ack',
@@ -252,7 +252,7 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
     $allowed = array(
         // Square / Platform
         'yatoon_active_platform', 'yatoon_booking_template', 'yatoon_show_advanced_menu', 'yatoon_test_booking_mode', 'yatoon_square_environment', 'sbs_square_environment',
-        'yatoon_square_access_token', 'yatoon_square_location_id',
+        'yatoon_square_access_token', 'yatoon_square_location_id', 'yatoon_square_oauth_client_id', 'yatoon_square_oauth_sandbox_client_id', 'yatoon_square_oauth_client_secret',
         'yatoon_vagaro_api_key', 'yatoon_vagaro_client_secret', 'yatoon_vagaro_region', 'yatoon_vagaro_business_id', 'yatoon_vagaro_timezone',
         // Sync
         'yatoon_auto_sync_enabled', 'yatoon_sync_interval',
@@ -296,7 +296,7 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
         'yatoon_tip_enabled', 'yatoon_tip_label', 'yatoon_tip_presets',
         'yatoon_gift_card_enabled', 'yatoon_enable_coupons',
         // Phone / OTP
-        'yatoon_phone_mode', 'yatoon_phone_required', 'yatoon_phone_preset_country',
+        'yatoon_phone_mode', 'yatoon_phone_preset_country',
         'yatoon_verify_email_otp', 'yatoon_verify_sms_otp', 'yatoon_otp_expiry_minutes',
         // Staff portal security
         'yatoon_staff_pin_length', 'yatoon_staff_idle_lock_minutes',
@@ -403,7 +403,7 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
         // Platform selection - only present in General tab
         'yatoon_active_platform', 'yatoon_booking_template', 'yatoon_show_advanced_menu', 'yatoon_test_booking_mode', 'yatoon_square_environment', 'sbs_square_environment',
         // API credentials
-        'yatoon_square_access_token', 'yatoon_square_location_id',
+        'yatoon_square_access_token', 'yatoon_square_location_id', 'yatoon_square_oauth_client_id', 'yatoon_square_oauth_sandbox_client_id', 'yatoon_square_oauth_client_secret',
         'yatoon_vagaro_api_key', 'yatoon_vagaro_client_secret', 'yatoon_vagaro_region', 'yatoon_vagaro_business_id', 'yatoon_vagaro_timezone',
         // Payment
         'yatoon_deposit_stripe_key', 'yatoon_deposit_stripe_secret',
@@ -486,7 +486,7 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
                 'yatoon_deposit_enabled', 'yatoon_square_payments_enabled', 'yatoon_no_show_followup_enabled',
                 'yatoon_google_cal_enabled', 'yatoon_google_cal_send_invites',
                 'yatoon_manage_allow_reschedule', 'yatoon_manage_notify_admin_cancel',
-                'yatoon_manage_notify_admin_reschedule', 'yatoon_phone_required',
+                'yatoon_manage_notify_admin_reschedule',
                 'yatoon_verify_email_otp', 'yatoon_verify_sms_otp',
                 'yatoon_policy_enabled', 'yatoon_policy_require_ack',
                 'yatoon_consent_enabled', 'yatoon_waitlist_enabled',

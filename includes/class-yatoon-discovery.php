@@ -132,6 +132,7 @@ class YATOON_Discovery {
         $phone      = get_option( 'yatoon_business_phone', get_option( 'yatoon_contact_phone', '' ) );
         $description= get_option( 'yatoon_business_description', get_bloginfo( 'description' ) );
         $services   = $this->popular_services();
+        YATOON_Service_Pricing::preload( $services );
         $locations  = class_exists( 'YATOON_Locations' ) ? (array) YATOON_Locations::get_all( true ) : array();
         $rebook     = $this->recent_rebook();
         list( $review_count, $rating ) = $this->review_summary();
@@ -175,7 +176,8 @@ class YATOON_Discovery {
                 <?php foreach ( $services as $service ) : ?><article class="yatoon-discovery-service" data-service-id="<?php echo esc_attr( $service->id ); ?>">
                     <?php if ( $service->image_url ) : ?><img src="<?php echo esc_url( $service->image_url ); ?>" alt="<?php echo esc_attr( $service->name ); ?>" loading="lazy"><?php endif; ?>
                     <button type="button" class="yatoon-favorite" data-favorite-service="<?php echo esc_attr( $service->id ); ?>" aria-pressed="false" aria-label="<?php echo esc_attr( sprintf( /* translators: %s is the service name. */ __( 'Save %s to favorites', 'yatoon-booking-system' ), $service->name ) ); ?>">♡</button>
-                    <div><h3><?php echo esc_html( $service->name ); ?></h3><p><?php echo esc_html( wp_trim_words( $service->description, 16 ) ); ?></p><span><?php echo esc_html( $service->duration_minutes ); ?> min · <?php echo esc_html( sprintf( /* translators: %s is the formatted starting price. */ __( 'From %s', 'yatoon-booking-system' ), class_exists( 'YATOON_Tax' ) ? YATOON_Tax::format_money( $service->price ) : strtoupper( get_option( 'yatoon_currency', 'USD' ) ) . ' ' . number_format_i18n( (float) $service->price, 2 ) ) ); ?></span><a href="<?php echo esc_url( $this->booking_url( $service->id ) ); ?>"><?php esc_html_e( 'Book', 'yatoon-booking-system' ); ?> →</a></div>
+                    <?php $starting_price = YATOON_Service_Pricing::summary( $service )['minimum_price']; ?>
+                    <div><h3><?php echo esc_html( $service->name ); ?></h3><p><?php echo esc_html( wp_trim_words( $service->description, 16 ) ); ?></p><span><?php echo esc_html( $service->duration_minutes ); ?> min · <?php echo null === $starting_price ? esc_html__( 'Price varies', 'yatoon-booking-system' ) : esc_html( sprintf( /* translators: %s is the formatted starting price. */ __( 'From %s', 'yatoon-booking-system' ), class_exists( 'YATOON_Tax' ) ? YATOON_Tax::format_money( $starting_price ) : strtoupper( get_option( 'yatoon_currency', 'USD' ) ) . ' ' . number_format_i18n( $starting_price, 2 ) ) ); ?></span><a href="<?php echo esc_url( $this->booking_url( $service->id ) ); ?>"><?php esc_html_e( 'Book', 'yatoon-booking-system' ); ?> →</a></div>
                 </article><?php endforeach; ?>
             </div></section><?php endif; ?>
 

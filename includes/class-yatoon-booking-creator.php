@@ -638,12 +638,8 @@ final class YATOON_Booking_Creator {
         $policy_should_save = $policy_enabled || $service_requires_policy;
         $consent_required = $consent_enabled || $service_requires_consent;
 
-        $phone_required = get_option( 'yatoon_phone_required', '1' ) === '1';
-        if (!$service_id || !$start_at || !$customer_name || !$customer_email || ( $phone_required && !$customer_phone )) {
-            $required_fields_message = $phone_required
-                ? __( 'Please fill in all required fields (including phone number)', 'yatoon-booking-system' )
-                : __( 'Please fill in all required fields.', 'yatoon-booking-system' );
-            wp_send_json_error(array('message' => $required_fields_message));
+        if (!$service_id || !$start_at || !$customer_name || !$customer_email || !$customer_phone) {
+            wp_send_json_error(array('message' => __('Please fill in all required fields (including phone number)', 'yatoon-booking-system')));
         }
         $requires_email_otp = get_option('yatoon_verify_email_otp', '0') === '1';
         $requires_sms_otp   = get_option('yatoon_verify_sms_otp', '0') === '1';
@@ -694,7 +690,7 @@ final class YATOON_Booking_Creator {
         // ------------------------------------------------------------
 
         // -- Layer 1: Phone number format validation -----------------------
-        $ybs_phone_required = get_option('yatoon_phone_required','1') === '1';
+        $ybs_phone_required = true;
         $ybs_phone_mode     = get_option('yatoon_phone_mode','us_only');
         $phone_error = YATOON_Phone::error( $customer_phone, $ybs_phone_mode, $ybs_phone_required );
         if ( $phone_error ) {
@@ -971,86 +967,8 @@ final class YATOON_Booking_Creator {
         if ($platform === 'square' && $staff_id > 0) {
             $staff = yatoon_db_get_row($wpdb->prepare("SELECT * FROM $table_staff WHERE id = %d", $staff_id));
                 // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            // For named staff, verify with Square they are actually available (catches blocked/off days)
-            if ($staff) {
-                $ns_var_id = null;
-                $table_opts_ns = $wpdb->prefix . 'yatoon_service_options';
-                if (!empty($selected_options)) {
-                    $ids_ns = implode(',', array_map('intval', $selected_options));
-                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    $ns_var = yatoon_db_get_row("SELECT square_id FROM $table_opts_ns WHERE id IN ($ids_ns) AND square_id != '' ORDER BY CASE WHEN group_name = 'Add-on' THEN 1 ELSE 0 END, sort_order ASC, id ASC LIMIT 1");
-                    if ($ns_var) { $ns_var_id = $ns_var->square_id;
-                    // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-                    }
-                }
-                if (!$ns_var_id) {
-                    $ns_var = yatoon_db_get_row($wpdb->prepare(
-                        "SELECT square_id FROM $table_opts_ns WHERE service_id=%d AND square_id != '' LIMIT 1",
-                        $service_id
-                    ));
-                    // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    if ($ns_var) { $ns_var_id = $ns_var->square_id;
-                    }
-                }
-                if ($ns_var_id) {
-                    $ns_start_dt = new DateTime( $start_at, $booking_timezone );
-                    $ns_start_ts = $ns_start_dt->getTimestamp();
-                    $ns_dur      = intval($service->duration_minutes ?: 60);
-                    $ns_win_s    = clone $ns_start_dt;
-$ns_win_s->setTimezone(new DateTimeZone('UTC'));
-                    $ns_win_e    = clone $ns_start_dt;
-$ns_win_e->modify('+' . ( $ns_dur + 61 ) . ' minutes')->setTimezone(new DateTimeZone('UTC'));
-                    $ns_s_iso    = $ns_win_s->format('Y-m-d\TH:i:s\Z');
-                    $ns_e_iso    = $ns_win_e->format('Y-m-d\TH:i:s\Z');
-
-                    // Resolve add-on variation IDs for multi-segment verification
-                    $ns_addon_var_ids = array();
-                    if (!empty($selected_options)) {
-                        $table_opts_ns2 = $wpdb->prefix . 'yatoon_service_options';
-                        $ns_opt_ids_str = implode(',', array_map('intval', $selected_options));
-                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                        $ns_addon_rows = yatoon_db_get_results(
-                            "SELECT square_id FROM $table_opts_ns2
-                             WHERE id IN ($ns_opt_ids_str) AND square_id != ''
-                               AND group_name = 'Add-on'"
-                        );
-                        foreach ((array) $ns_addon_rows as $ns_ar) {
-                            $ns_addon_var_ids[] = $ns_ar->square_id;
-                        }
-                    }
-
-                    if (!empty($ns_addon_var_ids)) {
-                        // Multi-segment: main + add-ons for this specific staff
-                        $ns_segs = array(array('variation_id' => $ns_var_id, 'team_member_id' => $staff->square_id));
-                        foreach ($ns_addon_var_ids as $ns_av_id) {
-                            $ns_segs[] = array('variation_id' => $ns_av_id, 'team_member_id' => $staff->square_id);
-                        }
-                        $ns_resp = $this->square_api->search_availability_multi_segment($ns_segs, $ns_s_iso, $ns_e_iso);
-                    } else {
-                        $ns_resp = $this->square_api->search_availability($ns_var_id, $ns_s_iso, $ns_e_iso, $staff->square_id);
-                    }
-                    $ns_ok = false;
-                    if (!is_wp_error($ns_resp) && !empty($ns_resp['availabilities'])) {
-                        foreach ($ns_resp['availabilities'] as $ns_av) {
-                            if (empty($ns_av['start_at'])) { continue;
-                            }
-                            if ( yatoon_square_availability_matches_requested_start( $ns_av['start_at'], $ns_start_ts ) ) {
-                                $ns_ok = true;
-break;
-                            }
-                        }
-                    }
-                    if (!$ns_ok) {
-                        $booking_error(
-                            __('Sorry, the selected staff member is not available at this time. Please choose a different time or staff.', 'yatoon-booking-system'),
-                            'staff_unavailable',
-                            'edit_appointment',
-                            array('no_staff' => true)
-                        );
-                        return;
-                    }
-                }
-            }
+            // The complete Square segments are verified immediately before creation.
+            // A second check here used catalog duration and could reject a valid slot.
         }
         if ($platform === 'square' && !$staff) {
             // Any-staff: ask Square directly who is available at this time.
@@ -1237,7 +1155,14 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
             }
         }
 
-        $total_duration = YATOON_Business_Hours::get_staff_service_duration( $service_id, $staff->id, $total_duration, $selected_options );
+        $base_total_duration = $total_duration;
+        // Any-staff local bookings choose the actual employee under the day lock.
+        // Reserve the longest eligible window until that choice is made.
+        $duration_staff_id = 'local' === $platform && 0 === (int) $requested_staff_id ? 0 : $staff->id;
+        $total_duration = YATOON_Business_Hours::get_staff_service_duration( $service_id, $duration_staff_id, $total_duration, $selected_options );
+        if ( 0 === (int) $duration_staff_id ) {
+            $total_duration = max( $base_total_duration, $total_duration );
+        }
 
         $site_tz = $booking_timezone;
         $start_time = new DateTime($start_at, $site_tz);
@@ -1253,7 +1178,7 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
                 $total_price,
                 array(
                     'service_id'  => $service_id,
-                    'staff_id'    => $staff->id,
+                    'staff_id'    => $duration_staff_id,
                     'location_id' => $booking_location_id,
                     'start_at'    => $start_time->format( 'Y-m-d H:i:s' ),
                 )
@@ -1262,17 +1187,18 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
         }
 
         $rule_platform = sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) );
-        $staff_location_allowed = ! class_exists( 'YATOON_Staff_Locations' )
+        $defer_local_staff = 'local' === $rule_platform && 0 === (int) $requested_staff_id;
+        $staff_location_allowed = $defer_local_staff || ! class_exists( 'YATOON_Staff_Locations' )
             || ( 'local' === $rule_platform
                 ? YATOON_Staff_Locations::allows( $staff->id, $service_id, $booking_location_id, $start_time, $end_time )
                 : YATOON_Staff_Locations::is_assigned( $staff->id, $service_id, $booking_location_id ) );
         if ( ! $staff_location_allowed ) {
             wp_send_json_error( array( 'message' => __( 'The selected staff member is not available for this service at this location.', 'yatoon-booking-system' ) ) );
         }
-        if ( 'local' === $rule_platform && class_exists( 'YATOON_Group_Appointments' ) && YATOON_Group_Appointments::staff_has_session_conflict( $staff->id, $start_time, $end_time ) ) {
+        if ( ! $defer_local_staff && 'local' === $rule_platform && class_exists( 'YATOON_Group_Appointments' ) && YATOON_Group_Appointments::staff_has_session_conflict( $staff->id, $start_time, $end_time ) ) {
             wp_send_json_error( array( 'message' => __( 'The selected staff member is leading a group session at this time.', 'yatoon-booking-system' ) ) );
         }
-        if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $start_time, $end_time, $staff->id ) ) {
+        if ( ! $defer_local_staff && class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $start_time, $end_time, $staff->id ) ) {
             wp_send_json_error( array( 'message' => __( 'That time is busy in Outlook Calendar. Please choose another time.', 'yatoon-booking-system' ) ) );
         }
 
@@ -1364,7 +1290,7 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
         //   square -> Square owns the calendar and our mirror can legitimately
         //             be stale (e.g. cancelled in Square, not yet synced).
         //             Log and let the Square API reject it if it disagrees.
-        if (!empty($staff->id)) {
+        if (!empty($staff->id) && ! $defer_local_staff) {
             $ov_s = $start_time->format('Y-m-d H:i:s');
             $ov_e = $end_time->format('Y-m-d H:i:s');
             // 4.7.0: buffer-aware. The plain overlap query this replaced

@@ -24,41 +24,46 @@ $yd_services_table = esc_sql( $wpdb->prefix . 'yatoon_services' );
 $yd_staff_table    = esc_sql( $wpdb->prefix . 'yatoon_staff' );
 $yd_service_total  = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$yd_services_table} WHERE is_active = 1" );
 $yd_staff_total    = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$yd_staff_table} WHERE is_active = 1 AND is_bookable = 1" );
+$yd_email_ready    = get_option( 'yatoon_send_confirmation_email', '1' ) === '1' || get_option( 'yatoon_email_notify_admin', '1' ) === '1';
 $yd_preview_url    = ! empty( $booking_preview_url ) ? (string) $booking_preview_url : '';
 $yd_preview_ready  = $yd_preview_url !== '';
-$yd_package_pro    = defined( 'YATOON_PACKAGE_TIER' ) && 'pro' === YATOON_PACKAGE_TIER;
-$yd_license_url    = function_exists( 'yatoon_license_activation_url' ) ? yatoon_license_activation_url() : admin_url( 'admin.php?page=yatoon-booking-system' );
 $yd_launch_items   = array(
     array(
         'ok'    => $yd_preview_ready,
         'title' => __( 'Create booking page', 'yatoon-booking-system' ),
         'meta'  => $yd_preview_ready ? __( 'Public page is ready', 'yatoon-booking-system' ) : __( 'Run the setup wizard or add [yatoon_booking]', 'yatoon-booking-system' ),
-        'url'   => $yd_preview_ready ? $yd_preview_url : admin_url( 'admin.php?page=yatoon-setup-wizard&quick_start=1' ),
+        'url'   => $yd_preview_ready ? $yd_preview_url : admin_url( 'admin.php?page=yatoon-setup-wizard' ),
     ),
     array(
         'ok'    => $yd_service_total >= 1,
-        'title' => __( 'Add your first service', 'yatoon-booking-system' ),
+        'title' => __( 'Add a bookable service', 'yatoon-booking-system' ),
         'meta'  => sprintf( /* translators: %d is the number of active services. */ _n( '%d active service', '%d active services', $yd_service_total, 'yatoon-booking-system' ), $yd_service_total ),
         'url'   => admin_url( 'admin.php?page=sbs-services' ),
     ),
     array(
-        'ok'    => $yd_staff_total >= 1,
-        'title' => __( 'Add a bookable person', 'yatoon-booking-system' ),
+        'ok'    => $yd_staff_total >= 1 && ! empty( $onboarding_state['assigned_count'] ),
+        'title' => __( 'Assign a team member', 'yatoon-booking-system' ),
         /* translators: %d: Number of staff members available online. */
         'meta'  => sprintf( _n( '%d staff online', '%d staff online', $yd_staff_total, 'yatoon-booking-system' ), $yd_staff_total ),
         'url'   => admin_url( 'admin.php?page=sbs-staff' ),
     ),
     array(
         'ok'    => ! empty( $onboarding_state['availability_ready'] ),
-        'title' => __( 'Set bookable hours', 'yatoon-booking-system' ),
-        'meta'  => ! empty( $onboarding_state['availability_ready'] ) ? __( 'Availability is ready', 'yatoon-booking-system' ) : __( 'Choose days and hours customers can book', 'yatoon-booking-system' ),
+        'title' => __( 'Set available hours', 'yatoon-booking-system' ),
+        'meta'  => ! empty( $onboarding_state['availability_ready'] ) ? __( 'A bookable schedule is ready', 'yatoon-booking-system' ) : __( 'Add staff hours or check the connected calendar', 'yatoon-booking-system' ),
         'url'   => admin_url( 'admin.php?page=yatoon-setup-wizard&wizard_step=4' ),
+    ),
+    array(
+        'ok'    => $yd_email_ready,
+        'title' => __( 'Confirm notifications', 'yatoon-booking-system' ),
+        'meta'  => $yd_email_ready ? __( 'Email confirmations are enabled', 'yatoon-booking-system' ) : __( 'Turn on customer or admin emails', 'yatoon-booking-system' ),
+        'url'   => admin_url( 'admin.php?page=sbs-notifications' ),
     ),
     array(
         'ok'    => ! empty( $onboarding_milestones['first_test_booking'] ) || ! empty( $onboarding_milestones['first_real_booking'] ),
         'title' => __( 'Place a test booking', 'yatoon-booking-system' ),
         'meta'  => ! empty( $onboarding_milestones['first_test_booking'] ) || ! empty( $onboarding_milestones['first_real_booking'] ) ? __( 'Booking flow has been tested', 'yatoon-booking-system' ) : __( 'Open the customer page and book once', 'yatoon-booking-system' ),
-        'url'   => $yd_preview_ready ? wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_start_test_booking' ), 'yatoon_start_test_booking' ) : admin_url( 'admin.php?page=yatoon-setup-wizard&quick_start=1' ),
+        'url'   => $yd_preview_ready ? $yd_preview_url : admin_url( 'admin.php?page=yatoon-setup-wizard' ),
     ),
 );
 $yd_ready_count = 0;
@@ -71,9 +76,7 @@ foreach ( $yd_launch_items as $yd_launch_item ) {
 <div class="wrap yatoon-admin-page" id="yatoon-dashboard-wrap">
 <h1><?php esc_html_e('Dashboard', 'yatoon-booking-system'); ?></h1>
 <p class="yatoon-admin-subtitle"><?php esc_html_e("Today's schedule, this month's performance, and action items.", 'yatoon-booking-system'); ?></p>
-<?php if ( $yd_package_pro && ! $is_pro ) : ?><div class="notice notice-warning inline"><p><strong><?php esc_html_e( 'Pro package installed — license inactive.', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'The plugin is running in local/free mode until the Pro license is activated.', 'yatoon-booking-system' ); ?> <a href="<?php echo esc_url( $yd_license_url ); ?>"><?php esc_html_e( 'Activate license', 'yatoon-booking-system' ); ?></a></p></div><?php endif; ?>
 
-<?php YATOON_P1_Growth::render_booking_share_tools( $yd_preview_url ); ?>
 
 <section class="yd-command">
     <div>

@@ -22,8 +22,10 @@ $yatoon_snowfall_enabled = get_option('yatoon_booking_snowfall_enabled', '0') ==
 $yatoon_bats_enabled = get_option('yatoon_booking_bats_enabled', '0') === '1';
 $yatoon_pumpkins_enabled = get_option('yatoon_booking_pumpkins_enabled', '0') === '1';
 $yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabled', '0') === '1';
+$yatoon_leaves_enabled = get_option('yatoon_booking_leaves_enabled', '0') === '1';
+YATOON_Service_Pricing::preload( $services );
 ?>
-<div class="sbs-booking-container sbs-hybrid-mode yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?><?php echo $yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template ? ' yatoon-festive-snowfall' : ''; ?><?php echo $yatoon_bats_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-bats' : ''; ?><?php echo $yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-pumpkins' : ''; ?><?php echo $yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-sparkles' : ''; ?>" data-yatoon-color-scheme="<?php echo esc_attr($yatoon_booking_color_scheme); ?>">
+<div class="sbs-booking-container sbs-hybrid-mode yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?><?php echo $yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template ? ' yatoon-festive-snowfall' : ''; ?><?php echo $yatoon_bats_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-bats' : ''; ?><?php echo $yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-pumpkins' : ''; ?><?php echo $yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-sparkles' : ''; ?><?php echo $yatoon_leaves_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-leaves' : ''; ?>" data-yatoon-color-scheme="<?php echo esc_attr($yatoon_booking_color_scheme); ?>">
     <?php if ($yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template) : ?>
     <div class="yatoon-snowfall-layer" aria-hidden="true">
         <span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span>
@@ -36,12 +38,17 @@ $yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabl
     <?php endif; ?>
     <?php if ($yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template) : ?>
     <div class="yatoon-pumpkin-layer" aria-hidden="true">
-        <span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span>
+        <span class="yatoon-pumpkin-emoji">🎃</span><span class="yatoon-pumpkin-emoji">🎃</span><span class="yatoon-pumpkin-emoji">🎃</span><span class="yatoon-pumpkin-emoji">🎃</span>
     </div>
     <?php endif; ?>
     <?php if ($yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template) : ?>
     <div class="yatoon-sparkle-layer" aria-hidden="true">
         <span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_leaves_enabled && 'emerald' === $yatoon_booking_template) : ?>
+    <div class="yatoon-leaf-layer" aria-hidden="true">
+        <span class="yatoon-leaf">🍂</span><span class="yatoon-leaf">🍁</span><span class="yatoon-leaf">🍂</span><span class="yatoon-leaf">🍁</span><span class="yatoon-leaf">🍂</span><span class="yatoon-leaf">🍁</span><span class="yatoon-leaf">🍂</span>
     </div>
     <?php endif; ?>
     <!-- Services Section - managed by WordPress -->
@@ -120,11 +127,6 @@ $yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabl
             <?php if (!empty($services)) : ?>
                 <?php foreach ($services as $service) :
                     $category = $service->category ?: 'Featured';
-                    // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-                    $has_options = yatoon_db_get_var($wpdb->prepare(
-                        "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_service_options WHERE service_id = %d",
-                        $service->id
-                    )) > 0;
                 ?>
                     <div class="sbs-service-item"
                          data-category="<?php echo esc_attr($category); ?>"
@@ -137,11 +139,7 @@ $yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabl
                                     <span class="sbs-duration"><?php echo esc_html($service->duration_minutes); ?> min</span>
                                 </div>
                                 <div class="sbs-service-price">
-                                    <?php if ($has_options) : ?>
-                                        from $<?php echo number_format($service->price, 0); ?>
-                                    <?php else : ?>
-                                        $<?php echo number_format($service->price, 0); ?>
-                                    <?php endif; ?>
+                                    <?php echo esc_html( YATOON_Service_Pricing::summary( $service )['price_label'] ); ?>
                                 </div>
                             </div>
                             <button type="button" class="sbs-book-btn" data-square-id="<?php echo esc_attr($service->square_id); ?>">

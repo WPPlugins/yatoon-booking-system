@@ -101,7 +101,7 @@ trait YATOON_Staff_Schedule {
         if ( $can_view_all ) {
             $bookings_raw = yatoon_db_get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                 "SELECT b.id, b.service_id, b.staff_id, b.customer_name, b.customer_email, b.customer_phone,
-                    b.start_time, b.end_time, b.created_at, b.status, b.notes, b.total_price, b.payment_status, b.payment_note,
+                    b.start_time, b.end_time, b.created_at, b.created_at_gmt, b.status, b.notes, b.total_price, b.payment_status, b.payment_note,
                     b.square_booking_id, b.square_synced,
                     b.design_attachment_id, b.design_image_url, b.group_booking_id,
                     c.id AS client_id, c.allergies AS client_allergies, c.preferences AS client_preferences,
@@ -144,7 +144,7 @@ trait YATOON_Staff_Schedule {
         } else {
             $bookings_raw = yatoon_db_get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                 "SELECT b.id, b.service_id, b.staff_id, b.customer_name, b.customer_email, b.customer_phone,
-                    b.start_time, b.end_time, b.created_at, b.status, b.notes, b.total_price, b.payment_status, b.payment_note,
+                    b.start_time, b.end_time, b.created_at, b.created_at_gmt, b.status, b.notes, b.total_price, b.payment_status, b.payment_note,
                     b.square_booking_id, b.square_synced,
                     b.design_attachment_id, b.design_image_url, b.group_booking_id,
                     c.id AS client_id, c.allergies AS client_allergies, c.preferences AS client_preferences,
@@ -229,14 +229,20 @@ trait YATOON_Staff_Schedule {
                 $b->start_time = 0;
                 $b->end_time   = 0;
             }
-            if ( ! empty( $b->created_at ) ) {
+            if ( ! empty( $b->created_at_gmt ) || ! empty( $b->created_at ) ) {
                 try {
-                    $created_dt = new DateTime( $b->created_at, new DateTimeZone( 'UTC' ) );
+                    // created_at is site-local; only created_at_gmt is UTC.
+                    // Older rows can lack the GMT column value, so interpret
+                    // their local wall time using the configured site zone.
+                    $created_dt = ! empty( $b->created_at_gmt )
+                        ? new DateTime( $b->created_at_gmt, new DateTimeZone( 'UTC' ) )
+                        : new DateTime( $b->created_at, $tz_obj );
                     $b->created_at = $created_dt->getTimestamp() * 1000;
                 } catch ( Exception $e ) {
                     $b->created_at = 0;
                 }
             }
+            unset( $b->created_at_gmt );
 
             $bookings[] = $b;
         }

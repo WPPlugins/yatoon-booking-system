@@ -124,6 +124,7 @@ class YATOON_Service_Menu {
 
         $services  = $this->get_services();
         $featured  = $this->get_featured();
+        YATOON_Service_Pricing::preload( array_merge( (array) $services, (array) $featured ) );
 
         $category_filter = sanitize_text_field( $atts['category'] );
         if ( '' !== $category_filter ) {
@@ -176,7 +177,7 @@ class YATOON_Service_Menu {
                             <?php endif; ?>
                         </div>
                         <div class="ysm-feat-name"><?php echo esc_html( $svc->name ); ?></div>
-                        <div class="ysm-feat-price"><?php echo esc_html__( 'From', 'yatoon-booking-system' ); ?> $<?php echo esc_html( number_format( (float) $svc->price, 2 ) ); ?></div>
+                        <div class="ysm-feat-price"><?php echo esc_html( YATOON_Service_Pricing::from_price_text( $svc ) ); ?></div>
                     </a>
                     <?php endforeach; ?>
                 </div>
@@ -245,14 +246,15 @@ class YATOON_Service_Menu {
                             <a class="ysm-item-link" href="<?php echo esc_url( $this->get_booking_url( $svc->id ) ); ?>" aria-label="<?php echo esc_attr( $ysm_item_book_label ); ?>">
                             <div class="ysm-item-info" style="border:none!important;border-left:none!important;box-shadow:none!important;">
                                 <p class="ysm-item-name"><?php echo esc_html( $svc->name ); ?></p>
-                                <?php if ( $svc->duration_minutes ) : ?>
-                                <p class="ysm-item-duration"><?php echo esc_html( $svc->duration_minutes . ' min' ); ?></p>
+                                <?php $ysm_duration = YATOON_Service_Pricing::summary( $svc )['duration_label']; ?>
+                                <?php if ( $ysm_duration ) : ?>
+                                <p class="ysm-item-duration"><?php echo esc_html( $ysm_duration ); ?></p>
                                 <?php endif; ?>
                                 <?php if ( $svc->description ) : ?>
                                 <p class="ysm-item-desc"><?php echo esc_html( $svc->description ); ?></p>
                                 <?php endif; ?>
                                 <p class="ysm-item-meta">
-                                    <span class="ysm-item-price"><?php echo esc_html__( 'From', 'yatoon-booking-system' ); ?> $<?php echo esc_html( number_format( (float) $svc->price, 2 ) ); ?></span>
+                                    <span class="ysm-item-price"><?php echo esc_html( YATOON_Service_Pricing::from_price_text( $svc ) ); ?></span>
                                 </p>
                             </div>
                             <?php if ( $svc->image_url ) : ?>

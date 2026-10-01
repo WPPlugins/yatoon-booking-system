@@ -455,12 +455,14 @@
 
     function decorateSuccessActions() {
         const success = document.getElementById('sbs-success-actions');
-        if (!success || success.querySelector('.yatoon-share-success-actions')) return;
+        if (!success || success.querySelector('[data-yatoon-share-look]')) return;
         if (!savedSelections().length) return;
-        const row = document.createElement('div');
-        row.className = 'yatoon-share-success-actions';
-        row.innerHTML = '<button type="button" class="sbs-success-action-link" data-yatoon-share-look>' + escapeHtml(selectionShareLabel(savedSelections())) + '</button>';
-        success.appendChild(row);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'sbs-success-action-link';
+        button.setAttribute('data-yatoon-share-look', '');
+        button.textContent = selectionShareLabel(savedSelections());
+        success.appendChild(button);
         activeShare = null;
         try { sessionStorage.removeItem('yatoon_share_context'); } catch (ignore) {}
     }

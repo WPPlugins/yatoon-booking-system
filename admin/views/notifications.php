@@ -77,7 +77,7 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
 <?php if ( 'retry_queued' === $notification_notice ) : ?>
     <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Notification retry queued. Its previous failure reason remains visible until a new result is recorded.', 'yatoon-booking-system' ); ?></p></div>
 <?php elseif ( 'retry_sent' === $notification_notice ) : ?>
-    <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Notification resent successfully. Delivery activity now shows it as sent.', 'yatoon-booking-system' ); ?></p></div>
+    <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Notification accepted by the mail service. Delivery activity shows the attempt.', 'yatoon-booking-system' ); ?></p></div>
 <?php elseif ( 'retry_failed' === $notification_notice ) : ?>
     <div class="notice notice-error is-dismissible"><p><?php esc_html_e( 'The notification retry failed. Delivery activity has the latest failure reason.', 'yatoon-booking-system' ); ?></p></div>
 <?php elseif ( 'retry_expired' === $notification_notice ) : ?>
@@ -415,13 +415,13 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
 <div class="yn-card" style="max-width:1100px;">
     <h2><?php esc_html_e( 'Delivery activity', 'yatoon-booking-system' ); ?></h2>
     <p style="color:#666;font-size:13px;margin-top:-8px;">
-        <?php esc_html_e( 'Recent Yatoon email outcomes are recorded here without storing message bodies. Failed emails retain a short-lived retry payload for up to three days. “Sent” means WordPress accepted the message; it does not guarantee inbox delivery.', 'yatoon-booking-system' ); ?>
+        <?php esc_html_e( 'Recent Yatoon email outcomes are recorded here without storing message bodies. Failed emails retain a short-lived retry payload for up to three days. “Accepted” means the mail service took the message; it does not guarantee inbox delivery.', 'yatoon-booking-system' ); ?>
         <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-operations&tab=reliability' ) ); ?>">
             <?php esc_html_e( 'Review background jobs →', 'yatoon-booking-system' ); ?>
         </a>
     </p>
     <nav class="yn-delivery-filters" aria-label="<?php esc_attr_e( 'Delivery status filters', 'yatoon-booking-system' ); ?>">
-        <?php foreach ( array( 'all' => __( 'All', 'yatoon-booking-system' ), 'sent' => __( 'Sent', 'yatoon-booking-system' ), 'failed' => __( 'Failed', 'yatoon-booking-system' ) ) as $delivery_filter => $delivery_filter_label ) : ?>
+        <?php foreach ( array( 'all' => __( 'All', 'yatoon-booking-system' ), 'sent' => __( 'Accepted', 'yatoon-booking-system' ), 'failed' => __( 'Failed', 'yatoon-booking-system' ) ) as $delivery_filter => $delivery_filter_label ) : ?>
             <a class="button" href="<?php echo esc_url( add_query_arg( 'delivery_status', $delivery_filter, $delivery_base_url ) ); ?>" <?php echo $delivery_status === $delivery_filter ? 'aria-current="page"' : ''; ?>>
                 <?php
                 printf(
@@ -477,7 +477,7 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
                         <tr>
                             <td><?php echo esc_html( $delivery_log['time'] ?? '' ); ?></td>
                             <td><strong style="color:<?php echo 'sent' === $delivery_status_value ? '#2e7d32' : '#c62828'; ?>;">
-                                <?php echo esc_html( 'sent' === $delivery_status_value ? __( 'Sent', 'yatoon-booking-system' ) : __( 'Failed', 'yatoon-booking-system' ) ); ?>
+                                <?php echo esc_html( 'sent' === $delivery_status_value ? __( 'Accepted', 'yatoon-booking-system' ) : __( 'Failed', 'yatoon-booking-system' ) ); ?>
                             </strong><?php if ( $delivery_retry_count ) : ?><div class="description"><?php printf( esc_html__( 'Retried %d×', 'yatoon-booking-system' ), $delivery_retry_count ); ?></div><?php endif; ?></td>
                             <td><?php echo esc_html( $delivery_log['to'] ?? '' ); ?></td>
                             <td><?php echo esc_html( $delivery_log['subject'] ?? '' ); ?></td>

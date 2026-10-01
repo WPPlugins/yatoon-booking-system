@@ -67,7 +67,6 @@ class YATOON_Data_Portability {
 		<div class="wrap yatoon-import-wrap">
 			<h1><?php esc_html_e( 'Import & Migration', 'yatoon-booking-system' ); ?></h1>
 			<p><?php esc_html_e( 'Move services, staff, and clients into Yatoon without retyping them. Run a preview first; existing matching records are updated instead of duplicated.', 'yatoon-booking-system' ); ?></p>
-			<p><a href="<?php echo esc_url( YATOON_PLUGIN_URL . 'docs/migration-guide.md' ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Read the migration guide: supported sources, what moves, and post-import checks', 'yatoon-booking-system' ); ?></a></p>
 			<?php if ( $from_wizard ) : ?>
 				<div class="notice notice-info inline"><p><strong><?php esc_html_e( 'Setup wizard: import your data now, or continue setup without importing.', 'yatoon-booking-system' ); ?></strong> <a class="button button-primary" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-setup-wizard&wizard_step=3' ) ); ?>"><?php esc_html_e( 'Continue setup wizard', 'yatoon-booking-system' ); ?></a></p></div>
 			<?php endif; ?>

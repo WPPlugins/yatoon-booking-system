@@ -593,6 +593,91 @@ body .sbs-booking-container .sbs-service-detail-image img {
     object-position: var(--yatoon-service-image-position-x, 50%) var(--yatoon-service-image-position-y, 50%) !important;
 }
 .sbs-booking-container .sbs-related-options-head.is-default-copy { display: none !important; }
+/* The summary uses the selected booking theme's accent on every storefront.
+   Keep its hierarchy readable before a service is chosen and after JS redraws it. */
+.sbs-booking-container .sbs-booking-sidebar #sbs-booking-summary-panel {
+    --yatoon-summary-accent: var(--primary-color, var(--y4-primary));
+    --yatoon-summary-accent-strong: color-mix(in srgb, var(--yatoon-summary-accent) 82%, #111827);
+    padding: 16px !important;
+    border: 1px solid color-mix(in srgb, var(--yatoon-summary-accent) 24%, var(--y4-border)) !important;
+    border-radius: 16px !important;
+    background: color-mix(in srgb, var(--yatoon-summary-accent) 4%, var(--y4-surface)) !important;
+    box-shadow: none !important;
+}
+.sbs-booking-container .sbs-booking-sidebar #sbs-booking-summary-panel .sbs-summary-item {
+    align-items: flex-start !important;
+    gap: 10px !important;
+    margin: 0 !important;
+    padding: 11px 0 !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--yatoon-summary-accent) 17%, var(--y4-border)) !important;
+    border-radius: 0 !important;
+}
+.sbs-booking-container .sbs-booking-sidebar #sbs-booking-summary-panel .sbs-summary-item:last-child {
+    border-bottom: 0 !important;
+}
+.sbs-booking-container .sbs-booking-sidebar #sbs-booking-summary-panel :is(.sbs-summary-label, .sbs-summary-item [style*="text-transform:uppercase"]) {
+    margin-bottom: 3px !important;
+    color: var(--y4-muted) !important;
+    font-family: var(--y4-font) !important;
+    font-size: 11px !important;
+    font-weight: 750 !important;
+    line-height: 1.35 !important;
+    letter-spacing: .025em !important;
+    text-transform: none !important;
+}
+.sbs-booking-container .sbs-booking-sidebar #sbs-booking-summary-panel :is(.sbs-summary-copy span, span[id^="sbs-summary-"], .sbs-summary-total strong) {
+    color: var(--y4-text) !important;
+    font-family: var(--y4-font) !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    line-height: 1.45 !important;
+    overflow-wrap: anywhere;
+}
+.sbs-booking-container .sbs-booking-sidebar #sbs-booking-summary-panel :is(.sbs-summary-muted, .sbs-empty-booking-state .sbs-summary-copy span) {
+    color: var(--y4-text) !important;
+    font-weight: 700 !important;
+}
+.sbs-booking-container .sbs-booking-sidebar #sbs-booking-summary-panel .sbs-summary-total {
+    align-items: center !important;
+    margin-top: 2px !important;
+    padding-top: 14px !important;
+    border-top: 0 !important;
+    border-bottom: 0 !important;
+}
+.sbs-booking-container .sbs-booking-sidebar #sbs-booking-summary-panel #sbs-summary-total {
+    color: var(--yatoon-summary-accent-strong) !important;
+    font-size: 17px !important;
+    font-weight: 800 !important;
+}
+@media (max-width: 782px) {
+    .sbs-booking-container .sbs-booking-sidebar #sbs-booking-summary-panel {
+        padding: 14px !important;
+    }
+}
+.sbs-booking-container .sbs-availability-actions .sbs-join-waitlist {
+    border-color: var(--y4-primary) !important;
+    background: var(--y4-primary-soft) !important;
+    color: var(--y4-primary-strong) !important;
+}
+.sbs-booking-container .sbs-availability-actions .sbs-join-waitlist:focus-visible {
+    outline: 2px solid var(--y4-primary) !important;
+    outline-offset: 2px !important;
+}
+.sbs-booking-container .sbs-waitlist-recovery-note {
+    margin: 14px 0 0;
+    color: var(--y4-muted);
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+}
+#sbs-waitlist-modal :is(.waitlist-service-label, .waitlist-time-label).is-selected {
+    border-color: var(--primary-color, #ec4899) !important;
+    background: color-mix(in srgb, var(--primary-color, #ec4899) 9%, var(--sbs-surface, #fff)) !important;
+}
+#sbs-waitlist-modal :is(input, textarea):focus-visible {
+    outline: 2px solid var(--primary-color, #ec4899);
+    outline-offset: 2px;
+}
 /* Appointment summary: a stable two-row layout, including theme overrides. */
 body #sbs-pending-services-banner {
     padding: 14px 16px !important;
@@ -797,7 +882,12 @@ body #sbs-next-openings .sbs-next-opening-chip strong { margin: 0 !important; fo
         touch-action: manipulation;
     }
     body #sbs-mobile-cart-bar #sbs-cart-back-btn { min-width: 84px !important; }
-    body #sbs-mobile-cart-bar #sbs-cart-next-btn { min-width: 104px !important; }
+    body #sbs-mobile-cart-bar #sbs-cart-next-btn {
+        min-width: 84px !important;
+        max-width: 104px !important;
+        padding-inline: 14px !important;
+        white-space: nowrap !important;
+    }
     body #sbs-mobile-cart-bar #sbs-cart-info {
         box-sizing: border-box !important;
         display: grid !important;
@@ -990,10 +1080,30 @@ body #sbs-next-openings .sbs-next-opening-chip strong { margin: 0 !important; fo
     }
 }
 
-/* 4.7.7: Square mobile service cards use the card and content padding. */
-@media (max-width: 640px) {
-    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) { padding-inline: 9px !important; }
-    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) > .sbs-service-content { padding-inline: 10px !important; }
-    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) .sbs-service-right-col .sbs-book-btn { margin-top: 8px !important; }
-    .sbs-booking-container .sbs-service-item.ybs-svc-card .sbs-service-layout { padding-inline: 10px !important; }
+/* Keep success actions compact and remove cart editing after confirmation. */
+#sbs-success-actions .sbs-success-action-link {
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 42px !important;
+    margin: 0 !important;
+    min-height: 42px !important;
+    padding: 8px 14px !important;
+    font-size: 13px !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
+}
+
+.sbs-booking-container.sbs-booking-confirmed #sbs-sidebar-edit-cart,
+.sbs-booking-container.sbs-booking-confirmed .sbs-checkout-actions {
+    display: none !important;
+}
+
+@media (max-width: 768px) {
+    #sbs-success-actions .sbs-success-action-link {
+        width: 100% !important;
+        height: 48px !important;
+        min-height: 48px !important;
+    }
 }

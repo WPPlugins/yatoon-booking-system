@@ -2,7 +2,9 @@
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 /** Shared phone field; remains usable when optional telephone widgets are unavailable. */
 if ( ! defined( 'ABSPATH' ) ) { exit; }
-$phone_required = '1' === get_option( 'yatoon_phone_required', '1' );
+// Phone is required for every booking in both Free and Pro. SMS delivery is
+// configured separately and is not a prerequisite for collecting a contact number.
+$phone_required = true;
 $phone_mode = get_option( 'yatoon_phone_mode', 'us_only' );
 $phone_country = get_option( 'yatoon_phone_preset_country', 'us' );
 $phone_value = $yatoon_identity_customer['phone'] ?? '';

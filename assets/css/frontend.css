@@ -1484,49 +1484,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 /* Success Message */
-.yatoon-booking-celebration {
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-    position: fixed;
-    z-index: 2147483000;
-}
-
-.yatoon-booking-celebration span {
-    animation: yatoonBookingConfetti 1.9s cubic-bezier(.2,.8,.2,1) var(--yatoon-confetti-delay) both;
-    border-radius: 2px;
-    height: 13px;
-    left: var(--yatoon-confetti-x);
-    position: absolute;
-    top: -24px;
-    width: 7px;
-}
-
-@keyframes yatoonBookingConfetti {
-    0% { opacity: 0; transform: translate3d(0,-20px,0) rotate(0deg); }
-    12% { opacity: 1; }
-    100% { opacity: 0; transform: translate3d(-32px,105vh,0) rotate(var(--yatoon-confetti-spin)); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .yatoon-booking-celebration { display: none !important; }
-}
-
-.yatoon-first-booking-guide {
-    background: #f0fdf4;
-    border: 1px solid #bbf7d0;
-    border-radius: 12px;
-    color: #14532d;
-    display: grid;
-    gap: 7px;
-    margin: 14px 0;
-    padding: 15px 16px;
-    text-align: left;
-}
-.yatoon-first-booking-guide strong { font-size: 16px; }
-.yatoon-first-booking-guide span { font-size: 13px; line-height: 1.5; }
-.yatoon-first-booking-guide .sbs-success-action-link { justify-self: start; margin-top: 3px; }
-
 .sbs-success-message {
     text-align: center;
     padding: 48px 24px 36px;
@@ -9731,11 +9688,3 @@ body:has(.yatoon-booking-dialog[open]){overflow:hidden}
 .yatoon-sparkle:nth-child(7) { --yatoon-sparkle-left: 96%; --yatoon-sparkle-size: 10px; --yatoon-sparkle-duration: 17s; --yatoon-sparkle-delay: -9s; }
 @keyframes yatoon-emerald-sparkle { 0% { transform: translate3d(0, -12px, 0) rotate(0deg); opacity: 0; } 18% { transform: translate3d(-24px, 15vh, 0) rotate(70deg); opacity: .78; } 44% { transform: translate3d(28px, 42vh, 0) rotate(165deg); opacity: .64; } 72% { transform: translate3d(-25px, 70vh, 0) rotate(255deg); opacity: .72; } 100% { transform: translate3d(18px, calc(100% + 26px), 0) rotate(360deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .yatoon-emerald-sparkles > .yatoon-sparkle-layer { display: none !important; } }
-
-/* 4.7.7: Square mobile service cards use the card and content padding. */
-@media (max-width: 640px) {
-    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) { padding-inline: 9px !important; }
-    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) > .sbs-service-content { padding-inline: 10px !important; }
-    .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) .sbs-service-right-col .sbs-book-btn { margin-top: 8px !important; }
-    .sbs-booking-container .sbs-service-item.ybs-svc-card .sbs-service-layout { padding-inline: 10px !important; }
-}

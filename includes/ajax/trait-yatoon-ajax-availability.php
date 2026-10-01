@@ -56,7 +56,7 @@ trait YATOON_Ajax_Availability {
         // Check if this service has specific staff assigned
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         $service_staff = yatoon_db_get_results($wpdb->prepare("
-            SELECT DISTINCT s.*, ss.duration_minutes AS staff_duration_override, ss.price_override, ss.option_duration_overrides
+            SELECT DISTINCT s.id, s.name, s.bio, s.image_url, s.square_id, s.is_active, s.is_bookable, s.sort_order, ss.duration_minutes AS staff_duration_override, ss.price_override, ss.option_duration_overrides
             FROM $table_staff s
             INNER JOIN $table_staff_services ss ON s.id = ss.staff_id
             WHERE s.is_active = 1
@@ -73,7 +73,7 @@ trait YATOON_Ajax_Availability {
             // Service has no staff assignment - show all bookable staff (fallback)
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $staff = yatoon_db_get_results("
-                SELECT * FROM $table_staff
+                SELECT id, name, bio, image_url, square_id, is_active, is_bookable FROM $table_staff
                 WHERE is_active = 1 AND is_bookable = 1
                 ORDER BY sort_order ASC, name ASC
             ");
@@ -154,7 +154,7 @@ trait YATOON_Ajax_Availability {
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         }
 
-        wp_send_json_success(array('staff' => $staff));
+        wp_send_json_success(array('staff' => array_values( array_map( 'yatoon_public_staff_record', $staff ) )));
     }
 
     /**
@@ -1526,6 +1526,21 @@ break; }
         $slot_free_staff_ids = array(); // time_key => [ square_staff_id, ... ]
         $square_coverage_by_staff = array(); // Square staff ID => continuous bookable windows.
         $variations_to_try = !empty($all_variations) ? $all_variations : array();
+        // "Any staff" may combine employees with different service durations.
+        // Keep the actual required window for each employee; the longest one is
+        // only a conservative display hint and must not hide a shorter employee's
+        // otherwise bookable opening.
+        $staff_required_durations = array();
+        if ( 0 === $staff_id ) {
+            $duration_option_ids = array_values( array_unique( array_merge( $selected_option_ids, $addon_option_ids ) ) );
+            foreach ( $staff_square_ids_to_query as $square_staff_id ) {
+                $local_staff_id = isset( $sq_to_local_id[ $square_staff_id ] ) ? absint( $sq_to_local_id[ $square_staff_id ] ) : 0;
+                $staff_required_durations[ $square_staff_id ] = $local_staff_id > 0
+                    ? YATOON_Business_Hours::get_staff_service_duration( $service_id, $local_staff_id, $slot_dur + $addon_duration, $duration_option_ids )
+                    : max( 1, $slot_dur + $addon_duration );
+            }
+        }
+        $mixed_staff_durations = count( array_unique( array_values( $staff_required_durations ) ) ) > 1;
 
         // Preserve every segment window Square says is bookable. Overlapping
         // catalog-duration windows can then prove that a longer employee
@@ -1608,8 +1623,21 @@ break; }
         // The common Any Staff path becomes one Square request per variation instead
         // of one request per eligible employee. Multi-segment add-ons intentionally
         // remain per-staff so every segment is guaranteed to use the same employee.
+        // A batched Square response can identify just one employee for a time.
+        // Group employees by required duration so a longer employee cannot
+        // obscure a shorter employee who can take the same opening. This keeps
+        // one request per duration group instead of one request per employee.
         $batch_any_staff = 0 === $staff_id && empty( $addon_option_ids );
-        $staff_queries = $batch_any_staff ? array( $staff_square_ids_to_query ) : $staff_square_ids_to_query;
+        if ( $batch_any_staff && $mixed_staff_durations ) {
+            $duration_groups = array();
+            foreach ( $staff_square_ids_to_query as $square_staff_id ) {
+                $duration_key = $staff_required_durations[ $square_staff_id ] ?? $slot_dur;
+                $duration_groups[ $duration_key ][] = $square_staff_id;
+            }
+            $staff_queries = array_values( $duration_groups );
+        } else {
+            $staff_queries = $batch_any_staff ? array( $staff_square_ids_to_query ) : $staff_square_ids_to_query;
+        }
         $batch_variation_id_for_recheck = '';
 
         foreach ($staff_queries as $staff_query) {
@@ -1710,9 +1738,9 @@ break; }
 
                         foreach ( $matched_staff_ids as $matched_staff_id ) {
                             $matched_local_id = $sq_to_local_id[ $matched_staff_id ] ?? $local_id;
-                            $matched_duration = $matched_local_id > 0
+                            $matched_duration = $staff_required_durations[ $matched_staff_id ] ?? ( $matched_local_id > 0
                                 ? YATOON_Business_Hours::get_staff_service_duration( $service_id, $matched_local_id, $slot_dur + $addon_duration, array_values( array_unique( array_merge( $selected_option_ids, $addon_option_ids ) ) ) )
-                                : $slot_dur + $addon_duration;
+                                : $slot_dur + $addon_duration );
                             if ( $matched_local_id > 0 && $is_staff_cart_busy($matched_local_id, $t->getTimestamp(), $matched_duration) ) {
                                 continue;
                             }
@@ -1821,6 +1849,9 @@ break; }
         $square_full_duration = $total_duration_hint > 0
             ? $total_duration_hint
             : max( 1, $slot_dur + $addon_duration );
+        if ( 0 === $staff_id && $staff_required_durations ) {
+            $square_full_duration = max( $staff_required_durations );
+        }
         if ($square_full_duration > $slot_dur && !empty($available_times)) {
             $timezone_filter  = yatoon_timezone_string( $requested_location_id ?: null );
             $tz_filter        = new DateTimeZone($timezone_filter);
@@ -1902,12 +1933,15 @@ break; }
             $filtered_times = array();
             foreach ($available_times as $slot) {
                 $slot_start_ts  = ( new DateTime($slot['start_at']) )->getTimestamp();
-                $slot_end_ts    = $slot_start_ts + ( $total_duration * 60 );
                 $free_staff_ids = $slot['free_staff_ids'] ?? array();
 
                 $has_free_staff = false;
                 $selected_staff_id = '';
                 foreach ($free_staff_ids as $sq_staff_id) {
+                    $required_duration = 0 === $staff_id
+                        ? ( $staff_required_durations[ $sq_staff_id ] ?? $total_duration )
+                        : $total_duration;
+                    $slot_end_ts = $slot_start_ts + ( $required_duration * 60 );
                     if ( ! self::square_windows_cover_interval( $square_coverage_by_staff[ $sq_staff_id ] ?? array(), $slot_start_ts, $slot_end_ts ) ) {
                         continue;
                     }
@@ -1951,7 +1985,19 @@ break; }
         // otherwise fall back to the $total_duration already computed for addon filter
         $cutoff_dur = $total_duration_hint > 0 ? $total_duration_hint
                     : ( isset($total_duration) ? $total_duration : ( isset($main_duration) ? $main_duration : 0 ) );
-        $available_times = $apply_cutoff($available_times, $cutoff_dur, $date);
+        if ( 0 === $staff_id && $staff_required_durations ) {
+            $within_cutoff = array();
+            foreach ( $available_times as $slot ) {
+                $mapped_staff_id = $slot['staff_map'][0] ?? '';
+                $required_duration = $staff_required_durations[ $mapped_staff_id ] ?? $cutoff_dur;
+                if ( $apply_cutoff( array( $slot ), $required_duration, $date ) ) {
+                    $within_cutoff[] = $slot;
+                }
+            }
+            $available_times = $within_cutoff;
+        } else {
+            $available_times = $apply_cutoff($available_times, $cutoff_dur, $date);
+        }
         if (empty($available_times)) {
             wp_send_json_error(array('message' => __('No available times - all remaining slots would end after our closing time.', 'yatoon-booking-system'), 'no_availability' => true));
         }

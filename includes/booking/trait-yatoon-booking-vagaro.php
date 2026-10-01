@@ -157,7 +157,8 @@ trait YATOON_Booking_Vagaro {
                 'customer_phone'=> $customer_phone, 'service_name'   => $svc->name,
                 'staff_name'    => $staff ? $staff->name : '', 'start_time' => $start_dt->format('Y-m-d H:i:s'),
                 'end_time'      => $end_dt->format('Y-m-d H:i:s'), 'total_price' => $vagaro_payable, 'gift_card_amount' => $gift_card_amount, 'amount_due' => max(0, round($vagaro_payable - $gift_card_amount, 2)),
-                'notes'         => $notes, 'manage_token'  => $manage_token, 'selected_options' => array(),
+                'notes'         => $notes, 'manage_token'  => $manage_token,
+                'selected_options' => array_values( array_map( 'absint', (array) $selected_options ) ),
             ) + $consent_booking_fields;
             if ( get_option( 'yatoon_send_confirmation_email', '1' ) === '1' && $customer_email ) {
                 $this->invoke('send_confirmation_email',  $booking_data, $svc, $staff );

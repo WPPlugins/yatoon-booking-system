@@ -1362,6 +1362,7 @@ body.yatoon-app-shell-on :where(.yatoon-empty-state,.yatoon-empty,.sbs-empty-sta
 .sbs-banner-service-actions .sbs-banner-remove-btn { color: var(--y4-danger); }
 .sbs-banner-add-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; border-top: 1px solid var(--y4-border); }
 .sbs-banner-add-actions .sbs-btn { min-height: 40px; padding: 9px 14px !important; color: var(--y4-primary-strong) !important; border: 1px solid color-mix(in srgb,var(--y4-primary) 35%,var(--y4-border)) !important; border-radius: 10px !important; background: var(--y4-primary-soft) !important; font-size: 12px !important; font-weight: 750 !important; white-space: nowrap; }
+.sbs-banner-add-actions .sbs-add-service-for-person { background: #fff !important; }
 .sbs-banner-add-actions #sbs-banner-add-guest { background: #fff !important; }
 
 .sbs-portal-wallet-assets { display: grid; gap: 10px; margin: 16px 0; }

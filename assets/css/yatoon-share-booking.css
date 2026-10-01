@@ -1,5 +1,4 @@
-.yatoon-share-page-actions,.yatoon-share-success-actions{display:flex!important;align-items:center!important;justify-content:flex-end!important;gap:9px!important;flex-wrap:wrap!important;margin:0 0 18px!important}
-.yatoon-share-success-actions{justify-content:center!important;margin:12px 0 18px!important}
+.yatoon-share-page-actions{display:flex!important;align-items:center!important;justify-content:flex-end!important;gap:9px!important;flex-wrap:wrap!important;margin:0 0 18px!important}
 .yatoon-share-pill{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:8px!important;min-height:44px!important;padding:9px 15px!important;border:1px solid #dbe3ed!important;border-radius:999px!important;background:#fff!important;color:#334155!important;box-shadow:0 3px 12px rgba(15,23,42,.07)!important;font:600 14px/1.2 inherit!important;text-transform:none!important;letter-spacing:0!important;cursor:pointer!important}
 .yatoon-share-pill:hover{border-color:#cbd5e1!important;background:#f8fafc!important}
 .yatoon-share-pill:focus-visible,.yatoon-share-action:focus-visible,.yatoon-share-close:focus-visible,.yatoon-share-download:focus-visible{outline:3px solid #f9a8d4!important;outline:3px solid color-mix(in srgb,var(--sbs-primary,#ec4899) 35%,transparent)!important;outline-offset:2px!important}

@@ -26,13 +26,17 @@ trait YATOON_Ajax_Waitlist {
     public function join_waitlist() {
         check_ajax_referer('yatoon_frontend_nonce', 'nonce');
 
+        if ( '1' !== (string) get_option( 'yatoon_waitlist_enabled', '1' ) ) {
+            wp_send_json_error( array( 'message' => __( 'The waitlist is not available right now.', 'yatoon-booking-system' ) ) );
+        }
+
         $this->enforce_public_rate_limit('waitlist', 5, 10);
 
         $name           = isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : '';
         $email          = isset($_POST['email']) ? sanitize_email(wp_unslash($_POST['email'])) : '';
         $phone          = isset($_POST['phone']) ? sanitize_text_field(wp_unslash($_POST['phone'])) : '';
         $preferred_date = isset($_POST['preferred_date']) ? sanitize_text_field(wp_unslash($_POST['preferred_date'])) : '';
-        $preferred_time = isset($_POST['preferred_time']) ? sanitize_text_field(wp_unslash($_POST['preferred_time'])) : 'any';
+        $preferred_time = isset($_POST['preferred_time']) ? sanitize_key(wp_unslash($_POST['preferred_time'])) : 'any';
         $flexible_dates = isset($_POST['flexible_dates']) ? 1 : 0;
         $flexible_times = isset($_POST['flexible_times']) ? 1 : 0;
         $notes          = isset($_POST['notes']) ? sanitize_textarea_field(wp_unslash($_POST['notes'])) : '';
@@ -47,19 +51,19 @@ trait YATOON_Ajax_Waitlist {
         // Multi-select services - sanitize array
         $service_ids = array();
         if (!empty($_POST['service_ids']) && is_array($_POST['service_ids'])) {
-            $service_ids = array_map('intval', $_POST['service_ids']);
-            $service_ids = array_filter($service_ids); // remove zeros
+            $submitted_service_ids = array_filter( wp_unslash( $_POST['service_ids'] ), 'is_scalar' );
+            $service_ids = array_values( array_unique( array_filter( array_map( 'absint', $submitted_service_ids ) ) ) );
         }
         // Fallback: legacy single service_id field
         if (empty($service_ids) && !empty($_POST['service_id'])) {
-            $service_ids = array(intval($_POST['service_id']));
+            $service_ids = array( absint( wp_unslash( $_POST['service_id'] ) ) );
         }
 
         // Validation
         $errors = array();
         if (empty($name)) {           $errors[] = 'name is required';
         }
-        if (empty($email)) {          $errors[] = 'email is required';
+        if (!is_email($email)) {      $errors[] = 'a valid email is required';
         }
         if (empty($phone)) {          $errors[] = 'phone is required';
         }
@@ -72,26 +76,41 @@ trait YATOON_Ajax_Waitlist {
             wp_send_json_error(array('message' => ucfirst(implode(', ', $errors)) . '.'));
         }
 
+        if ( count( $service_ids ) > 20 || ! in_array( $preferred_time, array( 'any', 'morning', 'afternoon', 'late_afternoon' ), true ) ) {
+            wp_send_json_error( array( 'message' => __( 'Please choose valid services and a time preference.', 'yatoon-booking-system' ) ) );
+        }
+        $timezone = yatoon_timezone( $location_id ?: null );
+        $date = DateTimeImmutable::createFromFormat( '!Y-m-d', $preferred_date, $timezone );
+        if ( ! $date || $date->format( 'Y-m-d' ) !== $preferred_date || $date < new DateTimeImmutable( 'today', $timezone ) ) {
+            wp_send_json_error( array( 'message' => __( 'Please choose today or a future date.', 'yatoon-booking-system' ) ) );
+        }
+
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_waitlist';
 
         $phone_digits = $this->normalize_phone_digits($phone);
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-        $duplicate = yatoon_db_get_var($wpdb->prepare(
-            "SELECT id FROM $table
-             WHERE service_id = %d
-               AND location_id = %d
-               AND preferred_date = %s
-               AND status = 'active'
-               AND (LOWER(customer_email) = LOWER(%s)
-                    OR RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(customer_phone,'-',''),' ',''),'(',''),')',''),'+',''),'.',''),'\t',''), 10) = %s)
-             LIMIT 1",
-            $service_ids[0],
-            $location_id,
-            $preferred_date,
-            $email,
-            $phone_digits
-        ));
+        $duplicate = false;
+        foreach ( $service_ids as $service_id ) {
+            $duplicate = yatoon_db_get_var($wpdb->prepare(
+                "SELECT id FROM $table
+                 WHERE service_id = %d
+                   AND location_id = %d
+                   AND preferred_date = %s
+                   AND status = 'active'
+                   AND (LOWER(customer_email) = LOWER(%s)
+                        OR RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(customer_phone,'-',''),' ',''),'(',''),')',''),'+',''),'.',''),'\t',''), 10) = %s)
+                 LIMIT 1",
+                $service_id,
+                $location_id,
+                $preferred_date,
+                $email,
+                $phone_digits
+            ));
+            if ( $duplicate ) {
+                break;
+            }
+        }
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ($duplicate) {
             wp_send_json_error(array('message' => __('You are already on the waitlist for this date and service.', 'yatoon-booking-system')));
@@ -101,36 +120,53 @@ trait YATOON_Ajax_Waitlist {
         $placeholders  = implode(',', array_fill(0, count($service_ids), '%d'));
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- 
         $service_rows  = yatoon_db_get_results(
-            $wpdb->prepare("SELECT id, name FROM {$wpdb->prefix}yatoon_services WHERE id IN ($placeholders)", ...$service_ids)
+            $wpdb->prepare("SELECT id, name FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 AND is_addon_only=0 AND id IN ($placeholders)", ...$service_ids)
         );
         // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
-        $service_names = wp_list_pluck($service_rows, 'name');
-
-        // Store as one row per service (keeps schema clean) or one combined row
-        // We'll store one row with service_ids as comma-separated in notes, and first service_id as primary
-        $primary_service_id = $service_ids[0];
-        $services_note = 'Services: ' . implode(', ', $service_names);
-        if (count($service_ids) > 1) {
-            $notes = $services_note . ( $notes ? "\n\n" . $notes : '' );
+        $service_names_by_id = array();
+        foreach ( (array) $service_rows as $service_row ) {
+            $service_names_by_id[ absint( $service_row->id ) ] = (string) $service_row->name;
+        }
+        if ( count( $service_names_by_id ) !== count( $service_ids ) ) {
+            wp_send_json_error( array( 'message' => __( 'One of the selected services is no longer available. Please refresh and try again.', 'yatoon-booking-system' ) ) );
         }
 
-        $result = yatoon_db_insert($table, array(
-            'customer_name'  => $name,
-            'customer_email' => $email,
-            'customer_phone' => $phone,
-            'service_id'     => $primary_service_id,
-            'staff_id'       => null,
-            'location_id'    => $location_id,
-            'preferred_date' => $preferred_date,
-            'preferred_time' => $preferred_time,
-            'flexible_dates' => $flexible_dates,
-            'flexible_times' => $flexible_times,
-            'notes'          => $notes,
-            'status'         => 'active',
-        ));
+        // A request for multiple services needs a row for each service so the
+        // availability checker can actually find openings for every choice.
+        $result = true;
+        if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
+            wp_send_json_error( array( 'message' => __( 'The waitlist could not be saved right now. Please try again.', 'yatoon-booking-system' ) ) );
+        }
+        foreach ( $service_ids as $service_id ) {
+            $inserted = yatoon_db_insert($table, array(
+                'customer_name'  => $name,
+                'customer_email' => $email,
+                'customer_phone' => $phone,
+                'service_id'     => $service_id,
+                'staff_id'       => null,
+                'location_id'    => $location_id,
+                'preferred_date' => $preferred_date,
+                'preferred_time' => $preferred_time,
+                'flexible_dates' => $flexible_dates,
+                'flexible_times' => $flexible_times,
+                'notes'          => $notes,
+                'status'         => 'active',
+            ));
+            if ( false === $inserted ) {
+                $result = false;
+                break;
+            }
+        }
+        if ( $result && false === yatoon_db_query( 'COMMIT' ) ) {
+            $result = false;
+        }
+        if ( ! $result ) {
+            yatoon_db_query( 'ROLLBACK' );
+        }
 
         if ($result) {
             // Customer confirmation email
+            $service_names = array_map( static function ( $id ) use ( $service_names_by_id ) { return $service_names_by_id[ $id ]; }, $service_ids );
             $this->send_waitlist_confirmation_v2($name, $email, $service_names, $preferred_date, $preferred_time, $location_name);
             // Admin notification
             $this->notify_admin_waitlist_v2($name, $email, $phone, $service_names, $preferred_date, $preferred_time, $notes, $location_name);

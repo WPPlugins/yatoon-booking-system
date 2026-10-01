@@ -83,8 +83,7 @@ trait YATOON_Staff_Bootstrap {
         $name     = esc_attr( sprintf( __( '%s Staff', 'yatoon-booking-system' ), get_bloginfo( 'name' ) ) );
         $color    = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
         $manifest = esc_url( home_url( '/yatoon-staff-manifest.json' ) );
-        $icons    = class_exists( 'YATOON_PWA' ) ? YATOON_PWA::get_business_pwa_icons() : array();
-        $icon_192 = ! empty( $icons[0]['src'] ) ? esc_url( $icons[0]['src'] ) : '';
+        $icon_192 = esc_url( YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png' );
         ?>
         <!-- Yatoon PWA: Staff Portal -->
         <link rel="manifest" href="<?php echo esc_url( $manifest ); ?>">
@@ -93,7 +92,7 @@ trait YATOON_Staff_Bootstrap {
         <meta name="apple-mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-status-bar-style" content="default">
         <meta name="apple-mobile-web-app-title" content="<?php echo esc_attr( $name ); ?>">
-        <?php if ( $icon_192 ) : ?><link rel="apple-touch-icon" href="<?php echo esc_url( $icon_192 ); ?>"><?php endif; ?>
+        <link rel="apple-touch-icon" href="<?php echo esc_url( $icon_192 ); ?>">
         <?php
     }
 
@@ -144,7 +143,10 @@ trait YATOON_Staff_Bootstrap {
                 'background_color' => '#ffffff',
                 'theme_color'      => $color,
                 'lang'             => get_bloginfo( 'language' ),
-                'icons'            => class_exists( 'YATOON_PWA' ) ? YATOON_PWA::get_business_pwa_icons() : array(),
+                'icons'            => array(
+                    array( 'src' => YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png', 'sizes' => '192x192', 'type' => 'image/png' ),
+                    array( 'src' => YATOON_PLUGIN_URL . 'assets/images/pwa-icon-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable' ),
+                ),
             ), JSON_UNESCAPED_SLASHES );
             exit;
         }

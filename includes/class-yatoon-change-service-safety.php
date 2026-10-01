@@ -259,6 +259,9 @@ class YATOON_Change_Service_Safety {
     }
 
     public static function resources_available( $service_id, DateTime $start, DateTime $end, array $group_rows, $location_id = 0 ) {
+        if ( class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( 'resources' ) ) {
+            return true;
+        }
         global $wpdb;
         $requirements = yatoon_db_get_results( $wpdb->prepare(
             "SELECT r.id, r.capacity, r.location_id, rs.quantity_required

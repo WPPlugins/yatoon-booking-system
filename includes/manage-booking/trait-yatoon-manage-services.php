@@ -45,13 +45,8 @@ trait Yatoon_Manage_Services {
             ? YATOON_Manage_Service_Catalog::choices()
             : array();
 
-        // Staff is intentionally not offered as a customer-editable choice here.
-        // Not every staff member can perform every service, and showing the
-        // full staff list invited change requests that were doomed to fail
-        // (Square rejects a service/staff pairing the staff member doesn't
-        // offer). ajax_change_services() keeps the original staff member when
-        // they can still do the newly chosen service, and otherwise picks an
-        // available staff member who can - see find_staff_for_service_window().
+        // The staff choices are calculated for each selected service and its
+        // actual appointment window by ajax_get_manage_service_staff().
         $rows = $this->get_related_bookings( $booking, true );
         $current = array();
         foreach ( $rows as $row ) {
@@ -193,6 +188,14 @@ trait Yatoon_Manage_Services {
                 }
                 continue;
             }
+            $location_id = absint( $old->location_id ?? ( $rows[0]->location_id ?? 0 ) );
+            if ( class_exists( 'YATOON_Change_Service_Safety' ) && ! YATOON_Change_Service_Safety::resources_available( absint( $service->id ), $item_start, $end, $rows, $location_id ) ) {
+                $result[] = array( 'index' => $index, 'staff' => array(), 'message' => __( 'A required chair, room, or shared resource is already in use at this time. Choose another service or reschedule first.', 'yatoon-booking-system' ) );
+                if ( $is_split_square && $source_id ) { $square_cursors[ $source_id ] = clone $end;
+                } else { $cursor = clone $end;
+                }
+                continue;
+            }
             $staff_rows = yatoon_db_get_results( $wpdb->prepare(
                 "SELECT DISTINCT st.* FROM {$wpdb->prefix}yatoon_staff st
                  INNER JOIN {$wpdb->prefix}yatoon_staff_services ss ON ss.staff_id=st.id
@@ -200,7 +203,7 @@ trait Yatoon_Manage_Services {
                  ORDER BY st.sort_order ASC, st.name ASC",
                 absint( $service->id )
             ) );
-            if ( 'square' === $platform || empty( $staff_rows ) ) {
+            if ( 'square' === $platform ) {
                 $staff_rows = yatoon_db_get_results(
                     "SELECT * FROM {$wpdb->prefix}yatoon_staff
                      WHERE is_active=1 AND is_bookable=1
@@ -250,11 +253,14 @@ break; }
             $result[] = array(
                 'index'   => $index,
                 'staff'   => $available,
-                'message' => $available ? '' : __( 'No qualified staff member is free for this service at that time. Choose Any staff, another service, or reschedule first.', 'yatoon-booking-system' ),
+                'message' => $available ? '' : __( 'No qualified staff member is free for this service at that time. Choose another service or reschedule first.', 'yatoon-booking-system' ),
             );
             if ( $is_split_square && $source_id ) { $square_cursors[ $source_id ] = clone $end;
             } else { $cursor = clone $end;
             }
+        }
+        if ( 'square' === $platform && $this->square_openings_lookup_failed ) {
+            wp_send_json_error( array( 'message' => __( 'Square staff availability could not be checked right now. Please try again.', 'yatoon-booking-system' ) ) );
         }
         wp_send_json_success( array( 'rows' => $result, 'source' => 'square' === $platform ? 'square_live' : 'local_live' ) );
     }
@@ -290,6 +296,20 @@ break; }
         $rows = $this->get_related_bookings( $booking, true );
         if ( empty( $rows ) ) {
             wp_send_json_error( array( 'message' => __( 'This appointment is already cancelled.', 'yatoon-booking-system' ) ) );
+        }
+        // Capture the original variation before any external/local save can
+        // replace yatoon_booking_options. The old email summary must describe
+        // what the customer booked, not the newly saved option.
+        if ( class_exists( 'YATOON_Manage_Service_Catalog' ) ) {
+            foreach ( $rows as $row ) {
+                $old_option_id = YATOON_Manage_Service_Catalog::current_main_option_id( absint( $row->id ?? 0 ) );
+                $old_service = $old_option_id
+                    ? YATOON_Manage_Service_Catalog::resolve( absint( $row->service_id ?? 0 ), $old_option_id )
+                    : null;
+                $row->change_service_old_option_name = $old_service && ! empty( $old_service->selected_option_name )
+                    ? (string) $old_service->selected_option_name
+                    : '';
+            }
         }
 
         $local_tz = $this->get_booking_timezone( $booking );
@@ -443,6 +463,11 @@ break; }
             }
         }
 
+        if ( 'local' === $platform && $this->services_change_is_noop( $prepared, $rows ) ) {
+            YATOON_Change_Service_Safety::release( $change_lock );
+            wp_send_json_success( array( 'message' => __( 'Your appointment services are already up to date.', 'yatoon-booking-system' ), 'status' => 'unchanged' ) );
+        }
+
         $square_booking_id_for_save = '';
         $applied_square_plans = array();
 
@@ -467,7 +492,7 @@ break; }
                 }
                 if ( empty( $changed_square_ids ) ) {
                     YATOON_Change_Service_Safety::release( $change_lock );
-                    wp_send_json_success( array( 'message' => __( 'Your appointment services are already up to date.', 'yatoon-booking-system' ) ) );
+                    wp_send_json_success( array( 'message' => __( 'Your appointment services are already up to date.', 'yatoon-booking-system' ), 'status' => 'unchanged' ) );
                 }
                 // Square has no transaction spanning multiple booking IDs.
                 // Prepare and validate every child first, then apply them as a
@@ -518,6 +543,7 @@ break; }
                     YATOON_Change_Service_Safety::release( $change_lock );
                     wp_send_json_success( array(
                         'message' => __( 'Your appointment services are already up to date.', 'yatoon-booking-system' ),
+                        'status'  => 'unchanged',
                     ) );
                 }
                 $square_booking_id_for_save = $square_ids[0];
@@ -528,6 +554,7 @@ break; }
                         YATOON_Change_Service_Safety::release( $change_lock );
                         wp_send_json_success( array(
                             'message' => __( 'Your change request has been sent. The salon will confirm the update shortly.', 'yatoon-booking-system' ),
+                            'status'  => 'request_sent',
                         ) );
                     }
                     YATOON_Change_Service_Safety::release( $change_lock );
@@ -572,8 +599,14 @@ break; }
             YATOON_Change_Service_Safety::release( $change_lock );
         }
 
+        $email_status = $this->notify_completed_service_change( $booking, $rows, $prepared );
+        $change_lines = $this->format_change_request_lines( $rows, $prepared );
+
         wp_send_json_success( array(
             'message' => __( 'Your appointment services have been updated.', 'yatoon-booking-system' ),
+            'status' => 'updated',
+            'summary' => array_values( $change_lines['new'] ),
+            'email_status' => $email_status,
         ) );
     }
 
@@ -965,10 +998,14 @@ break; }
     private function format_change_request_lines( array $old_rows, array $prepared ) {
         $old_lines = array();
         foreach ( array_values( $old_rows ) as $idx => $row ) {
+            $old_service_name = (string) ( $row->service_name ?? '-' );
+            if ( ! empty( $row->change_service_old_option_name ) ) {
+                $old_service_name .= ' - ' . $row->change_service_old_option_name;
+            }
             $old_lines[] = sprintf(
                 '%d. %s - %s (%s - %s)',
                 $idx + 1,
-                $row->service_name ?? '-',
+                $old_service_name,
                 $row->staff_name ?? '-',
                 $row->start_time ?? '',
                 $row->end_time ?? ''
@@ -977,10 +1014,14 @@ break; }
 
         $new_lines = array();
         foreach ( array_values( $prepared ) as $idx => $entry ) {
+            $new_service_name = (string) ( $entry['service']->name ?? '-' );
+            if ( ! empty( $entry['service']->selected_option_name ) ) {
+                $new_service_name .= ' - ' . $entry['service']->selected_option_name;
+            }
             $new_lines[] = sprintf(
                 '%d. %s - %s (%s - %s)',
                 $idx + 1,
-                $entry['service']->name ?? '-',
+                $new_service_name,
                 $entry['staff']->name ?? '-',
                 $entry['start']->format( 'Y-m-d H:i:s' ),
                 $entry['end']->format( 'Y-m-d H:i:s' )
@@ -1069,6 +1110,109 @@ break; }
         );
 
         wp_mail( $admin_email, $subject, $body );
+    }
+
+    /** Send the verified result once to each distinct customer/admin address. */
+    private function notify_completed_service_change( $booking, array $old_rows, array $prepared ) {
+        if ( ! class_exists( 'Yatoon_Notifications' ) ) {
+            return 'unavailable';
+        }
+
+        $recipients = array_unique( array_filter( array_map( 'sanitize_email', array(
+            (string) ( $booking->customer_email ?? '' ),
+            (string) get_option( 'yatoon_contact_email', get_option( 'admin_email' ) ),
+        ) ), 'is_email' ) );
+        if ( empty( $recipients ) ) {
+            return 'unavailable';
+        }
+		$customer_email = sanitize_email( (string) ( $booking->customer_email ?? '' ) );
+		$customer_email_status = 'unavailable';
+
+        $business_name = sanitize_text_field( (string) get_option( 'yatoon_business_name', get_bloginfo( 'name' ) ) );
+        $subject = sprintf(
+            /* translators: %s: Business name. */
+            __( '[%s] Appointment services updated', 'yatoon-booking-system' ),
+            $business_name
+        );
+        $body = $this->service_change_email_html( $booking, $old_rows, $prepared, $business_name );
+        foreach ( $recipients as $recipient ) {
+            $sent = Yatoon_Notifications::send_tracked_mail(
+                $recipient,
+                $subject,
+                $body,
+                array( 'Content-Type: text/html; charset=UTF-8' ),
+                array(),
+                '',
+                array( 'booking_id' => absint( $booking->id ?? 0 ), 'template_type' => 'service_change' )
+            );
+			if ( $customer_email && strcasecmp( $recipient, $customer_email ) === 0 ) {
+				$customer_email_status = $sent ? 'sent' : 'failed';
+			}
+        }
+        return $customer_email_status;
+    }
+
+    /** Keep appointment changes readable on narrow mail screens and in Dark Mode. */
+    private function service_change_email_html( $booking, array $old_rows, array $prepared, $business_name ) {
+        $timezone = yatoon_timezone( absint( $booking->location_id ?? 0 ) ?: null );
+        $date_format = (string) get_option( 'date_format', 'F j, Y' );
+        $time_format = (string) get_option( 'time_format', 'g:i A' );
+        $row_html = static function ( $service_name, $staff_name, $start_value, $end_value ) use ( $timezone, $date_format, $time_format ) {
+            try {
+                $start = new DateTimeImmutable( $start_value instanceof DateTimeInterface ? $start_value->format( 'Y-m-d H:i:s' ) : (string) $start_value, $timezone );
+                $end = new DateTimeImmutable( $end_value instanceof DateTimeInterface ? $end_value->format( 'Y-m-d H:i:s' ) : (string) $end_value, $timezone );
+                $when = wp_date( $date_format . ' · ' . $time_format, $start->getTimestamp(), $timezone )
+                    . ' – ' . wp_date( $time_format, $end->getTimestamp(), $timezone );
+            } catch ( Exception $exception ) {
+                $when = '';
+            }
+            return '<li style="padding:10px 0;border-bottom:1px solid #e8eaf0;list-style:none;">'
+                . '<strong style="display:block;color:#172033;font-size:15px;line-height:1.4;">' . esc_html( $service_name ) . '</strong>'
+                . '<span style="display:block;margin-top:3px;color:#475467;font-size:13px;line-height:1.5;">'
+                . esc_html( $staff_name ) . ( $when ? ' · ' . esc_html( $when ) : '' ) . '</span></li>';
+        };
+
+        $old_html = '';
+        foreach ( $old_rows as $row ) {
+            $name = (string) ( $row->service_name ?? '' );
+            if ( ! empty( $row->change_service_old_option_name ) ) {
+                $name .= ' · ' . $row->change_service_old_option_name;
+            }
+            $old_html .= $row_html( $name, (string) ( $row->staff_name ?? '' ), $row->start_time ?? '', $row->end_time ?? '' );
+        }
+        $new_html = '';
+        foreach ( $prepared as $entry ) {
+            $name = (string) ( $entry['service']->name ?? '' );
+            if ( ! empty( $entry['service']->selected_option_name ) ) {
+                $name .= ' · ' . $entry['service']->selected_option_name;
+            }
+            $new_html .= $row_html( $name, (string) ( $entry['staff']->name ?? '' ), $entry['start'] ?? '', $entry['end'] ?? '' );
+        }
+
+        $primary = sanitize_hex_color( get_option( 'yatoon_primary_color', '#db2777' ) ) ?: '#db2777';
+        $manage_url = ! empty( $booking->manage_token ) && class_exists( 'Yatoon_Manage_Booking' )
+            ? Yatoon_Manage_Booking::get_manage_url( $booking->manage_token ) : '';
+        $action_html = $manage_url
+            ? '<p style="margin:24px 0 0;"><a href="' . esc_url( $manage_url ) . '" style="display:inline-block;padding:12px 18px;border-radius:10px;background:' . esc_attr( $primary ) . ';color:#fff;font-size:14px;font-weight:700;text-decoration:none;">'
+                . esc_html__( 'Manage appointment', 'yatoon-booking-system' ) . '</a></p>' : '';
+
+        return '<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
+            . '<body style="margin:0;padding:24px 12px;background:#f4f5f8;font-family:Arial,Helvetica,sans-serif;color:#172033;">'
+            . '<table role="presentation" cellspacing="0" cellpadding="0" width="100%" style="max-width:600px;margin:0 auto;border:1px solid #e4e7ec;border-radius:16px;background:#fff;">'
+            . '<tr><td style="padding:24px 24px 16px;border-bottom:3px solid ' . esc_attr( $primary ) . ';">'
+            . '<p style="margin:0;color:#667085;font-size:12px;font-weight:700;letter-spacing:.04em;">' . esc_html( $business_name ) . '</p>'
+            . '<h1 style="margin:8px 0 0;color:#172033;font-size:24px;line-height:1.25;">' . esc_html__( 'Your appointment has been updated', 'yatoon-booking-system' ) . '</h1>'
+            . '</td></tr><tr><td style="padding:20px 24px 28px;">'
+            . '<p style="margin:0 0 20px;color:#475467;font-size:14px;line-height:1.6;">'
+            . esc_html( sprintf( /* translators: %s: Customer name. */ __( 'Hello %s, here are the details of your service change.', 'yatoon-booking-system' ), (string) ( $booking->customer_name ?? '' ) ) ) . '</p>'
+            . '<h2 style="margin:0 0 4px;color:#667085;font-size:12px;letter-spacing:.04em;">' . esc_html__( 'Previous appointment', 'yatoon-booking-system' ) . '</h2>'
+            . '<ul style="margin:0 0 22px;padding:0;">' . $old_html . '</ul>'
+            . '<h2 style="margin:0 0 4px;color:#172033;font-size:12px;letter-spacing:.04em;">' . esc_html__( 'Updated appointment', 'yatoon-booking-system' ) . '</h2>'
+            . '<ul style="margin:0;padding:0;">' . $new_html . '</ul>'
+            . $action_html
+            . '<p style="margin:24px 0 0;color:#667085;font-size:13px;line-height:1.5;">'
+            . esc_html( sprintf( /* translators: %s: Business name. */ __( 'Please contact %s if any detail looks wrong.', 'yatoon-booking-system' ), $business_name ) ) . '</p>'
+            . '</td></tr></table></body></html>';
     }
 
     private function save_changed_service_rows( $booking, array $old_rows, array &$prepared, $square_booking_id = '' ) {

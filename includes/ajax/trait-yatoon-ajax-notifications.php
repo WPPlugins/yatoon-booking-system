@@ -244,7 +244,7 @@ View in admin: ' . admin_url('admin.php?page=sbs-bookings') . '
         $service_details  = $this->notification_service_details( $booking, $service );
 
         // Choose email template style
-        $template_style = get_option('yatoon_email_template_style', 'plain'); // plain | modern | minimal | branded
+        $template_style = get_option('yatoon_email_template_style', 'modern'); // plain | modern | minimal | branded
 
         // Get custom template
         $template = get_option('yatoon_email_template',
@@ -444,53 +444,7 @@ Best regards,
      * Wrap plain-text email body in an HTML email template
      */
     private function wrap_email_html( $body_text, $style, $primary_color, $business_name ) {
-        // Convert plain text to simple HTML paragraphs
-        $html_body = nl2br(esc_html($body_text));
-
-        if ($style === 'modern') {
-            return '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#f4f4f5;font-family:\'Helvetica Neue\',Arial,sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:40px 16px;">
-  <tr><td align="center">
-    <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,.08);">
-      <tr><td style="background:' . esc_attr($primary_color) . ';padding:32px 40px;text-align:center;">
-        ' . ( get_option('yatoon_business_logo') ? '<img src="' . esc_url(get_option('yatoon_business_logo')) . '" alt="' . esc_attr($business_name) . '" style="height:60px;max-width:200px;object-fit:contain;display:block;margin:0 auto 16px;" />' : '' ) . '
-        <h1 style="color:#fff;margin:0;font-size:28px;font-weight:700;">' . esc_html($business_name) . '</h1>
-          <p style="color:rgba(255,255,255,.85);margin:8px 0 0;font-size:16px;">Booking Confirmed</p>
-      </td></tr>
-      <tr><td style="padding:40px;color:#374151;font-size:15px;line-height:1.7;">' . $html_body . '</td></tr>
-      <tr><td style="background:#f9fafb;padding:24px 40px;text-align:center;border-top:1px solid #e5e7eb;">
-        ' . ( YATOON_License::is_pro() ? '' : '<p style="margin:0;color:#9ca3af;font-size:13px;">Powered by Yatoon Booking System</p>' ) . '
-      </td></tr>
-    </table>
-  </td></tr>
-</table></body></html>';
-        } elseif ($style === 'minimal') {
-            return '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body style="margin:0;padding:40px 16px;background:#fff;font-family:Georgia,serif;color:#1f2937;max-width:560px;margin:auto;">
-' . ( get_option('yatoon_business_logo') ? '<img src="' . esc_url(get_option('yatoon_business_logo')) . '" alt="' . esc_attr($business_name) . '" style="height:50px;max-width:180px;object-fit:contain;display:block;margin:0 auto 16px;" />' : '<h2 style="color:' . esc_attr($primary_color) . ';border-bottom:2px solid ' . esc_attr($primary_color) . ';padding-bottom:12px;">' . esc_html($business_name) . '</h2>' ) . '
-<div style="line-height:1.8;font-size:15px;">' . $html_body . '</div>
-<p style="margin-top:40px;font-size:12px;color:#9ca3af;border-top:1px solid #e5e7eb;padding-top:16px;">Yatoon Booking System</p>
-</body></html>';
-        } elseif ($style === 'branded') {
-            return '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#1f2937;font-family:\'Helvetica Neue\',Arial,sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#1f2937;padding:40px 16px;">
-  <tr><td align="center">
-    <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#111827;border-radius:16px;overflow:hidden;">
-      <tr><td style="padding:40px;text-align:center;border-bottom:1px solid #374151;">
-        ' . ( get_option('yatoon_business_logo') ? '<img src="' . esc_url(get_option('yatoon_business_logo')) . '" alt="' . esc_attr($business_name) . '" style="height:56px;max-width:180px;object-fit:contain;display:block;margin:0 auto 12px;filter:brightness(0) invert(1);" />' : '' ) . '
-        <div style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' . esc_attr($primary_color) . ';margin-right:8px;"></div>
-        <span style="color:#fff;font-size:22px;font-weight:700;">' . esc_html($business_name) . '</span>
-      </td></tr>
-      <tr><td style="padding:40px;color:#d1d5db;font-size:15px;line-height:1.8;">' . $html_body . '</td></tr>
-      <tr><td style="padding:24px 40px;text-align:center;border-top:1px solid #374151;">
-        <p style="margin:0;color:#4b5563;font-size:12px;">Yatoon Booking System</p>
-      </td></tr>
-    </table>
-  </td></tr>
-</table></body></html>';
-        }
-
-        // Fallback - plain text
-        return $body_text;
+        return YATOON_Email_Layout::confirmation( $body_text, $style, $primary_color, $business_name );
     }
 
     /**

@@ -202,6 +202,8 @@ return $dt;
                             return '<span class="sbs-status-noshow">No-show</span>';
                         case 'cancelled':
                             return '<span class="sbs-status-cancelled">Cancelled</span>';
+                        case 'mixed':
+                            return '<span class="sbs-status-pending">' . esc_html__( 'Mixed statuses', 'yatoon-booking-system' ) . '</span>';
                         default:
                             return '<span>' . esc_html(ucfirst($status)) . '</span>';
                     }
@@ -362,7 +364,8 @@ return $dt;
                     $last     = end($gbks);
                     $get      = yatoon_booking_display_dt($last, 'end_time', $_sbs_local_tz, $_sbs_utc_tz);
                     $total_price = array_sum(array_column($gbks, 'total_price'));
-                    $all_confirmed = array_reduce($gbks, fn( $c, $b ) => $c && $b->status==='confirmed', true);
+                    $group_statuses = array_unique( array_map( static fn( $b ) => (string) $b->status, $gbks ) );
+                    $group_status = count( $group_statuses ) > 1 ? 'mixed' : (string) $first->status;
                     $any_synced    = array_reduce($gbks, fn( $c, $b ) => $c || ( $b->square_synced && $b->square_booking_id ), false);
                     $group_design_url = '';
                     foreach ($gbks as $gb_design) {
@@ -428,7 +431,7 @@ return $dt;
                         <small><?php echo esc_html( $gst->format('g:i A') ); ?> - <?php echo esc_html( $get->format('g:i A') ); ?></small>
                     </td>
                     <td>$<?php echo number_format($total_price, 2); echo wp_kses_post(YATOON_Gift_Cards::summary_html($gbks)); ?></td>
-                    <td><?php echo wp_kses_post( $status_badge($all_confirmed ? 'confirmed' : $first->status) ); ?></td>
+                    <td><?php echo wp_kses_post( $status_badge( $group_status ) ); ?></td>
                     <td><?php echo wp_kses_post( $payment_badge($first->payment_status ?? 'unpaid') ); ?></td>
                     <td>
                         <?php if ($any_synced) : ?>

@@ -1,15 +1,12 @@
-= 4.7.7 =
-* Reorganized Settings into clearer groups, including Booking Theme and Apps & PWA, and expanded keyword search across settings.
-* PWA icons now use the merchant's uploaded logo, then the WordPress Site Icon, with Yatoon's icon as the final fallback.
-* Added translations for the new settings and migration guidance across all seven maintained language catalogs.
-* Fixed zero-minute Add-on durations being treated as blank during save.
-* Square now controls each employee's assigned services; matching employee-specific durations, prices, and option durations survive scheduled syncs and manual rebuilds.
-* Fixed service option edits and employee-specific service times/prices being reverted by later Square catalog and staff synchronization.
-* Tightened spacing inside narrow-screen service cards so descriptions, images, and Add buttons use the available width more comfortably.
-* Fixed booking submission to respect the optional-phone setting.
-* Added starter service templates, CSV import for services and staff, and one-click booking-link, QR, Facebook, WhatsApp, and X sharing tools.
-* Added a first-booking celebration and kept advanced features out of the initial setup path.
-* Added clearer deactivation feedback focused on setup friction, failed test bookings, missing features, and competing plugins.
+= 4.7.8 =
+* Restricted public employee responses to public fields; excluded contact details, internal permissions and PIN verification data.
+* Fixed Any Staff availability and showed duration ranges when eligible professionals have different service times.
+* Matched starting prices across the Service Menu, discovery, booking, and waitlist using the lowest primary service option.
+* Kept snow, Halloween bats and 🎃, and Emerald leaves visible while scrolling long booking pages.
+* Improved booking details, including required phone numbers, Any Staff selection, summary actions, and selected options in confirmation emails.
+* Fixed same-day waitlist signup and checked availability for every selected service.
+* Improved customer emails, mobile appointment summaries, and first-booking setup guidance.
+* Corrected booking times shown in the Staff Portal.
 
 = 4.7.6 =
 * Signing out of the Staff Portal now ends the session on the server, not just in the browser. Previously the sign-out button only cleared local data, leaving the staff token usable until it expired on its own; if the sign-out request fails the portal now stays signed in and says so rather than implying it worked.

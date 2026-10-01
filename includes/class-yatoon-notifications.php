@@ -858,7 +858,7 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
             $body .= "\n\nSalon and appointment links:\n" . implode( "\n", $supplemental );
         }
 
-        $style = get_option( 'yatoon_email_template_style', 'plain' );
+        $style = get_option( 'yatoon_email_template_style', 'modern' );
         if ( $style !== 'plain' ) {
             $body    = $this->wrap_email_html_simple( $body, $style, $primary, $biz_name );
             $headers = array( 'Content-Type: text/html; charset=UTF-8' );
@@ -873,25 +873,7 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
      * Simple HTML wrapper reusing the same logic as ajax class.
      */
     private function wrap_email_html_simple( $body_text, $style, $primary_color, $business_name ) {
-        $logo     = get_option( 'yatoon_business_logo', '' );
-        $logo_html = $logo
-            ? '<img src="' . esc_url( $logo ) . '" alt="' . esc_attr( $business_name ) . '" style="height:60px;max-width:200px;object-fit:contain;display:block;margin:0 auto 16px;" />'
-            : '';
-        $html_body = nl2br( esc_html( $body_text ) );
-
-        return '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
-            . '<body style="margin:0;padding:0;background:#f4f4f5;font-family:Arial,sans-serif;">'
-            . '<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:40px 16px;">'
-            . '<tr><td align="center"><table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,.08);">'
-            . '<tr><td style="background:' . esc_attr( $primary_color ) . ';padding:32px 40px;text-align:center;">'
-            . $logo_html
-            . '<h1 style="color:#fff;margin:0;font-size:24px;font-weight:700;">' . esc_html( $business_name ) . '</h1>'
-            . '<p style="color:rgba(255,255,255,.85);margin:8px 0 0;font-size:15px;">Booking confirmed</p>' . '</td></tr>'
-            . '<tr><td style="padding:40px;color:#374151;font-size:15px;line-height:1.7;">' . $html_body . '</td></tr>'
-            . '<tr><td style="background:#f9fafb;padding:20px 40px;text-align:center;border-top:1px solid #e5e7eb;">'
-            . '<p style="margin:0;color:#9ca3af;font-size:12px;">Powered by Yatoon Booking</p>'
-            . '</td></tr>'
-            . '</table></td></tr></table></body></html>';
+        return YATOON_Email_Layout::confirmation( $body_text, $style, $primary_color, $business_name );
     }
 
     /**

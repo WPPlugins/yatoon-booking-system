@@ -352,7 +352,6 @@ add_action('admin_init', function () {
 
 // Phone & Verification settings registration
 add_action('admin_init', function () {
-    register_setting('yatoon_settings', 'yatoon_phone_required',       array('sanitize_callback' => 'yatoon_sanitize_setting'));
     register_setting('yatoon_settings', 'yatoon_phone_mode',           array('sanitize_callback' => 'yatoon_sanitize_setting'));
     register_setting('yatoon_settings', 'yatoon_phone_preset_country', array('sanitize_callback' => 'yatoon_sanitize_setting'));
     register_setting('yatoon_settings', 'yatoon_verify_email_otp',     array('sanitize_callback' => 'yatoon_sanitize_setting'));

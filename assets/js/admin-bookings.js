@@ -115,6 +115,9 @@ jQuery(document).ready(function($) {
     // -- Expand / Collapse group rows ------------------------------------------
     $(document).on('click', '.sbs-toggle-group, .sbs-group-header', function(e) {
         if ($(e.target).is('.sbs-cancel-booking')) return; // don't expand on cancel click
+        // The button sits inside the clickable group row. Without this guard
+        // one tap toggles twice and leaves the appointment collapsed.
+        if ($(this).is('.sbs-group-header') && $(e.target).closest('.sbs-toggle-group').length) return;
         const gid = $(this).data('gid') || $(this).closest('tr').data('gid');
         const $rows = $('.sbs-group-' + gid);
         const $btn  = $('.sbs-toggle-group[data-gid="' + gid + '"]');

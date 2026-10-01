@@ -69,26 +69,19 @@
             const $button = $(this);
             const $status = $('#sbs-connection-status');
             
-            // Check if token is entered
-            const token = $('#yatoon_square_access_token').val();
-            if (!token || token.trim() === '') {
-                $status.removeClass('loading success').addClass('error').html('No Please enter an Access Token first!');
+            // The password field is intentionally blank after saving. The API
+            // endpoint tests the saved token; a typed replacement must be saved
+            // first so the result cannot silently describe the old token.
+            const $token = $('#yatoon_square_access_token');
+            const $location = $('#yatoon_square_location_id');
+            const $environment = $('select[name="sbs_square_environment"]');
+            const hasUnsavedChanges = String($token.val() || '').trim() !== ''
+                || String($location.val() || '') !== String($location.attr('data-saved-value') || '')
+                || String($environment.val() || '') !== String($environment.attr('data-saved-value') || '');
+            if (hasUnsavedChanges) {
+                $status.removeClass('loading success').addClass('error')
+                    .text('Save Square API settings before testing the saved connection.');
                 return;
-            }
-            
-            // Check if location ID is entered
-            const locationId = $('#yatoon_square_location_id').val();
-            if (!locationId || locationId.trim() === '') {
-                $status.removeClass('loading success').addClass('error').html('No Please enter a Location ID first!');
-                return;
-            }
-            
-            // Warn if settings might not be saved
-            if ($('#yatoon_square_access_token').is(':visible') && !$('#yatoon_square_access_token').prop('readonly')) {
-                const confirmTest = confirm('Have you saved your settings? Click OK to test, or Cancel to save settings first.');
-                if (!confirmTest) {
-                    return;
-                }
             }
             
             $button.prop('disabled', true).text('Testing...');
@@ -130,7 +123,7 @@
                         .append($('<small>').text('Network error: ' + error));
                 },
                 complete: function() {
-                    $button.prop('disabled', false).text('Test Connection');
+                    $button.prop('disabled', false).text('Test manual token');
                 }
             });
         });
@@ -185,8 +178,10 @@
                     success: function(response) {
                         if (response && response.success) {
                             const message = responseMessage(response, 'Sync complete!');
-                            $status.removeClass('error').addClass('success').css('color', '#10b981').text('✓ ' + message + ' · Just now');
-                            showNotice('success', strings.sync_success || 'Sync completed successfully!');
+                            const hasWarnings = !!(response.data && response.data.data && Array.isArray(response.data.data.warnings) && response.data.data.warnings.length);
+                            $status.removeClass('error success warning').addClass(hasWarnings ? 'warning' : 'success')
+                                .css('color', hasWarnings ? '#92400e' : '#10b981').text((hasWarnings ? '⚠ ' : '✓ ') + message + ' · Just now');
+                            showNotice(hasWarnings ? 'warning' : 'success', message);
                             setTimeout(function() { window.location.reload(); }, 1500);
                             return;
                         }
@@ -420,7 +415,7 @@
         
         // Helper function to show admin notices
         function showNotice(type, message) {
-            const noticeClass = type === 'success' ? 'notice-success' : 'notice-error';
+            const noticeClass = type === 'success' ? 'notice-success' : (type === 'warning' ? 'notice-warning' : 'notice-error');
             const $notice = $('<div class="notice ' + noticeClass + ' is-dismissible sbs-notice"><p></p></div>');
             $notice.find('p').text(message == null ? '' : String(message));
             

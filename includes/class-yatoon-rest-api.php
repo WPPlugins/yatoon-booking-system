@@ -241,7 +241,7 @@ class YATOON_REST_API {
     }
 
     public static function can_read_entity( $entity ) {
-        if ( 'customers' === $entity ) { return self::can_manage_bookings() || current_user_can( 'yatoon_manage_clients' );
+        if ( 'customers' === $entity ) { return self::can_manage_bookings();
         // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.
         }
         if ( 'staff' === $entity ) { return self::can_manage_bookings() || current_user_can( 'yatoon_manage_staff' );
@@ -274,47 +274,18 @@ class YATOON_REST_API {
         return $response;
     }
 
-    private static function sensitive_data_allowed( $request ) {
-        if ( ! $request instanceof WP_REST_Request || ! rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) ) { return false; }
-        return class_exists( 'YATOON_Zapier' ) && YATOON_Zapier::authenticated_by_key()
-            ? YATOON_Zapier::key_has_scope( 'sensitive_data' )
-            : ( current_user_can( 'yatoon_manage_clients' ) || current_user_can( 'manage_options' ) );
+    private static function public_booking_row( array $row ) {
+        unset( $row['manage_token'], $row['design_upload_token'] );
+        return $row;
     }
 
-    private static function public_booking_row( array $row, $request = null ) {
-        $base_fields = array( 'id', 'status', 'service_id', 'staff_id', 'location_id', 'start_time', 'end_time', 'total_price', 'currency', 'is_any_staff', 'service_name', 'staff_name', 'location_name', 'created_at', 'updated_at' );
-        $sensitive_fields = array( 'customer_name', 'customer_email', 'customer_phone', 'notes', 'design_attachment_id', 'design_image_url', 'square_booking_id', 'client_reference', 'google_event_id', 'virtual_provider', 'virtual_meeting_id', 'virtual_meeting_url', 'consent_accepted', 'consent_signature', 'consent_signed_at', 'consent_text_snapshot', 'policy_acknowledged', 'policy_acknowledged_at', 'policy_text_snapshot', 'payment_status', 'payment_note', 'payment_updated_at', 'deposit_amount', 'deposit_paid', 'deposit_intent_id', 'tip_amount', 'tax_rate', 'tax_amount', 'net_amount', 'payment_id', 'payment_customer_id' );
-        unset( $row['manage_token'], $row['manage_token_expires'], $row['design_upload_token'] );
-        if ( self::sensitive_data_allowed( $request ) ) {
-            return array_intersect_key( $row, array_flip( array_merge( $base_fields, $sensitive_fields ) ) );
-        }
-        if ( $request instanceof WP_REST_Request && rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) ) {
-            return new WP_Error( 'yatoon_sensitive_data_forbidden', __( 'Sensitive booking fields require the sensitive-data permission.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
-        }
-        // An allowlist prevents new internal columns from being exposed by
-        // accident when the booking schema grows.
-        return array_intersect_key( $row, array_flip( $base_fields ) );
-    }
-
-    private static function public_entity_row( $entity, array $row, $request = null ) {
+    private static function public_entity_row( $entity, array $row ) {
         if ( 'staff' === $entity ) { unset( $row['portal_pin'], $row['portal_pin_lookup'] );
-        }
-        if ( 'customers' === $entity ) {
-            $include_sensitive = self::sensitive_data_allowed( $request );
-            if ( $request instanceof WP_REST_Request && rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) && ! $include_sensitive ) {
-                return new WP_Error( 'yatoon_sensitive_data_forbidden', __( 'Sensitive customer fields require the sensitive-data permission.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
-            }
-            $base_fields = array( 'id', 'created_at', 'updated_at' );
-            $sensitive_fields = array( 'customer_name', 'customer_email', 'customer_phone', 'notes', 'allergies', 'preferences', 'preferred_staff', 'tags' );
-            return array_intersect_key( $row, array_flip( $include_sensitive ? array_merge( $base_fields, $sensitive_fields ) : $base_fields ) );
         }
         return $row;
     }
 
     public static function list_bookings( WP_REST_Request $request ) {
-        if ( rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) && ! self::sensitive_data_allowed( $request ) ) {
-            return new WP_Error( 'yatoon_sensitive_data_forbidden', __( 'Sensitive booking fields require the sensitive-data permission.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
-        }
         global $wpdb;
         list( $per_page, $page ) = self::page_args( $request );
         $where = array( '1=1' );
@@ -339,7 +310,7 @@ class YATOON_REST_API {
             $where[] = 'b.start_time<%s';
             $args[]  = sanitize_text_field( $date_to );
         }
-        if ( self::sensitive_data_allowed( $request ) && $request->get_param( 'search' ) ) {
+        if ( $request->get_param( 'search' ) ) {
             $like = '%' . $wpdb->esc_like( sanitize_text_field( $request->get_param( 'search' ) ) ) . '%';
             $where[] = '(b.customer_name LIKE %s OR b.customer_email LIKE %s OR b.customer_phone LIKE %s)';
             array_push( $args, $like, $like, $like );
@@ -373,24 +344,17 @@ class YATOON_REST_API {
                 LEFT JOIN {$wpdb->prefix}yatoon_locations l ON l.id=b.location_id
                 WHERE {$where_sql} ORDER BY {$order_by} {$direction} LIMIT %d OFFSET %d";
         $prepared_sql = $wpdb->prepare( $sql, $query_args ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
-        $rows = array_map( function ( $row ) use ( $request ) { return self::public_booking_row( (array) $row, $request ); }, yatoon_db_get_results( $prepared_sql, ARRAY_A ) );
-        foreach ( $rows as $row ) { if ( is_wp_error( $row ) ) { return $row; } }
+        $rows = array_map( array( __CLASS__, 'public_booking_row' ), yatoon_db_get_results( $prepared_sql, ARRAY_A ) );
         return self::response_collection( $rows, $total, $page, $per_page );
     }
 
     public static function get_booking( WP_REST_Request $request ) {
-        if ( rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) && ! self::sensitive_data_allowed( $request ) ) {
-            return new WP_Error( 'yatoon_sensitive_data_forbidden', __( 'Sensitive booking fields require the sensitive-data permission.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
-        }
         global $wpdb;
         $row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", absint( $request['id'] ) ), ARRAY_A );
-        return $row ? self::public_booking_row( $row, $request ) : new WP_Error( 'yatoon_not_found', __( 'Booking not found.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
+        return $row ? self::public_booking_row( $row ) : new WP_Error( 'yatoon_not_found', __( 'Booking not found.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
     }
 
     public static function create_booking( WP_REST_Request $request ) {
-        if ( rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) && ! self::sensitive_data_allowed( $request ) ) {
-            return new WP_Error( 'yatoon_sensitive_data_forbidden', __( 'Sensitive booking fields require the sensitive-data permission.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
-        }
         global $wpdb;
         if ( 'local' !== sanitize_key( get_option( 'yatoon_active_platform', 'local' ) ) ) {
             return new WP_Error( 'yatoon_external_platform', __( 'REST booking creation is disabled in Square/Vagaro mode; use the synchronized booking workflow so the external platform remains authoritative.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
@@ -487,9 +451,6 @@ class YATOON_REST_API {
     }
 
     public static function update_booking( WP_REST_Request $request ) {
-        if ( rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) && ! self::sensitive_data_allowed( $request ) ) {
-            return new WP_Error( 'yatoon_sensitive_data_forbidden', __( 'Sensitive booking fields require the sensitive-data permission.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
-        }
         global $wpdb;
         $id = absint( $request['id'] );
         $booking_locks = array();
@@ -696,9 +657,6 @@ class YATOON_REST_API {
     }
 
     public static function list_entities( $entity, WP_REST_Request $request ) {
-        if ( 'customers' === $entity && rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) && ! self::sensitive_data_allowed( $request ) ) {
-            return new WP_Error( 'yatoon_sensitive_data_forbidden', __( 'Sensitive customer fields require the sensitive-data permission.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
-        }
         global $wpdb;
         $config = self::entity_config( $entity );
         if ( ! $config ) { return new WP_Error( 'yatoon_invalid_entity', __( 'Resource type is invalid.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
@@ -707,7 +665,7 @@ class YATOON_REST_API {
         $table = $wpdb->prefix . $config['table'];
         $where = '1=1';
 $args = array();
-        if ( $request->get_param( 'search' ) && ( 'customers' !== $entity || self::sensitive_data_allowed( $request ) ) ) {
+        if ( $request->get_param( 'search' ) ) {
             $like = '%' . $wpdb->esc_like( sanitize_text_field( $request->get_param( 'search' ) ) ) . '%';
             $where = '(' . implode( ' OR ', array_map( function ( $field ) {
  return $field . ' LIKE %s';
@@ -719,17 +677,13 @@ $args = array();
         $total = (int) yatoon_db_get_var( $count_query ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
         $list_sql = "SELECT * FROM {$table} WHERE {$where} ORDER BY id DESC LIMIT %d OFFSET %d"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed allowlist.
         $list_query = $wpdb->prepare( $list_sql, array_merge( $args, array( $per_page, ( $page - 1 ) * $per_page ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
-        $rows = array_map( function ( $row ) use ( $entity, $request ) {
- return YATOON_REST_API::public_entity_row( $entity, (array) $row, $request );
+        $rows = array_map( function ( $row ) use ( $entity ) {
+ return YATOON_REST_API::public_entity_row( $entity, $row );
 }, yatoon_db_get_results( $list_query, ARRAY_A ) );
-        foreach ( $rows as $row ) { if ( is_wp_error( $row ) ) { return $row; } }
         return self::response_collection( $rows, $total, $page, $per_page );
     }
 
     public static function get_entity( $entity, WP_REST_Request $request ) {
-        if ( 'customers' === $entity && rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) && ! self::sensitive_data_allowed( $request ) ) {
-            return new WP_Error( 'yatoon_sensitive_data_forbidden', __( 'Sensitive customer fields require the sensitive-data permission.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
-        }
         global $wpdb;
         $config = self::entity_config( $entity );
         if ( ! $config ) { return new WP_Error( 'yatoon_invalid_entity', __( 'Resource type is invalid.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
@@ -737,7 +691,7 @@ $args = array();
         $table = $wpdb->prefix . $config['table'];
         $query = $wpdb->prepare( "SELECT * FROM {$table} WHERE id=%d", absint( $request['id'] ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- fixed entity allowlist.
         $row = yatoon_db_get_row( $query, ARRAY_A );
-        return $row ? self::public_entity_row( $entity, $row, $request ) : new WP_Error( 'yatoon_not_found', __( 'Resource not found.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
+        return $row ? self::public_entity_row( $entity, $row ) : new WP_Error( 'yatoon_not_found', __( 'Resource not found.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
     }
 
     private static function entity_data( $entity, WP_REST_Request $request, $creating = false ) {
@@ -761,9 +715,6 @@ $data = array();
     }
 
     public static function create_entity( $entity, WP_REST_Request $request ) {
-        if ( 'customers' === $entity && rest_sanitize_boolean( $request->get_param( 'include_sensitive' ) ) && ! self::sensitive_data_allowed( $request ) ) {
-            return new WP_Error( 'yatoon_sensitive_data_forbidden', __( 'Sensitive customer fields require the sensitive-data permission.', 'yatoon-booking-system' ), array( 'status' => 403 ) );
-        }
         global $wpdb;
         $config = self::entity_config( $entity );
         if ( ! $config ) { return new WP_Error( 'yatoon_invalid_entity', __( 'Resource type is invalid.', 'yatoon-booking-system' ), array( 'status' => 404 ) );

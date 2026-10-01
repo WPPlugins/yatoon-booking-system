@@ -42,6 +42,7 @@ trait YATOON_Booking_Local {
         // stays undefined here and isset()/empty()/compact() below behave
         // exactly as they did before this branch was moved out.
         if ( array_key_exists( 'booking_data', $ctx ) ) { $booking_data = $ctx['booking_data']; }
+        if ( array_key_exists( 'base_total_duration', $ctx ) ) { $base_total_duration = $ctx['base_total_duration']; }
         if ( array_key_exists( 'booking_error', $ctx ) ) { $booking_error = $ctx['booking_error']; }
         if ( array_key_exists( 'booking_group_id', $ctx ) ) { $booking_group_id = $ctx['booking_group_id']; }
         if ( array_key_exists( 'booking_location_id', $ctx ) ) { $booking_location_id = $ctx['booking_location_id']; }
@@ -181,7 +182,9 @@ trait YATOON_Booking_Local {
                     $svc_end_check->modify('+' . max(1, intval($duration_min)) . ' minutes');
 
                     if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $candidate_staff_id, $resource_service_id, $booking_location_id, $svc_start_check, $svc_end_check ) ) { return false;
-                    }
+                        }
+	                    if ( class_exists( 'YATOON_Group_Appointments' ) && YATOON_Group_Appointments::staff_has_session_conflict( $candidate_staff_id, $svc_start_check, $svc_end_check ) ) { return false;
+	                        }
 
 	                    $slot_date = $svc_start_check->format('Y-m-d');
 	                    $day_hours = YATOON_Business_Hours::get_day_hours($slot_date);
@@ -204,6 +207,8 @@ trait YATOON_Booking_Local {
 	                    if ($conflict) { return false;
                         }
 	                    if ($resource_service_id && class_exists('YATOON_Resources') && !YATOON_Resources::is_available($resource_service_id, $svc_start_check, $svc_end_check, 0, $booking_location_id)) { return false;
+                        }
+	                    if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $svc_start_check, $svc_end_check, $candidate_staff_id ) ) { return false;
                         }
 
 	                    // 4.4.3: external calendar busy time (two-way Google sync).
@@ -637,7 +642,7 @@ break;
 
 	            // ===== SINGLE-SERVICE LOCAL BOOKING ==============================
 	            // Validate the final service window using the actual selected option/add-on duration.
-	            $local_slot_is_available = function ( $candidate_staff_id ) use ( $wpdb, $table_bookings, $start_time, $end_time, $tz_obj_local, $service_id, $booking_location_id ) {
+	            $local_slot_is_available = function ( $candidate_staff_id, $candidate_end_time ) use ( $start_time, $tz_obj_local, $service_id, $booking_location_id ) {
 	                $candidate_staff_id = intval($candidate_staff_id);
 	                if ($candidate_staff_id <= 0) { return false;
                     }
@@ -646,7 +651,7 @@ break;
 	                $day_hours = YATOON_Business_Hours::get_day_hours($slot_date);
 	                if (!$day_hours) { return false;
                     }
-                    if ( ! YATOON_Business_Hours::window_fits_day_hours( $day_hours, $start_time, $end_time ) ) { return false;
+                    if ( ! YATOON_Business_Hours::window_fits_day_hours( $day_hours, $start_time, $candidate_end_time ) ) { return false;
                     }
 
 	                // 4.7.0: buffer-aware, and the notice window is enforced on
@@ -658,20 +663,26 @@ break;
 	                    $candidate_staff_id,
 	                    $service_id,
 	                    $start_time,
-	                    $end_time
+	                    $candidate_end_time
 	                );
 	                if ($conflict) { return false;
                     }
-	                if (class_exists('YATOON_Resources') && !YATOON_Resources::is_available($service_id, $start_time, $end_time, 0, $booking_location_id)) { return false;
+	                if (class_exists('YATOON_Resources') && !YATOON_Resources::is_available($service_id, $start_time, $candidate_end_time, 0, $booking_location_id)) { return false;
+                    }
+	                if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $candidate_staff_id, $service_id, $booking_location_id, $start_time, $candidate_end_time ) ) { return false;
+                    }
+	                if ( class_exists( 'YATOON_Group_Appointments' ) && YATOON_Group_Appointments::staff_has_session_conflict( $candidate_staff_id, $start_time, $candidate_end_time ) ) { return false;
+	                    }
+	                if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $start_time, $candidate_end_time, $candidate_staff_id ) ) { return false;
                     }
 
 	                // 4.4.3: the staff member's own external calendar (two-way
 	                // Google sync). Without this the slot would be hidden in the
 	                // picker but still accepted on submit.
-	                if (YATOON_Business_Hours::has_external_busy_conflict($candidate_staff_id, $start_time, $end_time)) { return false;
+	                if (YATOON_Business_Hours::has_external_busy_conflict($candidate_staff_id, $start_time, $candidate_end_time)) { return false;
                     }
 
-	                return !YATOON_Business_Hours::has_staff_time_off_conflict($candidate_staff_id, $start_time, $end_time, $tz_obj_local);
+	                return !YATOON_Business_Hours::has_staff_time_off_conflict($candidate_staff_id, $start_time, $candidate_end_time, $tz_obj_local);
 	            };
 
 	            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
@@ -695,16 +706,28 @@ break;
 
 	                $staff = null;
 	                foreach ((array) $eligible_for_slot as $candidate_staff) {
-	                    if ($local_slot_is_available(intval($candidate_staff->id))) {
+	                    $candidate_staff_id = absint( $candidate_staff->id );
+	                    $candidate_duration = YATOON_Business_Hours::get_staff_service_duration(
+	                        $service_id,
+	                        $candidate_staff_id,
+	                        $base_total_duration,
+	                        $selected_options
+	                    );
+	                    $candidate_end_time = ( clone $start_time )->modify( '+' . $candidate_duration . ' minutes' );
+	                    if ( $local_slot_is_available( $candidate_staff_id, $candidate_end_time ) ) {
 	                        $staff = $candidate_staff;
-	                        $staff_id = intval($candidate_staff->id);
+	                        $staff_id = $candidate_staff_id;
+	                        $end_time = $candidate_end_time;
 	                        break;
 	                    }
 	                }
 	            }
 
 	            $slot_staff_id = !empty($staff->id) ? intval($staff->id) : $staff_id;
-	            if (!$local_slot_is_available($slot_staff_id)) {
+	            if ( ( 0 === (int) $requested_staff_id && ! $staff ) || ! $local_slot_is_available( $slot_staff_id, $end_time ) ) {
+	                if ($claimed_coupon && class_exists('YATOON_Growth_Modules')) {
+	                    YATOON_Growth_Modules::release_coupon($coupon_code);
+	                }
 	                wp_send_json_error(array('message' => __('Sorry, that time slot is no longer available. Please choose another time.', 'yatoon-booking-system')));
 	            }
 
@@ -797,6 +820,7 @@ break;
                 'gift_card_amount' => $gift_card_amount,
                 'amount_due' => max(0, round($booking_payable - $gift_card_amount, 2)),
                 'notes'          => $booking_notes,
+                'selected_options' => array_values( array_map( 'absint', (array) $selected_options ) ),
                 'manage_token'   => $manage_token,
                 'booking_id'     => $booking_id,
                 'manage_url'     => $manage_token ? Yatoon_Manage_Booking::get_manage_url($manage_token) : '',

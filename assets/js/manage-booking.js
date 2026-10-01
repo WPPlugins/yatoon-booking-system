@@ -39,6 +39,9 @@ var __ = (function () {
     var $reschedulePanel = $('#yatoon-reschedule-panel');
     var $changePanel     = $('#yatoon-change-services-panel');
     var $changeList      = $('#yatoon-change-services-list');
+    var $changeStatus    = $('#yatoon-change-services-status');
+    var $retryStaff      = $('#yatoon-retry-service-staff-btn');
+    var $reloadChange    = $('#yatoon-reload-appointment-btn');
     var $manageMSG       = $('#yatoon-manage-msg');
     var $slotsMSG        = $('#yatoon-slots-msg');
     var $slotsWrap       = $('#yatoon-slots-wrap');
@@ -49,6 +52,7 @@ var __ = (function () {
     var overlayInjected = false;
     var manageServices = [];
     var currentManageItems = [];
+    var savedManageItems = [];
     var manageStaffRequestId = 0;
     var lastFocusedElement = null;
 
@@ -415,6 +419,12 @@ var __ = (function () {
     });
 
     $(document).on('click', '#yatoon-cancel-services-btn', function () {
+        // The service picker is a draft until Save Services succeeds.
+        currentManageItems = $.extend(true, [], savedManageItems);
+        ++manageStaffRequestId;
+        $changeStatus.hide().empty();
+        $retryStaff.hide();
+        $reloadChange.hide();
         $changePanel.slideUp(200);
         $('#yatoon-change-services-btn').show().attr('aria-expanded', 'false').trigger('focus');
     });
@@ -432,10 +442,18 @@ var __ = (function () {
         renderChangeServices();
     });
 
+    $retryStaff.on('click', function () {
+        if (manageServices.length) refreshManageStaff();
+        else loadManageServices();
+    });
+
+    $reloadChange.on('click', reloadFresh);
+
     $(document).on('click', '#yatoon-save-services-btn', function () {
         var $btn = $(this);
         var originalText = $btn.text();
         var items = [];
+        var selectedSummary = [];
         var hasUnavailableSelection = false;
 
         $changeList.find('.yatoon-service-change-row').each(function () {
@@ -454,6 +472,7 @@ var __ = (function () {
                     option_id: optionId,
                     staff_id: staffId
                 });
+                selectedSummary.push($selected.text() + ' — ' + $staffSelect.find('option:selected').text());
             }
         });
 
@@ -469,9 +488,11 @@ var __ = (function () {
 
         confirmAction(
             __('Change services?'),
-            __('We will update the services for this appointment. If Square cannot safely make this change, your original appointment will stay as-is.'),
+            selectedSummary.join('; ') + '. ' + __('Changes take effect only after this save succeeds. If Square cannot safely make this change, your original appointment will stay as-is.'),
             function () {
                 $btn.prop('disabled', true).text(i18n.loading || __('Processing...'));
+                $('#yatoon-add-service-row-btn, #yatoon-cancel-services-btn').prop('disabled', true);
+                showChangeStatus(__('Saving your appointment changes...'), 'info');
                 request({
                     action: 'yatoon_customer_change_services',
                     nonce: nonce,
@@ -479,18 +500,32 @@ var __ = (function () {
                     items: JSON.stringify(items)
                 }, function (resp) {
                     if (resp && resp.success) {
-                        showMsg($manageMSG, resp.data.message || __('Services updated.'), 'success');
-                        window.setTimeout(function () {
-                            reloadFresh();
-                        }, 900);
+                        var data = resp.data || {};
+                        var detail = data.message || __('Services updated.');
+                        if (data.status === 'updated') {
+                            if (Array.isArray(data.summary) && data.summary.length) detail += ' ' + data.summary.join('; ');
+                            if (data.email_status === 'sent') detail += ' ' + __('The confirmation email was accepted for delivery.');
+                            else if (data.email_status === 'failed') detail += ' ' + __('The update was saved, but the confirmation email could not be sent. Please keep this page as your confirmation.');
+                        }
+                        showMsg($manageMSG, detail, 'success');
+                        showDialog({
+                            title: data.status === 'updated' ? __('Services updated') : data.status === 'request_sent' ? __('Change request sent') : __('No changes needed'),
+                            body: detail,
+                            buttons: [{ label: __('View updated appointment'), onClick: reloadFresh }]
+                        });
                     } else {
                         var msg = resp && resp.data && resp.data.message ? resp.data.message : __('Could not update services.');
                         showMsg($manageMSG, msg, 'error');
+                        showChangeStatus(msg + ' ' + __('Your appointment has not changed.'), 'error');
                         $btn.prop('disabled', false).text(originalText);
+                        $('#yatoon-add-service-row-btn, #yatoon-cancel-services-btn').prop('disabled', false);
                     }
                 }).fail(function () {
                     showMsg($manageMSG, __('Request failed. Please try again.'), 'error');
-                    $btn.prop('disabled', false).text(originalText);
+                    showChangeStatus(__('Could not confirm whether the update was saved. Refresh your appointment before trying again.'), 'error');
+                    $reloadChange.show();
+                    $btn.prop('disabled', true).text(originalText);
+                    $('#yatoon-cancel-services-btn').prop('disabled', false);
                 });
             }
         );
@@ -502,6 +537,7 @@ var __ = (function () {
             return;
         }
 
+        $('#yatoon-add-service-row-btn').prop('disabled', true);
         $changeList.html('<p class="yatoon-change-services-help">Loading services...</p>');
         request({
             action: 'yatoon_get_manage_services',
@@ -511,18 +547,27 @@ var __ = (function () {
             if (resp && resp.success && resp.data) {
                 manageServices = Array.isArray(resp.data.services) ? resp.data.services : [];
                 currentManageItems = Array.isArray(resp.data.current) ? resp.data.current : [];
+                savedManageItems = $.extend(true, [], currentManageItems);
                 renderChangeServices();
             } else {
                 var msg = resp && resp.data && resp.data.message ? resp.data.message : __('Could not load services.');
                 $changeList.html('<p class="yatoon-manage-error">' + escapeHtml(msg) + '</p>');
+                showChangeStatus(msg, 'error');
+                $retryStaff.show();
             }
         }).fail(function () {
-            $changeList.html('<p class="yatoon-manage-error">Request failed. Please try again.</p>');
+            $changeList.html('<p class="yatoon-manage-error">' + escapeHtml(__('Request failed. Please try again.')) + '</p>');
+            showChangeStatus(__('Could not load services. Check your connection and try again.'), 'error');
+            $retryStaff.show();
         });
     }
 
     function renderChangeServices() {
         $changeList.empty();
+        $changeStatus.hide().empty();
+        $retryStaff.hide();
+        $reloadChange.hide();
+        $('#yatoon-add-service-row-btn').prop('disabled', !manageServices.length);
         if (!manageServices.length) {
             $changeList.html('<p class="yatoon-manage-error">No services are available right now.</p>');
             return;
@@ -543,7 +588,11 @@ var __ = (function () {
                 if (!groups[groupName]) {
                     groups[groupName] = $('<optgroup>').attr('label', groupName).appendTo($select);
                 }
-                var label = service.name;
+                // Native mobile selectors do not always keep the optgroup
+                // visible beside the selected value. Include the parent service
+                // so options with the same name remain distinguishable.
+                var label = service.group && service.group !== service.name
+                    ? service.group + ' · ' + service.name : service.name;
                 if (service.duration) label += ' - ' + service.duration + ' min';
                 var isSelected = parseInt(service.service_id, 10) === parseInt(item.service_id, 10)
                     && parseInt(service.option_id || 0, 10) === parseInt(item.option_id || 0, 10);
@@ -611,8 +660,15 @@ var __ = (function () {
                 option_id: parseInt($service.attr('data-option-id'), 10) || 0
             });
         });
-        if (!draft.length) return;
         $('#yatoon-save-services-btn').prop('disabled', true);
+        showChangeStatus(__('Checking which staff are available for these services...'), 'info');
+        $retryStaff.hide();
+        $reloadChange.hide();
+        if (!draft.length) return;
+        if (draft.some(function (item) { return !item.service_id || !item.option_id; })) {
+            showChangeStatus(__('Choose a valid service option before saving.'), 'warning');
+            return;
+        }
         $('.yatoon-service-change-staff').prop('disabled', true).empty().append($('<option>').text(__('Checking live availability...')));
         request({
             action: 'yatoon_get_manage_service_staff', nonce: nonce, token: token, items: JSON.stringify(draft)
@@ -620,36 +676,64 @@ var __ = (function () {
             if (requestId !== manageStaffRequestId) return;
             if (!resp || !resp.success) {
                 var error = resp && resp.data && resp.data.message ? resp.data.message : __('Could not check staff availability.');
+                $('.yatoon-service-change-staff').empty().append($('<option>').text(__('Availability unavailable')));
                 $('.yatoon-service-change-staff-note').text(error);
+                showChangeStatus(error + ' ' + __('Your appointment has not changed.'), 'error');
+                $retryStaff.show();
                 return;
             }
             var rows = Array.isArray(resp.data.rows) ? resp.data.rows : [];
             var allAvailable = rows.length === draft.length && rows.length > 0;
+            var incompleteResponse = rows.length !== draft.length;
             var seen = Object.create(null);
             $.each(rows, function (_, row) {
                 if (!row || !Number.isInteger(row.index) || row.index < 0 || row.index >= draft.length || seen[row.index] || !Array.isArray(row.staff) || row.staff.some(function (staff) { return !staff || !Number.isFinite(Number(staff.id)) || typeof staff.name !== 'string'; })) {
                     allAvailable = false;
+                    incompleteResponse = true;
                     return;
                 }
                 seen[row.index] = true;
                 var $select = $changeList.find('.yatoon-service-change-staff').eq(row.index);
                 var $note = $changeList.find('.yatoon-service-change-staff-note').eq(row.index);
                 var preferred = currentManageItems[row.index] ? parseInt(currentManageItems[row.index].staff_id, 10) || 0 : 0;
-                $select.empty().append($('<option>').val('0').text(__('Any staff')));
+                $select.empty().append($('<option>').val('0').text(row.staff.length ? __('Any staff') : __('No staff available')));
                 $.each(row.staff || [], function (_, staff) {
                     $select.append($('<option>').val(staff.id).text(staff.name));
                 });
                 if (preferred && $select.find('option[value="' + preferred + '"]').length) $select.val(String(preferred));
                 else $select.val('0');
                 $select.prop('disabled', !(row.staff || []).length);
-                if (!(row.staff || []).length) allAvailable = false;
+                if (!row.staff.length) allAvailable = false;
                 $note.text(row.message || ((row.staff || []).length + ' available'));
             });
-            if (!allAvailable) $('.yatoon-service-change-staff-note').text(__('Availability could not be confirmed for every service. Please refresh before saving.'));
+            if (!allAvailable) {
+                $changeList.find('.yatoon-service-change-row').each(function (index) {
+                    if (!seen[index]) {
+                        $(this).find('.yatoon-service-change-staff').empty().append($('<option>').text(__('Availability unavailable')));
+                        $(this).find('.yatoon-service-change-staff-note').text(__('Availability could not be checked. Please try again.'));
+                    }
+                });
+                showChangeStatus(incompleteResponse
+                    ? __('Availability could not be checked for every service. Check availability again before saving. Your appointment has not changed.')
+                    : __('No professional is available for every selected service at this time. Choose another service or reschedule first. Your appointment has not changed.'), 'warning');
+                $retryStaff.show();
+            }
             $('#yatoon-save-services-btn').prop('disabled', !allAvailable);
+            if (allAvailable) showChangeStatus(__('Availability confirmed. Review your choices, then save services.'), 'info');
         }).fail(function () {
-            if (requestId === manageStaffRequestId) $('.yatoon-service-change-staff-note').text(__('Could not check staff availability. Please try again.'));
+            if (requestId === manageStaffRequestId) {
+                $('.yatoon-service-change-staff').empty().append($('<option>').text(__('Availability unavailable')));
+                $('.yatoon-service-change-staff-note').text(__('Could not check staff availability. Please try again.'));
+                showChangeStatus(__('Could not check availability. Your appointment has not changed.'), 'error');
+                $retryStaff.show();
+            }
         });
+    }
+
+    function showChangeStatus(message, type) {
+        $changeStatus.removeClass('yatoon-notice-error yatoon-notice-warning yatoon-notice-info')
+            .addClass(type === 'error' ? 'yatoon-notice-error' : type === 'info' ? 'yatoon-notice-info' : 'yatoon-notice-warning')
+            .text(message).show();
     }
 
     function escapeHtml(value) {

@@ -606,6 +606,7 @@ var _x = (function () {
                     selectedDateTime: this.selectedDateTime,
                     bookingCart:      this.bookingCart,
                     bookingReference: this._bookingAttemptReference || '',
+                    bookingFingerprint: this._bookingAttemptFingerprint || '',
                     giftSubmission:   this._giftSubmissionQuote || null,
                     giftCode:         $('#sbs-gift-card-code-confirmed').val() || this._giftCode || '',
                     pendingServices:  this.pendingServices,
@@ -651,6 +652,7 @@ var _x = (function () {
                 this.selectedDateTime = state.selectedDateTime || null;
                 this.bookingCart      = state.bookingCart      || [];
                 this._bookingAttemptReference = state.bookingReference || '';
+                this._bookingAttemptFingerprint = state.bookingFingerprint || '';
                 this._giftSubmissionQuote = state.giftSubmission || null;
                 this._giftCode = state.giftCode || '';
                 if (this._giftCode) {
@@ -1268,6 +1270,7 @@ var _x = (function () {
 
         _markBookingFlowComplete() {
             this.bookingConfirmed = true;
+            $('.sbs-booking-container').addClass('sbs-booking-confirmed');
 
             const $mobileHeader = $('#sbs-mobile-flow-header');
             if ($mobileHeader.length) {
@@ -1528,10 +1531,19 @@ var _x = (function () {
             }, 4200);
         }
 
-        _newBookingReference() {
-            if (this._bookingAttemptReference) return this._bookingAttemptReference;
+        _newBookingReference(fingerprint) {
+            if (fingerprint && this._bookingAttemptFingerprint && fingerprint !== this._bookingAttemptFingerprint) {
+                this._bookingAttemptReference = '';
+                this._giftSubmissionQuote = null;
+            }
+            if (this._bookingAttemptReference) {
+                if (fingerprint) this._bookingAttemptFingerprint = fingerprint;
+                this._saveSession();
+                return this._bookingAttemptReference;
+            }
             const random = Math.random().toString(36).slice(2, 8).toUpperCase();
             this._bookingAttemptReference = `YB-${Date.now().toString(36).toUpperCase()}-${random}`;
+            this._bookingAttemptFingerprint = fingerprint || '';
             this._giftSubmissionQuote = null;
             this._saveSession();
             return this._bookingAttemptReference;
@@ -1539,36 +1551,6 @@ var _x = (function () {
 
         _clearBookingRecovery() {
             $('#sbs-booking-recovery').remove();
-        }
-
-        _clearTransientErrorFeedback() {
-            this._clearBookingRecovery();
-            const $toast = $('#sbs-toast');
-            if ($toast.length) {
-                $toast.stop(true, true).removeClass('show error success info').text('');
-            }
-            const $alert = $('#sbs-a11y-alert');
-            if ($alert.length) {
-                $alert.text('');
-            }
-        }
-
-        _celebrateBookingSuccess() {
-            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-            const host = document.createElement('div');
-            host.className = 'yatoon-booking-celebration';
-            host.setAttribute('aria-hidden', 'true');
-            const colors = ['#ec4899', '#111827', '#10b981', '#f59e0b', '#8b5cf6'];
-            for (let i = 0; i < 34; i += 1) {
-                const piece = document.createElement('span');
-                piece.style.setProperty('--yatoon-confetti-x', (Math.random() * 100) + 'vw');
-                piece.style.setProperty('--yatoon-confetti-delay', (Math.random() * 0.45) + 's');
-                piece.style.setProperty('--yatoon-confetti-spin', (240 + Math.random() * 520) + 'deg');
-                piece.style.backgroundColor = colors[i % colors.length];
-                host.appendChild(piece);
-            }
-            document.body.appendChild(host);
-            setTimeout(function() { host.remove(); }, 2600);
         }
 
         _showBookingRecovery(details = {}) {
@@ -1611,7 +1593,6 @@ var _x = (function () {
                     text: __('Review appointment')
                 }).appendTo($actions).on('click', function() {
                     self._clearBookingRecovery();
-                    self._bookingAttemptReference = '';
                     self.editCartItem(failedIndex);
                 });
             }
@@ -2053,6 +2034,36 @@ var _x = (function () {
                 ? Math.max(...mainOpts.map(o => parseInt(o.duration) || 0))
                 : baseDur;
             return Math.max(1, mainDur + addonDur);
+        }
+
+        _serviceDurationRange(s) {
+            const duration = this._serviceDuration(s);
+            const confirmedDuration = parseInt(s && s.confirmed_duration_minutes, 10) || 0;
+            if (!s || confirmedDuration > 0 || !s.staff || parseInt(s.staff.id, 10) !== 0) return [duration, duration];
+            const minimum = parseInt(s.staff.duration_min_minutes, 10) || 0;
+            const maximum = parseInt(s.staff.duration_max_minutes, 10) || 0;
+            if (minimum < 1 || maximum < 1) return [duration, duration];
+            return [Math.min(minimum, maximum), Math.max(minimum, maximum)];
+        }
+
+        _formatDurationRange(range) {
+            const minimum = parseInt(range && range[0], 10) || 0;
+            const maximum = parseInt(range && range[1], 10) || minimum;
+            return minimum > 0 && maximum > minimum ? `${minimum}–${maximum}` : String(maximum || minimum);
+        }
+
+        _appointmentDurationRange(services) {
+            const byGuest = {};
+            (services || []).forEach(service => {
+                const guest = service.guestLabel || 'Me';
+                const range = this._serviceDurationRange(service);
+                if (!byGuest[guest]) byGuest[guest] = [0, 0];
+                byGuest[guest][0] += range[0];
+                byGuest[guest][1] += range[1];
+            });
+            const ranges = Object.values(byGuest);
+            if (!ranges.length) return [0, 0];
+            return [Math.max.apply(null, ranges.map(range => range[0])), Math.max.apply(null, ranges.map(range => range[1]))];
         }
 
         _serviceDuration(s) {
@@ -2831,7 +2842,7 @@ var _x = (function () {
                 const dis     = isBusy ? ' disabled' : '';
                 const sty     = isBusy ? ' style="color:#d1d5db;"' : '';
                 const sfx     = isBusy ? ' (' + self._esc(__('Busy')) + ')' : '';
-                return `<option value="${st.id}" data-name="${self._esc(st.name)}" data-duration-minutes="${parseInt(st.duration_minutes) || 0}" data-default-duration-minutes="${parseInt(st.default_duration_minutes) || 0}" data-option-durations="${encodeURIComponent(JSON.stringify(st.option_durations || {}))}" data-price-override="${st.price_override === null || typeof st.price_override === 'undefined' ? '' : Number(st.price_override)}"${sel}${dis}${sty}>${self._esc(self.getFirstName(st.name))}${sfx}</option>`;
+                return `<option value="${st.id}" data-name="${self._esc(st.name)}" data-duration-minutes="${parseInt(st.duration_minutes) || 0}" data-duration-min-minutes="${parseInt(st.duration_min_minutes) || 0}" data-duration-max-minutes="${parseInt(st.duration_max_minutes) || 0}" data-default-duration-minutes="${parseInt(st.default_duration_minutes) || 0}" data-option-durations="${encodeURIComponent(JSON.stringify(st.option_durations || {}))}" data-price-override="${st.price_override === null || typeof st.price_override === 'undefined' ? '' : Number(st.price_override)}"${sel}${dis}${sty}>${self._esc(self.getFirstName(st.name))}${sfx}</option>`;
             }).join('');
 
             return `<select class="sbs-inline-staff-sel"
@@ -2882,7 +2893,7 @@ var _x = (function () {
                     ? Math.max(..._mainOpts.map(o => o.duration || 0))
                     : (s.service.duration || 0);
                 const _addonDur  = _addonOpts.reduce((d, o) => d + (o.duration || 0), 0);
-                const dur        = this._serviceDuration(s);
+                const dur        = this._formatDurationRange(this._serviceDurationRange(s));
                 const price     = this._optionsPrice(s.service, s.options);
 
                 // Order buttons only shown when this person has 2+ services.
@@ -2926,7 +2937,7 @@ var _x = (function () {
                 </div>`;
             }).join('');
 
-            const total = this._durationByGuest(this.pendingServices).totalDuration;
+            const total = this._formatDurationRange(this._appointmentDurationRange(this.pendingServices));
 
             // Group services by person label
                 const personGroups = {};
@@ -2978,6 +2989,8 @@ var _x = (function () {
                 const newId   = parseInt($(this).val());
                 const newName = $(this).find('option:selected').data('name');
                 const newDuration = parseInt($(this).find('option:selected').attr('data-duration-minutes'), 10) || 0;
+                const newDurationMin = parseInt($(this).find('option:selected').attr('data-duration-min-minutes'), 10) || 0;
+                const newDurationMax = parseInt($(this).find('option:selected').attr('data-duration-max-minutes'), 10) || 0;
                 const newDefaultDuration = parseInt($(this).find('option:selected').attr('data-default-duration-minutes'), 10) || 0;
                 let newOptionDurations = {};
                 try { newOptionDurations = JSON.parse(decodeURIComponent($(this).find('option:selected').attr('data-option-durations') || '%7B%7D')); }
@@ -2988,6 +3001,8 @@ var _x = (function () {
                         id: newId,
                         name: newName,
                         duration_minutes: newDuration,
+                        duration_min_minutes: newDurationMin,
+                        duration_max_minutes: newDurationMax,
                         default_duration_minutes: newDefaultDuration,
                         option_durations: newOptionDurations,
                         price_override: newPriceOverride === '' || typeof newPriceOverride === 'undefined' ? null : Number(newPriceOverride)
@@ -3078,9 +3093,9 @@ var _x = (function () {
             }
 
             // Duration + total
-            const totalDur = this._durationByGuest(all).totalDuration;
+            const totalDur = this._formatDurationRange(this._appointmentDurationRange(all));
             const totalPrice = all.reduce((sum, s) => sum + this._optionsPrice(s.service, s.options), 0);
-            $('#sbs-summary-duration').text(totalDur ? __('Appointment Length:') + ' ' + totalDur + ' ' + __('minutes') : '-');
+            $('#sbs-summary-duration').text(totalDur !== '0' ? __('Appointment Length:') + ' ' + totalDur + ' ' + __('minutes') : '-');
             this._renderSummaryTax(totalPrice);
         }
 
@@ -4901,6 +4916,8 @@ var _x = (function () {
                 id:   $card.data('staff-id'),
                 name: $card.data('staff-name'),
                 duration_minutes: parseInt($card.attr('data-duration-minutes'), 10) || 0,
+                duration_min_minutes: parseInt($card.attr('data-duration-min-minutes'), 10) || 0,
+                duration_max_minutes: parseInt($card.attr('data-duration-max-minutes'), 10) || 0,
                 default_duration_minutes: parseInt($card.attr('data-default-duration-minutes'), 10) || 0,
                 option_durations: (() => {
                     try { return JSON.parse(decodeURIComponent($card.attr('data-option-durations') || '%7B%7D')); }
@@ -5019,7 +5036,7 @@ var _x = (function () {
             const totalPrice    = this.pendingServices.reduce((sum, s) => {
                 return sum + this._optionsPrice(s.service, s.options);
             }, 0);
-            const totalDuration = this._durationByGuest(this.pendingServices).totalDuration;
+            const totalDuration = this._formatDurationRange(this._appointmentDurationRange(this.pendingServices));
             const totalServices = this.pendingServices.length;
 
             // Avatar colors for people
@@ -5045,7 +5062,7 @@ var _x = (function () {
                 const svcLines = services.map(function(s, svcIdx) {
                     const svcName = self._svcDisplayLabelHtml(s.service, s.options);
                     const staffName = s.staff ? s.staff.name : '';
-                    const dur = self._serviceDuration(s);
+                    const dur = self._formatDurationRange(self._serviceDurationRange(s));
                     const idx = self.pendingServices.indexOf(s);
                     return `<div class="sbs-gr-svc-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;${svcIdx < services.length - 1 ? 'border-bottom:1px solid #f3f4f6;' : ''}">
                         <div style="flex:1;min-width:0;">
@@ -5882,10 +5899,14 @@ var _x = (function () {
             const anyStaff = staffList.find(staff => parseInt(staff.id, 10) === 0);
             if (anyStaff && namedStaff.length) {
                 const catalogDuration = self._serviceCatalogDuration({ service: self.selectedService, options: self.selectedOptions });
-                const longestSelectedDuration = Math.max.apply(null, namedStaff.map(staff => self._serviceDuration({ service: self.selectedService, options: self.selectedOptions, staff: staff })));
+                const selectedDurations = namedStaff.map(staff => self._serviceDuration({ service: self.selectedService, options: self.selectedOptions, staff: staff }));
+                const shortestSelectedDuration = Math.min.apply(null, selectedDurations);
+                const longestSelectedDuration = Math.max.apply(null, selectedDurations);
                 const baseDuration = parseInt(self.selectedService && self.selectedService.duration, 10) || catalogDuration;
                 anyStaff.default_duration_minutes = baseDuration;
                 anyStaff.duration_minutes = Math.max(1, baseDuration + longestSelectedDuration - catalogDuration);
+                anyStaff.duration_min_minutes = shortestSelectedDuration;
+                anyStaff.duration_max_minutes = longestSelectedDuration;
                 anyStaff.option_durations = {};
             }
 
@@ -5912,7 +5933,7 @@ var _x = (function () {
 
             if (self.selectedService && self.selectedService.allowStaffSelect === false) {
                 const automatic = staffList.find(s => parseInt(s.id) === 0) || staffList[0];
-                self.selectedStaff = { id: 0, name: __('Any staff'), duration_minutes: automatic.duration_minutes, default_duration_minutes: automatic.default_duration_minutes };
+                self.selectedStaff = { id: 0, name: __('Any staff'), duration_minutes: automatic.duration_minutes, default_duration_minutes: automatic.default_duration_minutes, duration_min_minutes: automatic.duration_min_minutes, duration_max_minutes: automatic.duration_max_minutes };
                 self._commitSelectedStaff();
                 return true;
             }
@@ -5947,7 +5968,7 @@ var _x = (function () {
                 const displayName = self.getFirstName(staff.name);
                 const isAny = parseInt(staff.id, 10) === 0;
                 html += `
-                    <div class="sbs-staff-card ${isAny ? 'sbs-staff-card-any' : ''}" role="button" tabindex="0" aria-pressed="false" aria-label="${self._esc(__('Choose %s').replace('%s', displayName))}" data-staff-id="${staff.id}" data-staff-name="${self._esc(staff.name)}" data-duration-minutes="${parseInt(staff.duration_minutes) || 0}" data-default-duration-minutes="${parseInt(staff.default_duration_minutes) || 0}" data-option-durations="${encodeURIComponent(JSON.stringify(staff.option_durations || {}))}" data-price-override="${staff.price_override === null || typeof staff.price_override === 'undefined' ? '' : Number(staff.price_override)}">
+                    <div class="sbs-staff-card ${isAny ? 'sbs-staff-card-any' : ''}" role="button" tabindex="0" aria-pressed="false" aria-label="${self._esc(__('Choose %s').replace('%s', displayName))}" data-staff-id="${staff.id}" data-staff-name="${self._esc(staff.name)}" data-duration-minutes="${parseInt(staff.duration_minutes) || 0}" data-duration-min-minutes="${parseInt(staff.duration_min_minutes) || 0}" data-duration-max-minutes="${parseInt(staff.duration_max_minutes) || 0}" data-default-duration-minutes="${parseInt(staff.default_duration_minutes) || 0}" data-option-durations="${encodeURIComponent(JSON.stringify(staff.option_durations || {}))}" data-price-override="${staff.price_override === null || typeof staff.price_override === 'undefined' ? '' : Number(staff.price_override)}">
                         ${staff.image_url ? `<div class="sbs-staff-image"><img src="${self._esc(staff.image_url)}" alt="${self._esc(displayName)}" loading="lazy"></div>` : `<div class="sbs-staff-image sbs-staff-initial">${isAny ? self._esc(__('Any')) : self._esc(displayName.charAt(0))}</div>`}
                         <div class="sbs-staff-name">${self._esc(displayName)}</div>
                         ${isAny ? `<div class="sbs-staff-bio">${self._esc(__('Any available professional'))}</div>` : (staff.bio ? `<div class="sbs-staff-bio">${self._esc(staff.bio)}</div>` : '') }
@@ -7060,7 +7081,8 @@ var _x = (function () {
             const chooseStaffBtn = staffName
                 ? `<button type="button" class="sbs-try-other-staff">${this._esc(__('Choose another professional'))}</button>`
                 : `<button type="button" class="sbs-availability-choose-staff">${this._esc(__('Choose a professional'))}</button>`;
-            const waitlistBtn = yatoonData.waitlistEnabled
+            const canJoinWaitlist = yatoonData.waitlistEnabled && !isNetwork && !isConnection && !isClosed;
+            const waitlistBtn = canJoinWaitlist
                 ? `<button type="button" class="sbs-join-waitlist">${this._esc(__('Join Waitlist'))}</button>`
                 : '';
             const textUsBtn = yatoonData.textUsEnabled
@@ -7090,10 +7112,11 @@ var _x = (function () {
                     <p class="sbs-empty-subtext">${this._esc(subtext)}</p>
                     <div class="sbs-empty-actions sbs-availability-actions">
                         ${primaryAction}
+                        ${waitlistBtn}
                         ${chooseStaffBtn}
                         ${textUsBtn}
-                        ${waitlistBtn}
                     </div>
+                    ${canJoinWaitlist ? `<p class="sbs-waitlist-recovery-note">${this._esc(__('If a time opens up, we will email you a link to book it.'))}</p>` : ''}
                 </div>`;
         }
 
@@ -7178,7 +7201,7 @@ var _x = (function () {
                     const s = item.s; const idx = item.idx;
                     const svcLabel   = self._svcDisplayLabelHtml(s.service, s.options);
                     const svcPrice   = self._optionsPrice(s.service, s.options);
-                    const svcDur     = self.getItemDuration(s);
+                    const svcDur     = self._formatDurationRange(self._serviceDurationRange(s));
                     const gLabel     = s.guestLabel || 'Me';
                     const safeGLabel = self._esc(self._displayGuestLabel(gLabel));
                     const hasPeople  = self.pendingServices.some(function(ps){ return ps.guestLabel && ps.guestLabel !== 'Me'; });
@@ -7202,7 +7225,7 @@ var _x = (function () {
                         </div>`;
                 });
 
-                const totalDur   = this._durationByGuest(this.pendingServices).totalDuration;
+                const totalDur   = this._formatDurationRange(this._appointmentDurationRange(this.pendingServices));
                 const totalPrice = this.pendingServices.reduce(function(sum,s){ return sum + self._optionsPrice(s.service, s.options); }, 0);
 
                 let dtRow = '';
@@ -7259,7 +7282,9 @@ var _x = (function () {
                     const newId   = parseInt($(this).val());
                     const newName = $(this).find('option:selected').data('name');
                     const newDuration = parseInt($(this).find('option:selected').attr('data-duration-minutes'), 10) || 0;
-                    const newDefaultDuration = parseInt($(this).find('option:selected').attr('data-default-duration-minutes'), 10) || 0;
+                    const newDurationMin = parseInt($(this).find('option:selected').attr('data-duration-min-minutes'), 10) || 0;
+                const newDurationMax = parseInt($(this).find('option:selected').attr('data-duration-max-minutes'), 10) || 0;
+                const newDefaultDuration = parseInt($(this).find('option:selected').attr('data-default-duration-minutes'), 10) || 0;
                     let newOptionDurations = {};
                     try { newOptionDurations = JSON.parse(decodeURIComponent($(this).find('option:selected').attr('data-option-durations') || '%7B%7D')); }
                     catch (e) { newOptionDurations = {}; }
@@ -7274,6 +7299,8 @@ var _x = (function () {
                             id: newId,
                             name: newName,
                             duration_minutes: newDuration,
+                            duration_min_minutes: newDurationMin,
+                            duration_max_minutes: newDurationMax,
                             default_duration_minutes: newDefaultDuration,
                             option_durations: newOptionDurations,
                             price_override: newPriceOverride === '' || typeof newPriceOverride === 'undefined' ? null : Number(newPriceOverride)
@@ -7935,14 +7962,14 @@ var _x = (function () {
             // -- CASE B: pendingServices (multi-service in progress, no time yet) --
             if (this.pendingServices.length > 0) {
                 const all = this.pendingServices;
-                const totalDur = this._durationByGuest(all).totalDuration;
+                const totalDur = this._formatDurationRange(this._appointmentDurationRange(all));
                 const totalPric = all.reduce((s, sv) => s + this._optionsPrice(sv.service, sv.options), 0);
 
                 let svcsHtml = '';
                 all.forEach((s, idx) => {
                     const svcLabel = this._svcDisplayLabelHtml(s.service, s.options);
                     const staffLabel = s.staff ? this.getFirstName(s.staff.name) : '-';
-                    const dur = this.getItemDuration(s);
+                    const dur = this._formatDurationRange(this._serviceDurationRange(s));
                     const pric = this._optionsPrice(s.service, s.options);
 
                     svcsHtml += `
@@ -8443,7 +8470,20 @@ var _x = (function () {
             // same staff at the same time both pass the DB conflict check simultaneously.
             const cartItems = this.bookingCart.slice(); // snapshot; each visible cart item is one appointment
             const responses = [];
-            const bookingReference = this._newBookingReference();
+            // Keep the same server idempotency key when the customer reviews
+            // and resubmits an unchanged appointment after a lost response.
+            // Rotate it only when the requested services, staff or time change.
+            const bookingFingerprint = JSON.stringify(cartItems.map(item => ({
+                start: item.dateTime && item.dateTime.start_at,
+                guest: item.guestLabel || 'Me',
+                services: (item.services || [{ service: item.service, options: item.options, staff: item.staff }]).map(s => ({
+                    service: s.service && s.service.id,
+                    options: (s.options || []).map(o => o.id),
+                    staff: s.staff && s.staff.id || 0,
+                    guest: s.guestLabel || item.guestLabel || 'Me'
+                }))
+            })));
+            const bookingReference = this._newBookingReference(bookingFingerprint);
             const ajaxUrl = (typeof yatoonData !== 'undefined' && (yatoonData.ajax_url || yatoonData.ajaxUrl))
                 ? (yatoonData.ajax_url || yatoonData.ajaxUrl)
                 : '';
@@ -8470,11 +8510,6 @@ var _x = (function () {
                     // All done
                     const allOk = responses.every(r => r && r.success);
                     if (allOk) {
-                        // A retry can arrive here after a previous validation or
-                        // partial-submit error. Clear that transient feedback so
-                        // a confirmed booking never shows an old failure below
-                        // the success state.
-                        this._clearTransientErrorFeedback();
                         const wooCheckout = responses.find(r => r && r.success && r.data && r.data.woocommerce_checkout_url);
                         if (wooCheckout && wooCheckout.data.woocommerce_checkout_url) {
                             this.bookingConfirmed = true;
@@ -8485,7 +8520,6 @@ var _x = (function () {
                         this.bookingConfirmed = true;
                         $('.sbs-form-step').removeClass('active');
                         $('.sbs-step-success').show();
-                        this._celebrateBookingSuccess();
                         this._updateStepAccordion();
                         this._markBookingFlowComplete();
                         $('#sbs-success-count').text(cartItems.length);
@@ -8507,13 +8541,6 @@ var _x = (function () {
                             class: 'sbs-success-action-note',
                             text: yatoonData.successNote || __('Your appointment is booked. Save this page or use the manage link below if you need to change services, reschedule, or cancel.')
                         }).appendTo($successActions);
-
-						if (yatoonData.testBookingMode && yatoonData.launchCenterUrl) {
-							const $firstBookingGuide = $('<div/>', { class: 'yatoon-first-booking-guide' }).appendTo($successActions);
-							$('<strong/>', { text: __('Great — your booking flow works!') }).appendTo($firstBookingGuide);
-							$('<span/>', { text: __('Return to Launch Center to copy your public link, generate a QR code, and start sharing.') }).appendTo($firstBookingGuide);
-							$('<a/>', { class: 'sbs-success-action-link primary', href: yatoonData.launchCenterUrl, text: __('Open Launch Center') }).appendTo($firstBookingGuide);
-						}
 
                         if (firstManageUrl && manageResponses.length === 1) {
                             // Single booking: one clear action button
@@ -8670,6 +8697,7 @@ var _x = (function () {
                         self._clearSession();
                         self._clearBookingRecovery();
                         self._bookingAttemptReference = '';
+                        self._bookingAttemptFingerprint = '';
                         self._giftCode = '';
                         self._giftSubmissionQuote = null;
                         $('#sbs-gift-card-code-confirmed').val('');
@@ -9273,9 +9301,11 @@ var _x = (function () {
                 }
             }
 
+            const mobileConfirmLabel = window.matchMedia && window.matchMedia('(max-width: 768px)').matches
+                ? __('Confirm') : __('Confirm Booking');
             const unifiedLabel = this.currentStep === 4
                 ? (hasTime ? __('Review booking') : __('Pick a time'))
-                : (this.currentStep === 5 || hasTime || hasCart ? __('Confirm Booking') : __('Continue'));
+                : (this.currentStep === 5 || hasTime || hasCart ? mobileConfirmLabel : __('Continue'));
             const isCheckoutAction = this.currentStep === 4
                 ? hasTime
                 : (this.currentStep === 5 || hasTime || hasCart);
@@ -9283,6 +9313,7 @@ var _x = (function () {
             $sidebarNextBtn.attr('data-checkout-action', isCheckoutAction ? '1' : '0');
             if ($nextBtn.is(':visible')) $nextBtn.text(unifiedLabel);
             if ($sidebarNextBtn.is(':visible')) $sidebarNextBtn.text(unifiedLabel);
+            $nextBtn.attr('aria-label', isCheckoutAction && this.currentStep !== 4 ? __('Confirm booking') : unifiedLabel);
 
             $('#sbs-cart-name').text(nameText || __('Booking in progress'));
             $('#sbs-cart-meta').text(metaText);
@@ -9656,6 +9687,8 @@ var _x = (function () {
             this.selectedStaff    = null;
             this.selectedDateTime = null;
             this.bookingCart      = [];
+            this._bookingAttemptReference = '';
+            this._bookingAttemptFingerprint = '';
             this._pendingAdd      = false;
             this.bookingConfirmed = false;
             this.designUploadAttachmentId = 0;
@@ -10007,17 +10040,29 @@ var _x = (function () {
         }
         $(document).on('click', '.sbs-join-waitlist', function() {
             $('#sbs-waitlist-form')[0].reset();
-            const currentServiceId = $('#sbs-selected-service-id').val();
-            if (currentServiceId) {
-                $('#waitlist-service-checkboxes input[value="' + currentServiceId + '"]').prop('checked', true)
-                    .closest('.waitlist-service-label').css({ 'border-color':'var(--primary-color,#ec4899)', 'background':'#fdf2f8' });
+            $('.waitlist-service-label').removeClass('is-selected');
+            $('.waitlist-time-label').removeClass('is-selected');
+            $('.waitlist-time-label input:checked').closest('.waitlist-time-label').addClass('is-selected');
+            const instance = window._sbsFormInstance;
+            const selectedIds = new Set((instance && Array.isArray(instance.pendingServices) ? instance.pendingServices : [])
+                .map(item => item && item.service ? String(item.service.id) : '')
+                .filter(Boolean));
+            if (instance && instance.selectedService && instance.selectedService.id) {
+                selectedIds.add(String(instance.selectedService.id));
             }
+            if (!selectedIds.size && $('#sbs-selected-service-id').val()) {
+                selectedIds.add(String($('#sbs-selected-service-id').val()));
+            }
+            $('#waitlist-service-checkboxes input.waitlist-svc-chk').each(function() {
+                if (selectedIds.has(String(this.value))) {
+                    $(this).prop('checked', true).closest('.waitlist-service-label').addClass('is-selected');
+                }
+            });
             const currentDate = $('.sbs-day-button.selected').data('date') || '';
             if (currentDate) $('#waitlist-date').val(currentDate);
             $('#sbs-waitlist-form').show();
             $('#sbs-waitlist-success').hide();
             const $modal = $('#sbs-waitlist-modal').fadeIn(200);
-            const instance = window._sbsFormInstance;
             if (instance) {
                 if (instance._waitlistModalRelease) instance._waitlistModalRelease();
                 instance._waitlistModalRelease = ysFocusTrap($modal, closeWaitlistModal);
@@ -10026,15 +10071,11 @@ var _x = (function () {
         
         $(document).on('change', '.waitlist-svc-chk', function() {
             const $label = $(this).closest('.waitlist-service-label');
-            if ($(this).is(':checked')) {
-                $label.css({ 'border-color':'var(--primary-color,#ec4899)', 'background':'#fdf2f8' });
-            } else {
-                $label.css({ 'border-color':'#e5e7eb', 'background':'' });
-            }
+            $label.toggleClass('is-selected', $(this).is(':checked'));
         });
         $(document).on('change', '.waitlist-time-label input[type="radio"]', function() {
-            $('.waitlist-time-label').css({ 'border-color':'#e5e7eb', 'background':'' });
-            $(this).closest('.waitlist-time-label').css({ 'border-color':'var(--primary-color,#ec4899)', 'background':'#fdf2f8' });
+            $('.waitlist-time-label').removeClass('is-selected');
+            $(this).closest('.waitlist-time-label').addClass('is-selected');
         });
         $(document).on('click', '#sbs-waitlist-modal .sbs-text-modal-close, #sbs-waitlist-modal', function(e) {
             if (e.target === this) closeWaitlistModal();

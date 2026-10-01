@@ -85,74 +85,10 @@ foreach ((array) $services as $_sbs_service_rule) {
 $_sbs_render_policy = $_sbs_policy_enabled || $_sbs_any_service_policy;
 $_sbs_render_consent = $_sbs_consent_enabled || $_sbs_any_service_consent;
 
-if (!function_exists('yatoon_service_option_summary')) {
+YATOON_Service_Pricing::preload( $services );
+if ( ! function_exists( 'yatoon_service_option_summary' ) ) {
     function yatoon_service_option_summary( $service ) {
-        global $wpdb;
-
-        $base_price    = floatval($service->price ?? 0);
-        $base_duration = intval($service->duration_minutes ?? 0);
-        $prices        = array();
-        $durations     = array();
-
-        $options = yatoon_db_get_results($wpdb->prepare(
-            "SELECT price_modifier, duration_minutes, group_name, is_required
-             FROM {$wpdb->prefix}yatoon_service_options
-             WHERE service_id = %d
-             ORDER BY sort_order ASC, id ASC",
-            intval($service->id)
-        ));
-
-        foreach ((array) $options as $option) {
-            $group_name = strtolower(trim((string) ( $option->group_name ?? '' )));
-            $is_addon   = ( strpos($group_name, 'add') !== false || strpos($group_name, 'extra') !== false );
-
-            // Service cards should preview the primary variations, not optional add-ons.
-            if ($is_addon && empty($option->is_required)) {
-                continue;
-            }
-
-            $price = $base_price + floatval($option->price_modifier ?? 0);
-            if ($price > 0) {
-                $prices[] = $price;
-            }
-
-            $duration = intval($option->duration_minutes ?? 0);
-            if ($duration > 0) {
-                $durations[] = $duration;
-            }
-        }
-
-        if (empty($prices) && $base_price > 0) {
-            $prices[] = $base_price;
-        }
-        if (empty($durations) && $base_duration > 0) {
-            $durations[] = $base_duration;
-        }
-
-        $duration_label = $base_duration > 0 ? $base_duration . ' min+' : '';
-        if (!empty($durations)) {
-            $min_duration = min($durations);
-            $max_duration = max($durations);
-            $duration_label = $min_duration === $max_duration
-                ? $min_duration . ' min'
-                : $min_duration . '-' . $max_duration . ' min';
-        }
-
-        $price_label = __('Price varies', 'yatoon-booking-system');
-        if (!empty($prices)) {
-            $min_price = min($prices);
-            $max_price = max($prices);
-            if ($min_price > 0 && $min_price === $max_price) {
-                $price_label = '$' . number_format($min_price, 0);
-            } elseif ($min_price > 0) {
-                $price_label = 'from $' . number_format($min_price, 0);
-            }
-        }
-
-        return array(
-            'duration_label' => $duration_label,
-            'price_label'    => $price_label,
-        );
+        return YATOON_Service_Pricing::summary( $service );
     }
 }
 ?>
@@ -172,8 +108,9 @@ $yatoon_snowfall_enabled = get_option('yatoon_booking_snowfall_enabled', '0') ==
 $yatoon_bats_enabled = get_option('yatoon_booking_bats_enabled', '0') === '1';
 $yatoon_pumpkins_enabled = get_option('yatoon_booking_pumpkins_enabled', '0') === '1';
 $yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabled', '0') === '1';
+$yatoon_leaves_enabled = get_option('yatoon_booking_leaves_enabled', '0') === '1';
 ?>
-<div class="sbs-booking-container yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?> yatoon-booking-mode-<?php echo esc_attr( $atts['mode'] ?? 'standard' ); ?><?php echo $yatoon_test_mode_active ? ' yatoon-test-mode' : ''; ?><?php echo $yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template ? ' yatoon-festive-snowfall' : ''; ?><?php echo $yatoon_bats_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-bats' : ''; ?><?php echo $yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-pumpkins' : ''; ?><?php echo $yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-sparkles' : ''; ?>" data-yatoon-color-scheme="<?php echo esc_attr( $yatoon_booking_color_scheme ); ?>" data-preselect-service="<?php echo esc_attr( absint( $atts['service_id'] ?? 0 ) ); ?>" data-preselect-staff="<?php echo esc_attr( absint( $atts['staff_id'] ?? 0 ) ); ?>" data-preselect-category="<?php echo esc_attr( sanitize_text_field( $atts['category'] ?? '' ) ); ?>">
+<div class="sbs-booking-container yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?> yatoon-booking-mode-<?php echo esc_attr( $atts['mode'] ?? 'standard' ); ?><?php echo $yatoon_test_mode_active ? ' yatoon-test-mode' : ''; ?><?php echo $yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template ? ' yatoon-festive-snowfall' : ''; ?><?php echo $yatoon_bats_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-bats' : ''; ?><?php echo $yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-pumpkins' : ''; ?><?php echo $yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-sparkles' : ''; ?><?php echo $yatoon_leaves_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-leaves' : ''; ?>" data-yatoon-color-scheme="<?php echo esc_attr( $yatoon_booking_color_scheme ); ?>" data-preselect-service="<?php echo esc_attr( absint( $atts['service_id'] ?? 0 ) ); ?>" data-preselect-staff="<?php echo esc_attr( absint( $atts['staff_id'] ?? 0 ) ); ?>" data-preselect-category="<?php echo esc_attr( sanitize_text_field( $atts['category'] ?? '' ) ); ?>">
     <?php if ($yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template) : ?>
     <div class="yatoon-snowfall-layer" aria-hidden="true">
         <span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span>
@@ -186,12 +123,17 @@ $yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabl
     <?php endif; ?>
     <?php if ($yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template) : ?>
     <div class="yatoon-pumpkin-layer" aria-hidden="true">
-        <span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span>
+        <span class="yatoon-pumpkin-emoji">🎃</span><span class="yatoon-pumpkin-emoji">🎃</span><span class="yatoon-pumpkin-emoji">🎃</span><span class="yatoon-pumpkin-emoji">🎃</span>
     </div>
     <?php endif; ?>
     <?php if ($yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template) : ?>
     <div class="yatoon-sparkle-layer" aria-hidden="true">
         <span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_leaves_enabled && 'emerald' === $yatoon_booking_template) : ?>
+    <div class="yatoon-leaf-layer" aria-hidden="true">
+        <span class="yatoon-leaf">🍂</span><span class="yatoon-leaf">🍁</span><span class="yatoon-leaf">🍂</span><span class="yatoon-leaf">🍁</span><span class="yatoon-leaf">🍂</span><span class="yatoon-leaf">🍁</span><span class="yatoon-leaf">🍂</span>
     </div>
     <?php endif; ?>
     <?php if ($yatoon_test_mode_active) : ?>
@@ -289,8 +231,9 @@ $yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabl
             $yatoon_service_count = is_array($services) ? count($services) : 0;
             $yatoon_price_values  = array();
             foreach ((array) $services as $yatoon_price_service) {
-                if (isset($yatoon_price_service->price) && floatval($yatoon_price_service->price) > 0) {
-                    $yatoon_price_values[] = floatval($yatoon_price_service->price);
+                $yatoon_minimum = YATOON_Service_Pricing::summary( $yatoon_price_service )['minimum_price'];
+                if ( null !== $yatoon_minimum ) {
+                    $yatoon_price_values[] = $yatoon_minimum;
                 }
             }
             $yatoon_from_price = !empty($yatoon_price_values) ? min($yatoon_price_values) : 0;
@@ -957,7 +900,6 @@ $label = trim($label);
                     </div>
                     <div class="sbs-form-group">
                         <?php
-                        $ybs_phone_required_sq = get_option('yatoon_phone_required','1') === '1';
                         $ybs_phone_mode_sq     = get_option('yatoon_phone_mode','us_only');
                         $ybs_phone_country_sq  = get_option('yatoon_phone_preset_country','us');
                         ?>
@@ -1430,6 +1372,7 @@ $label = trim($label);
                     global $wpdb;
                     // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                     $wl_services = yatoon_db_get_results("SELECT id, name, category, price FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_addon_only = 0 ORDER BY sort_order, name");
+                    YATOON_Service_Pricing::preload( $wl_services );
                     $wl_current_cat = null;
                     foreach ($wl_services as $wl_svc) :
                         if ($wl_svc->category && $wl_svc->category !== $wl_current_cat) :
@@ -1440,8 +1383,9 @@ $label = trim($label);
                         <label class="waitlist-service-label" style="display:flex; align-items:center; gap:10px; padding:10px 12px; border:1.5px solid var(--sbs-line); border-radius:8px; cursor:pointer; transition:all .15s; font-size:14px;">
                             <input type="checkbox" name="service_ids[]" value="<?php echo esc_html( $wl_svc->id ); ?>" class="waitlist-svc-chk" style="width:16px;height:16px;accent-color:var(--primary-color,#ec4899);">
                             <span style="flex:1;"><?php echo esc_html($wl_svc->name); ?></span>
-                            <?php if ($wl_svc->price > 0) : ?>
-                                <span style="font-size:12px; color:var(--sbs-muted);">from $<?php echo number_format($wl_svc->price, 0); ?></span>
+                            <?php $wl_minimum = YATOON_Service_Pricing::summary( $wl_svc )['minimum_price']; ?>
+                            <?php if ( null !== $wl_minimum ) : ?>
+                                <span style="font-size:12px; color:var(--sbs-muted);">from $<?php echo esc_html( number_format( $wl_minimum, 0 ) ); ?></span>
                             <?php endif; ?>
                         </label>
                     <?php endforeach; ?>
@@ -1452,7 +1396,7 @@ $label = trim($label);
             <div style="margin-bottom:16px;">
                 <p style="font-size:12px; font-weight:600; color:var(--sbs-muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Preferred Date', 'yatoon-booking-system' ); ?> <span style="color:var(--sbs-danger);">*</span></p>
                 <input type="date" name="preferred_date" id="waitlist-date"
-                       min="<?php echo esc_attr( gmdate('Y-m-d', strtotime('+1 day')) ); ?>"
+                       min="<?php echo esc_attr( wp_date( 'Y-m-d', null, yatoon_timezone( $yatoon_location ? absint( $yatoon_location->id ) : null ) ) ); ?>"
                        required
                        style="width:100%; padding:10px 12px; border:1.5px solid var(--sbs-line); border-radius:8px; font-size:14px; box-sizing:border-box;">
                 <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; margin-top:8px; color:var(--sbs-ink-2);">

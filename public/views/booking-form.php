@@ -12,16 +12,15 @@ $yatoon_snowfall_enabled = get_option('yatoon_booking_snowfall_enabled', '0') ==
 $yatoon_bats_enabled = get_option('yatoon_booking_bats_enabled', '0') === '1';
 $yatoon_pumpkins_enabled = get_option('yatoon_booking_pumpkins_enabled', '0') === '1';
 $yatoon_emerald_effect_enabled = get_option('yatoon_booking_emerald_effect_enabled', '0') === '1';
+$yatoon_leaves_enabled = get_option('yatoon_booking_leaves_enabled', '0') === '1';
+YATOON_Service_Pricing::preload( $services );
 $yatoon_policy_enabled = get_option('yatoon_policy_enabled', '0') === '1';
 $yatoon_policy_require_ack = get_option('yatoon_policy_require_ack', '1') === '1';
 $yatoon_policy_title = get_option('yatoon_policy_title', __('Cancellation & No-Show Policy', 'yatoon-booking-system'));
 $yatoon_policy_text = get_option('yatoon_policy_text', __('Please let us know as soon as possible if you need to cancel or reschedule. This helps us offer the time to another customer.', 'yatoon-booking-system'));
 $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read and understand the cancellation and no-show policy.', 'yatoon-booking-system'));
-$yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
-    && current_user_can('manage_options')
-    && !empty($_GET['yatoon_test_booking']); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display toggle already gated by manage_options + an explicit admin-enabled option.
 ?>
-<div class="sbs-booking-container yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?><?php echo $yatoon_test_mode_active ? ' yatoon-test-mode' : ''; ?><?php echo $yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template ? ' yatoon-festive-snowfall' : ''; ?><?php echo $yatoon_bats_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-bats' : ''; ?><?php echo $yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-pumpkins' : ''; ?><?php echo $yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-sparkles' : ''; ?>" data-yatoon-color-scheme="<?php echo esc_attr($yatoon_booking_color_scheme); ?>">
+<div class="sbs-booking-container yatoon-template-<?php echo esc_attr($yatoon_booking_template); ?><?php echo $yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template ? ' yatoon-festive-snowfall' : ''; ?><?php echo $yatoon_bats_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-bats' : ''; ?><?php echo $yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template ? ' yatoon-halloween-pumpkins' : ''; ?><?php echo $yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-sparkles' : ''; ?><?php echo $yatoon_leaves_enabled && 'emerald' === $yatoon_booking_template ? ' yatoon-emerald-leaves' : ''; ?>" data-yatoon-color-scheme="<?php echo esc_attr($yatoon_booking_color_scheme); ?>">
     <?php if ($yatoon_snowfall_enabled && 'festive-red' === $yatoon_booking_template) : ?>
     <div class="yatoon-snowfall-layer" aria-hidden="true">
         <span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span><span class="yatoon-snowflake">❅</span><span class="yatoon-snowflake">❄</span><span class="yatoon-snowflake">❆</span>
@@ -34,12 +33,17 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
     <?php endif; ?>
     <?php if ($yatoon_pumpkins_enabled && 'halloween' === $yatoon_booking_template) : ?>
     <div class="yatoon-pumpkin-layer" aria-hidden="true">
-        <span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span><span class="yatoon-pumpkin"></span>
+        <span class="yatoon-pumpkin-emoji">🎃</span><span class="yatoon-pumpkin-emoji">🎃</span><span class="yatoon-pumpkin-emoji">🎃</span><span class="yatoon-pumpkin-emoji">🎃</span>
     </div>
     <?php endif; ?>
     <?php if ($yatoon_emerald_effect_enabled && 'emerald' === $yatoon_booking_template) : ?>
     <div class="yatoon-sparkle-layer" aria-hidden="true">
         <span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span><span class="yatoon-sparkle">·</span><span class="yatoon-sparkle">✦</span>
+    </div>
+    <?php endif; ?>
+    <?php if ($yatoon_leaves_enabled && 'emerald' === $yatoon_booking_template) : ?>
+    <div class="yatoon-leaf-layer" aria-hidden="true">
+        <span class="yatoon-leaf">🍂</span><span class="yatoon-leaf">🍁</span><span class="yatoon-leaf">🍂</span><span class="yatoon-leaf">🍁</span><span class="yatoon-leaf">🍂</span><span class="yatoon-leaf">🍁</span><span class="yatoon-leaf">🍂</span>
     </div>
     <?php endif; ?>
     <?php if (get_option('yatoon_turnstile_enabled', '0') === '1' && get_option('yatoon_turnstile_site_key', '')) : ?>
@@ -320,29 +324,7 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                                     <?php endif; ?>
                                     <div class="sbs-service-price-row">
                                         <?php
-                                        $min_price = $service->price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                        $max_price = $service->price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-
-                                        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-                                        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                        $service_options = yatoon_db_get_results($wpdb->prepare(
-                                            "SELECT price_modifier FROM {$wpdb->prefix}yatoon_service_options WHERE service_id = %d",
-                                            $service->id
-                                        ));
-
-                                        if (!empty($service_options)) {
-                                            foreach ($service_options as $opt) { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                                $option_price = $service->price + $opt->price_modifier; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                                if ($option_price < $min_price) { $min_price = $option_price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                                }                                                if ($option_price > $max_price) { $max_price = $option_price; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-                                                }                                            }
-                                        }
-
-                                        if ($min_price == $max_price) {
-                                            echo '<span class="sbs-service-price">$' . number_format($service->price, 0) . '</span>';
-                                        } else {
-                                            echo '<span class="sbs-service-price">from $' . number_format($min_price, 0) . '</span>';
-                                        }
+                                        echo '<span class="sbs-service-price">' . esc_html( YATOON_Service_Pricing::summary( $service )['price_label'] ) . '</span>';
                                         ?>
                                     </div>
                                     <?php if ($yatoon_show_next_op): ?>
@@ -504,7 +486,6 @@ $yatoon_test_mode_active = get_option('yatoon_test_booking_mode', '0') === '1'
                 </div>
 
                 <?php
-                $yatoon_phone_required = get_option('yatoon_phone_required','1') === '1';
                 $yatoon_phone_mode     = get_option('yatoon_phone_mode','us_only');
                 $yatoon_phone_country  = get_option('yatoon_phone_preset_country','us');
                 $yatoon_verify_email   = get_option('yatoon_verify_email_otp','0') === '1';

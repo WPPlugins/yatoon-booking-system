@@ -83,10 +83,13 @@ trait YATOON_Admin_Assets {
 .yatoon-settings-page input[type="checkbox"]:checked::before{content:""!important;display:block!important;width:4px!important;height:8px!important;margin:-1px 0 0!important;border:solid #fff!important;border-width:0 2px 2px 0!important;transform:rotate(45deg)!important}
 .yatoon-settings-page input[type="checkbox"]:focus-visible{outline:2px solid #3858e9!important;outline-offset:2px!important}
 .yatoon-settings-page input[type="checkbox"]:disabled{opacity:.5!important;cursor:not-allowed}
-.yatoon-settings-save-status{display:inline-block;margin-left:12px;color:#64748b;font-size:13px;font-weight:600}
+.yatoon-settings-save-bar{position:sticky;top:44px;z-index:80;display:flex;align-items:center;justify-content:flex-end;gap:12px;min-height:42px;margin:0 0 16px;padding:8px 10px;border:1px solid #dbe2ea;border-radius:10px;background:rgba(255,255,255,.96);box-shadow:0 8px 24px rgba(15,23,42,.10);backdrop-filter:blur(8px)}
+body.yatoon-app-shell-on .yatoon-settings-save-bar{top:calc(var(--yapp-topbar-h,56px) + 12px)}
+.yatoon-settings-save-status{flex:1;color:#64748b;font-size:13px;font-weight:600;text-align:right}
 .yatoon-settings-save-status.is-success{color:#15803d}
 .yatoon-settings-save-status.is-error{color:#b91c1c}
-@media screen and (max-width:782px){.yatoon-settings-save-status{display:block;margin:8px 0 0;text-align:left}}
+.yatoon-settings-save-bar .button{flex:0 0 auto;min-height:36px}
+@media screen and (max-width:782px){.yatoon-settings-save-bar{position:static;align-items:stretch;flex-direction:column-reverse}.yatoon-settings-save-status{min-height:20px;text-align:left}.yatoon-settings-save-bar .button{min-height:44px;width:100%}}
 CSS;
         wp_add_inline_style('yatoon-design-system', $settings_checkbox_css);
         wp_enqueue_script('yatoon-app-shell-js', SBS_PLUGIN_URL . 'assets/js/yatoon-app-shell' . YATOON_ASSET_SUFFIX . '.js', array('jquery'), $admin_asset_version, true);

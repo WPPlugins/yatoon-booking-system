@@ -51,6 +51,7 @@ trait YATOON_Admin_Settings {
         $protected_empty_keys = array(
             'yatoon_square_access_token',
 			'yatoon_square_oauth_client_secret',
+			'yatoon_square_oauth_sandbox_client_id',
             'yatoon_vagaro_api_key',
             'yatoon_vagaro_client_secret',
             'yatoon_deposit_stripe_secret',
@@ -425,16 +426,15 @@ trait YATOON_Admin_Settings {
 
     public function handle_save_general() {
         $this->save_options( array(
-            'yatoon_active_platform', 'yatoon_booking_template', 'yatoon_booking_color_scheme', 'yatoon_admin_color_scheme', 'yatoon_staff_portal_color_scheme', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_square_environment', 'sbs_square_environment',
+            'yatoon_active_platform', 'yatoon_booking_template', 'yatoon_booking_color_scheme', 'yatoon_admin_color_scheme', 'yatoon_staff_portal_color_scheme', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_booking_leaves_enabled', 'yatoon_square_environment', 'sbs_square_environment',
             'yatoon_square_access_token', 'yatoon_square_location_id', 'yatoon_square_oauth_client_id', 'yatoon_square_oauth_sandbox_client_id', 'yatoon_square_oauth_client_secret',
             'yatoon_vagaro_api_key', 'yatoon_vagaro_client_secret', 'yatoon_vagaro_region', 'yatoon_vagaro_business_id', 'yatoon_vagaro_timezone',
             'yatoon_auto_sync_enabled', 'yatoon_sync_interval',
             'yatoon_booking_sync_enabled', 'yatoon_booking_sync_interval',
-			'yatoon_external_sync_fallback_local',
             'yatoon_square_webhook_signature_key',
             'yatoon_staff_idle_lock_minutes',
             'yatoon_staff_pin_length',
-            'yatoon_phone_mode', 'yatoon_phone_required', 'yatoon_phone_preset_country',
+            'yatoon_phone_mode', 'yatoon_phone_preset_country',
             'yatoon_load_external_phone_assets', 'yatoon_use_ip_geo_phone_detect',
             'yatoon_verify_email_otp', 'yatoon_verify_sms_otp', 'yatoon_otp_expiry_minutes',
             'yatoon_policy_enabled', 'yatoon_policy_require_ack',
@@ -490,8 +490,8 @@ trait YATOON_Admin_Settings {
             'yatoon_banner_bg_color',
             'yatoon_banner_btn_color', 'yatoon_banner_text_color',
         ), 'yatoon_save_general_settings', array(
-            'yatoon_auto_sync_enabled', 'yatoon_booking_sync_enabled', 'yatoon_external_sync_fallback_local', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_emerald_effect_enabled',
-            'yatoon_phone_required', 'yatoon_verify_email_otp', 'yatoon_verify_sms_otp',
+            'yatoon_auto_sync_enabled', 'yatoon_booking_sync_enabled', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_booking_leaves_enabled',
+            'yatoon_verify_email_otp', 'yatoon_verify_sms_otp',
             'yatoon_load_external_phone_assets', 'yatoon_use_ip_geo_phone_detect',
             'yatoon_policy_enabled', 'yatoon_policy_require_ack', 'yatoon_consent_enabled',
             'yatoon_waitlist_enabled', 'yatoon_waitlist_auto_notify', 'yatoon_waitlist_claim_minutes',
@@ -625,13 +625,13 @@ trait YATOON_Admin_Settings {
         update_option( 'yatoon_ai_provider_order', $provider_order );
 
         $allowed_models = array(
-            'google'    => array( 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-flash-8b' ),
-            'openai'    => array( 'gpt-6-luna', 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1-mini', 'gpt-4.1-nano', 'gpt-4o-mini' ),
+            'google'    => array( 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-flash-8b' ),
+            'openai'    => array( 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1-mini', 'gpt-4.1-nano', 'gpt-4o-mini' ),
             'anthropic' => array( 'claude-haiku-4-5', 'claude-sonnet-5', 'claude-opus-5', 'claude-fable-5', 'claude-3-5-haiku-20241022', 'claude-3-haiku-20240307', 'claude-3-5-sonnet-20241022', 'claude-3-7-sonnet-20250219' ),
         );
         $model_defaults = array(
-            'google'    => 'gemini-3.8-flash',
-            'openai'    => 'gpt-6-luna',
+            'google'    => 'gemini-2.0-flash',
+            'openai'    => 'gpt-4o-mini',
             'anthropic' => 'claude-3-5-haiku-20241022',
         );
         foreach ( $allowed_models as $provider => $models ) {
@@ -870,6 +870,9 @@ trait YATOON_Admin_Settings {
     public function register_settings() {
         register_setting('yatoon_settings', 'yatoon_square_access_token', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_square_location_id', array('sanitize_callback' => array($this, 'sanitize_setting')));
+		register_setting('yatoon_settings', 'yatoon_square_oauth_client_id', array('sanitize_callback' => array($this, 'sanitize_setting')));
+		register_setting('yatoon_settings', 'yatoon_square_oauth_sandbox_client_id', array('sanitize_callback' => array($this, 'sanitize_setting')));
+		register_setting('yatoon_settings', 'yatoon_square_oauth_client_secret', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'sbs_square_environment', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'sbs_square_booking_widget_id', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_booking_template', array('sanitize_callback' => 'sanitize_key'));
@@ -877,11 +880,11 @@ trait YATOON_Admin_Settings {
         register_setting('yatoon_settings', 'yatoon_booking_bats_enabled', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_booking_pumpkins_enabled', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_booking_emerald_effect_enabled', array('sanitize_callback' => 'sanitize_text_field'));
+        register_setting('yatoon_settings', 'yatoon_booking_leaves_enabled', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_show_advanced_menu', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_test_booking_mode', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_booking_sync_enabled',  array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_booking_sync_interval', array('sanitize_callback' => array($this, 'sanitize_setting')));
-		register_setting('yatoon_settings', 'yatoon_external_sync_fallback_local', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_auto_sync_enabled', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_sync_interval', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_use_hybrid_mode', array('sanitize_callback' => array($this, 'sanitize_setting')));
@@ -1216,7 +1219,7 @@ return is_array($v)?array_map('intval',$v):array();
             // Square / Vagaro API
             'yatoon_booking_template', 'yatoon_square_access_token', 'yatoon_square_location_id', 'yatoon_square_oauth_client_id', 'yatoon_square_oauth_sandbox_client_id', 'yatoon_square_oauth_client_secret',
             'sbs_square_environment', 'yatoon_square_environment',
-            'yatoon_sync_interval', 'yatoon_booking_sync_interval', 'yatoon_external_sync_fallback_local',
+            'yatoon_sync_interval', 'yatoon_booking_sync_interval',
             'yatoon_vagaro_api_key', 'yatoon_vagaro_client_secret', 'yatoon_vagaro_region', 'yatoon_vagaro_business_id', 'yatoon_vagaro_timezone',
             // Phone / OTP
             'yatoon_phone_mode', 'yatoon_phone_preset_country', 'yatoon_otp_expiry_minutes',
@@ -1388,12 +1391,12 @@ return is_array($v)?array_map('intval',$v):array();
         // absent from the POST payload.
         $checkboxes = array(
             // Sync
-            'yatoon_auto_sync_enabled', 'yatoon_booking_sync_enabled', 'yatoon_external_sync_fallback_local', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_emerald_effect_enabled',
+            'yatoon_auto_sync_enabled', 'yatoon_booking_sync_enabled', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_booking_leaves_enabled',
             'yatoon_square_no_show_fee_enabled',
             // PWA (general tab)
             'yatoon_pwa_enabled', 'yatoon_show_advanced_menu', 'yatoon_test_booking_mode',
             // Phone / OTP (general tab)
-            'yatoon_phone_required', 'yatoon_verify_email_otp', 'yatoon_verify_sms_otp',
+            'yatoon_verify_email_otp', 'yatoon_verify_sms_otp',
             // Policy & Consent (general tab)
             'yatoon_policy_enabled', 'yatoon_policy_require_ack',
             'yatoon_consent_enabled',
@@ -1466,27 +1469,22 @@ return is_array($v)?array_map('intval',$v):array();
             wp_send_json_error( __( 'The database upgrade is incomplete. Open Yatoon Operations and retry migrations.', 'yatoon-booking-system' ) );
         }
 
-        $existing_option = yatoon_db_get_row( $wpdb->prepare(
-            "SELECT o.id, o.square_id, o.name, o.duration_minutes, o.price_modifier, o.group_name, s.price AS base_price
-             FROM {$table} o INNER JOIN {$wpdb->prefix}yatoon_services s ON s.id = o.service_id
-             WHERE o.id = %d LIMIT 1",
-            $option_id
-        ) );
-        if ( ! $existing_option ) {
-            wp_send_json_error( __( 'Option not found', 'yatoon-booking-system' ) );
-        }
-
-        $effective_group = $group_name !== null ? $group_name : $existing_option->group_name;
-        if ( $duration_minutes !== null && ( $duration_minutes < 0 || ( 'Add-on' !== $effective_group && $duration_minutes < 1 ) ) ) {
-            wp_send_json_error( __( 'Main options need at least 1 minute; add-ons may be 0 minutes or longer.', 'yatoon-booking-system' ) );
-        }
-
         // If price_modifier not sent, compute it from the service base price.
         // Add-on options stack on top of whatever Main option is selected, so their
         // modifier must be the flat amount to add - not relative to the base price
         // (that formula is only correct for Main options).
         if ($price_modifier === null) {
-            $price_modifier = $effective_group === 'Add-on' ? $price : ( $price - (float) $existing_option->base_price );
+            // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
+            $row = yatoon_db_get_row($wpdb->prepare(
+                'SELECT o.service_id, o.group_name, s.price as base_price
+                 FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $table . " o
+                 JOIN {$wpdb->prefix}yatoon_services s ON s.id = o.service_id
+                 WHERE o.id = %d", $option_id
+            ));
+            $effective_group = $group_name !== null ? $group_name : ( $row ? $row->group_name : null );
+            $price_modifier  = $row
+                ? ( $effective_group === 'Add-on' ? $price : ( $price - floatval($row->base_price) ) )
+                : 0;
         }
 
         $update_data   = array('name' => $name, 'price_modifier' => $price_modifier);
@@ -1500,7 +1498,7 @@ return is_array($v)?array_map('intval',$v):array();
             $update_data['badge_label'] = in_array($badge_label, $allowed_badges, true) ? $badge_label : '';
             $update_format[]            = '%s';
         }
-        if ($duration_minutes !== null) {
+        if ($duration_minutes !== null && $duration_minutes > 0) {
             $update_data['duration_minutes'] = $duration_minutes;
             $update_format[]                 = '%d';
         }
@@ -1513,28 +1511,6 @@ return is_array($v)?array_map('intval',$v):array();
         );
 
         if ($result !== false) {
-            if ( ! empty( $existing_option->square_id ) ) {
-                $changes = array();
-                if ( $name !== (string) $existing_option->name ) {
-                    $changes['name'] = $name;
-                }
-                if ( $duration_minutes !== null && $duration_minutes !== (int) $existing_option->duration_minutes ) {
-                    $changes['duration_minutes'] = $duration_minutes;
-                }
-                if ( abs( (float) $price_modifier - (float) $existing_option->price_modifier ) >= 0.005 ) {
-                    $changes['price'] = round( $price, 2 );
-                }
-                if ( $changes ) {
-                    $overrides = get_option( 'yatoon_square_option_local_overrides', array() );
-                    $overrides = is_array( $overrides ) ? $overrides : array();
-                    $key = (string) $option_id;
-                    $overrides[ $key ] = array_merge( isset( $overrides[ $key ] ) && is_array( $overrides[ $key ] ) ? $overrides[ $key ] : array(), $changes );
-                    update_option( 'yatoon_square_option_local_overrides', $overrides, false );
-                    if ( get_option( 'yatoon_square_option_local_overrides', array() ) !== $overrides ) {
-                        wp_send_json_error( __( 'Option changed, but its Square sync protection could not be saved. Please retry.', 'yatoon-booking-system' ) );
-                    }
-                }
-            }
             wp_send_json_success(array('message' => __( 'Option updated successfully', 'yatoon-booking-system' ), 'price_modifier' => $price_modifier));
         } else {
             wp_send_json_error(__( 'Failed to update option: ', 'yatoon-booking-system' ) . $wpdb->last_error);
@@ -1564,11 +1540,6 @@ return is_array($v)?array_map('intval',$v):array();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $result = yatoon_db_delete($table, array('id' => $option_id), array('%d'));
         if ($result !== false) {
-            $overrides = get_option( 'yatoon_square_option_local_overrides', array() );
-            if ( is_array( $overrides ) && isset( $overrides[ (string) $option_id ] ) ) {
-                unset( $overrides[ (string) $option_id ] );
-                update_option( 'yatoon_square_option_local_overrides', $overrides, false );
-            }
             wp_send_json_success(array('message' => __( 'Option deleted', 'yatoon-booking-system' )));
         } else {
             wp_send_json_error(__( 'Failed to delete: ', 'yatoon-booking-system' ) . $wpdb->last_error);

@@ -312,39 +312,6 @@ class YATOON_Activator {
         return $page_id;
     }
 
-    /** Create the public booking page once so every install has a shareable URL. */
-    public static function ensure_booking_page() {
-        $page_id = absint( get_option( 'yatoon_booking_page_id', 0 ) );
-        if ( $page_id && 'page' === get_post_type( $page_id ) && 'trash' !== get_post_status( $page_id ) ) {
-            return $page_id;
-        }
-
-        global $wpdb;
-        $like = '%' . $wpdb->esc_like( '[yatoon_booking' ) . '%';
-        $page_id = absint( yatoon_db_get_var( $wpdb->prepare(
-            "SELECT ID FROM {$wpdb->posts} WHERE post_type='page' AND post_status NOT IN ('trash','auto-draft') AND post_content LIKE %s ORDER BY ID ASC LIMIT 1",
-            $like
-        ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-
-        if ( ! $page_id ) {
-            $created = wp_insert_post( array(
-                'post_title'   => __( 'Book an Appointment', 'yatoon-booking-system' ),
-                'post_name'    => 'book-an-appointment',
-                'post_content' => '[yatoon_booking]',
-                'post_status'  => 'publish',
-                'post_type'    => 'page',
-            ), true );
-            if ( is_wp_error( $created ) ) {
-                return 0;
-            }
-            $page_id = absint( $created );
-        }
-
-        update_option( 'yatoon_booking_page_id', $page_id, false );
-        update_option( 'yatoon_onboarding_booking_page_url', get_permalink( $page_id ), false );
-        return $page_id;
-    }
-
     public static function cron_schedules( $schedules ) {
         $schedules['5min'] = array(
             'interval' => 300,
@@ -1135,7 +1102,6 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         add_option('yatoon_version', SBS_VERSION);
 
         self::ensure_customer_portal_page();
-        self::ensure_booking_page();
 
         // Set up scheduled tasks
         if (!wp_next_scheduled('yatoon_sync_square_data')) {
@@ -1159,7 +1125,6 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
 // Register custom cron schedules.
 add_filter('cron_schedules', array('YATOON_Activator', 'cron_schedules'));
 add_action('admin_init', array('YATOON_Activator', 'ensure_customer_portal_page'));
-add_action('admin_init', array('YATOON_Activator', 'ensure_booking_page'));
 
 // Add waitlist table
 function yatoon_create_waitlist_table() {

@@ -16,13 +16,23 @@ if ( ! defined( 'ABSPATH' ) ) {
         }
     </style>
     <h1><?php esc_html_e( 'Waitlist Requests', 'yatoon-booking-system' ); ?></h1>
-    <div class="notice notice-info" style="padding:10px 12px;">
+    <?php
+    $waitlist_enabled = '1' === (string) get_option( 'yatoon_waitlist_enabled', '1' );
+    $waitlist_auto_notify = '1' === (string) get_option( 'yatoon_waitlist_auto_notify', '1' );
+    $waitlist_settings_url = admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=platform#yt-sec-waitlist' );
+    ?>
+    <div class="notice notice-info yatoon-keep-notice" style="padding:10px 12px;">
         <p style="margin:0 0 8px;">
-            <strong><?php esc_html_e( 'Automation:', 'yatoon-booking-system' ); ?></strong>
-            <?php echo esc_html( get_option('yatoon_waitlist_auto_notify', '1') === '1' ? 'On' : 'Off' ); ?>.
-            The system checks active, not-yet-notified waitlist requests about every 15 minutes and emails the customer when a matching opening appears.
+            <strong><?php esc_html_e( 'Customer sign-up:', 'yatoon-booking-system' ); ?></strong>
+            <?php echo esc_html( $waitlist_enabled ? __( 'On', 'yatoon-booking-system' ) : __( 'Off', 'yatoon-booking-system' ) ); ?>.
+            <strong><?php esc_html_e( 'Automatic opening emails:', 'yatoon-booking-system' ); ?></strong>
+            <?php echo esc_html( $waitlist_auto_notify ? __( 'On', 'yatoon-booking-system' ) : __( 'Off', 'yatoon-booking-system' ) ); ?>.
+            <?php esc_html_e( 'When both are on, Yatoon checks requests about every 15 minutes and emails a customer when a matching opening appears.', 'yatoon-booking-system' ); ?>
         </p>
-        <button type="button" id="yatoon-check-waitlist-now" class="button"><?php esc_html_e( 'Check Openings Now', 'yatoon-booking-system' ); ?></button>
+        <?php if ( class_exists( 'YATOON_Access' ) && YATOON_Access::can( 'yatoon_manage_settings' ) ) : ?>
+            <a href="<?php echo esc_url( $waitlist_settings_url ); ?>" class="button button-primary"><?php esc_html_e( 'Waitlist settings', 'yatoon-booking-system' ); ?></a>
+        <?php endif; ?>
+        <button type="button" id="yatoon-check-waitlist-now" class="button" <?php disabled( ! $waitlist_enabled || ! $waitlist_auto_notify ); ?>><?php esc_html_e( 'Check Openings Now', 'yatoon-booking-system' ); ?></button>
         <?php
         $booking_url = get_option('yatoon_book_new_url', '');
         if (!$booking_url) {

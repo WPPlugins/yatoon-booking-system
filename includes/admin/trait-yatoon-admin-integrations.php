@@ -80,10 +80,6 @@ trait YATOON_Admin_Integrations {
         // phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- intentional: the suppressed function is expected to fail/warn on some hosts (disabled ini setting or invalid input) and the failure is handled by the surrounding code, not hidden.
         }
 
-        if ( 'square' !== sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) ) ) {
-            wp_send_json_error( array( 'message' => __( 'Square sync is only available in Square mode.', 'yatoon-booking-system' ) ) );
-        }
-
         // Extend execution time - Square API can be slow
         @set_time_limit(300);
         // phpcs:enable WordPress.PHP.NoSilencedErrors.Discouraged

@@ -44,6 +44,8 @@ class YATOON_Crypto {
     public static function sensitive_keys() {
         return array(
             'yatoon_square_access_token',
+			'yatoon_square_refresh_token',
+			'yatoon_square_oauth_client_secret',
             'yatoon_vagaro_api_key',
             'yatoon_vagaro_client_secret',
             'yatoon_deposit_stripe_secret',

@@ -41,8 +41,6 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
         <?php endif; ?>
     </h1>
 
-    <?php YATOON_P1_Growth::render_staff_tools(); ?>
-
     <div id="sbs-rebuild-result" style="display:none;margin:12px 0;padding:12px 16px;border-radius:6px;font-size:14px;"></div>
 
     <?php if ( ! empty( $yatoon_staff_at_limit ) ) : ?>

@@ -214,9 +214,6 @@ body.yatoon-app-shell-on .yatoon-app-nav a.is-active:hover{ color: var(--yapp-ac
 .yatoon-app-search-results a:hover{ background: var(--yapp-surface-2); }
 .yatoon-app-search-empty{ padding: 14px 12px; font-size: 12.5px; color: var(--yapp-muted); }
 
-.yatoon-app-search-results a.is-active,
-.yatoon-app-search-results a.is-active:hover{ background: var(--yapp-surface-2); outline: 2px solid var(--yapp-accent); outline-offset: -2px; }
-
 .yatoon-app-topbar-spacer{ flex: 1; }
 
 .yatoon-app-quick-create{

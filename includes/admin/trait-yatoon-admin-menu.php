@@ -162,9 +162,11 @@ trait YATOON_Admin_Menu {
             $platform_label = 'Vagaro sync';
             $platform_ready = YATOON_Vagaro_API::is_configured();
         }
-        $onboarding_milestones = get_option( 'yatoon_onboarding_milestones', array() );
-        $onboarding_milestones = is_array( $onboarding_milestones ) ? $onboarding_milestones : array();
-        $test_booking_ready = ! empty( $onboarding_milestones['first_test_booking'] ) || ! empty( $onboarding_milestones['first_real_booking'] );
+        $notifications_ready = get_option('yatoon_send_confirmation_email', '1') === '1'
+            || get_option('yatoon_twilio_enabled', '0') === '1'
+            || get_option('yatoon_whatsapp_cloud_enabled', '0') === '1';
+        $payments_ready = get_option('yatoon_square_payments_enabled', '0') === '1'
+            || get_option('yatoon_deposit_enabled', '0') === '1';
         /* translators: %d: number of active services. */
         $service_count_label = sprintf(_n('%d service', '%d services', $service_count, 'yatoon-booking-system'), $service_count);
         /* translators: %d: number of bookable staff members. */
@@ -195,10 +197,16 @@ trait YATOON_Admin_Menu {
                 'url'   => admin_url('admin.php?page=yatoon-setup-wizard&wizard_step=5'),
             ),
             array(
-                'label' => __('Test booking', 'yatoon-booking-system'),
-                'ok'    => $test_booking_ready,
-                'meta'  => $test_booking_ready ? __('Booking flow tested', 'yatoon-booking-system') : __('Place one test booking', 'yatoon-booking-system'),
-                'url'   => $booking_preview_url ? wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_start_test_booking' ), 'yatoon_start_test_booking' ) : admin_url('admin.php?page=yatoon-setup-wizard&quick_start=1'),
+                'label' => __('Customer notifications', 'yatoon-booking-system'),
+                'ok'    => $notifications_ready,
+                'meta'  => $notifications_ready ? __('Enabled', 'yatoon-booking-system') : __('Email, SMS, and WhatsApp are off', 'yatoon-booking-system'),
+                'url'   => admin_url('admin.php?page=sbs-notifications'),
+            ),
+            array(
+                'label' => __('Payments', 'yatoon-booking-system'),
+                'ok'    => $payments_ready,
+                'meta'  => $payments_ready ? __('Enabled', 'yatoon-booking-system') : __('Optional', 'yatoon-booking-system'),
+                'url'   => admin_url('admin.php?page=yatoon-booking-system&tab=payments'),
             ),
         );
         $setup_ready_count = count(array_filter($setup_checklist, function ( $item ) {
@@ -430,6 +438,14 @@ trait YATOON_Admin_Menu {
     public function display_bookings_page() {
         if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
             return;
+        }
+
+        // Keep the Bookings list consistent with the calendar and staff
+        // portal, both of which reconcile Square-backed times before display.
+        // The shared method is rate-limited and only runs for connected Square
+        // mode when booking sync is enabled.
+        if ( class_exists( 'YATOON_Staff_Portal' ) && method_exists( 'YATOON_Staff_Portal', 'maybe_auto_sync_bookings' ) ) {
+            YATOON_Staff_Portal::maybe_auto_sync_bookings();
         }
 
         global $wpdb;
