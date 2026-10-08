@@ -1,6 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Changing the services on an existing booking.
  *
@@ -139,7 +137,7 @@ trait Yatoon_Manage_Services {
                 try { $live_cursor = new DateTime( $live_booking['start_at'] );
 } catch ( Exception $e ) { continue; }
                 foreach ( (array) ( $live_booking['appointment_segments'] ?? array() ) as $segment ) {
-                    $duration = max( 1, absint( $segment['duration_minutes'] ?? 0 ) );
+                    $duration = max( 0, absint( $segment['duration_minutes'] ?? 0 ) );
                     $live_end = ( clone $live_cursor )->modify( "+{$duration} minutes" );
                     $square_staff_id = (string) ( $segment['team_member_id'] ?? '' );
                     if ( $square_staff_id ) { $square_busy[ $square_staff_id ][] = array( clone $live_cursor, $live_end );
@@ -858,7 +856,7 @@ break; }
             // with the segment chain it would create, so walk the chain and
             // record the window each employee would actually occupy.
             foreach ( (array) ( $availability['appointment_segments'] ?? array() ) as $segment ) {
-                $duration    = max( 1, absint( $segment['duration_minutes'] ?? 0 ) );
+                $duration    = max( 0, absint( $segment['duration_minutes'] ?? 0 ) );
                 $segment_end = $segment_start->modify( "+{$duration} minutes" );
                 $team_member = (string) ( $segment['team_member_id'] ?? '' );
                 if ( '' !== $team_member ) {
@@ -935,34 +933,19 @@ break; }
         return false;
     }
 
-    private function staff_window_available( $staff_id, DateTime $start, DateTime $end, array $group_rows, $square_ctx = null ) {
+    private function staff_window_available( $staff_id, DateTime $start, DateTime $end, array $group_rows, $square_ctx = null, $stage_row = null ) {
         global $wpdb;
         $group_ids = array_map( static function ( $row ) {
             return intval( $row->id );
         }, $group_rows );
-        $exclude_sql = '';
-        if ( ! empty( $group_ids ) ) {
-            $exclude_sql = ' AND id NOT IN (' . implode( ',', array_map( 'intval', $group_ids ) ) . ')';
-        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        if($stage_row && 'local' === $this->get_active_platform()) {
+            $conflict=YATOON_Business_Hours::staff_has_buffered_conflict($staff_id,$stage_row->service_id,$start,$end,$group_ids,$stage_row->id);
+            if($conflict || YATOON_Business_Hours::staff_stage_reason($stage_row->service_id,$staff_id,$start,$end,absint($stage_row->location_id??0),$stage_row->id)) return false;
+            return true;
         }
-
-        $conflict = yatoon_db_get_var( $wpdb->prepare(
-            "SELECT id FROM {$wpdb->prefix}yatoon_bookings
-             WHERE staff_id = %d
-               AND LOWER(COALESCE(status,'')) NOT IN ('cancelled','canceled','cancelled_by_customer','cancelled_by_seller','canceled_by_customer','canceled_by_seller','declined','no_show')
-               AND start_time < %s
-               AND end_time > %s
-               {$exclude_sql}
-             LIMIT 1",
-            absint( $staff_id ),
-            $end->format( 'Y-m-d H:i:s' ),
-            $start->format( 'Y-m-d H:i:s' )
-        ) );
-        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-        if ( $conflict ) {
-            return false;
-        }
+        $existing=YATOON_Business_Hours::get_booked_slots_public($start->format('Y-m-d'),$staff_id,$start->getTimezone());
+        $existing=array_values(array_filter($existing,static function($b)use($group_ids){return !in_array(absint($b->id??0),$group_ids,true);}));
+        if(YATOON_Business_Hours::has_conflict($start,$end,$existing)) return false;
 
         // A staff member with zero other bookings on a given day is trivially
         // "available" by the check above alone, even if they simply don't

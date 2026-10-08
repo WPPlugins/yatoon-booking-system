@@ -17,6 +17,7 @@ $front_desk_statuses = array(
     'pending'   => __( 'Pending', 'yatoon-booking-system' ),
     'confirmed' => __( 'Confirmed', 'yatoon-booking-system' ),
     'arrived'   => __( 'Checked in', 'yatoon-booking-system' ),
+    'in_progress' => __( 'In service', 'yatoon-booking-system' ),
     'completed' => __( 'Completed', 'yatoon-booking-system' ),
     'no_show'   => __( 'No-show', 'yatoon-booking-system' ),
     'cancelled' => __( 'Cancelled', 'yatoon-booking-system' ),

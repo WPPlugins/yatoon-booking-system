@@ -101,6 +101,18 @@ class YATOON_Privacy {
     }
 
     public static function erase_personal_data( $email_address, $page = 1 ) {
+        static $expanding_merges = false;
+        if ( ! $expanding_merges && class_exists('YATOON_Client_Merge') ) {
+            $emails = YATOON_Client_Merge::related_emails( sanitize_email($email_address) );
+            if ( count($emails) > 1 ) {
+                $expanding_merges = true;
+                $result = array('items_removed'=>false,'items_retained'=>false,'messages'=>array(),'done'=>true);
+                try { foreach ($emails as $merge_email) { $item=self::erase_personal_data($merge_email,$page); $result['items_removed']=$result['items_removed']||$item['items_removed']; $result['items_retained']=$result['items_retained']||$item['items_retained']; $result['messages']=array_merge($result['messages'],$item['messages']); $result['done']=$result['done']&&$item['done']; } }
+                finally { $expanding_merges=false; }
+                return $result;
+            }
+        }
+
         global $wpdb;
         $email = sanitize_email( $email_address );
         if ( ! $email ) {
@@ -112,6 +124,21 @@ class YATOON_Privacy {
             );
         }
 
+        $privacy_lock = YATOON_Release_Safety::begin_privacy_change();
+        if ( is_wp_error( $privacy_lock ) ) {
+            return array( 'items_removed' => false, 'items_retained' => true, 'messages' => array( $privacy_lock->get_error_message() ), 'done' => false );
+        }
+        $remote_retained = YATOON_Remote_Bookings::erase_local_identity( $email );
+        if ( is_wp_error( $remote_retained ) ) {
+            YATOON_Reliability::unlock( $privacy_lock );
+            return array( 'items_removed' => false, 'items_retained' => true, 'messages' => array( $remote_retained->get_error_message() ), 'done' => false );
+        }
+        if ( class_exists( 'YATOON_Loyalty_Square' ) ) {
+            $loyalty_erased = YATOON_Loyalty_Square::erase( $email );
+            if ( is_wp_error( $loyalty_erased ) ) { YATOON_Reliability::unlock( $privacy_lock ); return array( 'items_removed' => false, 'items_retained' => true, 'messages' => array( $loyalty_erased->get_error_message() ), 'done' => false ); }
+        }
+        $merge_erased = YATOON_Client_Merge::erase_email($email);
+        if ( is_wp_error($merge_erased) ) { YATOON_Reliability::unlock($privacy_lock); return array('items_removed'=>false,'items_retained'=>true,'messages'=>array($merge_erased->get_error_message()),'done'=>false); }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- GDPR erasure must act on the current live rows; a stale cached list of attachment IDs could leave personal files undeleted.
         $attachment_ids = yatoon_db_get_col( $wpdb->prepare(
             "SELECT design_attachment_id FROM {$wpdb->prefix}yatoon_bookings
@@ -140,12 +167,15 @@ class YATOON_Privacy {
             array( '%s' )
         );
 
+        YATOON_Reliability::unlock( $privacy_lock );
         return array(
             'items_removed'  => (bool) ( $updated || $deleted || $attachment_ids ),
-            'items_retained' => (bool) $updated,
-            'messages'       => $updated
+            'items_retained' => (bool) ( $updated || $remote_retained ),
+            'messages'       => $remote_retained
+                ? array( __( 'Local identifiers were removed. A pending Square operation retains its original provider request until reconciliation; recovered local records remain anonymized.', 'yatoon-booking-system' ) )
+                : ($updated
                 ? array( __( 'Personal details were removed. Anonymous appointment and financial records were retained for business reporting.', 'yatoon-booking-system' ) )
-                : array(),
+                : array()),
             'done'           => true,
         );
     }

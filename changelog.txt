@@ -1,12 +1,53 @@
+= 4.8.0 =
+* Summarize visits once on the owner Today page while retaining individual service details and actions.
+* Present local and legacy Square multi-service appointments as complete units, label add-ons, fold cancelled items, and exclude cancelled visits from the default list without removing their history.
+* Add a built-in Help & demo guide, quick-start documentation, and a quiet optional WordPress.org review invitation after sustained appointment use.
+* Keep appointment filters visible when there are no results, clarify full CSV export, and improve customer list paging and accessible searches.
+* Coordinate service search with category navigation, support category names and multiple search terms, improve mobile search controls, and retain translated More labels.
+* Consolidate General settings save actions in a persistent bar with accurate unsaved-state feedback and tuck template reset into More tools.
+* Add named setup steps with completion based on saved configuration and resume the first unfinished step.
+* Keep the selected appointment time visible in the mobile cart, clarify selected versus confirmed appointments, and improve translated step guidance and accessible status labels.
+* Simplify the admin sidebar to six workspaces plus All tools; add related-page navigation and searchable Website & Growth and Settings hubs. Keep original pages, permissions, direct links and complete tool search available.
+* Condense repeated settings navigation, clarify Pro badges, maintain bundled translations and repair the legacy Deposit & Prepay settings link.
+* Search the booking history by name, email, or phone; show each customer once, exclude cancelled appointments, and manually send review invitations with corrected email addresses.
+
+* Archive services while preserving bookings, options and employee assignments.
+* Use effective employee service durations for REST booking creation and availability.
+* Correct staff utilization using actual saved schedules and time off; aggregate material costs across all services.
+* Remove all owned scheduled task argument variants on deactivation without removing business data.
+* Preserve zero-minute add-ons in the service editor and clarify service archive actions.
+* Clarify staff customer access and sync diagnostics.
+
+* Compact WordPress submenu with seven core shortcuts; remaining tools are organized in a searchable, permission-aware All tools directory. Original page registrations, direct URLs and topbar search remain available.
+* Employee hours now preserve different weekday and split-shift schedules; date-specific one-time changes override only that date and the recurring default returns automatically.
+* Schedule validation protects saves and availability, create and reschedule paths. Square remains the default availability source in Square mode; optional Yatoon restrictions limit Yatoon bookings without changing Square calendar availability.
+* Calendar appointments are displayed using the timezone saved with each booking, including bookings near day boundaries.
+* Calendar hover details remain fully visible within the browser window instead of being clipped by the scrolled day grid.
+* Refined staff profile, message, checkout and editor sheets with consistent accessible close controls.
+* Customer-profile merge with its own permission, matching contact review, retained-profile selection, atomic consolidation and historical contact aliases.
+* Make snapshots consistent, restore all tables in one checked transaction, invalidate snapshots on erasure and remove them on full-data uninstall.
+* Validate restored booking availability; report actual bulk-update outcomes and protect schema retries with database locks.
+* Recover unfinished Stripe events and Square staff saves; serialize payment attempts and report failed journal writes.
+* Refresh expired frontend nonces once, limit active checkout holds and alert on persistent payment exceptions.
+* Store reference photos outside the public website and migrate previously tagged uploads to private access links.
+* Preserve mobile category, padding, validation-scroll and review-summary fixes; use responsive recovery cards.
+* Restricted public employee data and unified staff, variation and add-on scheduling, Any Staff duration ranges, waitlist matching and location checks.
+* Added encrypted checkout recovery, expiring Local-calendar payment holds, provider reconciliation and reuse of existing verified payments after interrupted submissions.
+* Fixed complete failed-job counts and pagination; added owner-facing availability diagnosis and private customer / visit context in Today.
+* Fixed peak resource capacity and cleanup occupancy; added optional Local-calendar service stages with saved booking snapshots.
+* Reduced initial booking JavaScript with a lazy checkout component; retained scrolling seasonal effects and added an optional reduced-motion-aware glass surface.
+* Retained the compact mobile flow, current-catalogue Book Again and guarded optional location modules on booking pages.
+
 = 4.7.8 =
-* Restricted public employee responses to public fields; excluded contact details, internal permissions and PIN verification data.
-* Fixed Any Staff availability and showed duration ranges when eligible professionals have different service times.
-* Matched starting prices across the Service Menu, discovery, booking, and waitlist using the lowest primary service option.
-* Kept snow, Halloween bats and 🎃, and Emerald leaves visible while scrolling long booking pages.
-* Improved booking details, including required phone numbers, Any Staff selection, summary actions, and selected options in confirmation emails.
-* Fixed same-day waitlist signup and checked availability for every selected service.
-* Improved customer emails, mobile appointment summaries, and first-booking setup guidance.
-* Corrected booking times shown in the Staff Portal.
+* Placed waitlist controls beside booking setup and added switch status and a settings shortcut on the Waitlist page.
+* Unified confirmation emails in one responsive layout with an easy-to-open appointment link. Existing plain-text preferences still work.
+* Refined the appointment summary card, mobile spacing, and service-change emails.
+* Improved waitlist recovery, including same-day signup and checks for every selected service.
+* Clarified accepted mail status and service names in appointment changes.
+* Improved the setup wizard and first booking checklist.
+* Clarified setup availability checks and booking readiness.
+* Simplified the default admin menu and strengthened local Any Staff selection.
+* Fixed confirmation emails to show selected service options and service-change emails to preserve the original option.
 
 = 4.7.6 =
 * Signing out of the Staff Portal now ends the session on the server, not just in the browser. Previously the sign-out button only cleared local data, leaving the staff token usable until it expired on its own; if the sign-out request fails the portal now stays signed in and says so rather than implying it worked.

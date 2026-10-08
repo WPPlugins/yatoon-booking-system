@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Admin asset enqueueing and the cron reschedule hooks.
  *
@@ -62,7 +61,7 @@ trait YATOON_Admin_Assets {
         $shell_asset_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-app-shell' . YATOON_ASSET_SUFFIX . '.css';
         $ux_asset_file    = SBS_PLUGIN_DIR . 'assets/js/yatoon-ux' . YATOON_ASSET_SUFFIX . '.js';
         $admin_js_file    = SBS_PLUGIN_DIR . 'assets/js/admin' . YATOON_ASSET_SUFFIX . '.js';
-        $admin_asset_version = file_exists($shell_asset_file) ? SBS_VERSION . '-admin-ui-5.' . filemtime($shell_asset_file) : SBS_VERSION . '-admin-ui-5';
+        $admin_asset_version = SBS_VERSION . '-' . YATOON_INTERNAL_BUILD . ( file_exists( $shell_asset_file ) ? '.' . filemtime( $shell_asset_file ) : '' );
         $ux_asset_version    = file_exists($ux_asset_file) ? SBS_VERSION . '.' . filemtime($ux_asset_file) : SBS_VERSION;
         $admin_js_version    = file_exists($admin_js_file) ? SBS_VERSION . '.' . filemtime($admin_js_file) : SBS_VERSION;
         wp_enqueue_style('sbs-admin-css', SBS_PLUGIN_URL . 'assets/css/admin' . $min_admin . '.css', array(), $admin_asset_version);
@@ -83,13 +82,7 @@ trait YATOON_Admin_Assets {
 .yatoon-settings-page input[type="checkbox"]:checked::before{content:""!important;display:block!important;width:4px!important;height:8px!important;margin:-1px 0 0!important;border:solid #fff!important;border-width:0 2px 2px 0!important;transform:rotate(45deg)!important}
 .yatoon-settings-page input[type="checkbox"]:focus-visible{outline:2px solid #3858e9!important;outline-offset:2px!important}
 .yatoon-settings-page input[type="checkbox"]:disabled{opacity:.5!important;cursor:not-allowed}
-.yatoon-settings-save-bar{position:sticky;top:44px;z-index:80;display:flex;align-items:center;justify-content:flex-end;gap:12px;min-height:42px;margin:0 0 16px;padding:8px 10px;border:1px solid #dbe2ea;border-radius:10px;background:rgba(255,255,255,.96);box-shadow:0 8px 24px rgba(15,23,42,.10);backdrop-filter:blur(8px)}
-body.yatoon-app-shell-on .yatoon-settings-save-bar{top:calc(var(--yapp-topbar-h,56px) + 12px)}
-.yatoon-settings-save-status{flex:1;color:#64748b;font-size:13px;font-weight:600;text-align:right}
-.yatoon-settings-save-status.is-success{color:#15803d}
-.yatoon-settings-save-status.is-error{color:#b91c1c}
-.yatoon-settings-save-bar .button{flex:0 0 auto;min-height:36px}
-@media screen and (max-width:782px){.yatoon-settings-save-bar{position:static;align-items:stretch;flex-direction:column-reverse}.yatoon-settings-save-status{min-height:20px;text-align:left}.yatoon-settings-save-bar .button{min-height:44px;width:100%}}
+
 CSS;
         wp_add_inline_style('yatoon-design-system', $settings_checkbox_css);
         wp_enqueue_script('yatoon-app-shell-js', SBS_PLUGIN_URL . 'assets/js/yatoon-app-shell' . YATOON_ASSET_SUFFIX . '.js', array('jquery'), $admin_asset_version, true);
@@ -109,6 +102,12 @@ CSS;
             'yatoon-clients'     => 'clients',
             'yatoon-setup-wizard'=> 'setup-wizard',
             'sbs-staff'          => 'staff',
+            'yatoon-booking-system' => 'settings',
+            'sbs-sms-pro'           => 'settings',
+            'sbs-gcal-pro'          => 'settings',
+            'yatoon-deposit-pro'    => 'settings',
+            'yatoon-noshow-pro'     => 'settings',
+            'yatoon-waitlist-pro'   => 'settings',
         );
         if ( isset( $screen_styles[ $page_slug ] ) ) {
             $screen_css = $screen_styles[ $page_slug ];
@@ -130,11 +129,27 @@ CSS;
                 if ( 'services' === $screen_css ) {
                     wp_add_inline_style(
                         'yatoon-admin-services',
-                        '#sbs-category-list{display:grid;gap:8px}.sbs-category-add-row{flex-wrap:wrap}.sbs-category-add-row input{flex:1 1 260px;min-width:0;width:auto!important}.sbs-category-manager-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:9px;border:1px solid #dcdcde;border-radius:6px;background:#fff}.sbs-category-drag-handle{cursor:grab!important;color:#646970;text-decoration:none;flex:0 0 auto}.sbs-category-order{display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:999px;background:#f0f0f1;color:#50575e;font-weight:600;font-variant-numeric:tabular-nums;flex:0 0 auto}.sbs-category-name-input{flex:1 1 260px!important;min-width:180px!important;width:auto!important}.sbs-category-count{flex:0 0 auto;min-width:74px}.sbs-category-manager-row .button{flex:0 0 auto}.sbs-category-manager-row.ui-sortable-helper{box-shadow:0 8px 20px rgba(0,0,0,.16)}.sbs-category-manager-row.ui-sortable-placeholder{visibility:visible!important;border:1px dashed #2271b1;background:#f0f6fc}'
+                        '#sbs-category-list{display:grid;gap:8px}.sbs-category-add-row{flex-wrap:wrap}.sbs-category-add-row input{flex:1 1 260px;min-width:0;width:auto!important}.sbs-category-manager-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:9px;border:1px solid #dcdcde;border-radius:6px;background:#fff}.sbs-category-drag-handle{cursor:grab!important;color:#646970;text-decoration:none;flex:0 0 auto}.sbs-category-order{width:58px!important;min-width:58px;height:32px;text-align:center;font-variant-numeric:tabular-nums;flex:0 0 auto}.sbs-category-fields{display:flex;gap:8px;flex:1 1 300px;flex-wrap:wrap}.sbs-category-fields label{display:grid;gap:4px;flex:1 1 150px;font-size:11px;color:#646970}.sbs-category-fields .sbs-category-name-input,.sbs-category-fields .sbs-category-label-input{width:100%!important;min-width:0!important}.sbs-category-name-input{flex:1 1 260px!important;min-width:180px!important;width:auto!important}.sbs-category-count{flex:0 0 auto;min-width:74px}.sbs-category-manager-row .button{flex:0 0 auto}.sbs-category-manager-row.ui-sortable-helper{box-shadow:0 8px 20px rgba(0,0,0,.16)}.sbs-category-manager-row.ui-sortable-placeholder{visibility:visible!important;border:1px dashed #2271b1;background:#f0f6fc}'
                     );
                 }
             }
         }
+
+        // Load the shared responsive layer after each screen's rules.
+        $mobile_style_dependencies = array( 'yatoon-theme-preview' );
+        if ( isset( $screen_styles[ $page_slug ] ) ) {
+            $mobile_style_dependencies[] = 'yatoon-admin-' . $screen_styles[ $page_slug ];
+        }
+        $mobile_css_rel = 'assets/css/admin-mobile' . YATOON_ASSET_SUFFIX . '.css';
+        wp_enqueue_style( 'yatoon-admin-mobile', SBS_PLUGIN_URL . $mobile_css_rel, $mobile_style_dependencies, SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $mobile_css_rel ) );
+        $mobile_js_rel = 'assets/js/admin-mobile' . YATOON_ASSET_SUFFIX . '.js';
+        wp_enqueue_script( 'yatoon-admin-mobile', SBS_PLUGIN_URL . $mobile_js_rel, array( 'jquery', 'yatoon-app-shell-js', 'yatoon-admin-ui-js' ), SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $mobile_js_rel ), true );
+        wp_localize_script( 'yatoon-admin-mobile', 'yatoonMobileAdmin', array(
+            'mobileSearchPlaceholder' => __( 'Search pages and settings…', 'yatoon-booking-system' ),
+            'selectAll' => __( 'Select all', 'yatoon-booking-system' ),
+            'selectItem' => __( 'Select item', 'yatoon-booking-system' ),
+            'tableRegion' => __( 'Table', 'yatoon-booking-system' ),
+        ) );
 
         // 4.6.1 V2: per-screen admin scripts.
         //
@@ -164,7 +179,7 @@ CSS;
             'yatoon-noshow-pro'     => 'settings',
             'yatoon-waitlist-pro'   => 'settings',
         );
-        if ( 'yatoon-dashboard' === $page_slug && YATOON_Access::is_front_desk() ) {
+        if ( 'yatoon-dashboard' === $page_slug ) {
             $screen_scripts[ $page_slug ] = 'bookings';
         }
         // Calendar and Clients appear in the map but get no wp_localize_script
@@ -181,10 +196,16 @@ CSS;
                 $rel = 'assets/js/admin-' . $screen . '.js';
             }
             $handle  = 'yatoon-admin-' . $screen;
-            $script_dependencies = array( 'jquery', 'sbs-admin-js' );
+            $script_dependencies = array( 'jquery', 'sbs-admin-js', 'wp-i18n' );
             if ( 'services' === $screen ) {
                 $script_dependencies[] = 'jquery-ui-sortable';
             }
+            if ( 'staff' === $screen ) {
+                wp_enqueue_script('yatoon-staff-hours-editor',SBS_PLUGIN_URL.'assets/js/staff-hours-editor.js',array(),YATOON_INTERNAL_BUILD,true);
+                wp_enqueue_style('yatoon-staff-hours-editor',SBS_PLUGIN_URL.'assets/css/staff-hours-editor.css',array(),YATOON_INTERNAL_BUILD);
+                $script_dependencies[]='yatoon-staff-hours-editor';
+            }
+
             wp_enqueue_script(
                 $handle,
                 SBS_PLUGIN_URL . $rel,
@@ -204,6 +225,7 @@ CSS;
                 $categories = class_exists( 'YATOON_Service_Categories' ) ? YATOON_Service_Categories::all() : array();
                 wp_localize_script( $handle, 'yatoonServicesData', array(
                     'categories'    => array_values( array_map( 'strval', (array) $categories ) ),
+                    'categoryLabels' => class_exists( 'YATOON_Service_Categories' ) ? YATOON_Service_Categories::display_labels() : array(),
                     'categoryNonce' => wp_create_nonce( 'yatoon_service_category' ),
                     'serviceNonce'  => wp_create_nonce( 'yatoon_service' ),
                     'optionNonce'   => wp_create_nonce( 'yatoon_option' ),
@@ -215,6 +237,9 @@ CSS;
                 wp_localize_script( $handle, 'yatoonStaffData', array(
                     'adminNonce'          => wp_create_nonce( 'yatoon_admin_nonce' ),
                     'staffServicesNonce'  => wp_create_nonce( 'yatoon_staff_services' ),
+                    'platform' => get_option('yatoon_active_platform','local'),
+                    'businessHours' => YATOON_Business_Hours::get_hours(),
+                    'businessToday' => (new DateTimeImmutable('now',yatoon_timezone()))->format('Y-m-d'),
                     'toggleNonce'         => wp_create_nonce( 'yatoon_toggle_staff' ),
                     'pinNonce'            => wp_create_nonce( 'yatoon_set_staff_pin' ),
                     'pinLength'           => in_array( (int) get_option( 'yatoon_staff_pin_length', 6 ), array( 4, 6 ), true )
@@ -223,6 +248,10 @@ CSS;
                 ) );
             } elseif ( 'bookings' === $screen ) {
                 wp_localize_script( $handle, 'yatoonBookingsData', array(
+                    'platform' => sanitize_key( get_option( 'yatoon_active_platform', 'local' ) ),
+                    'canManagePayments' => YATOON_Access::can( 'yatoon_manage_commerce' ),
+                    'canViewClients' => YATOON_Access::can_view_page( 'yatoon-clients' ),
+                    'canManageBookings' => YATOON_Access::can( 'yatoon_manage_bookings' ),
                     'adminNonce'  => wp_create_nonce( 'yatoon_admin_nonce' ),
                     'deleteNonce' => wp_create_nonce( 'yatoon_delete_bookings' ),
                     'exportNonce' => wp_create_nonce( 'yatoon_export_bookings' ),
@@ -236,6 +265,21 @@ CSS;
                     'restoreNonce' => wp_create_nonce( 'yatoon_restore_defaults' ),
                 ) );
             }
+        }
+        if ( 'yatoon-calendar' === $page_slug ) {
+            $detail_asset = 'assets/js/admin-bookings' . YATOON_ASSET_SUFFIX . '.js';
+            wp_enqueue_script( 'yatoon-calendar-booking-details', SBS_PLUGIN_URL . $detail_asset, array( 'jquery', 'wp-i18n', 'yatoon-admin-calendar' ), SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $detail_asset ), true );
+            wp_set_script_translations( 'yatoon-calendar-booking-details', 'yatoon-booking-system', SBS_PLUGIN_DIR . 'languages' );
+            wp_localize_script( 'yatoon-calendar-booking-details', 'yatoonBookingsData', array(
+                'platform' => sanitize_key( get_option( 'yatoon_active_platform', 'local' ) ),
+                'canManagePayments' => YATOON_Access::can( 'yatoon_manage_commerce' ),
+                'canViewClients' => YATOON_Access::can_view_page( 'yatoon-clients' ),
+                'canManageBookings' => YATOON_Access::can( 'yatoon_manage_bookings' ),
+                'adminNonce' => wp_create_nonce( 'yatoon_admin_nonce' ),
+                'deleteNonce' => wp_create_nonce( 'yatoon_delete_bookings' ),
+                'exportNonce' => wp_create_nonce( 'yatoon_export_bookings' ),
+                'cancelNonce' => wp_create_nonce( 'yatoon_cancel_booking' ),
+            ) );
         }
         if ( class_exists( 'YATOON_App_Shell' ) ) {
             wp_localize_script('yatoon-app-shell-js', 'yatoonAppShell', array(

@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Client list, history, notes and messaging from the portal.
  *
@@ -87,13 +86,16 @@ trait YATOON_Staff_Clients {
 
         global $wpdb;
         $like = '%' . $wpdb->esc_like( $term ) . '%';
+        $alias_search = YATOON_Client_Merge::ready() ? " OR EXISTS (SELECT 1 FROM {$wpdb->prefix}yatoon_client_merges cm WHERE cm.target_id=c.id AND (cm.customer_email LIKE %s OR cm.customer_phone LIKE %s))" : '';
+        $params = array( $like, $like, $like );
+        if ( $alias_search ) { $params[] = $like; $params[] = $like; }
         $clients = yatoon_db_get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-            "SELECT id, customer_name, customer_email, customer_phone, allergies, preferences, tags, notes
-             FROM {$wpdb->prefix}yatoon_clients
-             WHERE customer_name LIKE %s OR customer_email LIKE %s OR customer_phone LIKE %s
-             ORDER BY updated_at DESC, id DESC
+            "SELECT c.id, c.customer_name, c.customer_email, c.customer_phone, c.allergies, c.preferences, c.tags, c.notes
+             FROM {$wpdb->prefix}yatoon_clients c
+             WHERE (c.customer_name LIKE %s OR c.customer_email LIKE %s OR c.customer_phone LIKE %s{$alias_search})
+             ORDER BY c.updated_at DESC, c.id DESC
              LIMIT 8",
-            $like, $like, $like
+            $params
         ) );
 
         wp_send_json_success( array( 'clients' => $clients ) );
@@ -116,20 +118,22 @@ trait YATOON_Staff_Clients {
         $params = array();
         if ( $term !== '' ) {
             $like     = '%' . $wpdb->esc_like( $term ) . '%';
-            $where   .= ' AND (c.customer_name LIKE %s OR c.customer_email LIKE %s OR c.customer_phone LIKE %s)';
+            $alias_search = YATOON_Client_Merge::ready() ? " OR EXISTS (SELECT 1 FROM {$wpdb->prefix}yatoon_client_merges cm WHERE cm.target_id=c.id AND (cm.customer_email LIKE %s OR cm.customer_phone LIKE %s))" : '';
+            $where .= ' AND (c.customer_name LIKE %s OR c.customer_email LIKE %s OR c.customer_phone LIKE %s' . $alias_search . ')';
             $params[] = $like;
             $params[] = $like;
             $params[] = $like;
+            if ( $alias_search ) { $params[]=$like; $params[]=$like; }
         }
 
+        $match = YATOON_Client_Merge::booking_match_sql();
         $sql = "SELECT c.id, c.customer_name, c.customer_email, c.customer_phone, c.allergies, c.preferences, c.tags, c.notes,
                        c.created_at, c.updated_at,
                        COUNT(b.id) AS booking_count,
                        MAX(b.start_time) AS last_booking
                 FROM {$wpdb->prefix}yatoon_clients c
                 LEFT JOIN {$wpdb->prefix}yatoon_bookings b
-                       ON (b.customer_phone <> '' AND b.customer_phone = c.customer_phone)
-                       OR (b.customer_email <> '' AND b.customer_email = c.customer_email)
+                       ON {$match}
                 WHERE {$where}
                 GROUP BY c.id
                 ORDER BY c.updated_at DESC, c.id DESC
@@ -164,6 +168,7 @@ trait YATOON_Staff_Clients {
             wp_send_json_error( array( 'message' => __( 'Client not found.', 'yatoon-booking-system' ) ) );
         }
 
+        $match = YATOON_Client_Merge::booking_match_sql();
         $history = yatoon_db_get_results( $wpdb->prepare(
             "SELECT b.id, b.start_time, b.end_time, b.created_at, b.status, b.payment_status, b.total_price, b.notes,
                     b.square_booking_id, b.square_synced,
@@ -171,12 +176,11 @@ trait YATOON_Staff_Clients {
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON b.service_id = s.id
              LEFT JOIN {$wpdb->prefix}yatoon_staff st ON b.staff_id = st.id
-             WHERE (b.customer_phone <> '' AND b.customer_phone = %s)
-                OR (b.customer_email <> '' AND b.customer_email = %s)
+             INNER JOIN {$wpdb->prefix}yatoon_clients c ON c.id=%d
+             WHERE {$match}
              ORDER BY b.start_time DESC
              LIMIT 50",
-            $client->customer_phone,
-            $client->customer_email
+            $client->id
         ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 
         $tz_obj = yatoon_timezone();
@@ -273,6 +277,7 @@ trait YATOON_Staff_Clients {
         }
 
         global $wpdb;
+        if ( ! YATOON_Client_Merge::erase_target( $client_id ) ) { wp_send_json_error( array( 'message' => __( 'Merged profile history could not be removed.', 'yatoon-booking-system' ) ) ); }
         yatoon_db_delete( $wpdb->prefix . 'yatoon_clients', array( 'id' => $client_id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         wp_send_json_success( array( 'message' => __( 'Client deleted.', 'yatoon-booking-system' ) ) );
     }

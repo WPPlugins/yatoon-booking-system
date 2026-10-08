@@ -1,6 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
 /**
  * Shared resources and capacity-aware availability.
  */
@@ -145,7 +143,7 @@ class YATOON_Resources {
         }
 
         $rows = yatoon_db_get_results( $wpdb->prepare(
-            "SELECT rs.resource_id, rs.quantity_required, b.start_time, b.end_time, b.location_id, b.booking_timezone
+            "SELECT rs.resource_id, rs.quantity_required, b.service_id, b.start_time, b.end_time, b.location_id, b.booking_timezone
              FROM {$wpdb->prefix}yatoon_bookings b
              JOIN {$wpdb->prefix}yatoon_resource_services rs ON rs.service_id=b.service_id
              WHERE rs.resource_id IN ({$resource_in})
@@ -163,6 +161,7 @@ class YATOON_Resources {
             if ( null === $start_ts || null === $end_ts || $end_ts <= $start_ts ) {
                 continue;
             }
+            $end_ts += (int)YATOON_Business_Hours::get_service_scheduling_rules($row->service_id)['cleanup_time'] * 60;
             $usage[ (int) $row->resource_id ][] = array(
                 'start'       => $start_ts,
                 'end'         => $end_ts,
@@ -201,7 +200,7 @@ class YATOON_Resources {
             }
         }
 
-        $plan = array( 'resources' => array() );
+        $plan = array( 'resources' => array(), 'cleanup_minutes'=>(int)YATOON_Business_Hours::get_service_scheduling_rules($service_id)['cleanup_time'] );
         foreach ( $requirements as $requirement ) {
             $plan['resources'][] = array(
                 'id'          => (int) $requirement->id,
@@ -210,6 +209,19 @@ class YATOON_Resources {
                 'location_id' => (int) $requirement->location_id,
                 'usage'       => isset( $usage[ (int) $requirement->id ] ) ? $usage[ (int) $requirement->id ] : array(),
             );
+        }
+        if ( class_exists( 'YATOON_Checkout_Recovery' ) ) {
+            foreach ( YATOON_Checkout_Recovery::active_holds() as $hold ) {
+                $hold_tz = new DateTimeZone( $hold['booking_timezone'] );
+                foreach ( $hold['resources'] as $held_resource ) {
+                    foreach ( $plan['resources'] as &$resource ) {
+                        if ( (int) $resource['id'] === (int) $held_resource['id'] ) {
+                            $resource['usage'][] = array( 'start'=>(new DateTime($hold['start_time'],$hold_tz))->getTimestamp(), 'end'=>(new DateTime($hold['resource_end_time'] ?? $hold['end_time'],$hold_tz))->getTimestamp(), 'qty'=>(int)$held_resource['needed'], 'location_id'=>(int)$hold['location_id'] );
+                        }
+                    }
+                    unset( $resource );
+                }
+            }
         }
         return $plan;
     }
@@ -228,23 +240,19 @@ class YATOON_Resources {
             return true;
         }
         $slot_start = $start->getTimestamp();
-        $slot_end   = $end->getTimestamp();
+        $slot_end   = $end->getTimestamp() + max(0,(int)($plan['cleanup_minutes'] ?? 0))*60;
 
         foreach ( $plan['resources'] as $resource ) {
-            $used = 0;
-            foreach ( $resource['usage'] as $entry ) {
-                // A resource pinned to one location only counts usage at that
-                // location, exactly as the per-resource SQL filter did.
-                if ( 0 !== $resource['location_id'] && $entry['location_id'] !== $resource['location_id'] ) {
-                    continue;
-                }
-                if ( $slot_start < $entry['end'] && $slot_end > $entry['start'] ) {
-                    $used += $entry['qty'];
-                }
+            $events=array();
+            foreach($resource['usage'] as $entry) {
+                if(0!==$resource['location_id'] && $entry['location_id']!==$resource['location_id']) continue;
+                $from=max($slot_start,$entry['start']);$to=min($slot_end,$entry['end']);
+                if($from<$to) { $qty=max(0,(int)$entry['qty']);$events[]=array($from,$qty);$events[]=array($to,-$qty); }
             }
-            if ( $used + $resource['needed'] > $resource['capacity'] ) {
-                return false;
-            }
+            usort($events,static function($a,$b){return $a[0]<=>$b[0] ?: $a[1]<=>$b[1];});
+            $used=0;
+            foreach($events as $event) { $used+=$event[1];if($used+$resource['needed']>$resource['capacity']) return false; }
+            if($resource['needed']>$resource['capacity']) return false;
         }
         return true;
     }

@@ -513,6 +513,10 @@ var __ = (function () {
                             body: detail,
                             buttons: [{ label: __('View updated appointment'), onClick: reloadFresh }]
                         });
+                        if (data.status === 'updated' || data.status === 'unchanged') {
+                            // Read the saved service, time and status without another click.
+                            window.setTimeout(reloadFresh, 1200);
+                        }
                     } else {
                         var msg = resp && resp.data && resp.data.message ? resp.data.message : __('Could not update services.');
                         showMsg($manageMSG, msg, 'error');

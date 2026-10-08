@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
@@ -460,87 +459,8 @@ foreach ($sbs_font_options as $val => $lbl) {
 <tr>
 <th><label><?php esc_html_e( 'Category Order &amp; Names', 'yatoon-booking-system' ); ?></label></th>
 <td>
-<?php
-global $wpdb;
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-$all_cats = yatoon_db_get_col("SELECT DISTINCT category FROM {$wpdb->prefix}yatoon_services WHERE category IS NOT NULL AND category != '' ORDER BY category");
-$saved_order = get_option('yatoon_category_order', '');
-if (is_array($saved_order)) { $saved_order = implode('
-', $saved_order); }
-$ordered_entries = array();
-if ($saved_order && is_string($saved_order)) {
-    $raw_lines = array_filter(array_map('trim', explode('
-', $saved_order)));
-    foreach ($raw_lines as $line) {
-        if (strpos($line, '|') !== false) {
-            list($label, $db) = explode('|', $line, 2);
-            $ordered_entries[] = array('label' => trim($label), 'db' => trim($db));
-        } else {
-            $ordered_entries[] = array('label' => trim($line), 'db' => trim($line));
-        }
-    }
-}
-// Drop stale entries whose DB category was deleted/renamed via Manage Categories
-$ordered_entries = array_values(array_filter($ordered_entries, function ( $entry ) use ( $all_cats ) {
-    return in_array($entry['db'], $all_cats, true);
-}));
-// Add any new DB cats not yet in list
-$existing_dbs = array_column($ordered_entries, 'db');
-foreach ($all_cats as $c) {
-    if (!in_array($c, $existing_dbs)) {
-        $ordered_entries[] = array('label' => $c, 'db' => $c);
-    }
-}
-?>
-<p class="description" style="margin-bottom:10px;">
-    <?php esc_html_e( 'Set the', 'yatoon-booking-system' ); ?> <strong><?php esc_html_e( 'order number', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'for each category (0 = first). Edit the', 'yatoon-booking-system' ); ?> <strong><?php esc_html_e( 'Display Name', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'to rename it on the booking page.', 'yatoon-booking-system' ); ?><br>
-    <?php esc_html_e( 'Click', 'yatoon-booking-system' ); ?> <strong><?php esc_html_e( 'Save Settings', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'when done.', 'yatoon-booking-system' ); ?>
-</p>
-<table style="border-collapse:collapse; width:100%; max-width:560px;">
-    <thead>
-        <tr style="background:#f0f0f0;">
-            <th style="padding:6px 10px; text-align:left; font-size:12px; color:#555;"><?php esc_html_e( 'Order', 'yatoon-booking-system' ); ?></th>
-            <th style="padding:6px 10px; text-align:left; font-size:12px; color:#555;"><?php esc_html_e( 'Display Name', 'yatoon-booking-system' ); ?></th>
-            <th style="padding:6px 10px; text-align:left; font-size:12px; color:#555;"><?php esc_html_e( 'DB Category', 'yatoon-booking-system' ); ?></th>
-        </tr>
-    </thead>
-    <tbody id="sbs-cat-order-tbody">
-    <?php foreach ($ordered_entries as $idx => $entry) : ?>
-        <tr style="border-bottom:1px solid #e5e7eb;" data-db="<?php echo esc_attr($entry['db']); ?>">
-            <td style="padding:6px 10px; width:70px;">
-                <input type="number" class="sbs-cat-order-num" value="<?php echo esc_attr( $idx ); ?>" min="0" max="99"
-                    style="width:55px; padding:4px 6px; border:1px solid #d1d5db; border-radius:4px; text-align:center;">
-            </td>
-            <td style="padding:6px 10px;">
-                <input type="text" class="sbs-cat-label-input" value="<?php echo esc_attr($entry['label']); ?>"
-                    style="width:100%; padding:4px 8px; border:1px solid #d1d5db; border-radius:4px; font-size:13px;">
-            </td>
-            <td style="padding:6px 10px; color:#9ca3af; font-size:12px;"><?php echo esc_html($entry['db']); ?></td>
-        </tr>
-    <?php endforeach; ?>
-    </tbody>
-</table>
-<input type="hidden" name="yatoon_category_order" id="yatoon_category_order" value="">
-<script>
-jQuery(function($){
-    function updateInput() {
-        var rows = [];
-        $('#sbs-cat-order-tbody tr').each(function(){
-            rows.push({
-                order: parseInt($(this).find('.sbs-cat-order-num').val()) || 0,
-                label: $(this).find('.sbs-cat-label-input').val().trim(),
-                db:    $(this).data('db')
-            });
-        });
-        rows.sort(function(a,b){ return a.order - b.order; });
-        var lines = rows.map(function(r){ return r.label + '|' + r.db; });
-        $('#yatoon_category_order').val(lines.join("\n"));
-    }
-    $('#sbs-cat-order-tbody').on('input', 'input', updateInput);
-    updateInput();
-});
-</script>
-<p class="description" style="margin-top:8px; color:#6b7280;"><?php esc_html_e( 'Tip: Use 0, 1, 2, 3... to set order. Duplicate numbers are sorted alphabetically.', 'yatoon-booking-system' ); ?></p>
+<p class="description"><?php esc_html_e( 'Category order and display names are managed in Services. Changes apply to the booking form, service menu and catalog.', 'yatoon-booking-system' ); ?></p>
+<p><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-services&manage_categories=1' ) ); ?>"><?php esc_html_e( 'Manage Categories', 'yatoon-booking-system' ); ?></a></p>
 </td>
 </tr>
 

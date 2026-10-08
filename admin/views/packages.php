@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 $nonce = wp_create_nonce('yatoon_packages');

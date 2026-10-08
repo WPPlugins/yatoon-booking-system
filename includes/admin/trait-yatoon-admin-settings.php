@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Settings registration, sanitisation and every settings save handler.
  *
@@ -82,6 +81,9 @@ trait YATOON_Admin_Settings {
                 }
                 if ( 'yatoon_deposit_gateway' === $key ) {
                     $val = in_array( sanitize_key( $val ), array( 'stripe', 'paypal', 'woocommerce' ), true ) ? sanitize_key( $val ) : 'stripe';
+                }
+                if ( 'yatoon_native_payment_mode' === $key ) {
+                    $val = in_array( sanitize_key( $val ), array( 'deposit', 'full' ), true ) ? sanitize_key( $val ) : 'deposit';
                 }
                 if ( 'yatoon_square_payment_mode' === $key ) {
                     $val = in_array( sanitize_key( $val ), array( 'deposit', 'full' ), true ) ? sanitize_key( $val ) : 'deposit';
@@ -426,7 +428,7 @@ trait YATOON_Admin_Settings {
 
     public function handle_save_general() {
         $this->save_options( array(
-            'yatoon_active_platform', 'yatoon_booking_template', 'yatoon_booking_color_scheme', 'yatoon_admin_color_scheme', 'yatoon_staff_portal_color_scheme', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_booking_leaves_enabled', 'yatoon_square_environment', 'sbs_square_environment',
+            'yatoon_active_platform', 'yatoon_booking_template', 'yatoon_booking_color_scheme', 'yatoon_admin_color_scheme', 'yatoon_staff_portal_color_scheme', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_glass_reveal_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_booking_leaves_enabled', 'yatoon_square_environment', 'sbs_square_environment',
             'yatoon_square_access_token', 'yatoon_square_location_id', 'yatoon_square_oauth_client_id', 'yatoon_square_oauth_sandbox_client_id', 'yatoon_square_oauth_client_secret',
             'yatoon_vagaro_api_key', 'yatoon_vagaro_client_secret', 'yatoon_vagaro_region', 'yatoon_vagaro_business_id', 'yatoon_vagaro_timezone',
             'yatoon_auto_sync_enabled', 'yatoon_sync_interval',
@@ -473,7 +475,7 @@ trait YATOON_Admin_Settings {
             'yatoon_invoice_enabled', 'yatoon_invoice_prefix',
             'yatoon_currency',
             'yatoon_deposit_enabled', 'yatoon_deposit_amount', 'yatoon_deposit_type',
-            'yatoon_deposit_gateway', 'yatoon_paypal_environment',
+            'yatoon_deposit_gateway', 'yatoon_native_payment_mode', 'yatoon_paypal_environment',
             'yatoon_paypal_client_id', 'yatoon_paypal_client_secret',
             'yatoon_deposit_stripe_key', 'yatoon_deposit_stripe_secret',
             'yatoon_stripe_webhook_secret', 'yatoon_payment_request_url',
@@ -490,7 +492,7 @@ trait YATOON_Admin_Settings {
             'yatoon_banner_bg_color',
             'yatoon_banner_btn_color', 'yatoon_banner_text_color',
         ), 'yatoon_save_general_settings', array(
-            'yatoon_auto_sync_enabled', 'yatoon_booking_sync_enabled', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_booking_leaves_enabled',
+            'yatoon_auto_sync_enabled', 'yatoon_booking_sync_enabled', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_glass_reveal_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_booking_leaves_enabled',
             'yatoon_verify_email_otp', 'yatoon_verify_sms_otp',
             'yatoon_load_external_phone_assets', 'yatoon_use_ip_geo_phone_detect',
             'yatoon_policy_enabled', 'yatoon_policy_require_ack', 'yatoon_consent_enabled',
@@ -659,25 +661,24 @@ trait YATOON_Admin_Settings {
     }
 
     public function handle_save_email() {
+        // Save only the fields rendered on Email; other tabs own their switches.
         $this->save_options( array(
             'yatoon_send_confirmation_email', 'yatoon_email_notify_admin',
             'yatoon_email_subject', 'yatoon_email_template', 'yatoon_email_template_style',
-            'yatoon_manage_booking_page_id', 'yatoon_staff_portal_page_id', 'yatoon_manage_token_days',
-            'yatoon_manage_min_hours_before', 'yatoon_manage_allow_reschedule',
-            'yatoon_manage_notify_admin_cancel', 'yatoon_manage_notify_admin_reschedule',
-            'yatoon_reminder_enabled', 'yatoon_reminder_hours_before',
-            'yatoon_reminder_subject', 'yatoon_reminder_template',
-            'yatoon_review_enabled', 'yatoon_review_hours_after',
-            'yatoon_review_subject', 'yatoon_review_template', 'yatoon_review_google_link',
-            'yatoon_cancel_subject', 'yatoon_cancel_template',
-            'yatoon_reschedule_subject', 'yatoon_reschedule_template',
-            'yatoon_no_show_followup_enabled', 'yatoon_no_show_followup_hours_after',
-            'yatoon_no_show_followup_subject', 'yatoon_no_show_followup_template',
         ), 'yatoon_save_email_settings', array(
             'yatoon_send_confirmation_email', 'yatoon_email_notify_admin',
-            'yatoon_reminder_enabled', 'yatoon_review_enabled',
+        ) );
+    }
+
+    public function handle_save_customer_self_service() {
+        $this->save_options( array(
+            'yatoon_manage_booking_page_id',
+            'yatoon_manage_token_days', 'yatoon_manage_min_hours_before',
             'yatoon_manage_allow_reschedule', 'yatoon_manage_notify_admin_cancel',
-            'yatoon_manage_notify_admin_reschedule', 'yatoon_no_show_followup_enabled',
+            'yatoon_manage_notify_admin_reschedule',
+        ), 'yatoon_save_customer_self_service_settings', array(
+            'yatoon_manage_allow_reschedule', 'yatoon_manage_notify_admin_cancel',
+            'yatoon_manage_notify_admin_reschedule',
         ) );
     }
 
@@ -879,6 +880,7 @@ trait YATOON_Admin_Settings {
         register_setting('yatoon_settings', 'yatoon_booking_snowfall_enabled', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_booking_bats_enabled', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_booking_pumpkins_enabled', array('sanitize_callback' => 'sanitize_text_field'));
+        register_setting('yatoon_settings', 'yatoon_booking_glass_reveal_enabled', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_booking_emerald_effect_enabled', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_booking_leaves_enabled', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_show_advanced_menu', array('sanitize_callback' => 'sanitize_text_field'));
@@ -922,7 +924,7 @@ trait YATOON_Admin_Settings {
         register_setting('yatoon_settings', 'sbs_category_order', array('type'=>'array','sanitize_callback'=>function ( $v ) {
 return is_array($v)?array_map('intval',$v):array();
 },));
-        register_setting('yatoon_brand_settings', 'yatoon_category_order', array('sanitize_callback' => 'sanitize_textarea_field'));
+        // Category order is saved by the Services category manager, not the brand form.
         register_setting('yatoon_settings', 'yatoon_show_portal_banner', array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_portal_banner_prompt', array('sanitize_callback' => array($this, 'sanitize_setting')));
         register_setting('yatoon_settings', 'yatoon_portal_label', array('sanitize_callback' => array($this, 'sanitize_setting')));
@@ -1021,6 +1023,7 @@ return is_array($v)?array_map('intval',$v):array();
         // Deposit settings
         register_setting('yatoon_settings', 'yatoon_deposit_enabled',        array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_deposit_type',           array('sanitize_callback' => 'sanitize_text_field'));
+        register_setting('yatoon_settings', 'yatoon_native_payment_mode',    array('sanitize_callback' => 'sanitize_key'));
         register_setting('yatoon_settings', 'yatoon_deposit_amount',         array('sanitize_callback' => 'floatval'));
         register_setting('yatoon_settings', 'yatoon_deposit_stripe_key',     array('sanitize_callback' => 'sanitize_text_field'));
         register_setting('yatoon_settings', 'yatoon_deposit_stripe_secret',  array('sanitize_callback' => 'sanitize_text_field'));
@@ -1252,7 +1255,7 @@ return is_array($v)?array_map('intval',$v):array();
             'yatoon_price_color', 'yatoon_banner_bg_color', 'yatoon_banner_text_color',
             'yatoon_banner_btn_color', 'yatoon_textus_bg_color', 'yatoon_textus_text_color',
             // Deposit / Stripe
-            'yatoon_deposit_type', 'yatoon_deposit_gateway',
+            'yatoon_deposit_type', 'yatoon_deposit_gateway', 'yatoon_native_payment_mode',
             'yatoon_paypal_environment', 'yatoon_paypal_client_id', 'yatoon_paypal_client_secret',
             'yatoon_square_application_id', 'yatoon_square_payment_mode', 'yatoon_square_country_code',
             'yatoon_deposit_stripe_key',
@@ -1317,6 +1320,9 @@ return is_array($v)?array_map('intval',$v):array();
                 }
                 if ( 'yatoon_deposit_gateway' === $opt ) {
                     $value = in_array( sanitize_key( $value ), array( 'stripe', 'paypal', 'woocommerce' ), true ) ? sanitize_key( $value ) : 'stripe';
+                }
+                if ( 'yatoon_native_payment_mode' === $opt ) {
+                    $value = in_array( sanitize_key( $value ), array( 'deposit', 'full' ), true ) ? sanitize_key( $value ) : 'deposit';
                 }
                 if ( 'yatoon_square_payment_mode' === $opt ) {
                     $value = in_array( sanitize_key( $value ), array( 'deposit', 'full' ), true ) ? sanitize_key( $value ) : 'deposit';
@@ -1391,7 +1397,7 @@ return is_array($v)?array_map('intval',$v):array();
         // absent from the POST payload.
         $checkboxes = array(
             // Sync
-            'yatoon_auto_sync_enabled', 'yatoon_booking_sync_enabled', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_booking_leaves_enabled',
+            'yatoon_auto_sync_enabled', 'yatoon_booking_sync_enabled', 'yatoon_booking_snowfall_enabled', 'yatoon_booking_bats_enabled', 'yatoon_booking_pumpkins_enabled', 'yatoon_booking_glass_reveal_enabled', 'yatoon_booking_emerald_effect_enabled', 'yatoon_booking_leaves_enabled',
             'yatoon_square_no_show_fee_enabled',
             // PWA (general tab)
             'yatoon_pwa_enabled', 'yatoon_show_advanced_menu', 'yatoon_test_booking_mode',
@@ -1473,7 +1479,8 @@ return is_array($v)?array_map('intval',$v):array();
         // Add-on options stack on top of whatever Main option is selected, so their
         // modifier must be the flat amount to add - not relative to the base price
         // (that formula is only correct for Main options).
-        if ($price_modifier === null) {
+        $effective_group = $group_name;
+        if ($price_modifier === null || ($group_name === null && $duration_minutes !== null)) {
             // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
             $row = yatoon_db_get_row($wpdb->prepare(
                 'SELECT o.service_id, o.group_name, s.price as base_price
@@ -1482,9 +1489,15 @@ return is_array($v)?array_map('intval',$v):array();
                  WHERE o.id = %d", $option_id
             ));
             $effective_group = $group_name !== null ? $group_name : ( $row ? $row->group_name : null );
-            $price_modifier  = $row
-                ? ( $effective_group === 'Add-on' ? $price : ( $price - floatval($row->base_price) ) )
-                : 0;
+            if ($price_modifier === null) {
+                $price_modifier = $row
+                    ? ( $effective_group === 'Add-on' ? $price : ( $price - floatval($row->base_price) ) )
+                    : 0;
+            }
+        }
+
+        if ($duration_minutes !== null && ($duration_minutes < 0 || ($duration_minutes === 0 && $effective_group !== 'Add-on'))) {
+            wp_send_json_error(__( 'Main options need at least 1 minute; add-ons may add 0.', 'yatoon-booking-system' ));
         }
 
         $update_data   = array('name' => $name, 'price_modifier' => $price_modifier);
@@ -1498,7 +1511,7 @@ return is_array($v)?array_map('intval',$v):array();
             $update_data['badge_label'] = in_array($badge_label, $allowed_badges, true) ? $badge_label : '';
             $update_format[]            = '%s';
         }
-        if ($duration_minutes !== null && $duration_minutes > 0) {
+        if ($duration_minutes !== null) {
             $update_data['duration_minutes'] = $duration_minutes;
             $update_format[]                 = '%d';
         }
@@ -1530,19 +1543,36 @@ return is_array($v)?array_map('intval',$v):array();
         check_ajax_referer('yatoon_option', 'nonce');
         if ( ! $this->can_manage_services() ) { wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' )); }
 
-        $option_id = isset($_POST['option_id']) ? intval($_POST['option_id']) : 0;
+        $option_id = isset($_POST['option_id']) ? absint($_POST['option_id']) : 0;
         if (!$option_id) {
             wp_send_json_error(__( 'Invalid option_id', 'yatoon-booking-system' ));
         }
 
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_service_options' );
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-        $result = yatoon_db_delete($table, array('id' => $option_id), array('%d'));
-        if ($result !== false) {
+        $references = esc_sql( $wpdb->prefix . 'yatoon_booking_options' );
+        // Booking selections outlive cancellation and completion. Never remove
+        // an option used by any appointment, regardless of its date or status.
+        $used = yatoon_db_get_var( $wpdb->prepare(
+            "SELECT COUNT(*) FROM {$references} WHERE option_id = %d", $option_id
+        ) );
+        if ( null === $used || false === $used || '' !== $wpdb->last_error ) {
+            wp_send_json_error( __( 'Could not verify whether this option is used by bookings. Please try again.', 'yatoon-booking-system' ) );
+        }
+        if ( (int) $used > 0 ) {
+            wp_send_json_error( __( 'This option is used by bookings and cannot be deleted. Keep it to preserve booking history, or archive the service.', 'yatoon-booking-system' ) );
+        }
+        // Recheck in the delete statement so a reference committed after the
+        // first read prevents deletion. Writers already validating a selection
+        // need a shared write protocol for full serialization with this action.
+        $result = yatoon_db_query( $wpdb->prepare(
+            "DELETE FROM {$table} WHERE id = %d AND NOT EXISTS (SELECT 1 FROM {$references} WHERE option_id = %d)",
+            $option_id, $option_id
+        ) );
+        if ( false !== $result && $result > 0 ) {
             wp_send_json_success(array('message' => __( 'Option deleted', 'yatoon-booking-system' )));
         } else {
-            wp_send_json_error(__( 'Failed to delete: ', 'yatoon-booking-system' ) . $wpdb->last_error);
+            wp_send_json_error( __( 'The option could not be deleted. It may now be used by a booking or no longer exist. Reload and try again.', 'yatoon-booking-system' ) );
         }
     }
 

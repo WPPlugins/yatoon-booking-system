@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.WP.EnqueuedResourceParameters.MissingVersion -- Frontend reads custom plugin tables and registers local assets with the plugin version when available.
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
@@ -252,6 +251,8 @@ class YATOON_Frontend {
         $staff_table          = $wpdb->prefix . 'yatoon_staff';
         $staff_services_table = $wpdb->prefix . 'yatoon_staff_services';
         $preloaded            = array();
+        $locations = class_exists( 'YATOON_Locations' ) ? YATOON_Locations::get_all( true ) : array();
+        $staff_location_rules_available = class_exists( 'YATOON_Staff_Locations' );
 
         $services_table_exists = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $services_table ) );
         $staff_table_exists    = yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $staff_table ) );
@@ -363,7 +364,26 @@ class YATOON_Frontend {
                 ) );
             }
 
-            $preloaded[ $service_id ] = array( 'staff' => $staff_list );
+            $location_lists = array();
+            foreach ( (array) $locations as $preload_location ) {
+                $preload_location_id = absint( is_object( $preload_location ) ? $preload_location->id : $preload_location['id'] );
+                // Location rows can remain on a site whose lean feature profile
+                // does not load the optional staff-location rules class. In
+                // that case preserve legacy eligibility instead of calling a
+                // missing class while rendering the public booking page.
+                if ( ! $staff_location_rules_available ) {
+                    $location_lists[ $preload_location_id ] = array( 'staff' => $staff_list );
+                    continue;
+                }
+                $named = array_values( array_filter( $staff_list, static function ( $candidate ) use ( $service_id, $preload_location_id ) {
+                    return ! empty( $candidate['id'] ) && YATOON_Staff_Locations::is_assigned( $candidate['id'], $service_id, $preload_location_id );
+                } ) );
+                if ( count( $named ) > 1 ) {
+                    array_unshift( $named, array( 'id' => 0, 'name' => 'Any staff', 'is_any_staff' => true, 'default_duration_minutes' => $default_duration, 'duration_minutes' => $default_duration, 'option_durations' => array() ) );
+                }
+                $location_lists[ $preload_location_id ] = array( 'staff' => $named );
+            }
+            $preloaded[ $service_id ] = array( 'staff' => $staff_list, 'locations' => $location_lists );
         }
 
         return $preloaded;
@@ -420,6 +440,10 @@ class YATOON_Frontend {
         $min = $is_debug ? '' : '.min';
         $min_css = file_exists( SBS_PLUGIN_DIR . 'assets/css/frontend.min.css' ) ? $min : '';
         $min_js  = file_exists( SBS_PLUGIN_DIR . 'assets/js/frontend.min.js' ) ? $min : '';
+        if ( '1' === get_option('yatoon_booking_glass_reveal_enabled','0') ) {
+            wp_enqueue_style('yatoon-glass',SBS_PLUGIN_URL.'assets/css/frontend-glass.css',array(),(string)filemtime(SBS_PLUGIN_DIR.'assets/css/frontend-glass.css'));
+            wp_enqueue_script('yatoon-glass',SBS_PLUGIN_URL.'assets/js/frontend-glass.js',array('jquery'),(string)filemtime(SBS_PLUGIN_DIR.'assets/js/frontend-glass.js'),true);
+        }
         $payment_min_js = file_exists( SBS_PLUGIN_DIR . 'assets/js/frontend-payments.min.js' ) ? $min : '';
         // 4.7.2 build 4721: the category bar ships under a new file name. Hosts
         // running LiteSpeed Cache with "Remove Query Strings" enabled strip the
@@ -445,7 +469,7 @@ class YATOON_Frontend {
         // A build identifier is intentionally separate from the public plugin
         // version. Some ZIP installers preserve file mtimes, which previously
         // let mobile Chrome reuse incompatible 4.7.1 CSS/JS after an update.
-        $asset_build       = SBS_VERSION . '.build4727-ai-reliability-20260904-8';
+        $asset_build       = SBS_VERSION . '.native-full-payments-1';
         $frontend_css_ver  = file_exists($frontend_css_file) ? $asset_build . '.' . filemtime($frontend_css_file) : $asset_build;
         $core_css_ver      = file_exists($core_css_file) ? $asset_build . '.' . filemtime($core_css_file) : $asset_build;
         $frontend_js_ver   = file_exists($frontend_js_file) ? $asset_build . '.' . filemtime($frontend_js_file) : $asset_build;
@@ -581,6 +605,17 @@ class YATOON_Frontend {
             $final_style_handle = 'yatoon-theme-armor';
         }
 
+        // Tablet layouts need a full-width booking column; ordering the sidebar
+        // separately also prevents old rail rules from swapping grid widths.
+        $responsive_css_rel = 'assets/css/yatoon-booking-responsive' . YATOON_ASSET_SUFFIX . $final_css_rtl . '.css';
+        YATOON_Asset_Fingerprint::enqueue_style(
+            'yatoon-booking-responsive',
+            $responsive_css_rel,
+            array( $final_style_handle ),
+            SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $responsive_css_rel )
+        );
+        $final_style_handle = 'yatoon-booking-responsive';
+
         // Keep the AI helper hierarchy and result-card spacing consistent in
         // wide layouts too; this is intentionally inline so minified assets
         // and theme/page-builder styles cannot restore the old flex layout.
@@ -625,6 +660,10 @@ class YATOON_Frontend {
             'assets/css/yatoon-seasonal-viewport-4781.css',
             array( $final_style_handle ),
             SBS_VERSION . '.' . filemtime( $seasonal_css_file )
+        );
+        YATOON_Asset_Fingerprint::enqueue_style(
+            'yatoon-booking-discovery', 'assets/css/yatoon-booking-discovery.css',
+            array( 'yatoon-seasonal-viewport-4781' ), YATOON_INTERNAL_BUILD
         );
         YATOON_Asset_Fingerprint::enqueue_script( 'yatoon-category-bar-423', 'assets/js/' . $category_slug . $category_min_js . '.js', array( 'jquery' ), $category_bar_js_ver, true );
         YATOON_Asset_Fingerprint::enqueue_script( 'sbs-frontend-js', 'assets/js/frontend' . $min_js . '.js', array( 'jquery', 'yatoon-category-bar-423', 'yatoon-share-booking' ), $frontend_js_ver, true );
@@ -1279,6 +1318,8 @@ class YATOON_Frontend {
         $booking_timezone = yatoon_timezone();
         $payment_gateways = self::payment_gateways();
         $deposit_active   = $payment_gateways['stripe'];
+        $paypal_active    = $payment_gateways['paypal'];
+        $native_payment_active = $deposit_active || $paypal_active;
 
         // 4.6.2: Stripe's floor is 50 minor units, which is 0.50 in a decimal
         // currency but a whole 50 in a zero-decimal one (JPY, KRW, VND...).
@@ -1286,13 +1327,10 @@ class YATOON_Frontend {
         // real deposit without shipping its own currency table. Falls back to
         // the decimal case if the Pro Stripe class is not loaded.
         $yatoon_deposit_minimum = 0.5;
-        if ( $deposit_active && class_exists( 'Yatoon_Stripe' ) ) {
+        if ( $native_payment_active && class_exists( 'Yatoon_Stripe' ) ) {
             $yatoon_deposit_currency = Yatoon_Stripe::currency();
-            $yatoon_deposit_minimum  = in_array( $yatoon_deposit_currency, Yatoon_Stripe::zero_decimal_currencies(), true )
-                ? (float) Yatoon_Stripe::minimum_amount()
-                : (float) Yatoon_Stripe::minimum_amount() / 100;
+            $yatoon_deposit_minimum = Yatoon_Stripe::from_stripe_amount( Yatoon_Stripe::minimum_amount(), $yatoon_deposit_currency );
         }
-        $paypal_active          = $payment_gateways['paypal'];
         $square_payments_active = $payment_gateways['square'];
         $paypal_sdk = $paypal_active ? add_query_arg(array(
             'client-id'  => get_option('yatoon_paypal_client_id', ''),
@@ -1348,6 +1386,8 @@ class YATOON_Frontend {
             'maxGuestsTogether' => $max_guests_together,
             'maxAdvanceDays'     => max( 1, min( 730, (int) get_option( 'yatoon_max_advance_days', 90 ) ) ),
             'featureChunks'      => array(
+                'recovery' => esc_url_raw( SBS_PLUGIN_URL . 'assets/js/frontend-recovery' . ( $is_debug ? '' : '.min' ) . '.js?ver=' . rawurlencode( $asset_build . '.' . filemtime(SBS_PLUGIN_DIR.'assets/js/frontend-recovery' . ( $is_debug ? '' : '.min' ) . '.js') ) ),
+                'checkout' => esc_url_raw( SBS_PLUGIN_URL . 'assets/js/frontend-checkout' . ( $is_debug ? '' : '.min' ) . '.js?ver=' . rawurlencode( $asset_build . '.' . filemtime(SBS_PLUGIN_DIR.'assets/js/frontend-checkout' . ( $is_debug ? '' : '.min' ) . '.js') ) ),
                 'payments' => esc_url_raw( SBS_PLUGIN_URL . 'assets/js/frontend-payments' . $payment_min_js . '.js?ver=' . rawurlencode( $payment_js_ver ) ),
                 'availability' => ( ! $is_debug && file_exists( $availability_js_file ) )
                     ? esc_url_raw( SBS_PLUGIN_URL . 'assets/js/frontend-availability.min.js?ver=' . rawurlencode( $availability_js_ver ) )
@@ -1385,19 +1425,19 @@ class YATOON_Frontend {
             'couponsEnabled'    => yatoon_is_pro() && get_option('yatoon_enable_coupons', '0') === '1',
             'dynamicPricingEnabled' => yatoon_is_pro() && class_exists( 'YATOON_Dynamic_Pricing' ) && get_option( 'yatoon_dynamic_pricing_enabled', '0' ) === '1',
             'depositEnabled'    => $deposit_active,
+            'nativePaymentMode' => $native_payment_active && class_exists( 'Yatoon_Stripe' ) ? Yatoon_Stripe::booking_payment_mode() : 'deposit',
             // 4.6.2: the service cards could only say "Secure deposit available"
             // -- the actual figure did not appear until checkout, and burying a
             // cost until the last step is a classic reason people abandon a
             // booking. These three values are everything the client needs to
             // show the same number the server will charge:
-            //     deposit = min( fixed-or-percent of total, total )
-            //     then floored at Stripe's per-currency minimum
+            //     deposit = min( total, max( fixed-or-percent deposit, gateway minimum ) )
             // which mirrors Yatoon_Stripe::calculate_deposit_cents(). The
             // minimum is handed over in MAJOR units so the client never has to
             // carry its own list of zero-decimal currencies (50 JPY, but 0.50 USD).
-            'depositType'       => $deposit_active ? sanitize_key( (string) get_option( 'yatoon_deposit_type', 'fixed' ) ) : '',
-            'depositAmount'     => $deposit_active ? (float) get_option( 'yatoon_deposit_amount', 20 ) : 0,
-            'depositMinimum'    => $deposit_active ? $yatoon_deposit_minimum : 0,
+            'depositType'       => $native_payment_active ? sanitize_key( (string) get_option( 'yatoon_deposit_type', 'fixed' ) ) : '',
+            'depositAmount'     => $native_payment_active ? (float) get_option( 'yatoon_deposit_amount', 20 ) : 0,
+            'depositMinimum'    => $native_payment_active ? $yatoon_deposit_minimum : 0,
             'stripePublishableKey' => sanitize_text_field(get_option('yatoon_deposit_stripe_key', '')),
             'stripeSdkUrl'      => $deposit_active ? 'https://js.stripe.com/v3/' : '',
             'paypalPaymentsEnabled' => $paypal_active,
@@ -1553,15 +1593,24 @@ YATOON_FUNNEL_JS
         $this->render_booking_form($atts, $yatoon_location);
         $html = ob_get_clean();
         // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
-        if ( ! empty( $_GET['yatoon_waitlist_offer'] ) && ! empty( $_GET['yatoon_offer_date'] ) && ! empty( $_GET['yatoon_offer_time'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only offer context; checkout revalidates availability.
-            $date = sanitize_text_field( wp_unslash( $_GET['yatoon_offer_date'] ) );
-        // phpcs:enable WordPress.Security.NonceVerification.Recommended
-            // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
-            $time = sanitize_text_field( wp_unslash( $_GET['yatoon_offer_time'] ) );
-            // phpcs:enable WordPress.Security.NonceVerification.Recommended
-            $offer = '<div class="sbs-waitlist-offer-context" role="status"><strong>' . esc_html__( 'Your waitlist opening is ready', 'yatoon-booking-system' ) . '</strong><span>' . esc_html( sprintf( /* translators: %1$s is the offered date and %2$s is the offered time. */ __( '%1$s at %2$s — complete the steps below to confirm availability.', 'yatoon-booking-system' ), date_i18n( get_option( 'date_format' ), strtotime( $date ) ), $time ) ) . '</span></div>';
-            $html = $offer . $html;
-            wp_add_inline_style( 'sbs-frontend-css', '.sbs-waitlist-offer-context{display:grid;gap:3px;max-width:1180px;margin:0 auto 14px;padding:13px 16px;border:1px solid #86efac;border-radius:13px;background:#f0fdf4;color:#14532d}.sbs-waitlist-offer-context span{font-size:13px}' );
+        if ( ! empty( $_GET['yatoon_waitlist_offer'] ) ) {
+            global $wpdb;
+            $offer_token = is_scalar( $_GET['yatoon_waitlist_offer'] ) ? sanitize_text_field( wp_unslash( $_GET['yatoon_waitlist_offer'] ) ) : '';
+            $offer_row = strlen( $offer_token ) >= 32 ? yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_waitlist WHERE claim_token=%s AND status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at>UTC_TIMESTAMP() LIMIT 1", $offer_token ) ) : null;
+            if ( $offer_row ) {
+                nocache_headers();
+                $label = sprintf( __( '%1$s at %2$s. This time is confirmed only when you finish booking.', 'yatoon-booking-system' ), sanitize_text_field( $offer_row->matched_date ), sanitize_text_field( $offer_row->matched_time ) );
+                $html = '<div class="sbs-waitlist-offer-context" role="status"><strong>' . esc_html__( 'An opening was found for your request', 'yatoon-booking-system' ) . '</strong><p>' . esc_html( $label ) . '</p></div>' . $html;
+                $visit = get_option( 'yatoon_waitlist_visit_' . absint( $offer_row->id ), array() );
+                $service_ids = is_array( $visit ) && ! empty( $visit['service_ids'] ) ? $visit['service_ids'] : array( absint( $offer_row->service_id ) );
+                $portal = class_exists( 'YATOON_Customer_Portal' ) ? YATOON_Customer_Portal::get_instance() : null;
+                if ( $portal ) {
+                    wp_add_inline_script( 'sbs-frontend-js', 'window.yatoonWaitlistSelection=' . wp_json_encode( $portal->build_waitlist_selection( $service_ids, (array) ( $visit['matched_services'] ?? array() ) ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . ';', 'before' );
+                }
+            }
+        }
+        if ( ! empty( $_GET['yatoon_offer_state'] ) || ( ! empty( $_GET['yatoon_waitlist_offer'] ) && empty( $offer_row ) ) ) {
+            $html = '<div class="sbs-waitlist-offer-context" role="status"><p>' . esc_html__( 'The previous opening is no longer available. Choose another time below, or join the waitlist again.', 'yatoon-booking-system' ) . '</p></div>' . $html;
         }
         return $html;
     }

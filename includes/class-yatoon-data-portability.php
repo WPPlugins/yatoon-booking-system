@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 /**
  * Safe data migration tools for Yatoon Booking.
  *

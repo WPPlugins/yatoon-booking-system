@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 /**
  * Complete Yatoon backups and restores.
  *

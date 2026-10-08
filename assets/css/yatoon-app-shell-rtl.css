@@ -136,7 +136,8 @@ body.yatoon-app-shell-on .sbs-card > div[style*="grid-template-columns:repeat(3,
   width: 14px; height: 14px; font-size: 14px;
   transition: transform .18s ease;
 }
-.yatoon-app-nav-group.is-collapsed > a{ display: none; }
+.yatoon-app-nav-group.is-collapsed > a,
+.yatoon-app-nav-group.is-collapsed > .yatoon-app-nav-items{ display: none; }
 .yatoon-app-nav-group.is-collapsed > .yatoon-app-nav-label .dashicons{ transform: rotate(-180deg); }
 .yatoon-app-nav a{
   display: flex; align-items: center; gap: 10px;
@@ -530,3 +531,120 @@ body.yatoon-app-shell-on .yatoon-app-menu-toggle {
 }
 .yatoon-app-topbar-icon:hover{ background: var(--yapp-surface-2); color: var(--yapp-ink); }
 .yatoon-app-topbar-icon .dashicons{ font-size: 18px; width: 18px; height: 18px; }
+/* Daily operations: scoped to Yatoon administration. */
+body.yatoon-app-shell-on .yd-next-visit{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:20px 0;padding:24px;background:#fff;border:1px solid #dce5ee;border-radius:16px;box-shadow:0 4px 16px rgba(30,50,70,.04)}
+body.yatoon-app-shell-on .yd-next-label{font-size:12px;font-weight:700;color:#52637a}
+body.yatoon-app-shell-on .yd-next-visit h2{margin:8px 0;font-size:26px;line-height:1.25}
+body.yatoon-app-shell-on .yd-next-visit p{margin:0;color:#52637a}
+body.yatoon-app-shell-on .yd-next-visit .button{min-height:44px;display:inline-flex;align-items:center;padding:0 18px}
+body.yatoon-app-shell-on .yd-secondary{margin:20px 0;border:1px solid #dce5ee;border-radius:14px;background:#fff;padding:18px}
+body.yatoon-app-shell-on .yd-secondary>summary{font-size:15px;font-weight:700;cursor:pointer;min-height:28px}
+body.yatoon-app-shell-on .yd-secondary>summary span{color:#52637a;font-weight:400;margin-inline-start:8px}
+body.yatoon-app-shell-on .yd-secondary .yd-funnel,body.yatoon-app-shell-on .yd-secondary .yd-readiness{margin-block:18px 0}
+body.yatoon-app-shell-on .yd-attention-count{display:inline-block;border-radius:20px;background:#edf2f7;color:#35465d;font-size:12px;padding:3px 9px;margin-inline-start:5px}
+body.yatoon-app-shell-on #yatoon-dashboard-wrap .yd-section-grid{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);margin-block:18px}
+body.yatoon-app-shell-on .yd-kpi-grid{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+body.yatoon-app-shell-on .yd-kpi-value{font-size:clamp(22px,2.5vw,30px);overflow-wrap:anywhere}
+body.yatoon-app-shell-on .yd-diagnostics-links{margin:12px 0 24px}
+body.yatoon-app-shell-on .yatoon-settings-task-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:20px 0 12px}
+body.yatoon-app-shell-on .yatoon-settings-task-group{padding:12px;border:1px solid #dce5ee;border-radius:12px;background:#fff}
+body.yatoon-app-shell-on .yatoon-settings-task-group>strong{display:block;margin:0 0 8px;font-size:12px;color:#52637a}
+body.yatoon-app-shell-on .yatoon-settings-task-group>a{display:block;text-decoration:none;padding:9px 10px;border-radius:8px;color:#334155;min-height:22px}
+body.yatoon-app-shell-on .yatoon-settings-task-group>a:hover,body.yatoon-app-shell-on .yatoon-settings-task-group>a[aria-current=page]{background:#edf4ff;color:#174ca2}
+body.yatoon-app-shell-on .yatoon-admin-detail{position:fixed;inset:0 0 0 auto;margin:0;width:min(540px,100vw);height:100dvh;max-width:none;max-height:none;box-sizing:border-box;border:0;padding:0;background:#fff;color:#172033;box-shadow:12px 0 40px rgba(15,23,42,.14);overflow:hidden}
+body.yatoon-app-shell-on .yatoon-admin-detail[open]{display:flex;flex-direction:column}
+body.yatoon-app-shell-on .yatoon-admin-detail::backdrop{background:rgba(15,23,42,.38)}
+body.yatoon-app-shell-on .yd-detail-header,body.yatoon-app-shell-on .yd-detail-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 24px;flex-shrink:0;border-bottom:1px solid #e2e8f0}
+body.yatoon-app-shell-on .yd-detail-header h2{margin:4px 0 0;font-size:23px;overflow-wrap:anywhere}
+body.yatoon-app-shell-on .yd-detail-header small{color:#52637a}
+body.yatoon-app-shell-on .yd-detail-content{flex:1;min-height:0;overflow:auto;padding:0 24px 24px;overscroll-behavior:contain}
+body.yatoon-app-shell-on .yd-detail-footer{border-top:1px solid #e2e8f0;border-bottom:0;padding-bottom:max(20px,env(safe-area-inset-bottom))}
+body.yatoon-app-shell-on .yd-detail-facts{margin:4px 0 20px}
+body.yatoon-app-shell-on .yd-detail-facts>div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid #edf1f5}
+body.yatoon-app-shell-on .yd-detail-facts dt{color:#52637a;font-size:13px}
+body.yatoon-app-shell-on .yd-detail-facts dd{margin:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+body.yatoon-app-shell-on .yd-detail-section{margin-top:20px;padding:15px;border:1px solid #dce5ee;border-radius:12px}
+body.yatoon-app-shell-on .yd-detail-section summary,body.yatoon-app-shell-on .yd-detail-more summary{font-weight:600;cursor:pointer;min-height:28px}
+body.yatoon-app-shell-on .yd-detail-section label{display:block;margin-top:12px;margin-bottom:5px}
+body.yatoon-app-shell-on .yd-detail-section input[type=date],body.yatoon-app-shell-on .yd-detail-section select,body.yatoon-app-shell-on .yd-detail-section textarea{width:100%;box-sizing:border-box;min-height:44px}
+body.yatoon-app-shell-on .yd-detail-section .button{margin-top:12px}
+body.yatoon-app-shell-on .yatoon-admin-detail .button{min-height:44px;line-height:1.3;display:inline-flex;align-items:center;justify-content:center;white-space:normal}
+body.yatoon-app-shell-on .yd-detail-more .button{display:block;margin:8px 0}
+body.yatoon-app-shell-on .yd-detail-feedback{color:#166534;white-space:pre-wrap}
+body.yatoon-app-shell-on .yd-detail-feedback.is-error{color:#b42318}
+body.yatoon-app-shell-on .yd-detail-image{display:block;margin-top:20px}
+body.yatoon-app-shell-on .yd-detail-image img{display:block;max-width:100%;max-height:280px;object-fit:contain;border-radius:10px}
+body.yatoon-app-shell-on #sbs-bookings-table tr[data-booking-id],body.yatoon-app-shell-on #yatoon-dashboard-wrap tr[data-booking-id]{cursor:pointer}
+body.yatoon-app-shell-on #sbs-bookings-table tr[data-booking-id]:hover,body.yatoon-app-shell-on #yatoon-dashboard-wrap tr[data-booking-id]:hover{background:#f4f8fd}
+body.yatoon-app-shell-on .yd-booking-tools>summary,body.yatoon-app-shell-on .yd-row-more>summary{cursor:pointer;padding:10px;font-weight:600}
+body.yatoon-app-shell-on .yd-row-more{display:inline-block;vertical-align:top}
+body.yatoon-app-shell-on .yd-row-more[open]{display:block}
+@media(max-width:1100px){body.yatoon-app-shell-on #yatoon-dashboard-wrap .yd-section-grid{grid-template-columns:1fr}}
+@media(max-width:782px){
+body.yatoon-app-shell-on .yatoon-admin-detail{width:100vw;inset:0;box-shadow:none}
+body.yatoon-app-shell-on .yd-detail-header,body.yatoon-app-shell-on .yd-detail-footer{padding-inline:18px}
+body.yatoon-app-shell-on .yd-detail-content{padding-inline:18px}
+body.yatoon-app-shell-on .yd-detail-facts>div{grid-template-columns:95px minmax(0,1fr)}
+body.yatoon-app-shell-on .yd-next-visit{padding:18px;align-items:flex-start}
+body.yatoon-app-shell-on .yd-next-visit h2{font-size:22px}
+body.yatoon-app-shell-on .yatoon-settings-task-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+body.yatoon-app-shell-on .sbs-bookings-page .sbs-admin-table-wrap{overflow:visible}
+body.yatoon-app-shell-on #sbs-booking-filters .sbs-table-search{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+body.yatoon-app-shell-on #sbs-booking-filters .sbs-table-search input[type=search]{grid-column:1/-1;min-width:0;width:100%}
+body.yatoon-app-shell-on #sbs-booking-filters .sbs-table-search select,body.yatoon-app-shell-on #sbs-booking-filters .sbs-table-search .button{min-width:0;width:100%;min-height:44px;margin:0}
+body.yatoon-app-shell-on .yd-booking-tools{width:100%}
+body.yatoon-app-shell-on #sbs-bookings-table{display:block;min-width:0!important;border:0;background:transparent}
+body.yatoon-app-shell-on #sbs-bookings-table thead,body.yatoon-app-shell-on #sbs-bookings-table tfoot{display:none}
+body.yatoon-app-shell-on #sbs-bookings-table tbody{display:block;width:100%}
+body.yatoon-app-shell-on #sbs-bookings-table tr[data-booking-id]:not(.sbs-group-row){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+body.yatoon-app-shell-on #sbs-bookings-table tr[data-booking-id]:not(.sbs-group-row)>th,body.yatoon-app-shell-on #sbs-bookings-table tr[data-booking-id]:not(.sbs-group-row)>td:nth-child(3),body.yatoon-app-shell-on #sbs-bookings-table tr[data-booking-id]:not(.sbs-group-row)>td:nth-child(6),body.yatoon-app-shell-on #sbs-bookings-table tr[data-booking-id]:not(.sbs-group-row)>td:last-child{grid-column:1/-1}
+body.yatoon-app-shell-on #sbs-bookings-table tr{display:block;position:relative;margin-bottom:14px;padding:12px;border:1px solid #dce5ee;border-radius:14px;background:#fff}
+body.yatoon-app-shell-on #sbs-bookings-table td,body.yatoon-app-shell-on #sbs-bookings-table th{display:block;width:auto!important;min-width:0!important;max-width:none!important;white-space:normal!important;border:0;padding:8px;overflow-wrap:anywhere;box-sizing:border-box}
+body.yatoon-app-shell-on #sbs-bookings-table td[data-label]::before{content:attr(data-label)!important;display:block!important;position:static!important;inset:auto!important;width:auto!important;float:none!important;font-size:11px;font-weight:700;color:#52637a;margin:0 0 4px}
+body.yatoon-app-shell-on #sbs-bookings-table td:nth-child(3)::before,body.yatoon-app-shell-on #sbs-bookings-table td:last-child::before{display:none!important}
+body.yatoon-app-shell-on #sbs-bookings-table tr[data-booking-id]>td:nth-child(2),body.yatoon-app-shell-on #sbs-bookings-table tr[data-booking-id]>td:nth-child(10){display:none}
+body.yatoon-app-shell-on #sbs-bookings-table td .button,body.yatoon-app-shell-on #sbs-bookings-table td select{min-height:44px;margin:4px 2px;max-width:100%!important}
+body.yatoon-app-shell-on #sbs-bookings-table th.check-column{padding:6px 8px}
+body.yatoon-app-shell-on #sbs-bookings-table th.check-column input{margin:0}
+body.yatoon-app-shell-on #yatoon-dashboard-wrap .yd-panel table{table-layout:fixed;width:100%}
+body.yatoon-app-shell-on #yatoon-dashboard-wrap .yd-panel th,body.yatoon-app-shell-on #yatoon-dashboard-wrap .yd-panel td{padding:10px 5px;font-size:12px;overflow-wrap:anywhere}
+body.yatoon-app-shell-on #yatoon-dashboard-wrap .yd-panel td .button{min-height:44px;white-space:normal;line-height:1.3;display:inline-flex;align-items:center}
+}
+
+/* Navigation refinement: calmer section labels, clear grouping and a native
+   drawer interaction on small screens. */
+body.yatoon-app-shell-on .yatoon-app-nav-group{margin-top:10px;padding-top:7px;border-top:1px solid #eef1f5}
+body.yatoon-app-shell-on .yatoon-app-nav-group:first-child{margin-top:2px;padding-top:0;border-top:0}
+body.yatoon-app-shell-on .yatoon-app-nav-label{min-height:36px;padding:4px 10px;color:#64748b;font-size:12px;font-weight:650;letter-spacing:0;text-transform:none}
+body.yatoon-app-shell-on .yatoon-app-nav-label:focus-visible,
+body.yatoon-app-shell-on .yatoon-app-nav a:focus-visible,
+body.yatoon-app-shell-on .yatoon-app-menu-toggle:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+body.yatoon-app-shell-on .yatoon-app-nav-label .dashicons{color:#94a3b8;transform:rotate(0)}
+body.yatoon-app-shell-on .yatoon-app-nav-group.is-collapsed > .yatoon-app-nav-label .dashicons{transform:rotate(-180deg)}
+body.yatoon-app-shell-on .yatoon-app-nav-items{display:block}
+body.yatoon-app-shell-on .yatoon-app-nav a{min-height:42px;padding:9px 11px;font-size:14px;font-weight:550}
+body.yatoon-app-shell-on .yatoon-app-nav a .yatoon-app-nav-text{min-width:0;flex:1}
+.yatoon-app-backdrop{display:none}
+@media screen and (max-width:782px){
+  body.yatoon-app-shell-on.yatoon-nav-open{overflow:hidden}
+  body.yatoon-app-shell-on .yatoon-app-sidebar{width:min(300px,calc(100vw - 52px));padding-bottom:env(safe-area-inset-bottom);transform:translateX(105%);transition:transform .24s cubic-bezier(.2,.8,.2,1)}
+  body.yatoon-app-shell-on .yatoon-app-sidebar.is-open{transform:translateX(0)}
+  body.yatoon-app-shell-on .yatoon-app-backdrop{display:block;position:fixed;inset:0;z-index:9989;border:0;padding:0;background:rgba(15,23,42,.34);opacity:0;visibility:hidden;transition:opacity .2s ease,visibility .2s ease}
+  body.yatoon-app-shell-on .yatoon-app-backdrop.is-visible{opacity:1;visibility:visible}
+  body.yatoon-app-shell-on .yatoon-app-topbar{padding-inline:12px;gap:10px}
+  body.yatoon-app-shell-on .yatoon-app-menu-toggle{width:40px;height:40px;border-radius:12px}
+  body.yatoon-app-shell-on .yatoon-app-search{min-width:0}
+  body.yatoon-app-shell-on .yatoon-app-search input{box-sizing:border-box;width:100%;font-size:16px}
+  body.yatoon-app-shell-on .yatoon-app-topbar-icon{width:38px;height:38px}
+}
+@media(prefers-reduced-motion:reduce){
+  body.yatoon-app-shell-on .yatoon-app-sidebar,
+  body.yatoon-app-shell-on .yatoon-app-backdrop,
+  body.yatoon-app-shell-on .yatoon-app-nav a{transition:none!important}
+}
+body.yatoon-color-scheme-dark .yd-next-visit,body.yatoon-color-scheme-dark .yd-secondary,body.yatoon-color-scheme-dark .yatoon-settings-task-group,body.yatoon-color-scheme-dark .yatoon-admin-detail,body.yatoon-color-scheme-dark #sbs-bookings-table tr{background:#182333;color:#e5edf7;border-color:#364458}
+body.yatoon-color-scheme-dark .yd-detail-facts dt,body.yatoon-color-scheme-dark .yd-next-label,body.yatoon-color-scheme-dark .yd-next-visit p,body.yatoon-color-scheme-dark .yatoon-settings-task-group>strong{color:#b1c0d2}
+body.yatoon-color-scheme-dark .yatoon-settings-task-group>a{color:#e5edf7}
+body.yatoon-color-scheme-dark .yatoon-settings-task-group>a[aria-current=page]{background:#243d62;color:#dceaff}
+body.yatoon-color-scheme-dark .yd-detail-feedback{color:#8ce2ac}
+body.yatoon-color-scheme-dark .yd-detail-feedback.is-error{color:#ffada6}

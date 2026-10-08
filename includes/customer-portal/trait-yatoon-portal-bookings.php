@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
 /**
  * Reading and formatting the customer's bookings, including rebooking payloads.
  *
@@ -107,7 +106,7 @@ trait YATOON_Portal_Bookings {
             'customer'    => $customer,
             'upcoming'    => $upcoming,
             'past'        => array_slice($past, 0, 50), // cap at 50 past records
-            'total_spent' => '$' . number_format($total_spent, 2),
+            'total_spent' => YATOON_Tax::format_money( $total_spent ),
             'visit_count' => $visit_count,
             'wallet'      => $this->get_wallet_payload( $customer ),
         ));
@@ -173,7 +172,7 @@ trait YATOON_Portal_Bookings {
             // Do not silently discard older appointments after an arbitrary
             // global batch; a customer must be able to see all of their history.
             'past'        => $past,
-            'total_spent' => '$' . number_format($total_spent, 2),
+            'total_spent' => YATOON_Tax::format_money( $total_spent ),
             'visit_count' => $visit_count,
             'wallet'      => $this->get_wallet_payload( $customer ),
         );
@@ -233,6 +232,9 @@ trait YATOON_Portal_Bookings {
         $label_map = array(
             'PENDING' => __('Pending', 'yatoon-booking-system'),
             'CONFIRMED' => __('Confirmed', 'yatoon-booking-system'),
+            'ARRIVED' => __('Arrived', 'yatoon-booking-system'),
+            'IN_PROGRESS' => __('In progress', 'yatoon-booking-system'),
+            'COMPLETED' => __('Completed', 'yatoon-booking-system'),
             'CANCELLED' => __('Cancelled', 'yatoon-booking-system'),
             'CANCELLED_BY_CUSTOMER' => __('Cancelled by you', 'yatoon-booking-system'),
             'CANCELLED_BY_SELLER' => __('Cancelled by salon', 'yatoon-booking-system'),
@@ -264,6 +266,8 @@ trait YATOON_Portal_Bookings {
         return array(
             'id'            => (string) intval($booking->id),
             'start_at_raw'  => $start->format('Y-m-d H:i:s'),
+            'date_iso'      => $start->format('Y-m-d'),
+            'timezone'      => $tz->getName(),
             'date'          => $start->format('l, F j, Y'),
             'time'          => $start->format('g:i A') . ' - ' . $end->format('g:i A'),
             'services'      => $service_name,
@@ -277,7 +281,7 @@ trait YATOON_Portal_Bookings {
             // 4.6.3: "+" when the visit includes an option priced by design -
             // the same starting-price marker the booking form and the
             // confirmation email now use.
-            'price'         => '$' . number_format($price_raw, 2)
+            'price'         => YATOON_Tax::format_money( $price_raw )
                                . ( function_exists( 'yatoon_price_varies_suffix' )
                                    ? yatoon_price_varies_suffix( array(
                                        'booking_id'   => intval( $booking->id ),
@@ -301,6 +305,17 @@ trait YATOON_Portal_Bookings {
      * all names, prices, durations, rules and staff eligibility come from the
      * current catalogue.
      */
+    public function build_waitlist_selection( array $service_ids, array $preferences = array() ) {
+        $items = array();
+        foreach ( array_slice( array_unique( array_map( 'absint', $service_ids ) ), 0, 20 ) as $service_id ) {
+            $preference = array();
+            foreach ( $preferences as $candidate ) { if ( absint( $candidate['service_id'] ?? 0 ) === $service_id ) { $preference = $candidate; break; } }
+            $item = $this->build_rebook_item( $service_id, 0, absint( $preference['staff_id'] ?? 0 ), (array) ( $preference['option_ids'] ?? array() ) );
+            if ( $item ) { $items[] = $item; }
+        }
+        return array( 'version' => 1, 'services' => $items, 'createdAt' => time() * 1000 );
+    }
+
     private function build_rebook_payload_from_local_rows( array $bookings ) {
         $items = array();
         $skipped = 0;
@@ -633,6 +648,8 @@ trait YATOON_Portal_Bookings {
         return array(
             'id'           => $sb['id'],
             'start_at_raw' => $sb['start_at'],
+            'date_iso'     => $start->format('Y-m-d'),
+            'timezone'     => $tz->getName(),
             'date'         => $start->format('l, F j, Y'),
             'time'         => $start->format('g:i A') . ' - ' . $end->format('g:i A'),
             'services'     => implode(' + ', $services) ?: 'Appointment',
@@ -644,7 +661,7 @@ trait YATOON_Portal_Bookings {
             'is_cancelled' => $is_cancelled,
             'price_raw'    => $price_raw,
             'price'        => $price_raw > 0
-                ? '$' . number_format($price_raw, 2)
+                ? YATOON_Tax::format_money( $price_raw )
                     . ( function_exists( 'yatoon_price_varies_suffix' )
                         ? yatoon_price_varies_suffix( array( 'option_names' => implode( ', ', $services ) ) )
                         : '' )

@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
 /**
  * Shortcode output and portal styling.
  *
@@ -131,6 +130,8 @@ trait YATOON_Portal_Render {
             'ajaxurl'      => admin_url('admin-ajax.php'),
             'nonce'        => wp_create_nonce('yatoon_portal_nonce'),
             'primaryColor' => $primary,
+            'zeroMoney'    => YATOON_Tax::format_money( 0 ),
+            'timezone'     => yatoon_timezone_string(),
             'bannerBg'     => $banner_bg,
             'bannerText'   => $banner_text,
             'bookingPage'  => get_permalink(),
@@ -174,7 +175,7 @@ trait YATOON_Portal_Render {
                 'rescheduleTitle' => __('Choose a New Time', 'yatoon-booking-system'),
                 'bookNew'         => __('Book New Appointment', 'yatoon-booking-system'),
                 'rebook'          => __('Book Again', 'yatoon-booking-system'),
-                'totalSpent'      => __('Total Spent', 'yatoon-booking-system'),
+                'totalSpent'      => __('Past appointment value', 'yatoon-booking-system'),
                 'visits'          => __('Visits', 'yatoon-booking-system'),
                 'resendCode'      => __('Resend code', 'yatoon-booking-system'),
                 'changePhone'     => __('Change phone number', 'yatoon-booking-system'),

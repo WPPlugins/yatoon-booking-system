@@ -1,6 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Customer cancel and reschedule, plus the admin notifications they raise.
  *
@@ -43,8 +41,9 @@ trait Yatoon_Manage_Lifecycle {
             intval( $base_row->staff_id ),
             $exclude_ids,
             $tz,
-            null,
-            absint( $base_row->location_id ?? 0 )
+            max(1,(int)ceil(((new DateTime($base_row->end_time,$tz))->getTimestamp()-$base_old->getTimestamp())/60)),
+            absint( $base_row->location_id ?? 0 ),
+            $base_row->id
         );
 
         if ( count( $rows ) > 1 ) {
@@ -61,7 +60,7 @@ trait Yatoon_Manage_Lifecycle {
                     }
                     $new_start = ( clone $new_base )->modify( ( $old_start->getTimestamp() - $base_old->getTimestamp() ) . ' seconds' );
                     $new_end   = ( clone $new_start )->modify( ( $old_end->getTimestamp() - $old_start->getTimestamp() ) . ' seconds' );
-                    if ( ! $this->staff_window_available( intval( $row->staff_id ), $new_start, $new_end, $rows ) ) {
+                    if ( ! $this->staff_window_available( intval( $row->staff_id ), $new_start, $new_end, $rows, null, $row ) ) {
                         return false;
                     }
                 }

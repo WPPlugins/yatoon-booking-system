@@ -1,6 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 /**
  * Admin view: Service Menu - Featured Items + Category Order
  */
@@ -18,19 +16,9 @@ foreach ( $services as $svc ) {
     }
 }
 
-// Apply saved order
-$saved_order = get_option( 'yatoon_menu_cat_order', array() );
-if ( ! empty( $saved_order ) ) {
-    $ordered = array();
-    foreach ( $saved_order as $c ) {
-        if ( in_array( $c, $all_cats, true ) ) { $ordered[] = $c;
-        }
-    }
-    foreach ( $all_cats as $c ) {
-        if ( ! in_array( $c, $ordered, true ) ) { $ordered[] = $c;
-        }
-    }
-    $all_cats = $ordered;
+// Use the same order as booking and the Services category manager.
+if ( class_exists( 'YATOON_Service_Categories' ) ) {
+    $all_cats = YATOON_Service_Categories::ordered( $all_cats );
 }
 
 $categories = array();
@@ -68,11 +56,14 @@ if ( $col_check ) {
         #ysm-admin-wrap .ysm-table-wrap .wp-list-table {
             min-width: 760px;
         }
+        #ysm-admin-wrap .ysm-table-wrap .wp-list-table thead th {
+            white-space: nowrap;
+        }
     </style>
     <h1><?php esc_html_e( 'Service Menu - Featured Items', 'yatoon-booking-system' ); ?></h1>
 
     <p class="description" style="margin-bottom:16px;">
-        <?php esc_html_e( 'Check services to show them in the Featured carousel. Drag categories to reorder.
+        <?php esc_html_e( 'Check services to show them in the Featured carousel. Manage category order and names in Services.
         Use shortcode', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( '[yatoon_service_menu]', 'yatoon-booking-system' ); ?></code> <?php esc_html_e( 'on any page.', 'yatoon-booking-system' ); ?>
     </p>
 
@@ -94,26 +85,10 @@ if ( $col_check ) {
         <div class="notice notice-warning"><p><?php esc_html_e( 'No active services found.', 'yatoon-booking-system' ); ?> <a href="<?php echo esc_url( admin_url('admin.php?page=yatoon-booking-system&tab=services') ); ?>"><?php esc_html_e( 'Go to Services', 'yatoon-booking-system' ); ?></a> <?php esc_html_e( 'to add your first service, then come back here to configure the Service Menu.', 'yatoon-booking-system' ); ?></p></div>
     <?php else : ?>
 
-    <!-- Category order -->
     <div style="background:#fff;border:1px solid #ddd;border-radius:6px;padding:16px 20px;margin-bottom:24px;max-width:600px;">
         <h3 style="margin:0 0 8px;"><?php esc_html_e( 'Category Display Order', 'yatoon-booking-system' ); ?></h3>
-        <p class="description" style="margin-bottom:12px;"><?php esc_html_e( 'Enter a number to set the display order (lower = first).', 'yatoon-booking-system' ); ?></p>
-        <table style="width:100%;border-collapse:collapse;">
-            <?php foreach ( $all_cats as $i => $cat ) : ?>
-            <tr style="border-bottom:1px solid #f0f0f0;">
-                <td style="padding:8px 12px;font-weight:600;"><?php echo esc_html( $cat ); ?></td>
-                <td style="padding:8px 12px;width:80px;">
-                    <input type="number" class="ysm-cat-order-input"
-                           data-cat="<?php echo esc_attr( $cat ); ?>"
-                           value="<?php echo esc_attr( $i + 1 ); ?>"
-                           min="1" max="99"
-                           style="width:60px;text-align:center;padding:4px;">
-                </td>
-            </tr>
-            <?php endforeach; ?>
-        </table>
-        <button id="ysm-save-order" class="button button-primary" style="margin-top:12px;"><?php esc_html_e( 'Save Order', 'yatoon-booking-system' ); ?></button>
-        <span id="ysm-order-msg" class="yatoon-inline-status" style="display:none;"><span aria-hidden="true">&#10003;</span> <?php esc_html_e( 'Saved', 'yatoon-booking-system' ); ?></span>
+        <p class="description"><?php esc_html_e( 'Category order and display names are shared with the booking form and catalog. Edit them in Services.', 'yatoon-booking-system' ); ?></p>
+        <p><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-services&manage_categories=1' ) ); ?>"><?php esc_html_e( 'Manage Categories', 'yatoon-booking-system' ); ?></a></p>
     </div>
 
     <div style="margin-bottom:12px;">
@@ -131,11 +106,11 @@ if ( $col_check ) {
         <table class="wp-list-table widefat fixed" style="max-width:800px;">
             <thead>
                 <tr>
-                    <th style="width:40px;"><?php esc_html_e( 'Featured', 'yatoon-booking-system' ); ?></th>
+                    <th style="width:96px;min-width:96px;text-align:center;"><?php esc_html_e( 'Featured', 'yatoon-booking-system' ); ?></th>
                     <th style="width:70px;"><?php esc_html_e( 'Image', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Service Name', 'yatoon-booking-system' ); ?></th>
                     <th style="width:80px;"><?php esc_html_e( 'Price', 'yatoon-booking-system' ); ?></th>
-                    <th style="width:80px;"><?php esc_html_e( 'Duration', 'yatoon-booking-system' ); ?></th>
+                    <th style="width:96px;"><?php esc_html_e( 'Duration', 'yatoon-booking-system' ); ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -193,25 +168,5 @@ if ( $col_check ) {
          .done(function(){ var $m=$('#ysm-url-msg'); $m.show(); setTimeout(function(){ $m.fadeOut(); }, 2000); });
     });
 
-    // Save category order by number input
-    $('#ysm-save-order').on('click', function(){
-        var cats = [];
-        $('.ysm-cat-order-input').each(function(){
-            cats.push({ cat: $(this).data('cat'), num: parseInt($(this).val(), 10) || 99 });
-        });
-        cats.sort(function(a, b){ return a.num - b.num; });
-        var order = cats.map(function(c){ return c.cat; });
-        $.post(ajaxUrl, {
-            action: 'yatoon_save_cat_order',
-            nonce: nonce,
-            order_json: JSON.stringify(order)
-        }).done(function(res){
-            if (res.success) {
-                var $m = $('#ysm-order-msg');
-                $m.show();
-                setTimeout(function(){ $m.fadeOut(); }, 2000);
-            }
-        });
-    });
 }(jQuery));
 </script>

@@ -3,8 +3,6 @@
 // check_ajax_referer( 'yatoon_frontend_nonce', 'nonce' ) as its first statement
 // and only then routes into this branch. The nonce check is therefore no longer
 // in the same file as these $_POST reads, which is all the sniff can see.
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended
-// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 /**
  * Vagaro-platform booking creation.
  *

@@ -2292,56 +2292,196 @@ body.ysp-overlay-lock {
     background: #f8fafc;
 }
 
+/* Above staff sheets (2147483000), with controls isolated from theme buttons. */
+body.ysp-design-preview-lock {
+    overflow: hidden !important;
+}
+
 .ysp-design-lightbox {
     position: fixed;
     inset: 0;
-    z-index: 100000;
+    z-index: 2147483100 !important;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 18px;
+    padding: 16px;
+    box-sizing: border-box;
     background: rgba(15, 23, 42, 0.82);
+    overscroll-behavior: contain;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    text-align: left;
 }
 
 .ysp-design-lightbox-panel {
-    position: relative;
     display: grid;
-    gap: 12px;
-    width: min(920px, 100%);
-    max-height: 92vh;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    width: min(1000px, 100%);
+    height: min(960px, calc(100vh - 32px));
+    height: min(960px, calc(100dvh - 32px));
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 20px;
+    background: #fff;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.3);
 }
 
-.ysp-design-lightbox-panel img {
-    display: block;
-    width: 100%;
-    max-height: 82vh;
-    object-fit: contain;
-    border-radius: 10px;
-    background: #0f172a;
-    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
-}
-
-.ysp-design-lightbox-panel a {
-    justify-self: center;
-    color: #fff;
-    font-weight: 800;
-    text-decoration: none;
-}
-
-.ysp-design-lightbox-close {
-    position: absolute;
-    top: -12px;
-    right: -8px;
-    width: 38px;
-    height: 38px;
-    border: 0;
-    border-radius: 999px;
+.ysp-design-lightbox-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 18px;
     background: #fff;
     color: #111827;
-    font-size: 26px;
-    line-height: 1;
-    cursor: pointer;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.ysp-design-lightbox-toolbar strong,
+.ysp-design-lightbox-toolbar span {
+    display: block;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.ysp-design-lightbox-toolbar strong {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.ysp-design-lightbox-toolbar span {
+    margin-top: 2px;
+    color: #64748b;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.ysp-design-lightbox-stage {
+    position: relative;
+    min-height: 0;
+    background: #10141c;
+}
+
+.ysp-design-lightbox-stage img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    object-fit: contain;
+}
+
+.ysp-design-lightbox-status {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 24px;
+    color: #fff;
+    font-size: 14px;
+    line-height: 1.5;
+    text-align: center;
+    pointer-events: none;
+}
+
+.ysp-design-lightbox [hidden] {
+    display: none !important;
+}
+
+.ysp-design-lightbox-footer {
+    display: flex;
+    justify-content: center;
+    padding: 12px 18px;
+    background: #fff;
+}
+
+.ysp-design-lightbox button.ysp-design-lightbox-close,
+.ysp-design-lightbox .ysp-design-lightbox-footer a {
+    all: unset !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    flex-shrink: 0 !important;
+    cursor: pointer !important;
+    font-family: inherit !important;
+    text-decoration: none !important;
+    text-transform: none !important;
+    letter-spacing: normal !important;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.ysp-design-lightbox button.ysp-design-lightbox-close {
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+    border: 1px solid #e5e7eb !important;
+    border-radius: 50% !important;
+    background: #f6f7f9 !important;
+    color: #111827 !important;
+}
+
+.ysp-design-lightbox .ysp-design-lightbox-footer a {
+    gap: 8px !important;
+    min-height: 44px !important;
+    padding: 0 20px !important;
+    border-radius: 999px !important;
+    background: #111827 !important;
+    color: #fff !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    line-height: 1.4 !important;
+}
+
+.ysp-design-lightbox button.ysp-design-lightbox-close:hover {
+    background: #e5e7eb !important;
+}
+
+.ysp-design-lightbox .ysp-design-lightbox-footer a:hover {
+    background: #334155 !important;
+}
+
+.ysp-design-lightbox button.ysp-design-lightbox-close:focus-visible,
+.ysp-design-lightbox .ysp-design-lightbox-footer a:focus-visible {
+    outline: 3px solid #db2777 !important;
+    outline-offset: 3px !important;
+}
+
+.ysp-design-lightbox svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+@media (max-width: 720px) {
+    .ysp-design-lightbox {
+        padding: 0;
+    }
+
+    .ysp-design-lightbox-panel {
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        border-radius: 0;
+    }
+
+    .ysp-design-lightbox-toolbar {
+        padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 12px calc(16px + env(safe-area-inset-left, 0px));
+    }
+
+    .ysp-design-lightbox-footer {
+        padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    }
 }
 
 @media (max-width: 720px) {
@@ -3139,6 +3279,7 @@ body.yatoon-staff-portal-page,
 }
 
 .ysp-status-badge.paid_square_pos,
+.ysp-status-badge.paid,
 .ysp-status-badge.deposit_paid {
     background: #dcfce7;
     color: #15803d;
@@ -4520,3 +4661,111 @@ body.yatoon-staff-portal-page {
 .ysp-service-option strong{font-size:14px;color:var(--sp-ink)}
 .ysp-service-option small,.ysp-editor-help{font-size:12px;color:var(--sp-muted)}
 .ysp-service-option.is-addon strong::after{content:' Add-on';font-size:9px;margin-left:6px;padding:2px 5px;border-radius:999px;background:#fce7f3;color:#be185d;vertical-align:middle}
+
+/* 4.8.0: today's visit actions remain separate from the detail button. */
+.ysp-today-view article.ysp-next-client { display: block; padding: 0; overflow: hidden; }
+.ysp-today-view button.ysp-today-open {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    gap: 12px; width: 100%; min-height: 72px; padding: 14px;
+    color: var(--sp-ink); background: transparent; border: 0; text-align: start; cursor: pointer;
+}
+.ysp-today-view button.ysp-today-open > span { min-width: 0; }
+.ysp-today-view button.ysp-today-open :is(strong,em) { display: block; overflow-wrap: anywhere; }
+.ysp-today-view button.ysp-today-open em { margin-top: 4px; font-size: 12px; font-style: normal; color: var(--sp-muted); }
+.ysp-today-quick {
+    display: block; width: calc(100% - 28px); min-height: 44px; margin: 0 14px 14px;
+    padding: 10px 14px; border: 1px solid var(--sp-border); border-radius: 12px;
+    color: var(--sp-ink); background: var(--sp-card); font-size: 14px; font-weight: 650; cursor: pointer;
+}
+.ysp-today-quick:disabled { opacity: .55; cursor: progress; }
+.ysp-status-badge.in_progress { color: var(--sp-ink); background: var(--sp-bg); border: 1px solid var(--sp-border); }
+.ysp-today-view :is(button):focus-visible { outline: 2px solid var(--sp-pink); outline-offset: -3px; }
+@media (max-width: 430px) {
+    .ysp-today-view button.ysp-today-open { grid-template-columns: 52px minmax(0, 1fr); }
+    .ysp-today-card-meta { grid-column: 2; align-items: flex-start; text-align: start; }
+}
+
+/* 4.8.2 Consistent staff sheet controls. Kept last to override theme button styles. */
+#ysp-detail-overlay .ysp-client-detail-top .ysp-detail-close,
+#ysp-detail-overlay .ysp-checkout-top .ysp-detail-close,
+#ysp-detail-overlay .ysp-detail-close,
+#ysp-detail-overlay .ysp-settings-close,
+#ysp-detail-overlay .ysp-sheet-close,
+#ysp-editor-overlay .ysp-sheet-close {
+    position: relative !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 44px !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    border: 1px solid #eceef0 !important;
+    border-radius: 50% !important;
+    background: #f7f8fa !important;
+    color: #25303d !important;
+    font-size: 0 !important;
+    line-height: 1 !important;
+    box-shadow: none !important;
+    appearance: none !important;
+    cursor: pointer !important;
+    transform: none !important;
+}
+#ysp-detail-overlay .ysp-detail-close::before,
+#ysp-detail-overlay .ysp-settings-close::before,
+#ysp-detail-overlay .ysp-sheet-close::before,
+#ysp-editor-overlay .ysp-sheet-close::before,
+#ysp-detail-overlay .ysp-detail-close::after,
+#ysp-detail-overlay .ysp-settings-close::after,
+#ysp-detail-overlay .ysp-sheet-close::after,
+#ysp-editor-overlay .ysp-sheet-close::after {
+    content: '' !important;
+    position: absolute !important;
+    left: 12px !important;
+    top: 20px !important;
+    width: 18px !important;
+    height: 1.7px !important;
+    border: 0 !important;
+    border-radius: 2px !important;
+    background: currentColor !important;
+    transform: rotate(45deg) !important;
+}
+#ysp-detail-overlay .ysp-detail-close::after,
+#ysp-detail-overlay .ysp-settings-close::after,
+#ysp-detail-overlay .ysp-sheet-close::after,
+#ysp-editor-overlay .ysp-sheet-close::after { transform: rotate(-45deg) !important; }
+#ysp-detail-overlay > .ysp-sheet > .ysp-sheet-close { display: none !important; }
+#ysp-editor-overlay .ysp-sheet-close { position: sticky !important; top: max(12px, env(safe-area-inset-top, 0px)) !important; margin: 0 0 4px 18px !important; }
+#ysp-editor-overlay .ysp-sheet-handle { display: none !important; }
+#ysp-editor-overlay .ysp-sheet { padding-top: max(14px, env(safe-area-inset-top, 0px)) !important; }
+#ysp-editor-overlay .ysp-sheet-time { font-family: inherit !important; font-size: 28px !important; line-height: 1.2 !important; font-weight: 700 !important; margin: 20px 0 !important; }
+#ysp-editor-overlay .ysp-sheet-customer { font-size: 20px !important; font-weight: 650 !important; }
+#ysp-detail-overlay .ysp-detail-top,
+#ysp-detail-overlay .ysp-checkout-top { min-height: 72px !important; padding-top: max(12px, env(safe-area-inset-top, 0px)) !important; padding-bottom: 12px !important; margin-bottom: 24px !important; }
+#ysp-detail-overlay .ysp-checkout-top { grid-template-columns: 44px minmax(0, 1fr) 44px !important; }
+#ysp-detail-overlay .ysp-checkout-top strong { font-size: 20px !important; font-weight: 650 !important; }
+#ysp-detail-overlay .ysp-sheet-time { font-family: inherit !important; font-size: clamp(26px, 6vw, 34px) !important; line-height: 1.2 !important; font-weight: 700 !important; letter-spacing: -.02em !important; }
+#ysp-detail-overlay .ysp-checkout-hero { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 20px !important; padding: 20px !important; border-radius: 18px !important; }
+#ysp-detail-overlay .ysp-checkout-hero .ysp-sheet-customer { margin: 0 0 6px !important; font-size: 26px !important; line-height: 1.25 !important; }
+#ysp-detail-overlay .ysp-checkout-amount { display: flex !important; justify-content: space-between !important; align-items: baseline !important; gap: 12px !important; border-top: 1px solid #eceef1 !important; padding-top: 16px !important; font-family: inherit !important; font-size: 28px !important; color: #182230 !important; text-align: left !important; }
+#ysp-detail-overlay .ysp-checkout-amount small { font-size: 14px !important; font-weight: 500 !important; color: #667085 !important; }
+#ysp-detail-overlay .ysp-checkout-group-title { font-size: 12px !important; letter-spacing: .08em !important; }
+#ysp-detail-overlay .ysp-square-section h3 { font-family: inherit !important; font-size: 21px !important; font-weight: 650 !important; }
+#ysp-detail-overlay .ysp-client-facts { gap: 10px !important; }
+#ysp-detail-overlay .ysp-client-facts > * { border-radius: 14px !important; padding: 14px !important; }
+#ysp-detail-overlay .ysp-client-facts strong { font-size: 15px !important; line-height: 1.5 !important; }
+#ysp-detail-overlay .ysp-client-facts span { font-size: 11px !important; letter-spacing: .04em !important; }
+#ysp-detail-overlay .ysp-sheet-notes-box { background: #f8f9fb !important; border: 1px solid #eceef1 !important; border-left: 3px solid #cbd5e1 !important; border-radius: 14px !important; padding: 16px !important; font-size: 14px !important; line-height: 1.6 !important; }
+#ysp-detail-overlay .ysp-action-btn,
+#ysp-editor-overlay .ysp-action-btn { min-height: 48px !important; font-size: 14px !important; font-weight: 650 !important; letter-spacing: 0 !important; text-transform: none !important; border-radius: 14px !important; padding: 14px 18px !important; line-height: 1.3 !important; }
+
+#ysp-detail-overlay button:focus-visible, #ysp-editor-overlay button:focus-visible { outline: 2px solid #344054 !important; outline-offset: 3px !important; }
+#ysp-detail-overlay .ysp-client-detail-top { margin-inline: 0 !important; padding-inline: 0 !important; }
+
+/* Internal 4.8.0: a dedicated toolbar keeps the close control clear of scrolling forms. */
+#ysp-editor-overlay .ysp-sheet { padding-top:0 !important; }
+#ysp-editor-overlay .ysp-editor-toolbar { position:sticky; top:0; z-index:5; display:flex; align-items:center; min-height:68px; padding:max(12px, env(safe-area-inset-top, 0px)) 18px 12px; box-sizing:border-box; background:#fff; border-bottom:1px solid #f0f1f3; }
+#ysp-editor-overlay .ysp-editor-toolbar .ysp-sheet-close { position:relative !important; top:auto !important; margin:0 !important; }

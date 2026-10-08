@@ -863,27 +863,91 @@
   .sbs-portal-tabs { border-radius: 16px; }
 }
 
-/* Unified identity controls and visible account switching. */
+/* Passwordless login, verified Square linking, and service changes. */
+.sbs-portal-auth-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}.sbs-portal-auth-tab{border:1px solid #dbe1ea;background:#fff;border-radius:10px;padding:10px 8px;color:#4b5563;font-weight:700;cursor:pointer}.sbs-portal-auth-tab.active{border-color:var(--portal-primary);color:var(--portal-primary);background:#fff7fb}.sbs-portal-link-account{margin:16px 0;padding:14px;border:1px solid #f9a8d4;background:#fdf2f8;border-radius:12px}.sbs-portal-link-account strong{color:#831843}.sbs-portal-link-account p{margin:5px 0;color:#6b7280;font-size:13px}.sbs-portal-link-account-form{display:flex;gap:8px;align-items:center;margin-top:10px}.sbs-portal-link-account-form .sbs-portal-input{margin:0;flex:1}.sbs-change-service-list{display:grid;gap:8px;max-height:240px;overflow:auto;margin:12px 0}.sbs-change-service-choice{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:right;border:1px solid #e5e7eb;background:#fff;border-radius:10px;padding:11px 12px;cursor:pointer}.sbs-change-service-choice span{font-size:12px;color:#6b7280}.sbs-change-service-choice.selected{border-color:var(--portal-primary);box-shadow:0 0 0 2px rgba(236,72,153,.16);background:#fff7fb}.sbs-change-service-confirm{margin-top:14px;padding-top:12px;border-top:1px solid #e5e7eb}.sbs-change-service-confirm p{font-size:12px;color:#6b7280}.sbs-portal-change-service-modal{max-width:560px}@media(max-width:600px){.sbs-portal-auth-tabs{grid-template-columns:1fr}.sbs-portal-link-account-form{display:block}.sbs-portal-link-account-form .sbs-portal-btn-sm{margin-top:8px;width:100%}.sbs-change-service-choice{align-items:flex-start;flex-direction:column}}
+.sbs-portal-wrap .sbs-change-service-choice{color:#111827!important;background:#fff!important}.sbs-portal-wrap .sbs-change-service-choice strong{display:block;color:#111827!important}.sbs-portal-wrap .sbs-change-service-choice span{color:#5b6474!important}.sbs-portal-wrap .sbs-change-service-choice:hover,.sbs-portal-wrap .sbs-change-service-choice:focus-visible{color:#111827!important;background:#f8fafc!important;border-color:#94a3b8}.sbs-portal-wrap .sbs-change-service-choice.selected{color:#111827!important;background:#fdf2f8!important;border-color:var(--portal-primary)!important}.sbs-portal-wrap .sbs-change-service-choice.selected strong{color:#111827!important}.sbs-portal-modal-footer{display:flex;justify-content:flex-start;margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb}
+.sbs-portal-wrap .sbs-google-signin{display:inline-flex!important;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:6px 7px 6px 16px;border:1px solid #d9dde5!important;border-radius:11px!important;background:#fff!important;color:#3c4043!important;box-shadow:0 1px 2px rgba(15,23,42,.08);font-size:14px!important;font-weight:650!important;line-height:1.2;text-decoration:none!important;transition:border-color .16s,box-shadow .16s,background .16s,transform .16s}
+.sbs-portal-wrap .sbs-google-signin:hover{border-color:#bdc4cf!important;background:#f8faff!important;box-shadow:0 5px 14px rgba(15,23,42,.10);transform:translateY(-1px)}
+.sbs-portal-wrap .sbs-google-signin-mark{display:grid;width:30px;height:30px;flex:0 0 30px;place-items:center;border-radius:7px;background:#fff}
+.sbs-portal-wrap .sbs-google-signin-mark svg{display:block;width:18px;height:18px}
+.sbs-portal-wrap .sbs-google-signin-wide{width:100%;margin-bottom:14px}
+.sbs-portal-login-divider{display:flex;align-items:center;gap:10px;margin:0 0 14px;color:#98a2b3;font-size:12px}
+.sbs-portal-login-divider::before,.sbs-portal-login-divider::after{content:"";height:1px;flex:1;background:#e7eaf0}
+
+/* Unified customer sign-in: Apple, Google, email and SMS. */
 .sbs-portal-social-signin{display:grid;gap:10px;margin:18px 0 14px}
-.sbs-apple-signin,.sbs-portal-social-signin .sbs-google-signin{display:flex!important;align-items:center!important;justify-content:center!important;gap:10px!important;width:100%!important;min-height:46px!important;padding:8px 16px!important;box-sizing:border-box!important;border-radius:11px!important;font-size:15px!important;font-weight:700!important;text-decoration:none!important}
-.sbs-apple-signin{border:1px solid #000!important;background:#000!important;color:#fff!important}
-.sbs-portal-social-signin .sbs-google-signin{border:1px solid #d9dde5!important;background:#fff!important;color:#3c4043!important}
-.sbs-apple-signin-mark,.sbs-google-signin-mark{display:grid!important;place-items:center!important;flex:0 0 26px!important;width:26px!important;height:26px!important;overflow:hidden!important}
-.sbs-apple-signin-mark svg{display:block!important;width:17px!important;height:20px!important}
-.sbs-portal-account-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-.sbs-portal-account-actions .sbs-portal-btn-sm{min-height:38px;padding:8px 13px;border-radius:10px!important;font-weight:750}
-.sbs-portal-signout-btn{border:1px solid #111827!important;background:#111827!important;color:#fff!important}
-@media(max-width:600px){.sbs-portal-account-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}.sbs-portal-account-actions .sbs-portal-btn-sm{width:100%!important}}
+.sbs-apple-signin,.sbs-portal-social-signin .sbs-google-signin{display:flex!important;align-items:center!important;justify-content:center!important;gap:10px!important;width:100%!important;min-height:46px!important;padding:8px 16px!important;box-sizing:border-box!important;border-radius:11px!important;font-size:15px!important;font-weight:700!important;line-height:1.2!important;text-decoration:none!important;transition:transform .16s,box-shadow .16s,border-color .16s!important}
+.sbs-apple-signin{border:1px solid #000!important;background:#000!important;color:#fff!important;box-shadow:0 2px 6px rgba(0,0,0,.14)!important}
+.sbs-apple-signin:hover{background:#171717!important;color:#fff!important;transform:translateY(-1px);box-shadow:0 5px 14px rgba(0,0,0,.18)!important}
+.sbs-portal-social-signin .sbs-google-signin{margin:0!important;border:1px solid #d9dde5!important;background:#fff!important;color:#3c4043!important;box-shadow:0 1px 3px rgba(15,23,42,.08)!important}
+.sbs-apple-signin-mark,.sbs-google-signin-mark{display:grid!important;place-items:center!important;flex:0 0 26px!important;width:26px!important;height:26px!important;min-width:26px!important;max-width:26px!important;min-height:26px!important;max-height:26px!important;overflow:hidden!important}
+.sbs-apple-signin-mark svg{display:block!important;width:17px!important;height:20px!important;min-width:17px!important;max-width:17px!important;min-height:20px!important;max-height:20px!important}
 .sbs-google-signin-mark svg{display:block!important;width:18px!important;height:18px!important;min-width:18px!important;max-width:18px!important;min-height:18px!important;max-height:18px!important}
+.sbs-portal-link-account{background:#f8fafc!important;border-color:#dce3ec!important}
+.sbs-link-auth-tabs{margin-top:12px!important;margin-bottom:10px!important}
+@media(max-width:600px){.sbs-portal-social-signin{gap:9px}.sbs-apple-signin,.sbs-portal-social-signin .sbs-google-signin{min-height:48px!important;font-size:15px!important}.sbs-portal-link-account-form{display:grid!important;gap:8px!important}.sbs-portal-link-account-form .sbs-portal-btn-sm{width:100%!important;margin:0!important}}
+
+.sbs-portal-account-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.sbs-portal-account-actions .sbs-portal-btn-sm{min-height:38px;padding:8px 13px;border-radius:10px!important;font-size:13px;font-weight:750;cursor:pointer}
+.sbs-portal-account-actions .sbs-portal-btn-outline{border:1px solid #cfd6df!important;background:#fff!important;color:#334155!important}
+.sbs-portal-signout-btn{border:1px solid #111827!important;background:#111827!important;color:#fff!important}
+.sbs-portal-signout-btn:hover{background:#000!important;color:#fff!important}
+@media(max-width:600px){.sbs-portal-header{align-items:flex-start!important}.sbs-portal-account-actions{display:grid;grid-template-columns:1fr 1fr;width:100%;margin-top:4px}.sbs-portal-account-actions .sbs-portal-btn-sm{width:100%!important;white-space:nowrap}}
 
 /* 4.6.0 compact provider icons on the email/SMS login card. */
 .sbs-portal-social-signin{display:flex!important;justify-content:center!important;align-items:center!important;gap:10px!important;margin:16px 0 14px!important}
 .sbs-portal-social-signin .sbs-social-icon-btn{display:grid!important;place-items:center!important;width:48px!important;height:48px!important;min-width:48px!important;max-width:48px!important;min-height:48px!important;max-height:48px!important;padding:0!important;margin:0!important;border:1px solid #d8dee8!important;border-radius:13px!important;background:#fff!important;color:#111827!important;box-shadow:0 3px 10px rgba(15,23,42,.07)!important}
 .sbs-portal-social-signin .sbs-social-icon-btn:hover{border-color:#aeb9c8!important;background:#f8fafc!important;color:#111827!important;box-shadow:0 7px 18px rgba(15,23,42,.12)!important;transform:translateY(-1px)!important}
-.sbs-portal-social-signin .sbs-social-icon-btn .sbs-google-signin-mark,.sbs-portal-social-signin .sbs-social-icon-btn .sbs-apple-signin-mark{width:26px!important;height:26px!important;min-width:26px!important;max-width:26px!important;min-height:26px!important;max-height:26px!important}
+.sbs-portal-social-signin .sbs-social-icon-btn .sbs-google-signin-mark,.sbs-portal-social-signin .sbs-social-icon-btn .sbs-apple-signin-mark,.sbs-portal-social-signin .sbs-social-icon-btn .sbs-facebook-signin-mark{display:grid!important;place-items:center!important;width:26px!important;height:26px!important;min-width:26px!important;max-width:26px!important;min-height:26px!important;max-height:26px!important}
 .sbs-portal-login-back-wrap{display:flex;justify-content:flex-start;margin:-4px 0 12px}
 .sbs-portal-login-back{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:5px 9px;border-radius:9px;color:#64748b!important;font-size:13px;font-weight:700;text-decoration:none!important;transition:background .15s,color .15s}
 .sbs-portal-login-back:hover{background:#f1f5f9;color:#1f2937!important}
 .sbs-portal-login-back:focus-visible{outline:3px solid var(--portal-primary);outline-offset:2px}
 @media(max-width:600px){.sbs-portal-login-back-wrap{margin:-2px 0 10px}.sbs-portal-login-back{min-height:44px;padding:7px 9px}}
-.sbs-portal-wrap .sbs-change-service-choice{color:#111827!important;background:#fff!important}.sbs-portal-wrap .sbs-change-service-choice strong{display:block;color:#111827!important}.sbs-portal-wrap .sbs-change-service-choice span{color:#5b6474!important}.sbs-portal-wrap .sbs-change-service-choice:hover,.sbs-portal-wrap .sbs-change-service-choice:focus-visible{color:#111827!important;background:#f8fafc!important;border-color:#94a3b8}.sbs-portal-wrap .sbs-change-service-choice.selected{color:#111827!important;background:#fdf2f8!important;border-color:var(--portal-primary)!important}.sbs-portal-wrap .sbs-change-service-choice.selected strong{color:#111827!important}.sbs-portal-modal-footer{display:flex;justify-content:flex-start;margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb}
+
+/* Shared customer controls and readable responsive cards. */
+.sbs-portal-wrap,.sbs-portal-modal{--yatoon-control-radius:12px;--yatoon-control-height:44px}
+/* Dialogs are mounted under body, outside the portal wrapper. Keep host theme
+   button colors from hiding service names and unselected appointment times. */
+.sbs-portal-modal .sbs-change-service-choice{color:#111827!important;background:#fff!important}
+.sbs-portal-modal .sbs-change-service-choice strong{display:block;color:#111827!important}
+.sbs-portal-modal .sbs-change-service-choice span{color:#5b6474!important}
+.sbs-portal-modal .sbs-change-service-choice:hover,.sbs-portal-modal .sbs-change-service-choice:focus-visible{color:#111827!important;background:#f8fafc!important;border-color:#94a3b8}
+.sbs-portal-modal .sbs-change-service-choice.selected{color:#111827!important;background:#fdf2f8!important;border-color:var(--portal-primary)!important}
+.sbs-portal-modal .sbs-portal-slot{color:#172033!important;background:#fff!important}
+.sbs-portal-modal .sbs-portal-slot:hover,.sbs-portal-modal .sbs-portal-slot:focus-visible{color:#172033!important;background:#f8fafc!important}
+.sbs-portal-modal .sbs-portal-slot.selected{color:#111827!important;background:#fdf2f8!important;border-color:var(--portal-primary,#ec4899)!important}
+.sbs-portal-wrap :is(.sbs-portal-btn,.sbs-portal-btn-sm,.sbs-portal-tab,.sbs-portal-auth-tab),.sbs-portal-modal :is(button,input:not([type=checkbox]),select,textarea){min-height:var(--yatoon-control-height);box-sizing:border-box;border-radius:var(--yatoon-control-radius);line-height:1.35}
+.sbs-portal-wrap .sbs-portal-tabs .sbs-portal-tab.active{color:#fff!important}
+.sbs-portal-wrap .sbs-portal-booking-info,.sbs-portal-wrap .sbs-portal-next-booking>div,.sbs-portal-wrap .sbs-portal-header>div{min-width:0;overflow-wrap:anywhere}
+.sbs-portal-wrap .service-name{word-break:normal;overflow-wrap:anywhere}
+.sbs-portal-wrap :is(button,a,input,select,textarea):focus-visible,.sbs-portal-modal :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--portal-primary,#ec4899);outline-offset:3px}
+.sbs-portal-wrap .sbs-portal-msg,.sbs-portal-modal .sbs-portal-msg{line-height:1.5;overflow-wrap:anywhere}
+.sbs-status-arrived{background:#dbeafe;color:#1d4ed8}.sbs-status-in_progress{background:#ede9fe;color:#6d28d9}.sbs-status-completed{background:#f3f4f6;color:#475569}
+body:has(dialog.sbs-portal-modal[open]){overflow:hidden}
+dialog.sbs-portal-modal{box-sizing:border-box;position:fixed;inset:0;margin:auto;border:0;color:#172033;width:calc(100% - 32px);max-height:calc(100dvh - 32px);overscroll-behavior:contain;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+dialog.sbs-portal-modal::backdrop{background:rgba(15,23,42,.38)}
+dialog.sbs-portal-modal .sbs-portal-modal-close{min-width:44px;min-height:44px;margin:-8px 8px 0 -8px;padding:8px}
+dialog.sbs-portal-cancel-modal{max-width:400px}
+.sbs-portal-modal-overlay:has(dialog[open]){background:transparent}
+@media(max-width:640px){
+  .sbs-portal-wrap .sbs-portal-header{align-items:flex-start;gap:14px;flex-wrap:wrap}
+  .sbs-portal-wrap .sbs-portal-booking-info{flex:1}
+  .sbs-portal-wrap .sbs-portal-booking-actions{display:flex;flex-wrap:wrap;gap:8px}
+  .sbs-portal-wrap .sbs-portal-booking-actions :is(button,a){flex:1 1 130px;min-width:0;white-space:normal}
+  .sbs-portal-wrap .sbs-portal-wallet-asset-value{white-space:normal;overflow-wrap:anywhere}
+  dialog.sbs-portal-modal{padding:20px 18px;border-radius:16px}
+  .sbs-portal-modal :is(input:not([type=checkbox]),select,textarea){font-size:16px}
+  .sbs-portal-modal .sbs-portal-slot-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .sbs-portal-modal .sbs-portal-slot{min-width:0;white-space:normal;overflow-wrap:anywhere}
+}
+@media(prefers-reduced-motion:reduce){.sbs-portal-wrap *,.sbs-portal-modal *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* Match the manage-link actions; red remains behind a cancellation confirmation. */
+.sbs-portal-wrap [data-action="reschedule"] { background:#15803d!important; border-color:#15803d!important; color:#fff!important; }
+.sbs-portal-wrap [data-action="change-service"] { background:#1d4ed8!important; border-color:#1d4ed8!important; color:#fff!important; }
+.sbs-portal-wrap [data-action="cancel"],.sbs-portal-modal .sbs-portal-cancel { background:#b91c1c!important; border-color:#b91c1c!important; color:#fff!important; }
+.sbs-portal-wrap [data-action="reschedule"]:hover { background:#166534!important; }
+.sbs-portal-wrap [data-action="change-service"]:hover { background:#1e40af!important; }
+.sbs-portal-wrap [data-action="cancel"]:hover,.sbs-portal-modal .sbs-portal-cancel:hover { background:#991b1b!important; }
+

@@ -111,7 +111,7 @@
                                     <div style="font-size:14px;font-weight:800;color:#2e1065;margin-bottom:6px;">Secure Stripe Payment</div>
                                     <div id="sbs-stripe-payment-amount" style="font-size:13px;color:#475569;margin-bottom:12px;"></div>
                                     <div id="sbs-stripe-payment-element"></div>
-                                    <button type="button" id="sbs-stripe-pay-button" style="width:100%;min-height:46px;margin-top:14px;border:0;border-radius:9px;background:#635bff;color:#fff;font-weight:800;cursor:pointer;">Pay deposit</button>
+                                    <button type="button" id="sbs-stripe-pay-button" style="width:100%;min-height:46px;margin-top:14px;border:0;border-radius:9px;background:#635bff;color:#fff;font-weight:800;cursor:pointer;">${yatoonData.nativePaymentMode === 'full' ? __('Pay total') : __('Pay deposit')}</button>
                                     <div id="sbs-stripe-payment-status" style="font-size:12px;color:#64748b;margin-top:10px;"></div>
                                 </div>`);
                             const $form = $('#sbs-booking-form');
@@ -119,7 +119,7 @@
                             else $('.sbs-step-5').prepend($box);
                         }
                         $('#sbs-stripe-payment-element').empty();
-                        $('#sbs-stripe-payment-amount').text(__('Deposit due now:') + ' ' + (json.data.deposit_display || ''));
+                        $('#sbs-stripe-payment-amount').text((yatoonData.nativePaymentMode === 'full' ? __('Full payment due now:') : __('Deposit due now:')) + ' ' + (json.data.deposit_display || ''));
                         const stripe = window.Stripe(yatoonData.stripePublishableKey);
                         const elements = stripe.elements({ clientSecret: json.data.client_secret });
                         const paymentElement = elements.create('payment');
@@ -140,7 +140,7 @@
                                 $box.hide();
                                 resolve(result.paymentIntent.id);
                             }).catch(function(error) {
-                                $button.prop('disabled', false).text(__('Pay deposit'));
+                                $button.prop('disabled', false).text(yatoonData.nativePaymentMode === 'full' ? __('Pay total') : __('Pay deposit'));
                                 $status.text(error.message || __('Stripe payment failed.'));
                                 self._showToast(error.message || __('Stripe payment failed.'), 'error');
                                 reject(error);
@@ -165,7 +165,7 @@
                     $box = $(`
                         <div id="sbs-paypal-payment-box" style="margin:16px 0;padding:16px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff;">
                             <div style="font-size:14px;font-weight:800;color:#172554;margin-bottom:6px;">Secure PayPal Payment</div>
-                            <div style="font-size:13px;color:#475569;margin-bottom:12px;">Choose PayPal below to pay the deposit and confirm your appointment.</div>
+                            <div style="font-size:13px;color:#475569;margin-bottom:12px;">${yatoonData.nativePaymentMode === 'full' ? __('Pay the full appointment total with PayPal to confirm your booking.') : __('Choose PayPal below to pay the deposit and confirm your appointment.')}</div>
                             <div id="sbs-paypal-button-container"></div>
                             <div id="sbs-paypal-payment-status" style="font-size:12px;color:#64748b;margin-top:10px;"></div>
                         </div>`);
@@ -202,7 +202,7 @@
                     createOrder: function() {
                         $status.text(__('Preparing secure PayPal Checkout...'));
                         return post('yatoon_paypal_create_order').then(function(data) {
-                            if (data.amount_display) $status.text(__('Deposit due now:') + ' ' + data.amount_display);
+                            if (data.amount_display) $status.text((yatoonData.nativePaymentMode === 'full' ? __('Full payment due now:') : __('Deposit due now:')) + ' ' + data.amount_display);
                             return data.order_id;
                         });
                     },
@@ -285,7 +285,13 @@
                 selected_options: payload.selected_options || [],
                 coupon_code: payload.coupon_code || '',
                 customer_email: payload.customer_email || '',
-                customer_phone: payload.customer_phone || ''
+                customer_phone: payload.customer_phone || '',
+                client_reference: payload.client_reference || '',
+                checkout_token: payload.checkout_token || '',
+                start_at: payload.start_at || '',
+                location: payload.yatoon_location_id || 0,
+                tip_amount: payload.tip_amount || 0,
+                gift_card_code: payload.gift_card_code || ''
             });
             if (!this._squareCardPromise || this._squarePaymentPayloadKey !== payloadKey) {
                 this._squarePaymentPayloadKey = payloadKey;
@@ -446,6 +452,8 @@
             return this._sendSquareTokenPayment(payload, token)
                 .then(function(paymentId) {
                     self._squarePreparedPaymentId = paymentId;
+                    self._squarePreparedPaymentReference = payload.client_reference;
+                    if (self._rememberCheckoutPayment) self._rememberCheckoutPayment(payload.client_reference, 'square_payment_id', paymentId);
                     $('#sbs-square-payment-status').text(__('Payment approved by Square. Confirming your booking...'));
                     self._isSubmitting = false;
                     self.submitBooking();

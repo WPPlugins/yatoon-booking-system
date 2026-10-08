@@ -4,7 +4,7 @@ Tags: booking, appointments, salon, spa, beauty
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.7.8
+Stable tag: 4.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ Salon booking for WordPress with local scheduling, reminders, and customer self-
 
 == Description ==
 
-**Run your salon's bookings, schedules, and customer relationships from WordPress.**
+**Run your salon's bookings, schedules, payments, and customer relationships from WordPress.**
 
 Yatoon gives salons a polished booking experience for clients and a practical local booking toolkit for the team. Clients choose services, add-ons, professionals, dates, and times on mobile; staff manage the day from WordPress.
 
@@ -68,11 +68,14 @@ Use the native block, Elementor widget, or one of these shortcodes:
 == Installation ==
 
 1. Install and activate **Yatoon Salon Booking & Appointments**.
-2. Complete **Yatoon Booking > Setup Wizard**.
+2. Open **Yatoon Booking > Settings > Features & setup > Setup Wizard**.
 3. Add your services, prices, durations, staff, schedules, business hours, breaks, and closed dates.
-4. Add the booking block, Elementor widget, builder element, or `[yatoon_booking]` shortcode to a public page.
-5. Run a test booking, customer self-service, and staff workflow before launch.
-6. Exclude booking and portal pages from full-page caching and delayed JavaScript optimization.
+4. Connect only the payment, calendar, messaging, or platform integrations your workflow needs.
+5. Add the booking block, Elementor widget, builder element, or `[yatoon_booking]` shortcode to a public page.
+6. Run a test booking, customer self-service, and staff workflow before launch.
+7. Exclude booking and portal pages from full-page caching and delayed JavaScript optimization.
+
+Open **Settings > Features & setup > Help & demo** for the built-in quick start, demo, and troubleshooting guide. The package also includes `docs/quick-start.md`, `docs/validation.md`, and reproducible focused test instructions in `tests/README.md`.
 
 == Screenshots ==
 
@@ -133,13 +136,17 @@ It checks staff qualification, working hours, breaks, closed dates, existing app
 
 Yes. Customers can use the lightweight booking app and Customer Portal, while the Staff Portal is designed for mobile daily operations.
 
+= What database hosting does conflict protection require? =
+
+Booking writes require MySQL/MariaDB connection-scoped advisory locks (`GET_LOCK`). Lock acquisition, availability checks, booking writes, and lock release must use the same primary database connection and server. A connection pool, multiplexing proxy, read/write router, or multi-writer cluster must preserve that connection and server for the whole operation. Open Tools > Site Health to check advisory-lock support; that probe does not certify every proxy or cluster routing configuration. If required locks cannot be acquired, Yatoon refuses the booking write and returns a retry/error message rather than saving an unprotected appointment. Ask the host to confirm connection pinning and run concurrent booking checks on a disposable site before launch.
+
 = Does Yatoon work with page builders? =
 
 Yes. Major booking surfaces are available through Gutenberg blocks, Elementor widgets, shortcodes, and adapters for Bricks, Beaver Builder, Divi, and Brizy.
 
 = Is Yatoon multilingual? =
 
-Yes. Yatoon is translation-ready and includes maintained catalogs for Simplified Chinese, Traditional Chinese, Spanish (Spain and Mexico), and Vietnamese. English is the source language, and site owners can edit their own service names, descriptions, policies, and labels.
+Yatoon is translation-ready and includes partial translation catalogs for Simplified Chinese, Traditional Chinese, Spanish (Spain and Mexico), and Vietnamese. Coverage varies by message and locale; untranslated messages fall back to English. These catalogs have not been certified by native-language reviewers. Current catalog counts are included in `languages/translation-coverage.json`. Site owners can edit their own service names, descriptions, policies, and labels.
 
 = Where can I get help? =
 
@@ -151,7 +158,13 @@ Downloads, licensing, updates, and priority support are available through [Yatoo
 
 Free Local mode performs booking and availability inside WordPress and does not require Square, Vagaro, Stripe, PayPal, Twilio, Google Calendar, Microsoft Outlook, or Meta WhatsApp.
 
-Every external service Yatoon can contact is listed below with what is sent, when it is sent, and the provider's own policies. Nothing in this list is contacted unless the corresponding feature is switched on by an administrator.
+Optional external services are described below. They are used only by their configured features; third-party sign-in additionally requires the user to choose the relevant sign-in button. Local booking does not require third-party sign-in.
+
+**Google sign-in - `accounts.google.com`, `oauth2.googleapis.com`, `openidconnect.googleapis.com`.** Available in Free and Pro, disabled by default. After an administrator configures and enables it, a customer or eligible staff member can choose Google sign-in. The browser sends the configured OAuth client ID, callback URL, requested identity scopes, and random state/nonce to Google. The server exchanges the authorization code using the configured client credentials and requests the approved identity profile. Google returns an account identifier, verified email, and name/profile image URL when available; Yatoon uses this identity to link the local account. Appointment details are not sent for sign-in. See [Google Privacy](https://policies.google.com/privacy) and [Google Terms](https://policies.google.com/terms).
+
+**Sign in with Apple - `appleid.apple.com`.** Available in Free and Pro for customers, disabled by default. After an administrator configures and enables it, a customer can choose Apple sign-in. The browser sends the Services ID, callback URL, requested name/email scopes, and random state/nonce. The server exchanges the authorization code with a signed client credential and fetches Apple's public verification keys. Apple returns an account identifier and, when approved and available, name/email; the email can be an Apple private relay address. Yatoon links this identity to the local account. Appointment details are not sent for sign-in. See [Apple Privacy](https://www.apple.com/legal/privacy/) and [Apple Developer Terms](https://developer.apple.com/terms/).
+
+**Facebook sign-in - `www.facebook.com`, `graph.facebook.com`.** Available in Free and Pro for customers, disabled by default. After an administrator configures and enables it, a customer can choose Facebook sign-in. The browser sends the configured App ID, callback URL, requested public-profile/email scopes, and random state. The server exchanges the authorization code using the configured app credentials, then requests the approved profile with the access token. Meta returns the account identifier, name, and email when available; Yatoon links this identity to the local account. Appointment details are not sent for sign-in. See [Meta Privacy](https://www.facebook.com/privacy/policy/) and [Meta Platform Terms](https://developers.facebook.com/terms/).
 
 **Fonts.** Yatoon does not download fonts from any remote host, and does not bundle font files either. Choosing a font family under Brand & Colors only adds that family name to the CSS font stack; otherwise the system font is used.
 
@@ -164,10 +177,10 @@ Every external service Yatoon can contact is listed below with what is sent, whe
 **Free package providers.** Free can use the following optional services when the site owner enables them:
 
 * Google Maps - `www.google.com/maps` (confirmation-page directions map)
-* OpenAI - `api.openai.com` (optional AI assistant)
-* Anthropic - `api.anthropic.com` (optional AI assistant)
-* Google Gemini - `generativelanguage.googleapis.com` (optional AI assistant)
-* Cloudflare Turnstile - `challenges.cloudflare.com` (optional booking-form bot check)
+* OpenAI - `api.openai.com` (optional AI assistant). [Privacy](https://openai.com/policies/privacy-policy/) - [Terms](https://openai.com/policies/business-terms/)
+* Anthropic - `api.anthropic.com` (optional AI assistant). [Privacy](https://www.anthropic.com/legal/privacy) - [Terms](https://www.anthropic.com/legal/commercial-terms)
+* Google Gemini - `generativelanguage.googleapis.com` (optional AI assistant). [Privacy](https://policies.google.com/privacy) - [Terms](https://ai.google.dev/gemini-api/terms)
+* Cloudflare Turnstile - `challenges.cloudflare.com` (optional booking-form bot check). [Privacy](https://www.cloudflare.com/privacypolicy/) - [Terms](https://www.cloudflare.com/website-terms/)
 
 Before any customer text can reach an AI provider, an administrator must enable the relevant AI feature, and Yatoon requires explicit one-time customer consent and screens the message for sensitive data. Customer-facing AI is off by default on new installations, and connecting a provider alone does not publish it.
 
@@ -175,15 +188,60 @@ Site owners are responsible for obtaining required consent, publishing an accura
 
 == Changelog ==
 
+= 4.8.0 =
+* Use the uploaded Business Logo for installable app icons, falling back to the bundled Yatoon icon.
+* Disclose optional Google, Apple, and Facebook sign-in; describe partial translations and database hosting requirements.
+* Consolidate plugin feedback on Today while preserving earlier opt-outs and snoozes; defer cron label translations until init and include focused integration test instructions.
+* Summarize visits once on the owner Today page while retaining individual service details and actions.
+* Present local and legacy Square multi-service appointments as complete units, label add-ons, fold cancelled items, and exclude cancelled visits from the default list without removing their history.
+* Add a built-in Help & demo guide, quick-start documentation, and a quiet optional WordPress.org review invitation after sustained appointment use.
+* Keep appointment filters visible when there are no results, clarify full CSV export, and improve customer list paging and accessible searches.
+* Coordinate service search with category navigation, support category names and multiple search terms, improve mobile search controls, and retain translated More labels.
+* Consolidate General settings save actions in a persistent bar with accurate unsaved-state feedback and tuck template reset into More tools.
+* Add named setup steps with completion based on saved configuration and resume the first unfinished step.
+* Keep the selected appointment time visible in the mobile cart, clarify selected versus confirmed appointments, and improve translated step guidance and accessible status labels.
+* Simplify the admin sidebar to six workspaces plus All tools; add related-page navigation and searchable Website & Growth and Settings hubs. Keep original pages, permissions, direct links and complete tool search available.
+* Condense repeated settings navigation, clarify Pro badges, maintain bundled translations and repair the legacy Deposit & Prepay settings link.
+* Search the booking history by name, email, or phone; show each customer once, exclude cancelled appointments, and manually send review invitations with corrected email addresses.
+
+* Archive services while preserving bookings, options and employee assignments.
+* Use effective employee service durations for REST booking creation and availability.
+* Correct staff utilization using actual saved schedules and time off; aggregate material costs across all services.
+* Remove all owned scheduled task argument variants on deactivation without removing business data.
+* Preserve zero-minute add-ons in the service editor and clarify service archive actions.
+* Clarify staff customer access and sync diagnostics.
+
+
+* Compact WordPress submenu with seven core shortcuts; remaining tools are organized in a searchable, permission-aware All tools directory. Original page registrations, direct URLs and topbar search remain available.
+* Employee hours now preserve different weekday and split-shift schedules; date-specific one-time changes override only that date and the recurring default returns automatically.
+* Schedule validation protects saves and availability, create and reschedule paths. Square remains the default availability source in Square mode; optional Yatoon restrictions limit Yatoon bookings without changing Square calendar availability.
+* Calendar appointments are displayed using the timezone saved with each booking, including bookings near day boundaries.
+* Calendar hover details remain fully visible within the browser window instead of being clipped by the scrolled day grid.
+* Refined staff profile, message, checkout and editor sheets with consistent accessible close controls.
+* Customer-profile merge with its own permission, matching contact review, retained-profile selection, atomic consolidation and historical contact aliases.
+* Make snapshots consistent, restore all tables in one checked transaction, invalidate snapshots on erasure and remove them on full-data uninstall.
+* Validate restored booking availability; report actual bulk-update outcomes and protect schema retries with database locks.
+* Recover unfinished Stripe events and Square staff saves; serialize payment attempts and report failed journal writes.
+* Refresh expired frontend nonces once, limit active checkout holds and alert on persistent payment exceptions.
+* Store reference photos outside the public website and migrate previously tagged uploads to private access links.
+* Preserve mobile category, padding, validation-scroll and review-summary fixes; use responsive recovery cards.
+* Restricted public employee data and unified staff, variation and add-on scheduling, Any Staff duration ranges, waitlist matching and location checks.
+* Added encrypted checkout recovery, expiring Local-calendar payment holds, provider reconciliation and reuse of existing verified payments after interrupted submissions.
+* Fixed complete failed-job counts and pagination; added owner-facing availability diagnosis and private customer / visit context in Today.
+* Fixed peak resource capacity and cleanup occupancy; added optional Local-calendar service stages with saved booking snapshots.
+* Reduced initial booking JavaScript with a lazy checkout component; retained scrolling seasonal effects and added an optional reduced-motion-aware glass surface.
+* Retained the compact mobile flow, current-catalogue Book Again and guarded optional location modules on booking pages.
+
 = 4.7.8 =
-* Restricted public employee responses to public fields; excluded contact details, internal permissions and PIN verification data.
-* Fixed Any Staff availability when eligible professionals have different service durations.
-* Matched starting prices across the Service Menu, discovery, booking, and waitlist using the lowest primary service option.
-* Kept snow, Halloween bats and 🎃, and Emerald leaves visible while scrolling long booking pages.
-* Improved booking details, including required phone numbers, Any Staff selection, summary actions, and selected options in confirmation emails.
-* Fixed same-day waitlist signup and checked availability for every selected service.
-* Improved customer emails, mobile appointment summaries, and first-booking setup guidance.
-* Corrected booking times shown in the Staff Portal.
+* Placed waitlist controls beside booking setup and added switch status and a settings shortcut on the Waitlist page.
+* Unified confirmation emails in one responsive layout with an easy-to-open appointment link. Existing plain-text preferences still work.
+* Refined the appointment summary card, mobile spacing, and service-change emails.
+* Improved waitlist recovery, including same-day signup and checks for every selected service.
+* Clarified accepted mail status and service names in appointment changes.
+* Improved the setup wizard and first booking checklist.
+* Clarified setup availability checks and booking readiness.
+* Simplified the default admin menu and strengthened local Any Staff selection.
+* Fixed confirmation emails to show selected service options and service-change emails to preserve the original option.
 
 = 4.7.6 =
 * Signing out of the Staff Portal now ends the session on the server, not just in the browser. Previously the sign-out button only cleared local data, leaving the staff token usable until it expired on its own; if the sign-out request fails the portal now stays signed in and says so rather than implying it worked.

@@ -1,6 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * The manage-appointment page itself.
  *
@@ -237,6 +235,13 @@ trait Yatoon_Manage_Render {
                     <div class="yatoon-manage-row"><span class="ymr-label"><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></span><span id="yatoon-manage-status" class="ymr-value yatoon-status-<?php echo esc_attr( strtolower( $display_status ) ); ?>"><?php echo esc_html( ucfirst( str_replace( '_', ' ', $display_status ) ) ); ?></span></div>
                 </div>
 
+                <?php if ( $is_cancelled || $is_past ) :
+                    $rebook_page_id = absint( get_option( 'yatoon_booking_page_id', 0 ) );
+                    $rebook_url = get_option( 'yatoon_book_new_url', '' ) ?: ( $rebook_page_id ? get_permalink( $rebook_page_id ) : get_option( 'yatoon_booking_page_url', '' ) );
+                    if ( $rebook_url ) : ?>
+                    <p class="yatoon-manage-rebook"><a class="yatoon-manage-btn yatoon-btn yatoon-btn-primary yatoon-rebook-btn" href="<?php echo esc_url( add_query_arg( 'yatoon_service', absint( $booking->service_id ), $rebook_url ) ); ?>"><?php esc_html_e( 'Book another appointment', 'yatoon-booking-system' ); ?></a></p>
+                    <?php endif; ?>
+                <?php endif; ?>
                 <?php if ( $is_cancelled ) : ?>
                     <div class="yatoon-manage-notice yatoon-notice-info">
                         <?php esc_html_e( 'This appointment has been cancelled.', 'yatoon-booking-system' ); ?>

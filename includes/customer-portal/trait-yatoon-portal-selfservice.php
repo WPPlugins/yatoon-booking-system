@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
 /**
  * Customer-initiated cancel, reschedule and change-of-service.
  *
@@ -303,7 +302,7 @@ trait YATOON_Portal_Selfservice {
         $slots = YATOON_Business_Hours::get_available_slots_for_date(
             $date, intval( $base->service_id ), intval( $base->staff_id ), $ids, $tz,
             max( 1, (int) ceil( ( ( new DateTime( $base->end_time, $tz ) )->getTimestamp() - $base_old->getTimestamp() ) / 60 ) ),
-            $location_id
+            $location_id, $base->id
         );
         if ( count( $rows ) <= 1 ) { return $slots;
         }
@@ -315,7 +314,7 @@ trait YATOON_Portal_Selfservice {
             $duration = max( 1, (int) ceil( ( $end->getTimestamp() - $start->getTimestamp() ) / 60 ) );
             $offset = $start->getTimestamp() - $base_old->getTimestamp();
             $allowed[] = array( 'offset' => $offset, 'times' => array_fill_keys( array_column(
-                YATOON_Business_Hours::get_available_slots_for_date( $date, intval( $row->service_id ), intval( $row->staff_id ), $ids, $tz, $duration, $location_id ), 'datetime'
+                YATOON_Business_Hours::get_available_slots_for_date( $date, intval( $row->service_id ), intval( $row->staff_id ), $ids, $tz, $duration, $location_id, $row->id ), 'datetime'
             ), true ) );
         }
         return array_values( array_filter( $slots, static function ( $slot ) use ( $allowed, $tz ) {
@@ -732,8 +731,9 @@ trait YATOON_Portal_Selfservice {
                 $row_end   = ( clone $row_start )->modify( ( $old_row_end->getTimestamp() - $old_row_start->getTimestamp() ) . ' seconds' );
                 if ( false === yatoon_db_update(
                     $wpdb->prefix . 'yatoon_bookings',
-                    array( 'start_time' => $row_start->format('Y-m-d H:i:s'), 'end_time' => $row_end->format('Y-m-d H:i:s'), 'status' => 'pending' ),
-                    array( 'id' => intval( $row->id ) ), array('%s', '%s', '%s'), array('%d')
+                    // Changing a time does not revoke an existing confirmation.
+                    array( 'start_time' => $row_start->format('Y-m-d H:i:s'), 'end_time' => $row_end->format('Y-m-d H:i:s') ),
+                    array( 'id' => intval( $row->id ) ), array('%s', '%s'), array('%d')
                 ) ) {
                     $ok = false;
                     break;
@@ -937,7 +937,7 @@ trait YATOON_Portal_Selfservice {
             foreach ( $options as $option ) {
                 $choice = $this->resolve_change_service_choice( $service->id, $option->id );
                 if ( ! $choice || ( 'square' === $context['mode'] && ! $choice['variation_id'] ) ) { continue; }
-                $choices[] = array_merge( $choice, array( 'price_label' => '$' . number_format( $choice['price'], 2 ) ) );
+                $choices[] = array_merge( $choice, array( 'price_label' => YATOON_Tax::format_money( $choice['price'] ) ) );
             }
         }
         wp_send_json_success( array( 'choices' => $choices, 'mode' => $context['mode'] ) );
@@ -1026,8 +1026,9 @@ trait YATOON_Portal_Selfservice {
             $end = ( clone $start )->modify( '+' . $effective_duration . ' minutes' );
             $ok = YATOON_Change_Service_Safety::replace_booking_selection(
                 $context['local']->id,
-                array( 'service_id' => $choice['service_id'], 'staff_id' => $staff_id, 'start_time' => $start->format('Y-m-d H:i:s'), 'end_time' => $end->format('Y-m-d H:i:s'), 'total_price' => $price, 'status' => 'pending' ),
-                array( '%d','%d','%s','%s','%f','%s' ), $choice['option_id']
+                // Keep the approval state, including genuinely pending visits.
+                array( 'service_id' => $choice['service_id'], 'staff_id' => $staff_id, 'start_time' => $start->format('Y-m-d H:i:s'), 'end_time' => $end->format('Y-m-d H:i:s'), 'total_price' => $price ),
+                array( '%d','%d','%s','%s','%f' ), $choice['option_id']
             );
             if ( ! $ok ) wp_send_json_error( array( 'message' => __( 'The service change could not be saved. Please refresh the appointment before trying again.', 'yatoon-booking-system' ) ) );
         } else {
@@ -1070,7 +1071,7 @@ trait YATOON_Portal_Selfservice {
             if ( class_exists( 'YATOON_Twilio' ) ) { YATOON_Twilio::send_reschedule_sms( (array) $updated ); }
             if ( class_exists( 'YATOON_WhatsApp' ) ) { YATOON_WhatsApp::send_reschedule( $updated ); }
         }
-        wp_send_json_success( array( 'message' => __( 'Service and appointment time updated successfully.', 'yatoon-booking-system' ), 'service' => $choice['name'], 'price' => '$' . number_format( $price, 2 ) ) );
+        wp_send_json_success( array( 'message' => __( 'Service and appointment time updated successfully.', 'yatoon-booking-system' ), 'service' => $choice['name'], 'price' => YATOON_Tax::format_money( $price ) ) );
     }
 
     /* ═══════════════════════════════════════════════════════════════

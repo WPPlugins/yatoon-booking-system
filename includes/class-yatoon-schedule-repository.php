@@ -31,6 +31,7 @@ final class YATOON_Schedule_Repository {
     private static $table_exists = array();
     // 4.7.2: cache the engine probe; begin()/commit()/rollback() ask on every call.
     private static $transactional = null;
+    private static $booking_cache = array();
 
     public static function table_name() {
         global $wpdb;
@@ -223,16 +224,9 @@ final class YATOON_Schedule_Repository {
         if ( ! $staff_id || ! self::is_ready() ) {
             return null;
         }
-        global $wpdb;
-        $rows = yatoon_db_get_results(
-            $wpdb->prepare(
-                'SELECT day_of_week,start_time,end_time,is_available,sort_order FROM ' . self::table_name() . ' WHERE owner_type=%s AND owner_id=%d AND schedule_type=%s ORDER BY day_of_week,sort_order,id',
-                self::OWNER_STAFF,
-                $staff_id,
-                self::TYPE_WEEKLY
-            ),
-            ARRAY_A
-        );
+        $all_rows = self::staff_booking_rows( $staff_id );
+        if ( is_wp_error( $all_rows ) ) { return $all_rows; }
+        $rows = array_values( array_filter( $all_rows, static function($row) { return self::TYPE_WEEKLY === $row['schedule_type']; } ) );
         if ( ! $rows ) {
             return null;
         }
@@ -263,47 +257,116 @@ final class YATOON_Schedule_Repository {
 
     /** Save one staff member's weekly booking hours in the shared schedules table. */
     public static function save_staff_weekly_hours( $staff_id, $hours ) {
+        return true === self::save_staff_booking_schedule( $staff_id, 'custom', $hours );
+    }
+
+    /** Explicit weekly policy; Square defaults to its provider schedule until the owner opts in. */
+    public static function get_staff_schedule_mode( $staff_id ) {
+        $rows = self::staff_booking_rows( $staff_id );
+        if ( is_wp_error( $rows ) ) { return $rows; }
+        foreach ( $rows as $row ) { if ( 'policy' === $row['schedule_type'] && in_array( $row['label'], array( 'inherit', 'custom' ), true ) ) { return $row['label']; } }
+        if ( 'square' === get_option( 'yatoon_active_platform', 'local' ) ) { return 'inherit'; }
+        foreach ( $rows as $row ) { if ( self::TYPE_WEEKLY === $row['schedule_type'] ) { return 'custom'; } }
+        return 'inherit';
+    }
+
+    private static function staff_booking_rows( $staff_id ) {
         $staff_id = absint( $staff_id );
-        if ( ! $staff_id || ! self::is_ready() || ! is_array( $hours ) ) {
-            return false;
+        if ( ! $staff_id || ! self::is_ready() ) { return new WP_Error( 'staff_schedule_storage', __( 'Staff schedule storage is unavailable.', 'yatoon-booking-system' ) ); }
+        if ( ! array_key_exists( $staff_id, self::$booking_cache ) ) {
+            global $wpdb;
+            $rows = yatoon_db_get_results( $wpdb->prepare( 'SELECT * FROM ' . self::table_name() . " WHERE owner_type=%s AND owner_id=%d AND schedule_type IN ('weekly','policy','date_override') ORDER BY start_at,day_of_week,sort_order,id", self::OWNER_STAFF, $staff_id ), ARRAY_A );
+            self::$booking_cache[$staff_id] = $wpdb->last_error ? new WP_Error( 'staff_schedule_read', __( 'Staff schedule could not be read. Try again.', 'yatoon-booking-system' ) ) : (array) $rows;
         }
-        $table = self::table_name();
-        $keys  = array( 'mon' => 1, 'tue' => 2, 'wed' => 3, 'thu' => 4, 'fri' => 5, 'sat' => 6, 'sun' => 7 );
-        if ( ! self::begin() ) {
-            return false;
+        return self::$booking_cache[$staff_id];
+    }
+
+    public static function get_staff_date_overrides( $staff_id ) {
+        $rows = self::staff_booking_rows( $staff_id );
+        if ( is_wp_error( $rows ) ) { return $rows; }
+        $dates = array();
+        foreach ( $rows as $row ) {
+            if ( 'date_override' !== $row['schedule_type'] ) { continue; }
+            $date = substr( (string) $row['start_at'], 0, 10 );
+            if ( ! isset( $dates[$date] ) ) { $dates[$date] = array( 'date'=>$date, 'open'=>false, 'segments'=>array(), 'note'=>$row['label'] ); }
+            if ( ! empty( $row['is_available'] ) && $row['start_time'] && $row['end_time'] ) { $dates[$date]['open']=true; $dates[$date]['segments'][]=array('start'=>substr($row['start_time'],0,5),'end'=>substr($row['end_time'],0,5)); }
         }
-        if ( false === yatoon_db_delete( $table, array( 'owner_type' => self::OWNER_STAFF, 'owner_id' => $staff_id, 'schedule_type' => self::TYPE_WEEKLY ), array( '%s', '%d', '%s' ) ) ) {
-            self::rollback();
-            return false;
+        return array_values( $dates );
+    }
+
+    /** null means the Square schedule alone; false/closed means explicitly unavailable. */
+    public static function get_staff_day_hours( $staff_id, $date ) {
+        $dates = self::get_staff_date_overrides( $staff_id );
+        if ( is_wp_error( $dates ) ) { return $dates; }
+        foreach ( $dates as $day ) { if ( $day['date'] === $date ) { return $day; } }
+        $mode = self::get_staff_schedule_mode( $staff_id );
+        if ( is_wp_error( $mode ) ) { return $mode; }
+        if ( 'inherit' === $mode && 'square' === get_option( 'yatoon_active_platform', 'local' ) ) { return null; }
+        $hours = 'custom' === $mode ? self::get_staff_weekly_hours( $staff_id ) : YATOON_Business_Hours::get_hours();
+        if ( is_wp_error( $hours ) ) { return $hours; }
+        $key = strtolower( ( new DateTimeImmutable( $date . ' 12:00:00', new DateTimeZone('UTC') ) )->format('D') );
+        return $hours[$key] ?? array( 'open'=>false, 'segments'=>array() );
+    }
+
+    /** Validate every field before deleting any row. No silent fallback for an invalid open shift. */
+    public static function validate_staff_booking_schedule( $mode, $hours, $dates ) {
+        if ( ! in_array( $mode, array('inherit','custom'), true ) ) { return new WP_Error('staff_schedule_mode', __('Choose a valid schedule source.', 'yatoon-booking-system')); }
+        $week = array();
+        foreach ( array('mon','tue','wed','thu','fri','sat','sun') as $key ) {
+            $day = is_array($hours) && isset($hours[$key]) && is_array($hours[$key]) ? $hours[$key] : array('open'=>false);
+            $segments = empty($day['open']) ? array() : self::strict_staff_segments($day);
+            if ( 'custom' === $mode && is_wp_error($segments) ) { return $segments; }
+            $week[$key] = array('open'=>!empty($day['open']),'segments'=>is_wp_error($segments)?array():$segments);
         }
-        foreach ( $keys as $key => $number ) {
-            $day      = isset( $hours[ $key ] ) && is_array( $hours[ $key ] ) ? $hours[ $key ] : array();
-            $segments = empty( $day['open'] ) ? array() : self::normalize_segments( $day );
-            if ( ! empty( $day['open'] ) && ! $segments ) {
-                self::rollback();
-                return false;
+        if ( null !== $dates && ( ! is_array($dates) || count($dates)>366 ) ) { return new WP_Error('staff_schedule_dates', __('Choose up to 366 dated changes.', 'yatoon-booking-system')); }
+        $overrides=array();$seen=array();
+        foreach ( (array)$dates as $day ) {
+            if ( ! is_array($day) ) { return new WP_Error('staff_schedule_date', __('A dated change is invalid.', 'yatoon-booking-system')); }
+            $date=(string)($day['date']??'');$parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date,new DateTimeZone('UTC'));
+            if ( ! $parsed || $parsed->format('Y-m-d')!==$date || isset($seen[$date]) ) { return new WP_Error('staff_schedule_date', __('Use a valid, unique date for each one-time change.', 'yatoon-booking-system')); }
+            $seen[$date]=true;$segments=empty($day['open'])?array():self::strict_staff_segments($day);
+            if(is_wp_error($segments)){return $segments;}
+            $note=sanitize_text_field($day['note']??'');if(preg_match('/^.{0,255}/us',$note,$match)){$note=$match[0];}
+            $overrides[]=array('date'=>$date,'open'=>!empty($day['open']),'segments'=>$segments,'note'=>$note);
+        }
+        return array('mode'=>$mode,'weekly'=>$week,'overrides'=>null===$dates?null:$overrides);
+    }
+
+    private static function strict_staff_segments( $day ) {
+        $source=isset($day['segments']) && is_array($day['segments']) ? $day['segments'] : array(array('start'=>$day['start']??'','end'=>$day['end']??''));
+        if(!$source||count($source)>8){return new WP_Error('staff_schedule_segments',__('Each open day needs one to eight time ranges.', 'yatoon-booking-system'));}
+        $segments=array();
+        foreach($source as$segment){$start=is_array($segment)?(string)($segment['start']??''):'';$end=is_array($segment)?(string)($segment['end']??''):'';
+            if(!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$start)||!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$end)||$start>=$end){return new WP_Error('staff_schedule_time',__('Each time range must end after it starts, on the same day.', 'yatoon-booking-system'));}
+            $segments[]=array('start'=>$start,'end'=>$end);
+        }
+        usort($segments,static function($a,$b){return strcmp($a['start'],$b['start']);});$previous='';
+        foreach($segments as$segment){if($previous && $segment['start']<$previous){return new WP_Error('staff_schedule_overlap',__('Time ranges on the same day must not overlap.', 'yatoon-booking-system'));}$previous=$segment['end'];}
+        // Adjacent ranges are continuous; merge them so a service can cross their boundary.
+        $merged=array();foreach($segments as$segment){$last=count($merged)-1;if($last>=0&&$merged[$last]['end']===$segment['start']){$merged[$last]['end']=$segment['end'];}else{$merged[]=$segment;}}
+        return $merged;
+    }
+
+    /** Weekly policy and dated overrides are one checked transaction; old defaults are never overwritten by expiry. */
+    public static function save_staff_booking_schedule( $staff_id, $mode, $hours, $dates = null ) {
+        $staff_id=absint($staff_id);$validated=self::validate_staff_booking_schedule($mode,$hours,$dates);
+        if(is_wp_error($validated)){return $validated;}
+        if(!$staff_id||!self::is_ready()){return new WP_Error('staff_schedule_storage',__('Staff schedule storage is unavailable.', 'yatoon-booking-system'));}
+        $lock=YATOON_Reliability::lock('staff-hours-'.$staff_id);if(is_wp_error($lock)){return $lock;}
+        $table=self::table_name();$transaction=false;
+        try{
+            $safe=YATOON_Reliability::ensure_transactional_tables(array($table));if(!is_wp_error($safe)){$safe=YATOON_Reliability::transactional(array($table));}if(is_wp_error($safe)){return $safe;}
+            if(false===yatoon_db_query('START TRANSACTION')){throw new RuntimeException('begin');}$transaction=true;
+            foreach(array('policy',self::TYPE_WEEKLY)as$type){if(false===yatoon_db_delete($table,array('owner_type'=>self::OWNER_STAFF,'owner_id'=>$staff_id,'schedule_type'=>$type))){throw new RuntimeException('delete');}}
+            if(false===yatoon_db_insert($table,array('owner_type'=>self::OWNER_STAFF,'owner_id'=>$staff_id,'schedule_type'=>'policy','label'=>$mode))){throw new RuntimeException('policy');}
+            if('custom'===$mode){foreach(array('mon'=>1,'tue'=>2,'wed'=>3,'thu'=>4,'fri'=>5,'sat'=>6,'sun'=>7)as$key=>$number){$day=$validated['weekly'][$key];$segments=$day['segments']?:array(array('start'=>null,'end'=>null));foreach($segments as$order=>$segment){if(false===yatoon_db_insert($table,array('owner_type'=>self::OWNER_STAFF,'owner_id'=>$staff_id,'schedule_type'=>self::TYPE_WEEKLY,'day_of_week'=>$number,'start_time'=>$segment['start'],'end_time'=>$segment['end'],'is_available'=>$day['open']?1:0,'sort_order'=>$order))){throw new RuntimeException('weekly');}}}}
+            if(null!==$validated['overrides']){
+                if(false===yatoon_db_delete($table,array('owner_type'=>self::OWNER_STAFF,'owner_id'=>$staff_id,'schedule_type'=>'date_override'))){throw new RuntimeException('date_delete');}
+                foreach($validated['overrides']as$day){$finish=(new DateTimeImmutable($day['date'],new DateTimeZone('UTC')))->modify('+1 day')->format('Y-m-d');foreach(($day['segments']?:array(array('start'=>null,'end'=>null)))as$order=>$segment){if(false===yatoon_db_insert($table,array('owner_type'=>self::OWNER_STAFF,'owner_id'=>$staff_id,'schedule_type'=>'date_override','start_at'=>$day['date'].' 00:00:00','end_at'=>$finish.' 00:00:00','start_time'=>$segment['start'],'end_time'=>$segment['end'],'is_available'=>$day['open']?1:0,'is_all_day'=>$day['open']?0:1,'label'=>$day['note'],'sort_order'=>$order))){throw new RuntimeException('date');}}}
             }
-            foreach ( $segments as $order => $segment ) {
-                if ( false === yatoon_db_insert(
-                    $table,
-                    array(
-                        'owner_type'    => self::OWNER_STAFF,
-                        'owner_id'      => $staff_id,
-                        'schedule_type' => self::TYPE_WEEKLY,
-                        'day_of_week'   => $number,
-                        'start_time'    => $segment['start'],
-                        'end_time'      => $segment['end'],
-                        'is_available'  => 1,
-                        'sort_order'    => $order,
-                    ),
-                    array( '%s', '%d', '%s', '%d', '%s', '%s', '%d', '%d' )
-                ) ) {
-                    self::rollback();
-                    return false;
-                }
-            }
-        }
-        return self::commit();
+            if(false===yatoon_db_query('COMMIT')){throw new RuntimeException('commit');}$transaction=false;unset(self::$booking_cache[$staff_id]);return true;
+        }catch(Throwable $error){return new WP_Error('staff_schedule_save',__('The staff hours and one-time changes could not be saved. Previous schedule remains in place. Try again.', 'yatoon-booking-system'));}
+        finally{if($transaction){yatoon_db_query('ROLLBACK');}unset(self::$booking_cache[$staff_id]);YATOON_Reliability::unlock($lock);}
     }
 
     public static function staff_has_weekly_availability( $staff_id ) {
@@ -447,6 +510,7 @@ final class YATOON_Schedule_Repository {
             return false;
         }
         global $wpdb;
+        unset( self::$booking_cache[absint($staff_id)] );
         return false !== yatoon_db_delete( self::table_name(), array( 'owner_type' => self::OWNER_STAFF, 'owner_id' => absint( $staff_id ) ), array( '%s', '%d' ) );
     }
 

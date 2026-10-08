@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Setup wizard, onboarding notices and first-run helpers.
  *
@@ -111,12 +110,6 @@ trait YATOON_Admin_Onboarding {
     private function get_onboarding_state() {
         global $wpdb;
         $platform = sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) );
-		if ( 'local' === $platform && in_array( $step, array( 3, 4 ), true ) && $staff_id ) {
-			$staff_id = (int) yatoon_db_get_var( $wpdb->prepare(
-				"SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1 LIMIT 1",
-				$staff_id
-			) );
-		}
         if ( ! in_array( $platform, array( 'local', 'square', 'vagaro' ), true ) ) {
             $platform = 'local';
         }
@@ -173,8 +166,57 @@ trait YATOON_Admin_Onboarding {
         }
         $page_id    = absint( get_option( 'yatoon_booking_page_id', 0 ) );
         $page_ready = $page_id && 'page' === get_post_type( $page_id ) && 'publish' === get_post_status( $page_id ) && has_shortcode( (string) get_post_field( 'post_content', $page_id ), 'yatoon_booking' );
-        $ready      = $service_count > 0 && $staff_count > 0 && $assigned_count > 0 && $availability_ready && $page_ready && $platform_ready;
-        return compact( 'platform', 'service_count', 'staff_count', 'assigned_count', 'availability_ready', 'availability_checked', 'platform_ready', 'page_id', 'page_ready', 'ready' );
+        $configured = $service_count > 0 && $staff_count > 0 && $assigned_count > 0 && $availability_ready && $page_ready && $platform_ready;
+        $milestones = (array) get_option( 'yatoon_onboarding_milestones', array() );
+        $booking_tested = ! empty( $milestones['first_test_booking'] ) || ! empty( $milestones['first_real_booking'] );
+        $notification_test = (array) get_option( 'yatoon_onboarding_notification_test', array() );
+        $notification_user = get_userdata( absint( $notification_test['user_id'] ?? 0 ) );
+        $notification_ready = ! empty( $notification_test['confirmed_at'] ) && $notification_user
+            && $notification_user->user_email === ( $notification_test['email'] ?? '' )
+            && '1' === get_option( 'yatoon_send_confirmation_email', '1' );
+        $ready = $configured && $booking_tested && $notification_ready;
+        return compact( 'platform', 'service_count', 'staff_count', 'assigned_count', 'availability_ready', 'availability_checked', 'platform_ready', 'page_id', 'page_ready', 'configured', 'booking_tested', 'notification_ready', 'ready' );
+    }
+
+    /** Navigation reflects saved configuration, never just visited or skipped steps. */
+    private function get_onboarding_progress( $state ) {
+        $complete = array(
+            1 => '' !== trim( (string) get_option( 'yatoon_business_name', '' ) ),
+            2 => $state['staff_count'] > 0,
+            3 => $state['service_count'] > 0 && $state['assigned_count'] > 0,
+            4 => (bool) $state['availability_ready'],
+            5 => (bool) $state['page_ready'],
+            6 => (bool) $state['ready'],
+        );
+        $next = 6;
+        foreach ( $complete as $step => $done ) {
+            if ( ! $done ) { $next = $step; break; }
+        }
+        return array( 'complete' => $complete, 'count' => count( array_filter( $complete ) ), 'next' => $next );
+    }
+
+    /** Send a test only to the signed-in owner; delivery requires their confirmation. */
+    public function handle_notification_test() {
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_die( esc_html__( 'You are not allowed to manage booking settings.', 'yatoon-booking-system' ) );
+        }
+        check_admin_referer( 'yatoon_notification_test' );
+        $user = wp_get_current_user();
+        $test = (array) get_option( 'yatoon_onboarding_notification_test', array() );
+        $confirm = isset( $_POST['confirm_received'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['confirm_received'] ) );
+        if ( $confirm && ! empty( $test['sent_at'] ) && (int) ( $test['user_id'] ?? 0 ) === (int) $user->ID && ( $test['email'] ?? '' ) === $user->user_email ) {
+            $test['confirmed_at'] = time();
+            update_option( 'yatoon_onboarding_notification_test', $test, false );
+        } elseif ( ! $confirm && is_email( $user->user_email ) ) {
+            if ( ! class_exists( 'YATOON_Notifications' ) && class_exists( 'YATOON_Feature_Modules' ) ) { YATOON_Feature_Modules::ensure_loaded( 'notifications' ); }
+            if ( ! class_exists( 'YATOON_Notifications' ) ) { wp_die( esc_html__( 'Enable notifications before sending a test.', 'yatoon-booking-system' ) ); }
+            $subject = __( 'Yatoon booking notification test', 'yatoon-booking-system' );
+            $body = '<p>' . esc_html__( 'Your booking notification test has arrived. Return to Yatoon setup and confirm receipt before sharing your booking page.', 'yatoon-booking-system' ) . '</p>';
+            $sent = YATOON_Notifications::send_tracked_mail( $user->user_email, $subject, $body, array( 'Content-Type: text/html; charset=UTF-8' ), array(), '', array( 'template_type' => 'onboarding_test' ) );
+            update_option( 'yatoon_onboarding_notification_test', array( 'user_id' => (int) $user->ID, 'email' => $user->user_email, 'sent_at' => $sent ? time() : 0, 'confirmed_at' => 0 ), false );
+        }
+        wp_safe_redirect( $this->wizard_url( 6 ) );
+        exit;
     }
 
     public function maybe_render_setup_notice() {
@@ -613,5 +655,81 @@ trait YATOON_Admin_Onboarding {
             'view_url' => get_permalink( $page_id ),
             'edit_url' => get_edit_post_link( $page_id, '' ),
         ) );
+    }
+
+    /** Local help remains available even when external documentation is offline. */
+    public function display_help_page() {
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { return; }
+        $page_id = absint( get_option( 'yatoon_booking_page_id', 0 ) );
+        $booking_url = $page_id && 'publish' === get_post_status( $page_id ) && has_shortcode( (string) get_post_field( 'post_content', $page_id ), 'yatoon_booking' ) ? get_permalink( $page_id ) : '';
+        include SBS_PLUGIN_DIR . 'admin/views/help.php';
+    }
+
+    /** One quiet invitation on Today, after real use; no customer-rating gating. */
+    public function maybe_render_plugin_review_invitation() {
+        $page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only page check.
+        if ( 'yatoon-dashboard' !== $page || ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { return; }
+        // Keep site-wide opt-outs and snoozes from the retired global notice.
+        // Updating must not ask again after a manager already declined.
+        $legacy_preference = (array) get_option( 'yatoon_review_prompt_state', array() );
+        if ( ! empty( $legacy_preference['never'] ) || (int) ( $legacy_preference['next_at'] ?? 0 ) > time() ) { return; }
+        $preference = get_user_meta( get_current_user_id(), 'yatoon_plugin_review_preference', true );
+        if ( is_array( $preference ) && ( ! empty( $preference['dismissed'] ) || (int) ( $preference['after'] ?? 0 ) > time() ) ) { return; }
+        $milestones = (array) get_option( 'yatoon_onboarding_milestones', array() );
+        if ( empty( $milestones['first_real_booking'] ) ) { return; }
+        try {
+            $first_real = new DateTimeImmutable( $milestones['first_real_booking'], new DateTimeZone( yatoon_timezone_string() ) );
+        } catch ( Exception $error ) { return; }
+        if ( $first_real->getTimestamp() > time() - 14 * DAY_IN_SECONDS ) { return; }
+        $cache_key = 'yatoon_plugin_review_usage_480';
+        $used = get_transient( $cache_key );
+        if ( false === $used ) {
+            global $wpdb;
+            $units = yatoon_appointment_unit_sql();
+            $now = ( new DateTimeImmutable( 'now', new DateTimeZone( yatoon_timezone_string() ) ) )->format( 'Y-m-d H:i:s' );
+            // Only fully finished appointment units qualify; split services do
+            // not inflate the count, and pending siblings cannot qualify a visit.
+            $query = "SELECT {$units} FROM {$wpdb->prefix}yatoon_bookings b GROUP BY {$units}
+                HAVING SUM(CASE WHEN LOWER(b.status) = 'completed' THEN 1 ELSE 0 END) > 0
+                AND SUM(CASE WHEN LOWER(b.status) IN ('completed','cancelled','canceled','cancelled_by_customer','cancelled_by_seller','declined') THEN 0 ELSE 1 END) = 0
+                AND MAX(b.end_time) <= %s AND MAX(b.end_time) >= %s LIMIT 5";
+            $finished = yatoon_db_get_col( $wpdb->prepare( $query, $now, $first_real->format( 'Y-m-d H:i:s' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The internal appointment-key expression is trusted; both date values use placeholders here.
+            $used = count( (array) $finished ) >= 5 ? 'yes' : 'no';
+            set_transient( $cache_key, $used, DAY_IN_SECONDS );
+        }
+        if ( 'yes' !== $used ) { return; }
+        ?>
+        <div class="notice yat-plugin-feedback">
+            <p><strong><?php esc_html_e( 'Share your experience with Yatoon', 'yatoon-booking-system' ); ?></strong></p>
+            <p><?php esc_html_e( 'You have had time to use Yatoon for appointments. An honest WordPress.org review helps other businesses decide whether it fits their needs.', 'yatoon-booking-system' ); ?></p>
+            <form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post" class="yat-help-actions">
+                <input type="hidden" name="action" value="yatoon_plugin_review_preference">
+                <?php wp_nonce_field( 'yatoon_plugin_review_preference' ); ?>
+                <button class="button" name="preference" value="review"><?php esc_html_e( 'Leave an honest review', 'yatoon-booking-system' ); ?></button>
+                <button class="button button-link" name="preference" value="later"><?php esc_html_e( 'Remind me in 30 days', 'yatoon-booking-system' ); ?></button>
+                <button class="button button-link" name="preference" value="dismiss"><?php esc_html_e( 'Do not ask again', 'yatoon-booking-system' ); ?></button>
+            </form>
+        </div>
+        <?php
+    }
+
+    /** Preferences belong to the signed-in manager, not every site user. */
+    public function handle_plugin_review_preference() {
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_die( esc_html__( 'You do not have permission to change this setting.', 'yatoon-booking-system' ) ); }
+        check_admin_referer( 'yatoon_plugin_review_preference' );
+        $preference = isset( $_POST['preference'] ) ? sanitize_key( wp_unslash( $_POST['preference'] ) ) : '';
+        if ( in_array( $preference, array( 'review', 'later', 'dismiss' ), true ) ) {
+            update_user_meta( get_current_user_id(), 'yatoon_plugin_review_preference', array(
+                'dismissed' => 'later' !== $preference,
+                'after' => 'later' === $preference ? time() + 30 * DAY_IN_SECONDS : 0,
+            ) );
+        }
+        if ( 'review' === $preference ) {
+            // Static WordPress.org destination; never redirect to request input.
+            wp_redirect( 'https://wordpress.org/support/plugin/yatoon-booking-system/reviews/#new-post' ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- fixed external WordPress.org destination.
+            exit;
+        }
+        wp_safe_redirect( admin_url( 'admin.php?page=yatoon-dashboard' ) );
+        exit;
     }
 }

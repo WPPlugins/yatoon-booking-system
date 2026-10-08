@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
@@ -8,6 +7,19 @@ $yatoon_webhook_health = (array) get_option( 'yatoon_square_webhook_health', arr
 $yatoon_recovery_url = class_exists( 'YATOON_Operations' )
     ? admin_url( 'admin.php?page=yatoon-operations&tab=reliability' )
     : admin_url( 'admin.php?page=yatoon-booking-system&tab=integrations' );
+$yatoon_sync_stages = array(
+    'locations' => __( 'Locations', 'yatoon-booking-system' ),
+    'services'  => __( 'Services', 'yatoon-booking-system' ),
+    'staff'     => __( 'Staff', 'yatoon-booking-system' ),
+    'bookings'  => __( 'Appointments', 'yatoon-booking-system' ),
+);
+$yatoon_last_completed_sync = '';
+foreach ( (array) $logs as $yatoon_sync_entry ) {
+    if ( 'completed' === ( $yatoon_sync_entry['status'] ?? '' ) ) {
+        $yatoon_last_completed_sync = (string) ( $yatoon_sync_entry['timestamp'] ?? '' );
+        break;
+    }
+}
 ?>
 <div class="wrap">
     <style>
@@ -26,6 +38,7 @@ $yatoon_recovery_url = class_exists( 'YATOON_Operations' )
         <div><strong><?php echo esc_html( strtoupper( (string) ( $yatoon_webhook_health['status'] ?? __( 'Not recorded', 'yatoon-booking-system' ) ) ) ); ?></strong><span><?php esc_html_e( 'Latest Square webhook', 'yatoon-booking-system' ); ?></span><small><?php echo esc_html( $yatoon_webhook_health['checked_at'] ?? '-' ); ?></small></div>
         <div><strong><?php echo esc_html( sprintf( '%d / %d / %d', absint( $yatoon_sync_health['inserted'] ?? 0 ), absint( $yatoon_sync_health['updated'] ?? 0 ), absint( $yatoon_sync_health['cancelled'] ?? 0 ) ) ); ?></strong><span><?php esc_html_e( 'Inserted / updated / cancelled', 'yatoon-booking-system' ); ?></span><small><?php echo isset( $yatoon_sync_health['duration_ms'] ) ? esc_html( absint( $yatoon_sync_health['duration_ms'] ) . ' ms' ) : '-'; ?></small></div>
     </div>
+    <p class="description"><strong><?php esc_html_e( 'Most recent completed sync in this log:', 'yatoon-booking-system' ); ?></strong> <?php echo esc_html( $yatoon_last_completed_sync ?: __( 'None recorded', 'yatoon-booking-system' ) ); ?> <?php esc_html_e( 'Completed runs may include warnings; check their details below.', 'yatoon-booking-system' ); ?></p>
     <p><a class="button button-primary" href="<?php echo esc_url( $yatoon_recovery_url ); ?>"><?php echo esc_html( class_exists( 'YATOON_Operations' ) ? __( 'Open Square recovery center', 'yatoon-booking-system' ) : __( 'Open integration settings', 'yatoon-booking-system' ) ); ?></a></p>
     
     <?php if (empty($logs)) : ?>
@@ -47,15 +60,22 @@ $yatoon_recovery_url = class_exists( 'YATOON_Operations' )
                     <tr>
                         <td><?php echo esc_html($log['timestamp']); ?></td>
                         <td>
-                            <?php if ($log['status'] === 'completed') : ?>
+                            <?php if ($log['status'] === 'completed' && ! empty( $log['warnings'] )) : ?>
+                                <span class="sbs-status-pending"><?php esc_html_e('Completed with warnings', 'yatoon-booking-system'); ?></span>
+                            <?php elseif ($log['status'] === 'completed') : ?>
                                 <span class="sbs-status-success"><span aria-hidden="true">&#10003;</span> <?php esc_html_e('Completed', 'yatoon-booking-system'); ?></span>
                             <?php elseif ($log['status'] === 'failed') : ?>
-                                <span class="sbs-status-error">No <?php esc_html_e('Failed', 'yatoon-booking-system'); ?></span>
+                                <span class="sbs-status-error"><?php esc_html_e('Failed', 'yatoon-booking-system'); ?></span>
                             <?php else : ?>
                                 <span class="sbs-status-pending">⟳ <?php esc_html_e('In Progress', 'yatoon-booking-system'); ?></span>
                             <?php endif; ?>
                         </td>
                         <td>
+                            <?php if ( 'failed' === $log['status'] ) : ?>
+                                <p><strong><?php esc_html_e( 'Stopped at:', 'yatoon-booking-system' ); ?></strong> <?php echo esc_html( $yatoon_sync_stages[ $log['stage'] ?? '' ] ?? __( 'Stage not recorded', 'yatoon-booking-system' ) ); ?></p>
+                                <p><?php esc_html_e( 'Some earlier steps may have completed. Check the Square connection and selected location in the recovery center or integration settings, then run Sync Now again.', 'yatoon-booking-system' ); ?></p>
+                                <p><a href="<?php echo esc_url( $yatoon_recovery_url ); ?>"><?php esc_html_e( 'Review connection and recovery options', 'yatoon-booking-system' ); ?></a></p>
+                            <?php endif; ?>
                             <?php if (isset($log['details'])) : ?>
                                 <details>
                                     <summary style="cursor: pointer; color: #4F46E5;">
@@ -86,16 +106,14 @@ $yatoon_recovery_url = class_exists( 'YATOON_Operations' )
                                                 <?php echo esc_html($log['details']['bookings']['synced'] ?? 0); ?> synced
                                             </p>
                                         <?php endif; ?>
+
+                                        <?php foreach ( (array) ( $log['warnings'] ?? array() ) as $warning ) : ?>
+                                            <p style="color:#92400e;"><strong><?php esc_html_e('Warning:', 'yatoon-booking-system'); ?></strong> <?php echo esc_html( $warning ); ?></p>
+                                        <?php endforeach; ?>
                                         
-                                        <?php if (isset($log['error'])) : ?>
-                                            <p style="color: #EF4444;">
-                                                <strong><?php esc_html_e('Error:', 'yatoon-booking-system'); ?></strong><br>
-                                                <?php echo esc_html($log['error']); ?>
-                                            </p>
-                                        <?php endif; ?>
                                     </div>
                                 </details>
-                            <?php else : ?>
+                            <?php elseif ( 'failed' !== $log['status'] ) : ?>
                                 -
                             <?php endif; ?>
                         </td>

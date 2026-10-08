@@ -5,6 +5,10 @@
 	$(function () {
 		var $sidebar = $('.yatoon-app-sidebar');
 		var $toggle = $('.yatoon-app-menu-toggle');
+		var $backdrop = $('<button type="button" class="yatoon-app-backdrop" aria-label="Close navigation"></button>');
+		if ($sidebar.length) {
+			$sidebar.after($backdrop);
+		}
 		var $search = $('#yatoon-app-search-input');
 		var $results = $('#yatoon-app-search-results');
 		var navStorageKey = 'yatoon-app-collapsed-groups';
@@ -34,6 +38,7 @@
 
 		$('.yatoon-app-nav-group').each(function (index) {
 			var $group = $(this);
+            if (!$group.children('.yatoon-app-nav-label').length) return;
 			var label = $group.children('.yatoon-app-nav-label').find('span').first().text().trim();
 			var collapsed = $group.hasClass('has-active') ? false : Array.isArray(savedCollapsed)
 				? savedCollapsed.indexOf(label) !== -1
@@ -48,16 +53,47 @@
 		});
 
 		$toggle.on('click', function () {
-			$sidebar.toggleClass('is-open');
-			$toggle.attr('aria-expanded', $sidebar.hasClass('is-open') ? 'true' : 'false');
+			var open = !$sidebar.hasClass('is-open');
+			$sidebar.toggleClass('is-open', open);
+			$backdrop.toggleClass('is-visible', open);
+			$toggle.attr('aria-expanded', open ? 'true' : 'false');
+			$('body').toggleClass('yatoon-nav-open', open);
+			if (open) {
+				$sidebar.find('.yatoon-app-nav a:visible').first().trigger('focus');
+			} else {
+				$toggle.trigger('focus');
+			}
+		});
+
+		function closeMobileNav() {
+			if (!$sidebar.hasClass('is-open')) return;
+			$sidebar.removeClass('is-open');
+			$backdrop.removeClass('is-visible');
+			$toggle.attr('aria-expanded', 'false').trigger('focus');
+			$('body').removeClass('yatoon-nav-open');
+		}
+
+		$backdrop.on('click', closeMobileNav);
+		$sidebar.on('click', '.yatoon-app-nav a', function () {
+			if (window.matchMedia && window.matchMedia('(max-width: 782px)').matches) {
+				$sidebar.removeClass('is-open');
+				$backdrop.removeClass('is-visible');
+				$toggle.attr('aria-expanded', 'false');
+				$('body').removeClass('yatoon-nav-open');
+			}
+		});
+		$(document).on('keydown', function (e) {
+			if (e.key === 'Escape') {
+				closeMobileNav();
+				$results.removeClass('is-open');
+			}
 		});
 
 		// Click outside closes mobile sidebar
 		$(document).on('click', function (e) {
 			if (!$sidebar.hasClass('is-open')) return;
 			if ($(e.target).closest('.yatoon-app-sidebar, .yatoon-app-menu-toggle').length) return;
-			$sidebar.removeClass('is-open');
-			$toggle.attr('aria-expanded', 'false');
+			closeMobileNav();
 		});
 
 		if (!$search.length || typeof yatoonAppShell === 'undefined') return;
@@ -117,6 +153,8 @@
 			if (tag === 'input' || tag === 'textarea' || e.target.isContentEditable) return;
 			if (e.key === '/') {
 				e.preventDefault();
+                var toolsSearch = document.getElementById('yat-tools-search');
+                if (toolsSearch) { toolsSearch.focus(); return; }
 				$search.trigger('focus');
 			}
 		});

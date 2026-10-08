@@ -1061,7 +1061,7 @@ body.yatoon-app-shell-on {
   .sbs-booking-container .sbs-service-right-col {
     width: 132px !important;
     min-width: 132px !important;
-    gap: 10px !important;
+    gap: 20px !important;
     margin-left: 8px !important;
   }
 
@@ -1273,9 +1273,13 @@ body.yatoon-app-shell-on .yatoon-inline-success {
 body.yatoon-app-shell-on .yatoon-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .05em; }
 
 @media (max-width: 640px) {
+  /* Give the service copy more room without narrowing its card or artwork. */
+  .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) { padding-inline: 12px !important; }
+  .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) .sbs-service-content { padding-inline: 10px !important; }
+  .sbs-booking-container .sbs-service-item:not(.ybs-svc-card) .sbs-service-header { grid-template-columns: minmax(0, 1fr) 104px !important; }
   .sbs-booking-container .ybs-svc-hero { min-height: 148px !important; aspect-ratio: 1 / 1 !important; }
   .sbs-booking-container .sbs-service-img-wrap { width: 104px !important; height: 104px !important; border-radius: 14px !important; }
-  .sbs-booking-container .sbs-service-right-col { width: 104px !important; min-width: 104px !important; gap: 8px !important; }
+  .sbs-booking-container .sbs-service-right-col { width: 104px !important; min-width: 104px !important; gap: 16px !important; }
   .sbs-booking-container .sbs-service-right-col .sbs-book-btn { width: 104px !important; min-width: 104px !important; min-height: 42px !important; margin-top: 0 !important; }
   .sbs-portal-wallet-grid { grid-template-columns: 1fr; }
   .sbs-portal-wallet { padding: 18px; }

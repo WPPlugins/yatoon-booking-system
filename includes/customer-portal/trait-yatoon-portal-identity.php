@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
 /**
  * Sign-in paths: Google/Apple/Facebook identity and the OTP flow.
  *
@@ -32,6 +31,7 @@ trait YATOON_Portal_Identity {
             sanitize_text_field( $claims['sub'] )
         ) );
         $local_client_id = (int) ( $identity_link->account_id ?? 0 );
+        $local_client_id = YATOON_Client_Merge::canonical($local_client_id);
         $local = null;
         if ( $local_client_id ) {
             $local = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d LIMIT 1", $local_client_id ) );
@@ -97,6 +97,7 @@ trait YATOON_Portal_Identity {
         ) );
         if ( ! $email ) { $email = sanitize_email( $identity_link->verified_email ?? '' ); }
         $local_client_id = absint( $identity_link->account_id ?? 0 );
+        $local_client_id = YATOON_Client_Merge::canonical($local_client_id);
         $local = $local_client_id ? yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d LIMIT 1", $local_client_id ) ) : null;
         if ( ! $local && $email ) {
             $matches = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 2", $email ) );
@@ -151,6 +152,7 @@ trait YATOON_Portal_Identity {
         ) );
         if ( ! $email ) { $email = sanitize_email( $identity_link->verified_email ?? '' ); }
         $local_client_id = absint( $identity_link->account_id ?? 0 );
+        $local_client_id = YATOON_Client_Merge::canonical($local_client_id);
         $local = $local_client_id ? yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d LIMIT 1", $local_client_id ) ) : null;
         if ( ! $local && $email ) {
             $matches = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 2", $email ) );

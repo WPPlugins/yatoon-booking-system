@@ -27,6 +27,7 @@ class YATOON_Booking_Lock {
     public static function acquire_booking( $booking_id, $timeout = 8 ) {
         global $wpdb;
 
+        if ( ! self::is_supported() ) { self::$last_failure = 'unsupported'; return false; }
         $booking_id = absint( $booking_id );
         if ( ! $booking_id ) {
             return false;
@@ -54,6 +55,7 @@ class YATOON_Booking_Lock {
     public static function acquire( $start_at, $end_at = null, $timeout = 8 ) {
         global $wpdb;
 
+        if ( ! self::is_supported() ) { self::$last_failure = 'unsupported'; return false; }
         $timezone = function_exists( 'yatoon_timezone' ) ? yatoon_timezone() : wp_timezone();
         $dates    = array();
         foreach ( array( $start_at, $end_at ) as $value ) {
@@ -195,20 +197,27 @@ class YATOON_Booking_Lock {
      * @return bool
      */
     public static function is_supported( $force = false ) {
-        $cached = $force ? false : get_transient( 'yatoon_advisory_locks_ok' );
+        $cached = $force ? false : get_transient( 'yatoon_advisory_locks_multi_v2' );
         if ( ! $force && false !== $cached ) {
             return '1' === $cached;
         }
 
         global $wpdb;
-        $probe = 'yatoon_probe_' . md5( home_url() . '|advisory-lock-probe' );
-        $got   = yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $probe, 1 ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-        $ok    = ( 1 === (int) $got );
+        $version = (string) $wpdb->get_var( 'SELECT VERSION()' );
+        $maria = false !== stripos( $version, 'mariadb' );
+        preg_match( $maria ? '/(?:5\.5\.5-)?(\d+\.\d+\.\d+)/' : '/(\d+\.\d+\.\d+)/', $version, $parts );
+        $ok = isset( $parts[1] ) && version_compare( $parts[1], $maria ? '10.2' : '5.7', '>=' );
+        $probe = 'yatoon_probe_' . substr( hash( 'sha256', $wpdb->prefix . '|' . wp_generate_uuid4() ), 0, 32 );
+        $other = $probe . '_2';
         if ( $ok ) {
-            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $probe ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            $ok = 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,0)', $probe ) )
+                && 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,0)', $other ) )
+                && (string) $wpdb->get_var( $wpdb->prepare( 'SELECT IS_USED_LOCK(%s)', $probe ) ) === (string) $wpdb->get_var( 'SELECT CONNECTION_ID()' );
+            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $other ) );
+            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $probe ) );
         }
 
-        set_transient( 'yatoon_advisory_locks_ok', $ok ? '1' : '0', HOUR_IN_SECONDS );
+        set_transient( 'yatoon_advisory_locks_multi_v2', $ok ? '1' : '0', HOUR_IN_SECONDS );
         return $ok;
     }
 

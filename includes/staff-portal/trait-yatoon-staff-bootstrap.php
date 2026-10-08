@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Portal page, assets, PWA files and rewrite rules.
  *
@@ -55,13 +54,15 @@ trait YATOON_Staff_Bootstrap {
         $already_rendered = true;
 
         $min = ( ! defined( 'SCRIPT_DEBUG' ) || ! SCRIPT_DEBUG ) && file_exists( YATOON_PLUGIN_DIR . 'assets/css/staff-portal.min.css' ) ? '.min' : '';
-        $portal_asset_version = YATOON_VERSION . '-staff-editor-2-booked-source-1';
+        $portal_asset_version = YATOON_VERSION . '-' . YATOON_INTERNAL_BUILD . '-image-preview-1';
+        wp_enqueue_script( 'yatoon-client-merge-ui', YATOON_PLUGIN_URL . 'assets/js/client-merge-ui.js', array(), YATOON_INTERNAL_BUILD, true );
+        wp_enqueue_style( 'yatoon-client-merge-ui', YATOON_PLUGIN_URL . 'assets/css/client-merge-ui.css', array(), YATOON_INTERNAL_BUILD );
         wp_enqueue_style( 'yatoon-staff-portal-css', YATOON_PLUGIN_URL . 'assets/css/staff-portal' . $min . '.css', array(), $portal_asset_version );
         wp_enqueue_style( 'yatoon-design-system', YATOON_PLUGIN_URL . 'assets/css/yatoon-design-system' . YATOON_ASSET_SUFFIX . '.css', array( 'yatoon-staff-portal-css' ), YATOON_VERSION );
         wp_enqueue_style( 'yatoon-color-schemes', YATOON_PLUGIN_URL . 'assets/css/yatoon-color-schemes' . YATOON_ASSET_SUFFIX . '.css', array( 'yatoon-design-system' ), YATOON_VERSION );
 
         $min_js = ( ! defined( 'SCRIPT_DEBUG' ) || ! SCRIPT_DEBUG ) && file_exists( YATOON_PLUGIN_DIR . 'assets/js/staff-portal.min.js' ) ? '.min' : '';
-        wp_enqueue_script( 'yatoon-staff-portal-js', YATOON_PLUGIN_URL . 'assets/js/staff-portal' . $min_js . '.js', array( 'jquery' ), $portal_asset_version, true );
+        wp_enqueue_script( 'yatoon-staff-portal-js', YATOON_PLUGIN_URL . 'assets/js/staff-portal' . $min_js . '.js', array( 'jquery', 'yatoon-client-merge-ui' ), $portal_asset_version . '-appointment-count-1', true );
         wp_enqueue_script( 'yatoon-ux', YATOON_PLUGIN_URL . 'assets/js/yatoon-ux' . YATOON_ASSET_SUFFIX . '.js', array( 'yatoon-staff-portal-js' ), YATOON_VERSION, true );
         yatoon_set_script_i18n( 'yatoon-staff-portal-js' );
     }
@@ -83,7 +84,7 @@ trait YATOON_Staff_Bootstrap {
         $name     = esc_attr( sprintf( __( '%s Staff', 'yatoon-booking-system' ), get_bloginfo( 'name' ) ) );
         $color    = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
         $manifest = esc_url( home_url( '/yatoon-staff-manifest.json' ) );
-        $icon_192 = esc_url( YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png' );
+        $icon_192 = esc_url( YATOON_PWA::get_app_icon_url( 192 ) );
         ?>
         <!-- Yatoon PWA: Staff Portal -->
         <link rel="manifest" href="<?php echo esc_url( $manifest ); ?>">
@@ -143,10 +144,7 @@ trait YATOON_Staff_Bootstrap {
                 'background_color' => '#ffffff',
                 'theme_color'      => $color,
                 'lang'             => get_bloginfo( 'language' ),
-                'icons'            => array(
-                    array( 'src' => YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png', 'sizes' => '192x192', 'type' => 'image/png' ),
-                    array( 'src' => YATOON_PLUGIN_URL . 'assets/images/pwa-icon-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable' ),
-                ),
+                'icons'            => YATOON_PWA::get_manifest_icons(),
             ), JSON_UNESCAPED_SLASHES );
             exit;
         }

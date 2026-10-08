@@ -1,7 +1,6 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 if ( ! defined( 'ABSPATH' ) ) { exit; }
+$yatoon_admin_money = static function ( $amount ) { return class_exists( 'YATOON_Tax' ) ? YATOON_Tax::format_money( $amount ) : strtoupper( sanitize_key( get_option( 'yatoon_currency', 'USD' ) ) ) . ' ' . number_format_i18n( $amount, 2 ); };
 // Booking rows store business-location wall-clock time. Do not infer UTC from
 // square_synced: both Square create and reconciliation paths normalize to the
 // business timezone before writing.
@@ -27,6 +26,8 @@ return $dt;
 ?>
 <div class="wrap sbs-admin-page sbs-bookings-page">
     <h1><?php echo esc_html(get_admin_page_title()); ?></h1>
+    <p class="description"><?php esc_html_e( 'One row per appointment. Expand to manage services and add-ons; use the status filter to find cancelled appointments.', 'yatoon-booking-system' ); ?></p>
+    <p class="yat-list-count"><?php echo esc_html( sprintf( /* translators: %s: number of matching appointments. */ __( '%s matching appointments', 'yatoon-booking-system' ), number_format_i18n( $booking_total ?? 0 ) ) ); ?></p>
     <style>
         .sbs-admin-table-wrap {
             width: 100%;
@@ -61,31 +62,23 @@ return $dt;
         }
     </style>
     
-    <?php if (empty($bookings)) : ?>
-        <div class="notice notice-info">
-            <p>
-                <?php esc_html_e('No bookings found.', 'yatoon-booking-system'); ?>
-                <?php if ( ! empty( $booking_search ) || ! empty( $booking_status ) || $booking_design !== '' || ! empty( $booking_location ) ) : ?>
-                    <a href="<?php echo esc_url( add_query_arg( 'page', 'sbs-bookings', admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Clear filters', 'yatoon-booking-system' ); ?></a>
-                <?php endif; ?>
-            </p>
-        </div>
-    <?php else : ?>
         <form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" id="sbs-booking-filters" class="sbs-table-toolbar">
             <input type="hidden" name="page" value="sbs-bookings">
             <input type="hidden" name="booking_paged" value="1">
             <div class="sbs-table-search">
-                <input type="search" id="sbs-booking-search" name="s" class="regular-text" value="<?php echo esc_attr( $booking_search ?? '' ); ?>" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" placeholder="<?php echo esc_attr__( 'Search customer, phone, service, staff, or ID', 'yatoon-booking-system' ); ?>">
-                <select id="sbs-booking-status-filter" name="booking_status">
-                    <option value=""><?php esc_html_e( 'All statuses', 'yatoon-booking-system' ); ?></option>
+                <input type="search" id="sbs-booking-search" aria-label="<?php esc_attr_e( 'Search bookings', 'yatoon-booking-system' ); ?>" name="s" class="regular-text" value="<?php echo esc_attr( $booking_search ?? '' ); ?>" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" placeholder="<?php echo esc_attr__( 'Search customer, phone, service, staff, or ID', 'yatoon-booking-system' ); ?>">
+                <select id="sbs-booking-status-filter" aria-label="<?php esc_attr_e( 'Booking status', 'yatoon-booking-system' ); ?>" name="booking_status">
+                    <option value="active" <?php selected( $booking_status ?? 'active', 'active' ); ?>><?php esc_html_e( 'Exclude cancelled', 'yatoon-booking-system' ); ?></option>
+                    <option value="" <?php selected( $booking_status ?? 'active', '' ); ?>><?php esc_html_e( 'All statuses', 'yatoon-booking-system' ); ?></option>
                     <option value="pending" <?php selected( $booking_status ?? '', 'pending' ); ?>><?php esc_html_e( 'Pending', 'yatoon-booking-system' ); ?></option>
                     <option value="confirmed" <?php selected( $booking_status ?? '', 'confirmed' ); ?>><?php esc_html_e( 'Confirmed', 'yatoon-booking-system' ); ?></option>
                     <option value="arrived" <?php selected( $booking_status ?? '', 'arrived' ); ?>><?php esc_html_e( 'Checked in', 'yatoon-booking-system' ); ?></option>
+                    <option value="in_progress" <?php selected( $booking_status ?? '', 'in_progress' ); ?>><?php esc_html_e( 'In service', 'yatoon-booking-system' ); ?></option>
                     <option value="completed" <?php selected( $booking_status ?? '', 'completed' ); ?>><?php esc_html_e( 'Completed', 'yatoon-booking-system' ); ?></option>
                     <option value="no_show" <?php selected( $booking_status ?? '', 'no_show' ); ?>><?php esc_html_e( 'No-show', 'yatoon-booking-system' ); ?></option>
                     <option value="cancelled" <?php selected( $booking_status ?? '', 'cancelled' ); ?>><?php esc_html_e( 'Cancelled', 'yatoon-booking-system' ); ?></option>
                 </select>
-                <select id="sbs-booking-design-filter" name="booking_design">
+                <select id="sbs-booking-design-filter" aria-label="<?php esc_attr_e( 'Design image status', 'yatoon-booking-system' ); ?>" name="booking_design">
                     <option value=""><?php esc_html_e( 'All image statuses', 'yatoon-booking-system' ); ?></option>
                     <option value="1" <?php selected( $booking_design ?? '', '1' ); ?>><?php esc_html_e( 'Has design image', 'yatoon-booking-system' ); ?></option>
                     <option value="0" <?php selected( $booking_design ?? '', '0' ); ?>><?php esc_html_e( 'No design image', 'yatoon-booking-system' ); ?></option>
@@ -101,7 +94,7 @@ return $dt;
                 <button type="submit" class="button button-primary"><?php esc_html_e( 'Filter', 'yatoon-booking-system' ); ?></button>
                 <button type="button" id="sbs-booking-clear-filters" class="button"><?php esc_html_e( 'Clear', 'yatoon-booking-system' ); ?></button>
             </div>
-            <div class="sbs-table-actions">
+            <details class="yd-booking-tools"><summary><?php esc_html_e( 'More tools', 'yatoon-booking-system' ); ?></summary><div class="sbs-table-actions">
                 <button type="button" id="sbs-view-design-gallery" class="button action">
                     <?php esc_html_e('View Design Images', 'yatoon-booking-system'); ?>
                 </button>
@@ -109,15 +102,20 @@ return $dt;
                     <?php esc_html_e('Delete Selected', 'yatoon-booking-system'); ?>
                 </button>
                 <button type="button" id="sbs-export-bookings" class="button action">
-                    <?php esc_html_e('Export CSV', 'yatoon-booking-system'); ?>
+                    <?php esc_html_e('Export all appointments (CSV)', 'yatoon-booking-system'); ?>
                 </button>
                 <button type="button" id="sbs-sync-from-square" class="button action" style="background:#0073aa;color:#fff;border-color:#006799;margin-left:6px;">
                     <?php esc_html_e('Sync from Square', 'yatoon-booking-system'); ?>
                 </button>
                 <span id="sbs-sync-status" style="margin-left:10px;font-size:13px;color:#555;line-height:28px;"></span>
-            </div>
+            </div></details>
         </form>
 
+        <?php if ( empty( $bookings ) ) : ?>
+            <div class="yat-list-empty"><h2><?php esc_html_e( 'No bookings found.', 'yatoon-booking-system' ); ?></h2>
+            <p><?php esc_html_e( 'Try another search or change the filters above.', 'yatoon-booking-system' ); ?></p>
+            <a class="button" href="<?php echo esc_url( add_query_arg( 'page', 'sbs-bookings', admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Clear filters', 'yatoon-booking-system' ); ?></a></div>
+        <?php else : ?>
         <?php
         // -- Group bookings by group_booking_id --------------------------------
         // Bookings without a group_booking_id are shown individually.
@@ -129,9 +127,13 @@ return $dt;
 
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
         foreach ($bookings as $bk) {
+            $bk = clone $bk;
+            $bk->status = yatoon_booking_display_status( $bk->status );
             if (!empty($bk->group_booking_id)) {
                 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $groups[ $bk->group_booking_id ][] = $bk;
+            } elseif ( ! empty( $bk->square_booking_id ) ) {
+                $groups[ 'provider-' . md5( $bk->square_booking_id ) ][] = $bk;
             } else {
                 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $solo[] = $bk;
@@ -140,7 +142,7 @@ return $dt;
         // Sort within each group by service_order
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
         foreach ($groups as $gid => &$gbks) {
-            usort($gbks, fn( $a, $b ) => intval($a->service_order) - intval($b->service_order));
+            usort($gbks, static fn( $a, $b ) => ( intval($a->service_order ?? 0) <=> intval($b->service_order ?? 0) ) ?: strcmp( $a->start_time, $b->start_time ));
         }
         unset($gbks);
 
@@ -153,7 +155,7 @@ return $dt;
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
         foreach ($solo  as $bk) { $render_items[] = array('type'=>'solo',  'data'=>$bk); }
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-        foreach ($groups as $gid=>$gbks) { $render_items[] = array('type'=>'group', 'gid'=>$gid, 'data'=>$gbks); }
+        foreach ($groups as $gid=>$gbks) { $render_items[] = count( $gbks ) === 1 && empty( $gbks[0]->group_booking_id ) ? array( 'type'=>'solo', 'data'=>$gbks[0] ) : array('type'=>'group', 'gid'=>$gid, 'data'=>$gbks); }
 
         // Sort render items by the first booking's start_time desc
         usort($render_items, function ( $x, $y ) {
@@ -291,11 +293,11 @@ return $dt;
                         <strong><?php echo esc_html( $st->format('M j, Y') ); ?></strong><br>
                         <small><?php echo esc_html( $st->format('g:i A') ); ?> - <?php echo esc_html( $et->format('g:i A') ); ?></small>
                     </td>
-                    <td>$<?php echo number_format($b->total_price, 2); echo wp_kses_post(YATOON_Gift_Cards::summary_html(array($b))); ?></td>
+                    <td><?php echo esc_html( $yatoon_admin_money( $b->total_price ) ); echo wp_kses_post(YATOON_Gift_Cards::summary_html(array($b))); ?></td>
                     <td>
                         <select class="sbs-booking-status-select" data-id="<?php echo esc_attr($b->id); ?>" style="max-width:120px;">
                             <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
-                            <?php foreach (array('pending'=>'Pending','confirmed'=>'Confirmed','arrived'=>'Checked in','completed'=>'Completed','no_show'=>'No-show','cancelled'=>'Cancelled') as $yatoon_status_value => $yatoon_status_label) : ?>
+                            <?php foreach (array('pending'=>'Pending','confirmed'=>'Confirmed','arrived'=>'Checked in','in_progress'=>'In service','completed'=>'Completed','no_show'=>'No-show','cancelled'=>'Cancelled') as $yatoon_status_value => $yatoon_status_label) : ?>
                                 <option value="<?php echo esc_attr($yatoon_status_value); ?>" <?php selected($b->status, $yatoon_status_value); ?>><?php echo esc_html($yatoon_status_label); ?></option>
                             <?php endforeach; ?>
                         </select>
@@ -318,23 +320,8 @@ return $dt;
                         <?php endif; ?>
                     </td>
                     <td>
-                        <button type="button"
-                                class="button button-small sbs-view-booking"
-                                data-id="<?php echo esc_attr($b->id); ?>"
-                                data-customer="<?php echo esc_attr($b->customer_name); ?>"
-                                data-email="<?php echo esc_attr($b->customer_email); ?>"
-                                data-phone="<?php echo esc_attr($b->customer_phone ?: ''); ?>"
-                                data-service="<?php echo esc_attr($b->service_name ?: 'N/A'); ?>"
-                                data-staff="<?php echo esc_attr($b->staff_name ?: 'N/A'); ?>"
-                                data-date="<?php echo esc_attr($st->format('M j, Y')); ?>"
-                                data-time="<?php echo esc_attr($st->format('g:i A') . ' - ' . $et->format('g:i A')); ?>"
-                                data-status="<?php echo esc_attr(ucfirst(str_replace('_', ' ', $b->status))); ?>"
-                                data-payment="<?php echo esc_attr($payment_labels[ $b->payment_status ?? 'unpaid' ] ?? ucfirst(str_replace('_', ' ', $b->payment_status ?? 'unpaid'))); ?>"
-                                data-total="<?php echo esc_attr(number_format((float) $b->total_price, 2)); ?>"
-                                data-booked-at="<?php echo esc_attr($created_dt ? $created_dt->format('M j, Y g:i A') : ''); ?>"
-                                data-client-url="<?php echo esc_url($client_url); ?>"
-                                data-design-url="<?php echo esc_url($b->design_image_url ?? ''); ?>"
-                                data-note="<?php echo esc_attr($b->payment_note ?? ''); ?>"><?php esc_html_e( 'View', 'yatoon-booking-system' ); ?></button>
+                        <?php $yatoon_detail_booking = $b; include SBS_PLUGIN_DIR . 'admin/views/partials/booking-detail-button.php'; ?>
+                        <details class="yd-row-more"><summary><?php esc_html_e( 'More', 'yatoon-booking-system' ); ?></summary>
                         <?php if ($b->status !== 'cancelled') : ?>
                             <button type="button" class="button button-small button-link-delete sbs-cancel-booking" data-id="<?php echo esc_html( $b->id ); ?>"><?php esc_html_e( 'Cancel', 'yatoon-booking-system' ); ?></button>
                         <?php endif; ?>
@@ -342,6 +329,7 @@ return $dt;
                             <button type="button" class="button button-small yatoon-send-payment-request" data-id="<?php echo esc_attr($b->id); ?>" style="margin-top:4px;"><?php esc_html_e( 'Payment Request', 'yatoon-booking-system' ); ?></button>
                         <?php endif; ?>
                         <button type="button" class="button button-small sbs-delete-booking" data-id="<?php echo esc_attr($b->id); ?>" style="color:#999;margin-left:2px;" title="<?php echo esc_attr__( 'Permanently delete from local DB', 'yatoon-booking-system' ); ?>"><?php esc_html_e( 'Delete', 'yatoon-booking-system' ); ?></button>
+                        </details>
                     </td>
                 </tr>
 
@@ -349,7 +337,12 @@ return $dt;
                     // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                     $gbks     = $item['data'];
                     $gid      = $item['gid'];
-                    $first    = $gbks[0];
+                    $active_bookings = array_values( array_filter( $gbks, static fn( $b ) => 'cancelled' !== $b->status ) );
+                    $cancelled_count = count( $gbks ) - count( $active_bookings );
+                    $summary_bookings = $active_bookings ?: $gbks;
+                    $fold_cancelled = ! empty( $active_bookings ) && $cancelled_count > 0 && 'cancelled' !== ( $booking_status ?? 'active' );
+                    $can_reorder = ! empty( $gbks[0]->group_booking_id );
+                    $first    = $summary_bookings[0];
                     $gst      = yatoon_booking_display_dt($first, 'start_time', $_sbs_local_tz, $_sbs_utc_tz);
                     $gcreated = null;
                     if (!empty($first->created_at) && $first->created_at !== '0000-00-00 00:00:00') {
@@ -361,10 +354,16 @@ return $dt;
                         'client_id' => intval($first->client_id),
                         's'         => $first->customer_phone ?: $first->customer_email,
                     ), admin_url('admin.php')) : '';
-                    $last     = end($gbks);
+                    $last     = end($summary_bookings);
                     $get      = yatoon_booking_display_dt($last, 'end_time', $_sbs_local_tz, $_sbs_utc_tz);
-                    $total_price = array_sum(array_column($gbks, 'total_price'));
-                    $group_statuses = array_unique( array_map( static fn( $b ) => (string) $b->status, $gbks ) );
+                    foreach ( $summary_bookings as $summary_booking ) {
+                        $summary_start = yatoon_booking_display_dt( $summary_booking, 'start_time', $_sbs_local_tz, $_sbs_utc_tz );
+                        $summary_end = yatoon_booking_display_dt( $summary_booking, 'end_time', $_sbs_local_tz, $_sbs_utc_tz );
+                        if ( $summary_start && ( ! $gst || $summary_start < $gst ) ) { $gst = $summary_start; }
+                        if ( $summary_end && ( ! $get || $summary_end > $get ) ) { $get = $summary_end; }
+                    }
+                    $total_price = array_sum(array_column($summary_bookings, 'total_price'));
+                    $group_statuses = array_unique( array_map( static fn( $b ) => (string) $b->status, $summary_bookings ) );
                     $group_status = count( $group_statuses ) > 1 ? 'mixed' : (string) $first->status;
                     $any_synced    = array_reduce($gbks, fn( $c, $b ) => $c || ( $b->square_synced && $b->square_booking_id ), false);
                     $group_design_url = '';
@@ -374,8 +373,8 @@ return $dt;
                             break;
                         }
                     }
-                    $svc_names = implode(' -> ', array_map(fn( $b ) => esc_html($b->service_name ?: 'N/A'), $gbks));
-                    $staff_names = implode(', ', array_unique(array_map(fn( $b ) => esc_html($b->staff_name ?: 'Any') . ( !empty($b->is_any_staff) ? ' <span style="font-size:10px;color:#718096;font-style:italic;">(any)</span>' : '' ), $gbks)));
+                    $svc_names = implode(' + ', array_map(static fn( $b ) => ( $b->service_name ?: 'N/A' ) . ( ! empty( $b->service_is_addon ) ? ' (' . __( 'Add-on', 'yatoon-booking-system' ) . ')' : '' ), $summary_bookings));
+                    $staff_names = implode(', ', array_unique(array_map(static fn( $b ) => $b->staff_name ?: __( 'Any', 'yatoon-booking-system' ), $summary_bookings)));
                     // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 ?>
 
@@ -398,7 +397,7 @@ return $dt;
                     <td>
                         <strong style="color:#0369a1;">#<?php echo esc_html( $first->id ); ?>...</strong><br>
                         <span style="font-size:10px;color:#64748b;white-space:nowrap;">
-                            <?php echo esc_html( count($gbks) ); ?> services
+                            <?php echo esc_html( sprintf( /* translators: %d: number of service items, including add-ons. */ __( '%d service items', 'yatoon-booking-system' ), count( $summary_bookings ) ) ); ?>
                         </span>
                     </td>
                     <td>
@@ -423,6 +422,7 @@ return $dt;
                     </td>
                     <td>
                         <span style="font-size:12px;line-height:1.4;"><?php echo esc_html( $svc_names ); ?></span>
+                        <?php if ( $cancelled_count && $active_bookings ) : ?><br><small class="yat-cancelled-summary"><?php echo esc_html( sprintf( /* translators: %d: number of cancelled items. */ __( '%d cancelled items kept in history', 'yatoon-booking-system' ), $cancelled_count ) ); ?></small><?php endif; ?>
                         <?php if ( ! empty( $first->location_name ) ) : ?><br><small><?php echo esc_html( $first->location_name ); ?></small><?php endif; ?>
                     </td>
                     <td><span style="font-size:12px;"><?php echo esc_html( $staff_names ); ?></span></td>
@@ -430,7 +430,7 @@ return $dt;
                         <strong><?php echo esc_html( $gst->format('M j, Y') ); ?></strong><br>
                         <small><?php echo esc_html( $gst->format('g:i A') ); ?> - <?php echo esc_html( $get->format('g:i A') ); ?></small>
                     </td>
-                    <td>$<?php echo number_format($total_price, 2); echo wp_kses_post(YATOON_Gift_Cards::summary_html($gbks)); ?></td>
+                    <td><?php echo esc_html( $yatoon_admin_money( $total_price ) ); if ( $cancelled_count ) { echo '<br><small>' . esc_html( $active_bookings ? __( 'Excludes cancelled items', 'yatoon-booking-system' ) : __( 'Cancelled service total', 'yatoon-booking-system' ) ) . '</small>'; } echo wp_kses_post(YATOON_Gift_Cards::summary_html($summary_bookings)); ?></td>
                     <td><?php echo wp_kses_post( $status_badge( $group_status ) ); ?></td>
                     <td><?php echo wp_kses_post( $payment_badge($first->payment_status ?? 'unpaid') ); ?></td>
                     <td>
@@ -441,11 +441,15 @@ return $dt;
                         <?php endif; ?>
                     </td>
                     <td>
-                        <button type="button" class="button button-small sbs-toggle-group"
+                        <button type="button" class="button button-small sbs-toggle-group" aria-expanded="false"
+                            data-expand="<?php esc_attr_e( 'Expand', 'yatoon-booking-system' ); ?>" data-collapse="<?php esc_attr_e( 'Collapse', 'yatoon-booking-system' ); ?>"
                             data-gid="<?php echo esc_attr($gid); ?>"
                             style="background:#0ea5e9;color:#fff;border-color:#0284c7;">
                             <?php esc_html_e( 'Expand', 'yatoon-booking-system' ); ?>
                         </button>
+                        <?php if ( $fold_cancelled ) : ?>
+                            <button type="button" class="button button-small sbs-toggle-cancelled" data-gid="<?php echo esc_attr( $gid ); ?>" aria-expanded="false" data-show="<?php echo esc_attr( sprintf( __( 'Show cancelled (%d)', 'yatoon-booking-system' ), $cancelled_count ) ); ?>" data-hide="<?php esc_attr_e( 'Hide cancelled', 'yatoon-booking-system' ); ?>"><?php echo esc_html( sprintf( __( 'Show cancelled (%d)', 'yatoon-booking-system' ), $cancelled_count ) ); ?></button>
+                        <?php endif; ?>
                     </td>
                 </tr>
 
@@ -462,6 +466,7 @@ return $dt;
                     $yatoon_is_last  = ( $yatoon_booking_index === count($gbks) - 1 );
                 ?>
                 <tr class="sbs-group-row sbs-group-<?php echo esc_attr($gid); ?>"
+                    data-folded-cancelled="<?php echo $fold_cancelled && 'cancelled' === $yatoon_booking_row->status ? '1' : '0'; ?>"
                     data-booking-id="<?php echo esc_html( $yatoon_booking_row->id ); ?>"
                     data-gid="<?php echo esc_attr($gid); ?>"
                     data-status="<?php echo esc_attr($yatoon_booking_row->status); ?>"
@@ -477,20 +482,20 @@ return $dt;
                     <td style="padding-left:20px;">
                         <small style="color:#64748b;">#<?php echo esc_html( $yatoon_booking_row->id ); ?></small>
                     </td>
-                    <td style="color:#64748b;font-size:12px;"><?php esc_html_e( 'same customer', 'yatoon-booking-system' ); ?></td>
+                    <td style="color:#64748b;font-size:12px;"><?php echo esc_html( ( $yatoon_booking_row->guest_label ?? '' ) ?: $yatoon_booking_row->customer_name ); ?></td>
                     <td>
-                        <?php echo esc_html($yatoon_booking_row->service_name ?: 'N/A'); ?>
+                        <?php echo esc_html($yatoon_booking_row->service_name ?: 'N/A'); ?><?php if ( ! empty( $yatoon_booking_row->service_is_addon ) ) : ?> <small class="yat-addon-label"><?php esc_html_e( 'Add-on', 'yatoon-booking-system' ); ?></small><?php endif; ?>
                     </td>
                     <td><?php echo esc_html($yatoon_booking_row->staff_name ?: 'N/A'); ?></td>
                     <td>
                         <small style="color:#0369a1;font-weight:600;"><?php echo esc_html( $yatoon_booking_start_time->format('g:i A') ); ?></small>
                         <small> - <?php echo esc_html( $yatoon_booking_end_time->format('g:i A') ); ?></small>
                     </td>
-                    <td>$<?php echo number_format($yatoon_booking_row->total_price, 2); echo wp_kses_post(YATOON_Gift_Cards::summary_html(array($yatoon_booking_row))); ?></td>
+                    <td><?php echo esc_html( $yatoon_admin_money( $yatoon_booking_row->total_price ) ); echo wp_kses_post(YATOON_Gift_Cards::summary_html(array($yatoon_booking_row))); ?></td>
                     <td>
                         <select class="sbs-booking-status-select" data-id="<?php echo esc_attr($yatoon_booking_row->id); ?>" style="max-width:110px;">
                             <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
-                            <?php foreach (array('pending'=>'Pending','confirmed'=>'Confirmed','arrived'=>'Checked in','completed'=>'Completed','no_show'=>'No-show','cancelled'=>'Cancelled') as $yatoon_status_value => $yatoon_status_label) : ?>
+                            <?php foreach (array('pending'=>'Pending','confirmed'=>'Confirmed','arrived'=>'Checked in','in_progress'=>'In service','completed'=>'Completed','no_show'=>'No-show','cancelled'=>'Cancelled') as $yatoon_status_value => $yatoon_status_label) : ?>
                                 <option value="<?php echo esc_attr($yatoon_status_value); ?>" <?php selected($yatoon_booking_row->status, $yatoon_status_value); ?>><?php echo esc_html($yatoon_status_label); ?></option>
                             <?php endforeach; ?>
                         </select>
@@ -511,16 +516,19 @@ return $dt;
                         <?php endif; ?>
                     </td>
                     <td>
+                        <?php $yatoon_detail_booking = $yatoon_booking_row; include SBS_PLUGIN_DIR . 'admin/views/partials/booking-detail-button.php'; ?>
                         <!-- Move Up / Move Down buttons for reordering within group -->
-                        <?php if (!$yatoon_is_first) : ?>
+                        <?php if ($can_reorder && !$yatoon_is_first) : ?>
                             <button type="button" class="button button-small sbs-move-service-up"
+                                <?php if ( $fold_cancelled && 'cancelled' === $gbks[ $yatoon_booking_index - 1 ]->status ) : ?>data-folded-neighbor="1" disabled<?php endif; ?>
                                 data-id="<?php echo esc_html( $yatoon_booking_row->id ); ?>"
                                 data-gid="<?php echo esc_attr($gid); ?>"
                                 title="<?php echo esc_attr__( 'Move this service earlier (swap with previous)', 'yatoon-booking-system' ); ?>"
                                 style="padding:2px 6px;">Up</button>
                         <?php endif; ?>
-                        <?php if (!$yatoon_is_last) : ?>
+                        <?php if ($can_reorder && !$yatoon_is_last) : ?>
                             <button type="button" class="button button-small sbs-move-service-down"
+                                <?php if ( $fold_cancelled && 'cancelled' === $gbks[ $yatoon_booking_index + 1 ]->status ) : ?>data-folded-neighbor="1" disabled<?php endif; ?>
                                 data-id="<?php echo esc_html( $yatoon_booking_row->id ); ?>"
                                 data-gid="<?php echo esc_attr($gid); ?>"
                                 title="<?php echo esc_attr__( 'Move this service later (swap with next)', 'yatoon-booking-system' ); ?>"
@@ -553,9 +561,10 @@ return $dt;
                         'booking_location' => $booking_location ?? 0,
                         'booking_paged'  => '%#%',
                     ),
-                    static function ( $value ) {
-                        return $value !== '' && $value !== null;
-                    }
+                    static function ( $value, $key ) {
+                        return 'booking_status' === $key || ( $value !== '' && $value !== null );
+                    },
+                    ARRAY_FILTER_USE_BOTH
                 ),
                 admin_url( 'admin.php' )
             );

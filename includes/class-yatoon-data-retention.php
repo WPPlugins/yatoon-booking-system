@@ -41,6 +41,9 @@ class YATOON_Data_Retention {
                AND customer_email <> '' ORDER BY id ASC LIMIT 100", $cutoff )
         );
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        if ( ! $rows ) { return; }
+        $privacy_lock = YATOON_Release_Safety::begin_privacy_change();
+        if ( is_wp_error( $privacy_lock ) ) { return; }
         foreach ( (array) $rows as $row ) {
             if ( ! empty( $row->design_attachment_id ) ) { wp_delete_attachment( absint( $row->design_attachment_id ), true ); }
             yatoon_db_update( $table, array(
@@ -48,6 +51,7 @@ class YATOON_Data_Retention {
                 'design_attachment_id' => null, 'design_image_url' => null, 'design_upload_token' => null,
             ), array( 'id' => absint( $row->id ) ), array( '%s','%s','%s','%s','%d','%s','%s' ), array( '%d' ) );
         }
+        YATOON_Reliability::unlock( $privacy_lock );
         update_option( 'yatoon_retention_last_run', current_time( 'mysql', true ), false );
     }
 }

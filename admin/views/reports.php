@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -40,6 +39,7 @@ $pdf_url = add_query_arg(
     admin_url('admin-ajax.php')
 );
 $advanced_metrics = is_array($advanced_metrics ?? null) ? $advanced_metrics : array();
+$staff_utilization = array_slice( (array) ( $advanced_metrics['staff'] ?? array() ), 0, 12 );
 $growth_cards = array(
     array('label' => __('Repeat Client Rate', 'yatoon-booking-system'), 'value' => number_format_i18n((float) ( $advanced_metrics['repeat_rate'] ?? 0 ), 1) . '%', 'tone' => '#0f766e'),
     array('label' => __('Client Retention', 'yatoon-booking-system'), 'value' => number_format_i18n((float) ( $advanced_metrics['retention_rate'] ?? 0 ), 1) . '%', 'tone' => '#166534'),
@@ -196,7 +196,7 @@ if ( function_exists( 'wp_script_is' ) && wp_script_is( 'yatoon-reports-charts',
             <h2><?php esc_html_e('Staff Utilization', 'yatoon-booking-system'); ?></h2>
             <div class="yr-table-wrap"><table><thead><tr><th><?php esc_html_e('Staff', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Booked', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Capacity', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Utilization', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Revenue', 'yatoon-booking-system'); ?></th><th><?php esc_html_e('Revenue / Hour', 'yatoon-booking-system'); ?></th></tr></thead><tbody>
             <?php if (empty($advanced_metrics['staff'])) : ?><tr><td colspan="6" class="yr-sub"><?php esc_html_e('No staff data for this range.', 'yatoon-booking-system'); ?></td></tr><?php else : foreach ((array) $advanced_metrics['staff'] as $row) : ?>
-                <tr><td><strong><?php echo esc_html($row->name ?: __('Staff', 'yatoon-booking-system')); ?></strong></td><td><?php echo esc_html(number_format_i18n((float) $row->booked_minutes / 60, 1)); ?>h</td><td><?php echo esc_html(number_format_i18n((float) $row->capacity_minutes / 60, 1)); ?>h</td><td><span class="yr-pill"><?php echo esc_html(number_format_i18n((float) $row->utilization, 1)); ?>%</span></td><td>$<?php echo esc_html(number_format_i18n((float) $row->revenue, 0)); ?></td><td>$<?php echo esc_html(number_format_i18n((float) $row->booked_minutes > 0 ? (float) $row->revenue * 60 / (float) $row->booked_minutes : 0, 0)); ?></td></tr>
+                <tr><td><strong><?php echo esc_html($row->name ?: __('Staff', 'yatoon-booking-system')); ?></strong></td><td><?php echo esc_html(number_format_i18n((float) $row->booked_minutes / 60, 1)); ?>h</td><td><?php echo null === $row->capacity_minutes ? esc_html__( 'N/A', 'yatoon-booking-system' ) : esc_html( number_format_i18n( (float) $row->capacity_minutes / 60, 1 ) . 'h' ); ?></td><td><span class="yr-pill"><?php echo null === $row->utilization ? esc_html__( 'N/A', 'yatoon-booking-system' ) : esc_html( number_format_i18n( (float) $row->utilization, 1 ) . '%' ); ?></span></td><td>$<?php echo esc_html(number_format_i18n((float) $row->revenue, 0)); ?></td><td>$<?php echo esc_html(number_format_i18n((float) $row->booked_minutes > 0 ? (float) $row->revenue * 60 / (float) $row->booked_minutes : 0, 0)); ?></td></tr>
             <?php endforeach;
 endif; ?>
             </tbody></table></div>
@@ -326,19 +326,19 @@ endif; ?>
                         <?php foreach ($staff_utilization as $row) : ?>
                             <?php
                             $booked_minutes = max(0, intval($row->booked_minutes ?? 0));
-                            $util_pct = $staff_capacity_minutes > 0 ? min(100, round(( $booked_minutes / $staff_capacity_minutes ) * 100)) : 0;
+                            $util_pct = $row->utilization;
                             ?>
                             <tr>
                                 <td><strong><?php echo esc_html($row->name ?: 'Any / Unassigned'); ?></strong></td>
                                 <td><?php echo esc_html(number_format($booked_minutes / 60, 1)); ?>h</td>
                                 <td>
                                     <div style="height:8px;background:#f3f4f6;border-radius:999px;overflow:hidden;min-width:110px;">
-                                        <span style="display:block;height:100%;width:<?php echo esc_attr($util_pct); ?>%;background:#111827;border-radius:999px;"></span>
+                                        <span style="display:block;height:100%;width:<?php echo esc_attr( min( 100, (float) $util_pct ) ); ?>%;background:#111827;border-radius:999px;"></span>
                                     </div>
-                                    <span class="yr-sub"><?php echo esc_html($util_pct); ?>% of 8h/day estimate</span>
+                                    <span class="yr-sub"><?php echo null === $util_pct ? esc_html__( 'N/A', 'yatoon-booking-system' ) : esc_html( number_format_i18n( $util_pct, 1 ) . '% ' . __( 'of scheduled hours', 'yatoon-booking-system' ) ); ?></span>
                                 </td>
-                                <td><?php echo intval($row->booking_count); ?></td>
-                                <td>$<?php echo number_format((float) $row->total_revenue, 0); ?></td>
+                                <td><?php echo intval($row->bookings); ?></td>
+                                <td>$<?php echo number_format((float) $row->revenue, 0); ?></td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>

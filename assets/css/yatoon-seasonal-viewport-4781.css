@@ -91,3 +91,7 @@
   100% { transform: translate3d(-20px,calc(100vh + 2rem),0) rotate(420deg); }
 }
 @media (prefers-reduced-motion: reduce) { .yatoon-effect-viewport-layer { display: none !important; } }
+
+/* Keep decorations visible throughout scrolling on mobile and desktop. */
+.yatoon-effect-viewport-layer { clip-path: none !important; opacity: .8; }
+@media (max-width: 600px) { .yatoon-effect-viewport-layer { opacity: .65; } }

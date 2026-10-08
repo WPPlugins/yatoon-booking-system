@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
@@ -89,6 +88,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                     <th><?php esc_html_e( 'Customer', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Contact', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Service(s)', 'yatoon-booking-system' ); ?></th>
+                    <th><?php esc_html_e( 'Preferred Staff', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Location', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Preferred Date', 'yatoon-booking-system' ); ?></th>
                     <th><?php esc_html_e( 'Preferred Time', 'yatoon-booking-system' ); ?></th>
@@ -133,6 +133,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                             }
                             ?>
                         </td>
+                        <td><?php echo esc_html( ! empty( $item->staff_id ) ? ( $item->staff_name ?: sprintf( /* translators: %d is the saved employee ID. */ __( 'Staff #%d', 'yatoon-booking-system' ), absint( $item->staff_id ) ) ) : __( 'Any available staff', 'yatoon-booking-system' ) ); ?></td>
                         <td>
                             <?php if (!empty($item->location_id)) : ?>
                                 <?php echo esc_html($item->location_name ?: sprintf(

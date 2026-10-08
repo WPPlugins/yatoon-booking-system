@@ -1,7 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
 /**
  * Small durable queue for non-critical booking work.
  */
@@ -27,7 +24,7 @@ class YATOON_Job_Queue {
     }
 
     public static function cron_schedules( $schedules ) {
-        $schedules['yatoon_five_minutes'] = array( 'interval' => 5 * MINUTE_IN_SECONDS, 'display' => __( 'Every five minutes', 'yatoon-booking-system' ) );
+        $schedules['yatoon_five_minutes'] = array( 'interval' => 5 * MINUTE_IN_SECONDS, 'display' => ( did_action( 'init' ) ? __( 'Every five minutes', 'yatoon-booking-system' ) : 'Every five minutes' ) );
         return $schedules;
     }
 
@@ -168,7 +165,7 @@ class YATOON_Job_Queue {
             $booking_id
         ) );
         if ( ! $booking ) {
-            throw new RuntimeException( __( 'Booking no longer exists.', 'yatoon-booking-system' ) );
+            throw new RuntimeException( __( 'Booking no longer exists.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- This plain-text job error is stored after sanitization and escaped by the Operations UI.
         }
         $business = get_option( 'yatoon_business_name', get_bloginfo( 'name' ) );
         $manage_url = ! empty( $booking->manage_token ) && class_exists( 'Yatoon_Manage_Booking' )
@@ -224,36 +221,9 @@ class YATOON_Job_Queue {
         if ( ! class_exists( 'YATOON_Google_Calendar' ) || ! YATOON_Google_Calendar::is_enabled() ) {
             return;
         }
-        global $wpdb;
-        $booking = yatoon_db_get_row( $wpdb->prepare(
-            "SELECT b.*, s.name service_name, s.duration_minutes, st.name staff_name
-             FROM {$wpdb->prefix}yatoon_bookings b
-             LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id
-             LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id=b.staff_id
-             WHERE b.id=%d",
-            $booking_id
-        ), ARRAY_A );
-        if ( ! $booking ) {
-            throw new RuntimeException( 'Booking no longer exists.' );
+        if ( ! YATOON_Google_Calendar::ensure_booking_event( $booking_id ) ) {
+            throw new RuntimeException( __( 'Google Calendar did not return an event ID.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- This plain-text job error is stored after sanitization and escaped by the Operations UI.
         }
-        $event_id = YATOON_Google_Calendar::add_event(
-            $booking,
-            (object) array(
-                'name' => $booking['service_name'] ?? 'Service',
-                'duration_minutes' => absint( $booking['duration_minutes'] ?? 0 ),
-            ),
-            (object) array( 'name' => $booking['staff_name'] ?? '' )
-        );
-        if ( ! $event_id ) {
-            throw new RuntimeException( __( 'Google Calendar did not return an event ID.', 'yatoon-booking-system' ) );
-        }
-        yatoon_db_update(
-            $wpdb->prefix . 'yatoon_bookings',
-            array( 'google_event_id' => sanitize_text_field( $event_id ) ),
-            array( 'id' => $booking_id ),
-            array( '%s' ),
-            array( '%d' )
-        );
     }
 
     public static function retry_job() {

@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
 /**
  * Yatoon Service Menu - shortcode [sbs_service_menu]
  * Displays booking services like a restaurant menu with Featured carousel
@@ -203,7 +202,7 @@ class YATOON_Service_Menu {
                             <button type="button" class="ysm-cat-tab<?php echo $i === 0 ? ' active' : ''; ?>"
                                     aria-pressed="<?php echo $i === 0 ? 'true' : 'false'; ?>"
                                     data-cat="<?php echo esc_attr( sanitize_title( $cat ) ); ?>">
-                                <?php echo esc_html( $cat ); ?>
+                                <?php echo esc_html( class_exists( 'YATOON_Service_Categories' ) ? YATOON_Service_Categories::label( $cat ) : $cat ); ?>
                             </button>
                         </li>
                         <?php endforeach; ?>
@@ -214,7 +213,7 @@ class YATOON_Service_Menu {
                     <li>
                         <button type="button" class="ysm-cat-dropdown-item<?php echo $i === 0 ? ' active' : ''; ?>"
                                 data-cat="<?php echo esc_attr( sanitize_title( $cat ) ); ?>">
-                            <?php echo esc_html( $cat ); ?>
+                            <?php echo esc_html( class_exists( 'YATOON_Service_Categories' ) ? YATOON_Service_Categories::label( $cat ) : $cat ); ?>
                         </button>
                     </li>
                     <?php endforeach; ?>
@@ -231,7 +230,7 @@ class YATOON_Service_Menu {
                     $cat_slug = sanitize_title( $cat );
                 ?>
                 <section class="ysm-section" id="ysm-cat-<?php echo esc_attr( $cat_slug ); ?>" data-cat="<?php echo esc_attr( $cat_slug ); ?>">
-                    <h3 class="ysm-section-title" style="border:none!important;box-shadow:none!important;"><?php echo esc_html( $cat ); ?></h3>
+                    <h3 class="ysm-section-title" style="border:none!important;box-shadow:none!important;"><?php echo esc_html( class_exists( 'YATOON_Service_Categories' ) ? YATOON_Service_Categories::label( $cat ) : $cat ); ?></h3>
                     <ul class="ysm-items-list" style="border:none!important;border-left:none!important;box-shadow:none!important;padding-left:0!important;margin-left:0!important;">
                         <?php foreach ( $items as $svc ) : ?>
                         <?php

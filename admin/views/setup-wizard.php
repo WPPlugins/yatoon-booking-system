@@ -4,11 +4,12 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 global $wpdb;
 $yatoon_state          = $this->get_onboarding_state();
+$yatoon_progress       = $this->get_onboarding_progress( $yatoon_state );
 $yatoon_requested_step = filter_input( INPUT_GET, 'wizard_step', FILTER_VALIDATE_INT );
 if ( ! $yatoon_requested_step && isset( $_GET['wizard_step'] ) && is_scalar( $_GET['wizard_step'] ) ) {
     $yatoon_requested_step = absint( wp_unslash( $_GET['wizard_step'] ) );
 }
-$yatoon_wizard_step    = max( 1, min( 6, $yatoon_requested_step ? $yatoon_requested_step : 1 ) );
+$yatoon_wizard_step    = max( 1, min( 6, $yatoon_requested_step ? $yatoon_requested_step : $yatoon_progress['next'] ) );
 $yatoon_setup_error    = isset( $_GET['setup_error'] ) ? sanitize_key( (string) wp_unslash( $_GET['setup_error'] ) ) : '';
 $yatoon_is_pro         = function_exists( 'yatoon_is_pro' ) && yatoon_is_pro();
 $yatoon_platform       = $yatoon_state['platform'];
@@ -53,7 +54,7 @@ $yatoon_setup_url = static function ( $step, $staff_id = 0 ) {
     if ( $staff_id ) { $args['wizard_staff'] = $staff_id; }
     return add_query_arg( $args, admin_url( 'admin.php' ) );
 };
-$yatoon_connection_url = admin_url( 'admin.php?page=yatoon-booking-system&tab=general#yt-sec-connection' );
+$yatoon_connection_url = admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=platform#yt-sec-connection' );
 $yatoon_provider_help_url = 'square' === $yatoon_platform ? 'https://developer.squareup.com/apps' : 'https://docs.vagaro.com/';
 ?>
 <div class="wrap yatoon-setup-wizard-page">
@@ -61,9 +62,24 @@ $yatoon_provider_help_url = 'square' === $yatoon_platform ? 'https://developer.s
         <div><h1><?php esc_html_e( 'Welcome to Yatoon Booking', 'yatoon-booking-system' ); ?></h1><p><?php esc_html_e( 'Set up the essentials now. You can fine-tune everything later.', 'yatoon-booking-system' ); ?></p><span class="yw-launch-step"><?php echo esc_html( sprintf( __( 'Step %1$d of 6 · %2$s', 'yatoon-booking-system' ), $yatoon_wizard_step, $yatoon_step_names[ $yatoon_wizard_step ] ) ); ?></span></div>
         <span class="yw-launch-tier"><?php echo esc_html( $yatoon_is_pro ? __( 'Pro package', 'yatoon-booking-system' ) : __( 'Free local booking', 'yatoon-booking-system' ) ); ?></span>
     </div>
-    <div class="yw-launch-progress" role="progressbar" aria-label="<?php esc_attr_e( 'Setup progress', 'yatoon-booking-system' ); ?>" aria-valuemin="1" aria-valuemax="6" aria-valuenow="<?php echo esc_attr( $yatoon_wizard_step ); ?>">
-        <?php for ( $i = 1; $i <= 6; $i++ ) : ?><span title="<?php echo esc_attr( $yatoon_step_names[ $i ] ); ?>" aria-hidden="true" class="<?php echo $i <= $yatoon_wizard_step ? 'is-done' : ''; ?>"></span><?php endfor; ?>
+    <div class="yw-launch-completion">
+        <span><?php echo esc_html( sprintf( /* translators: 1: completed steps, 2: total steps. */ __( '%1$d of %2$d steps complete', 'yatoon-booking-system' ), $yatoon_progress['count'], 6 ) ); ?></span>
+        <div class="yw-launch-progress" role="progressbar" aria-label="<?php esc_attr_e( 'Setup progress', 'yatoon-booking-system' ); ?>" aria-valuemin="0" aria-valuemax="6" aria-valuenow="<?php echo esc_attr( $yatoon_progress['count'] ); ?>">
+            <?php foreach ( $yatoon_progress['complete'] as $yatoon_done ) : ?><span aria-hidden="true" class="<?php echo $yatoon_done ? 'is-done' : ''; ?>"></span><?php endforeach; ?>
+        </div>
     </div>
+    <nav class="yw-launch-step-nav" aria-label="<?php esc_attr_e( 'Setup steps', 'yatoon-booking-system' ); ?>">
+        <?php foreach ( $yatoon_step_names as $i => $yatoon_step_name ) : $yatoon_done = $yatoon_progress['complete'][ $i ]; ?>
+            <a class="yw-launch-step-link <?php echo $yatoon_done ? 'is-done' : ''; ?>" href="<?php echo esc_url( $yatoon_setup_url( $i, $yatoon_staff_id ) ); ?>" <?php echo $i === $yatoon_wizard_step ? 'aria-current="step"' : ''; ?>>
+                <span class="yw-launch-step-number" aria-hidden="true"><?php echo $yatoon_done ? '&#10003;' : esc_html( $i ); ?></span>
+                <span><?php echo esc_html( $yatoon_step_name ); ?><small><?php echo esc_html( $yatoon_done ? __( 'Complete', 'yatoon-booking-system' ) : __( 'Needs setup', 'yatoon-booking-system' ) ); ?></small></span>
+            </a>
+        <?php endforeach; ?>
+    </nav>
+    <p class="yw-launch-nav-help"><?php esc_html_e( 'Step links use saved settings. Select Continue to save changes.', 'yatoon-booking-system' ); ?></p>
+    <?php if ( $yatoon_wizard_step !== $yatoon_progress['next'] && ! $yatoon_state['ready'] ) : ?>
+        <div class="yw-launch-resume"><span><?php echo esc_html( sprintf( /* translators: %s: next setup step name. */ __( 'Next to complete: %s', 'yatoon-booking-system' ), $yatoon_step_names[ $yatoon_progress['next'] ] ) ); ?></span><a class="yw-launch-btn" href="<?php echo esc_url( $yatoon_setup_url( $yatoon_progress['next'], $yatoon_staff_id ) ); ?>"><?php esc_html_e( 'Continue setup', 'yatoon-booking-system' ); ?> &rarr;</a></div>
+    <?php endif; ?>
     <?php if ( $yatoon_setup_error && isset( $yatoon_errors[ $yatoon_setup_error ] ) ) : ?><div class="notice notice-error inline"><p><?php echo esc_html( $yatoon_errors[ $yatoon_setup_error ] ); ?></p></div><?php endif; ?>
 
     <?php if ( 1 === $yatoon_wizard_step ) : ?>
@@ -138,9 +154,23 @@ $yatoon_provider_help_url = 'square' === $yatoon_platform ? 'https://developer.s
             array( __( 'Service assigned to a team member', 'yatoon-booking-system' ), $yatoon_state['assigned_count'] > 0, $yatoon_setup_url( 3, $yatoon_staff_id ) ),
             array( __( 'Availability', 'yatoon-booking-system' ), $yatoon_state['availability_ready'], $yatoon_setup_url( 4, $yatoon_staff_id ) ),
             array( __( 'Booking page', 'yatoon-booking-system' ), $yatoon_state['page_ready'], $yatoon_setup_url( 5, $yatoon_staff_id ) ),
+			array( __( 'Notification receipt confirmed', 'yatoon-booking-system' ), $yatoon_state['notification_ready'], '#yatoon-notification-test', __( 'Verify below', 'yatoon-booking-system' ) ),
 			array( $yatoon_test_label, $yatoon_test_complete, wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_start_test_booking' ), 'yatoon_start_test_booking' ), $yatoon_test_action ),
         ); ?>
         <section class="yw-launch-card"><h2><?php echo $yatoon_state['ready'] && $yatoon_test_complete ? esc_html__( 'You’re ready to take bookings!', 'yatoon-booking-system' ) : esc_html__( 'You’re almost ready', 'yatoon-booking-system' ); ?></h2><p class="yw-launch-sub"><?php echo $yatoon_state['ready'] && $yatoon_test_complete ? esc_html__( 'Customers can now choose a real service, team member, and available time.', 'yatoon-booking-system' ) : esc_html__( 'Complete the remaining items and place one test booking before sharing your booking page.', 'yatoon-booking-system' ); ?></p><div class="yw-launch-ready"><?php foreach ( $yatoon_items as $item ) : ?><div class="yw-launch-ready-row"><span class="yw-launch-status <?php echo $item[1] ? '' : 'is-missing'; ?>"><?php echo $item[1] ? '&#10003;' : '&#9675;'; ?></span><strong><?php echo esc_html( $item[0] ); ?></strong><?php if ( ! $item[1] ) : ?><a class="yw-launch-btn" href="<?php echo esc_url( $item[2] ); ?>"><?php echo esc_html( $item[3] ?? __( 'Complete setup', 'yatoon-booking-system' ) ); ?></a><?php endif; ?></div><?php endforeach; ?></div><div class="yw-launch-actions"><a class="yw-launch-btn" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-dashboard' ) ); ?>"><?php esc_html_e( 'Go to Yatoon Dashboard', 'yatoon-booking-system' ); ?></a><div class="yw-launch-actions-right"><a class="yw-launch-btn" href="<?php echo esc_url( $yatoon_state['page_id'] ? get_edit_post_link( $yatoon_state['page_id'], '' ) : $yatoon_setup_url( 5, $yatoon_staff_id ) ); ?>"><?php esc_html_e( 'Add Booking to My Website', 'yatoon-booking-system' ); ?></a><?php if ( $yatoon_state['page_ready'] ) : ?><a class="yw-launch-btn yw-launch-btn-primary" target="_blank" rel="noopener" href="<?php echo esc_url( get_permalink( $yatoon_state['page_id'] ) ); ?>"><?php esc_html_e( 'View Booking Page', 'yatoon-booking-system' ); ?></a><?php endif; ?></div></div></section>
+        <section id="yatoon-notification-test" class="yw-launch-card"><h2><?php esc_html_e( 'Verify booking notifications', 'yatoon-booking-system' ); ?></h2>
+        <p><?php esc_html_e( 'Send a test to your account email, then confirm that it arrived. Mail submission alone does not confirm delivery.', 'yatoon-booking-system' ); ?></p>
+        <?php if ( '1' !== get_option( 'yatoon_send_confirmation_email', '1' ) ) : ?><p><a href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-notifications' ) ); ?>"><?php esc_html_e( 'Enable customer confirmation emails', 'yatoon-booking-system' ); ?></a></p><?php endif; ?>
+        <?php $yatoon_notification_test = (array) get_option( 'yatoon_onboarding_notification_test', array() ); ?>
+        <?php if ( $yatoon_state['notification_ready'] ) : ?><p>&#10003; <?php esc_html_e( 'Test email receipt confirmed.', 'yatoon-booking-system' ); ?></p><?php endif; ?>
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+            <input type="hidden" name="action" value="yatoon_notification_test">
+            <?php wp_nonce_field( 'yatoon_notification_test' ); ?>
+            <button class="button" type="submit"><?php esc_html_e( 'Send test email', 'yatoon-booking-system' ); ?></button>
+            <?php if ( ! empty( $yatoon_notification_test['sent_at'] ) && (int) ( $yatoon_notification_test['user_id'] ?? 0 ) === get_current_user_id() && empty( $yatoon_notification_test['confirmed_at'] ) ) : ?>
+            <button class="button button-primary" type="submit" name="confirm_received" value="1"><?php esc_html_e( 'I received the test email', 'yatoon-booking-system' ); ?></button>
+            <?php endif; ?>
+        </form></section>
         <section class="yw-launch-card"><h2><?php esc_html_e( 'Keep building when you’re ready', 'yatoon-booking-system' ); ?></h2><p class="yw-launch-sub"><?php esc_html_e( 'From the Yatoon Dashboard you can add more team members, adjust staff schedules, set notifications, and connect payments.', 'yatoon-booking-system' ); ?></p></section>
     <?php endif; ?>
     <?php if ( $yatoon_wizard_step < 6 ) : ?><div class="yw-launch-footer"><a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_dismiss_wizard' ), 'yatoon_dismiss_wizard' ) ); ?>"><?php esc_html_e( 'Exit setup and finish later', 'yatoon-booking-system' ); ?></a></div><?php endif; ?>

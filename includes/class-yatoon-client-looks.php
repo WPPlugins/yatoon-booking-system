@@ -88,22 +88,7 @@ class YATOON_Client_Looks {
 	 * card-on-file) already follows.
 	 */
 	private static function resolve_client_id( $phone, $email ) {
-		global $wpdb;
-		$table = $wpdb->prefix . 'yatoon_clients';
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-		if ( $phone ) {
-			$id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE customer_phone = %s LIMIT 1", $phone ) );
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			if ( $id ) {
-				return $id;
-			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-			}
-		}
-		if ( $email ) {
-			return (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE customer_email = %s LIMIT 1", $email ) );
-			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		}
-		return 0;
+		return yatoon_resolve_client_id( $email, $phone );
 	}
 
 	/**

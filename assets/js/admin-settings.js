@@ -29,7 +29,7 @@ jQuery(function($) {
     }
 
     function showSettingsStatus(message, type, clearAfter) {
-        const $status = $('#sbs-settings-save-msg');
+        const $status = $('[data-yatoon-settings-save-status]');
         if (!$status.length) return;
         $status.removeClass('is-saving is-success is-error').addClass('is-' + type).text(String(message || ''));
         window.clearTimeout($status.data('yatoon-clear-timer'));
@@ -87,7 +87,6 @@ jQuery(function($) {
         $('[data-yatoon-theme-effect-row="bats"]').prop('hidden', selectedTheme !== 'halloween');
         $('[data-yatoon-theme-effect-row="pumpkins"]').prop('hidden', selectedTheme !== 'halloween');
         $('[data-yatoon-theme-effect-row="sparkle"]').prop('hidden', selectedTheme !== 'emerald');
-        $('[data-yatoon-theme-effect-row="leaves"]').prop('hidden', selectedTheme !== 'emerald');
 
         // Preview-only toggles must never suggest that an effect can run on a
         // mismatched theme. Saved settings for the other seasonal theme stay
@@ -192,7 +191,6 @@ jQuery(function($) {
         }
         if (theme === previewTheme && theme === 'emerald') {
             request.yatoon_booking_emerald_effect_enabled = $('#yatoon-preview-sparkle').prop('checked') ? '1' : '';
-            request.yatoon_booking_leaves_enabled = $('#yatoon_booking_leaves_enabled').prop('checked') ? '1' : '';
         }
         $button.prop('disabled', true).text('Saving...');
         setInlineStatus($status, 'Saving theme and effects...', '#6b7280');
@@ -544,10 +542,12 @@ jQuery(function($) {
 
     // Save Settings (General tab) - AJAX, same handler as Save Square API area button
     function doSaveGeneralSettings() {
-        var $btn = $('#sbs-save-settings-btn, #sbs-save-settings-btn-api, #sbs-save-settings-sticky').prop('disabled', true).text('Saving...');
+        var $btn = $('#sbs-save-settings-btn, #sbs-save-settings-btn-api').prop('disabled', true).text('Saving...');
         showSettingsStatus('Saving settings...', 'saving');
 
         var $form = $('form[action*="admin-post.php"]').first();
+        var submittedFingerprint = generalFormFingerprint();
+        var submittedPlatform = $form.find('[name="yatoon_active_platform"]:checked').val();
         var data = { action: 'yatoon_save_general_settings', nonce: nonce };
         $.each($form.serializeArray(), function(i, field) {
             data[field.name] = field.value;
@@ -566,7 +566,9 @@ jQuery(function($) {
 
         $.post(ajaxUrl, data, function(resp) {
             if (resp.success) {
-                savedFingerprint = generalFormFingerprint();
+                savedFingerprint = submittedFingerprint;
+                savedPlatform = submittedPlatform;
+                updateGeneralSaveState();
                 showSettingsStatus(resp.data && resp.data.message ? resp.data.message : 'Settings saved successfully.', 'success', 4500);
             } else {
                 showSettingsStatus(resp.data && resp.data.message ? resp.data.message : 'Settings could not be saved.', 'error');
@@ -574,10 +576,14 @@ jQuery(function($) {
         }).fail(function() {
             showSettingsStatus('Network error. Settings were not saved; please try again.', 'error');
         }).always(function() {
-            $('#sbs-save-settings-btn, #sbs-save-settings-btn-api, #sbs-save-settings-sticky').prop('disabled', false).text('Save Settings');
+            $btn.prop('disabled', false).each(function() {
+                $(this).text($(this).data('yatoon-save-label'));
+            });
         });
     }
-    $('#sbs-save-settings-btn, #sbs-save-settings-btn-api, #sbs-save-settings-sticky').on('click', doSaveGeneralSettings);
+    $('#sbs-save-settings-btn, #sbs-save-settings-btn-api').each(function() {
+        $(this).data('yatoon-save-label', $(this).text());
+    }).on('click', doSaveGeneralSettings);
 
     // Unsaved-change tracking for the partial save actions.
     //
@@ -596,6 +602,17 @@ jQuery(function($) {
         return $generalForm.find(':input[name]').not('[name="yatoon_active_platform"]').serialize();
     }
     var savedFingerprint = generalFormFingerprint();
+    var savedPlatform = $generalForm.find('[name="yatoon_active_platform"]:checked').val();
+    function updateGeneralSaveState() {
+        var $indicator = $('#yatoon-settings-dirty');
+        if (!$indicator.length) return;
+        var dirty = generalFormHasUnsavedChanges() || $generalForm.find('[name="yatoon_active_platform"]:checked').val() !== savedPlatform;
+        var label = $indicator.attr(dirty ? 'data-dirty' : 'data-clean');
+        $indicator.toggleClass('is-dirty', dirty);
+        if ($indicator.text() !== label) $indicator.text(label);
+    }
+    $generalForm.on('input.yatoonSaveState change.yatoonSaveState', ':input[name]', updateGeneralSaveState);
+    updateGeneralSaveState();
     function generalFormHasUnsavedChanges() {
         return !!$generalForm.length && generalFormFingerprint() !== savedFingerprint;
     }
@@ -625,6 +642,8 @@ jQuery(function($) {
             yatoon_active_platform: platform
         }, function(resp) {
             if (resp.success) {
+                savedPlatform = platform;
+                updateGeneralSaveState();
                 // switchPlatform() already updates every platform-dependent
                 // section in place. Reloading here discarded unrelated edits.
                 $btn.prop('disabled', false).text('Save Platform');
@@ -874,10 +893,12 @@ jQuery(function($) {
     var $enable = document.getElementById('yatoon_deposit_enabled');
     var $squareEnable = document.getElementById('yatoon_square_payments_enabled');
     var $ruleRows = document.querySelectorAll('.yatoon-payment-rule-row');
+    var $nativeGatewayRows = document.querySelectorAll('.yatoon-native-gateway-row');
     var $stripeRows = document.querySelectorAll('.yatoon-stripe-gateway-row');
     var $paypalRows = document.querySelectorAll('.yatoon-paypal-gateway-row');
     var $squareRows = document.querySelectorAll('.yatoon-square-payment-row');
     var $gateway = document.getElementById('yatoon_deposit_gateway');
+    var $nativeModeRows = document.querySelectorAll('.yatoon-native-payment-mode-row');
     var $type   = document.getElementById('yatoon_deposit_type');
     var $unit   = document.getElementById('yatoon-deposit-unit');
     function toggleRows(){
@@ -889,7 +910,9 @@ jQuery(function($) {
         var enabledOn = !!( $enable && $enable.checked );
         var squareOn = $squareEnable && $squareEnable.checked;
         $ruleRows.forEach(function(r){ r.style.display = (enabledOn || squareOn) ? '' : 'none'; });
+        $nativeGatewayRows.forEach(function(r){ r.style.display = !squareOn ? '' : 'none'; });
         var gateway = $gateway ? $gateway.value : 'stripe';
+        $nativeModeRows.forEach(function(r){ r.style.display = (enabledOn && !squareOn && (gateway === 'stripe' || gateway === 'paypal')) ? '' : 'none'; });
         $stripeRows.forEach(function(r){ r.style.display = (enabledOn && !squareOn && gateway === 'stripe') ? '' : 'none'; });
         $paypalRows.forEach(function(r){ r.style.display = (enabledOn && !squareOn && gateway === 'paypal') ? '' : 'none'; });
         $squareRows.forEach(function(r){ r.style.display = squareOn ? '' : 'none'; });

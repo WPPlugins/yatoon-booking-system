@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 if ( ! class_exists( 'YATOON_Notifications' ) && class_exists( 'YATOON_Feature_Modules' ) ) {
@@ -24,7 +23,6 @@ $review_hours_after    = get_option( 'yatoon_review_hours_after', 2 );
 $review_subject        = get_option( 'yatoon_review_subject', __( 'How was your visit to {business_name}?', 'yatoon-booking-system' ) );
 $review_template       = $notif->get_review_template();
 $review_google_link    = get_option( 'yatoon_review_google_link', '' );
-$review_preview_bookings = YATOON_Notifications::review_preview_bookings();
 
 $no_show_enabled       = get_option( 'yatoon_no_show_followup_enabled', '1' );
 $no_show_hours_after   = get_option( 'yatoon_no_show_followup_hours_after', 1 );
@@ -223,37 +221,26 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
             <button type="button" class="btn-test" id="test-review"><?php esc_html_e( '📧 Send Test Review Request to Admin', 'yatoon-booking-system' ); ?></button>
             <span id="test-review-msg" style="font-size:13px;color:#555;"></span>
         </div>
-        <?php if ( ! empty( $review_preview_bookings ) ) : ?>
-            <div class="yn-row" style="align-items:flex-start;">
-                <label for="review-preview-booking"><?php esc_html_e( 'Real booking preview', 'yatoon-booking-system' ); ?></label>
-                <div style="flex:1;">
-                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                        <select id="review-preview-booking">
-                            <option value=""><?php esc_html_e( 'Choose a recent booking', 'yatoon-booking-system' ); ?></option>
-                            <?php foreach ( $review_preview_bookings as $review_preview_booking ) : ?>
-                                <option value="<?php echo esc_attr( $review_preview_booking->id ); ?>">
-                                    <?php
-                                    echo esc_html(
-                                        sprintf(
-                                            /* translators: 1: booking ID, 2: customer, 3: service, 4: appointment date. */
-                                            __( '#%1$d — %2$s · %3$s · %4$s', 'yatoon-booking-system' ),
-                                            absint( $review_preview_booking->id ),
-                                            $review_preview_booking->customer_name ?: __( 'Guest', 'yatoon-booking-system' ),
-                                            $review_preview_booking->service_name ?: __( 'No linked service', 'yatoon-booking-system' ),
-                                            $review_preview_booking->start_time
-                                        )
-                                    );
-                                    ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                        <button type="button" class="button" id="preview-review-email"><?php esc_html_e( 'Preview email', 'yatoon-booking-system' ); ?></button>
-                    </div>
-                    <p class="description"><?php esc_html_e( 'Use a real booking to verify the subject, service name, date, button, and any missing data before sending.', 'yatoon-booking-system' ); ?></p>
-                    <div id="review-preview-result" style="display:none;border:1px solid #dcdcde;border-radius:6px;padding:16px;background:#fff;max-width:620px;"></div>
+        <div class="yn-row" style="align-items:flex-start;">
+            <label for="review-customer-search"><?php esc_html_e( 'Search customer to send', 'yatoon-booking-system' ); ?></label>
+            <div style="flex:1;">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <input type="search" id="review-customer-search" placeholder="<?php echo esc_attr__( 'Search name, email, or phone', 'yatoon-booking-system' ); ?>" autocomplete="off" style="min-width:260px;">
+                    <select id="review-preview-booking" disabled>
+                        <option value=""><?php esc_html_e( 'Search for a customer first', 'yatoon-booking-system' ); ?></option>
+                    </select>
                 </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+                    <input type="email" id="review-send-email" placeholder="<?php echo esc_attr__( 'Customer email', 'yatoon-booking-system' ); ?>" autocomplete="email" style="min-width:240px;">
+                    <button type="button" class="button" id="preview-review-email"><?php esc_html_e( 'Preview email', 'yatoon-booking-system' ); ?></button>
+                    <button type="button" class="button button-primary" id="send-review-to-booking"><?php esc_html_e( 'Send review request now', 'yatoon-booking-system' ); ?></button>
+                </div>
+                <p class="description"><?php esc_html_e( 'Search all booking history by name, email, or phone. Each customer appears once; cancelled bookings are excluded. Choose a result, check the email, then preview or send.', 'yatoon-booking-system' ); ?></p>
+                <p id="review-search-msg" role="status" aria-live="polite" style="display:none;font-size:13px;"></p>
+                <p id="send-review-booking-msg" role="status" aria-live="polite" style="display:none;font-size:13px;"></p>
+                <div id="review-preview-result" style="display:none;border:1px solid #dcdcde;border-radius:6px;padding:16px;background:#fff;max-width:620px;"></div>
             </div>
-        <?php endif; ?>
+        </div>
     </div>
 </div>
 
@@ -621,11 +608,91 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
     $('#test-review').on('click', function(){
         testEmail('yatoon_test_review_request_email', '#test-review-msg');
     });
+    var reviewSearchTimer = null;
+    var reviewSearchRequest = null;
+    $('#review-customer-search').on('input', function(){
+        var query = $.trim($(this).val() || '');
+        var $results = $('#review-preview-booking');
+        var $msg = $('#review-search-msg');
+        if (reviewSearchTimer) clearTimeout(reviewSearchTimer);
+        if (reviewSearchRequest) reviewSearchRequest.abort();
+        $('#review-send-email').val('');
+        $results.empty().append($('<option>').val('').text('<?php echo esc_js( __( 'Search for a customer first', 'yatoon-booking-system' ) ); ?>')).prop('disabled', true);
+        $('#send-review-booking-msg').hide().text('');
+        if (query.length < 2) {
+            $msg.text('<?php echo esc_js( __( 'Enter at least 2 characters to search all booking history.', 'yatoon-booking-system' ) ); ?>').show();
+            return;
+        }
+        $msg.text('<?php echo esc_js( __( 'Searching booking history…', 'yatoon-booking-system' ) ); ?>').css('color','#555').show();
+        reviewSearchTimer = setTimeout(function(){
+            reviewSearchRequest = $.post(ajaxurl, {
+                action: 'yatoon_search_review_customers',
+                nonce: $('[name=nonce]').val(),
+                query: query
+            }).done(function(res){
+                if (!res || !res.success) {
+                    $msg.text('❌ ' + (res && res.data && res.data.message ? res.data.message : '<?php echo esc_js( __( 'Search failed. Please try again.', 'yatoon-booking-system' ) ); ?>')).css('color','#c62828');
+                    return;
+                }
+                var customers = res.data && res.data.customers ? res.data.customers : [];
+                if (!customers.length) {
+                    $msg.text('<?php echo esc_js( __( 'No non-cancelled bookings matched. Try another name, email, or phone.', 'yatoon-booking-system' ) ); ?>').css('color','#555');
+                    return;
+                }
+                $results.empty().append($('<option>').val('').text('<?php echo esc_js( __( 'Choose a customer', 'yatoon-booking-system' ) ); ?>'));
+                customers.forEach(function(customer){
+                    var label = [customer.name || '<?php echo esc_js( __( 'Guest', 'yatoon-booking-system' ) ); ?>', customer.email, customer.phone, customer.start_time].filter(Boolean).join(' · ');
+                    $results.append($('<option>').val(customer.booking_id).attr('data-email', customer.email || '').text(label));
+                });
+                $results.prop('disabled', false);
+                $msg.text(customers.length + ' <?php echo esc_js( __( 'customer result(s). Refine the search if needed.', 'yatoon-booking-system' ) ); ?>').css('color','#555');
+            }).fail(function(xhr, reason){
+                if (reason !== 'abort') $msg.text('<?php echo esc_js( __( 'Network error while searching. Please try again.', 'yatoon-booking-system' ) ); ?>').css('color','#c62828');
+            });
+        }, 300);
+    });
+    $('#review-preview-booking').on('change', function(){
+        var selectedEmail = $(this).find('option:selected').data('email') || '';
+        $('#review-send-email').val(selectedEmail);
+        $('#send-review-booking-msg').hide().text('');
+    });
+    $('#send-review-to-booking').on('click', function(){
+        var bookingId = $('#review-preview-booking').val();
+        var email = $('#review-send-email').val();
+        var $btn = $(this);
+        var $msg = $('#send-review-booking-msg');
+        if (!bookingId) {
+            $msg.text('<?php echo esc_js( __( 'Choose a customer booking first.', 'yatoon-booking-system' ) ); ?>').css('color','#c62828').show();
+            return;
+        }
+        if (!$('#review-send-email')[0].reportValidity()) return;
+        $btn.prop('disabled', true);
+        $msg.text('<?php echo esc_js( __( 'Sending review invitation…', 'yatoon-booking-system' ) ); ?>').css('color','#555').show();
+        $.post(ajaxurl, {
+            action: 'yatoon_update_booking_email_and_resend_review',
+            nonce: $('[name=nonce]').val(),
+            booking_id: bookingId,
+            email: email,
+            send_review: 1
+        }).done(function(res){
+            if (res && res.success) {
+                $msg.text(res.data && res.data.message ? res.data.message : '<?php echo esc_js( __( 'Review invitation sent.', 'yatoon-booking-system' ) ); ?>').css('color','#2e7d32');
+                $('#review-preview-booking option:selected').data('email', email);
+            } else {
+                $msg.text('❌ ' + (res && res.data && res.data.message ? res.data.message : '<?php echo esc_js( __( 'Unable to send the review invitation.', 'yatoon-booking-system' ) ); ?>')).css('color','#c62828');
+            }
+        }).fail(function(xhr){
+            var res = xhr.responseJSON;
+            $msg.text('❌ ' + (res && res.data && res.data.message ? res.data.message : '<?php echo esc_js( __( 'Network error. Please try again.', 'yatoon-booking-system' ) ); ?>')).css('color','#c62828');
+        }).always(function(){
+            $btn.prop('disabled', false);
+        });
+    });
     $('#preview-review-email').on('click', function(){
         var bookingId = $('#review-preview-booking').val();
         var $result = $('#review-preview-result');
         if (!bookingId) {
-            $result.text('<?php echo esc_js( __( 'Choose a recent booking first.', 'yatoon-booking-system' ) ); ?>').show();
+            $result.text('<?php echo esc_js( __( 'Choose a customer first.', 'yatoon-booking-system' ) ); ?>').show();
             return;
         }
         $(this).prop('disabled', true);

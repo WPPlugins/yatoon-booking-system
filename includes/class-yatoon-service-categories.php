@@ -17,6 +17,47 @@ class YATOON_Service_Categories {
     const OPTION_KEY = 'yatoon_service_categories';
     const ORDER_OPTION_KEY = 'yatoon_category_order';
     const LEGACY_MENU_ORDER_OPTION_KEY = 'yatoon_menu_cat_order';
+    const LABELS_OPTION_KEY = 'yatoon_category_display_labels';
+
+    /** Return saved storefront labels, including the legacy label|category format. */
+    public static function display_labels() {
+        $labels = get_option( self::LABELS_OPTION_KEY, array() );
+        $labels = is_array( $labels ) ? $labels : array();
+        $legacy = get_option( self::ORDER_OPTION_KEY, array() );
+        if ( is_string( $legacy ) ) {
+            foreach ( preg_split( '/\r\n|\r|\n/', $legacy ) as $line ) {
+                $parts = array_map( 'trim', explode( '|', $line, 2 ) );
+                if ( 2 === count( $parts ) && '' !== $parts[0] && '' !== $parts[1] ) {
+                    $labels[ $parts[1] ] = $parts[0];
+                }
+            }
+        }
+        return $labels;
+    }
+
+    /** Return the shared customer-facing label for a category. */
+    public static function label( $name ) {
+        foreach ( self::display_labels() as $category => $label ) {
+            if ( self::key( $category ) === self::key( $name ) && '' !== trim( (string) $label ) ) {
+                return (string) $label;
+            }
+        }
+        return $name;
+    }
+
+    /** Save a display name without changing service assignments. */
+    public static function set_display_label( $name, $label ) {
+        $labels = self::display_labels();
+        if ( is_string( get_option( self::ORDER_OPTION_KEY, array() ) ) ) {
+            self::set_order( self::all() );
+        }
+        foreach ( array_keys( $labels ) as $category ) {
+            if ( self::key( $category ) === self::key( $name ) ) { unset( $labels[ $category ] ); }
+        }
+        $label = sanitize_text_field( $label );
+        $labels[ sanitize_text_field( $name ) ] = '' !== $label ? $label : $name;
+        update_option( self::LABELS_OPTION_KEY, $labels, false );
+    }
 
     /**
      * Return all registered and currently assigned category names.
@@ -122,6 +163,8 @@ class YATOON_Service_Categories {
      * @return string[] Saved canonical category names.
      */
     public static function set_order( $names ) {
+        // Capture legacy display labels before replacing its text order with ranks.
+        $labels = self::display_labels();
         $available = self::all();
         $by_key    = array();
         foreach ( $available as $name ) {
@@ -150,6 +193,7 @@ class YATOON_Service_Categories {
             $map[ $name ] = $index;
         }
         update_option( self::ORDER_OPTION_KEY, $map, false );
+        if ( $labels ) { update_option( self::LABELS_OPTION_KEY, $labels, false ); }
         update_option( self::LEGACY_MENU_ORDER_OPTION_KEY, $ordered, false );
         return $ordered;
     }
@@ -164,6 +208,17 @@ class YATOON_Service_Categories {
     public static function rename( $old_name, $new_name ) {
         $old_name   = sanitize_text_field( $old_name );
         $new_name   = sanitize_text_field( $new_name );
+        $labels     = self::display_labels();
+        foreach ( array_keys( $labels ) as $category ) {
+            if ( self::key( $category ) === self::key( $old_name ) ) {
+                $label = $labels[ $category ];
+                unset( $labels[ $category ] );
+                if ( '' !== $new_name ) {
+                    $labels[ $new_name ] = self::key( $label ) === self::key( $old_name ) ? $new_name : $label;
+                }
+            }
+        }
+        // Persist after the legacy text has been consumed by set_order below.
         $categories = array();
         foreach ( self::registered() as $category ) {
             if ( 0 !== strcasecmp( $category, $old_name ) ) {
@@ -175,6 +230,7 @@ class YATOON_Service_Categories {
         }
         update_option( self::OPTION_KEY, self::normalize( $categories ), false );
         self::update_saved_order( $old_name, $new_name );
+        update_option( self::LABELS_OPTION_KEY, $labels, false );
     }
 
     /**
@@ -261,6 +317,10 @@ class YATOON_Service_Categories {
         $map    = array();
         if ( is_array( $stored ) ) {
             foreach ( $stored as $name => $position ) {
+                if ( is_int( $name ) && is_string( $position ) && '' !== trim( $position ) ) {
+                    $map[ self::key( $position ) ] = $name;
+                    continue;
+                }
                 if ( is_string( $name ) && '' !== trim( $name ) ) {
                     $map[ self::key( $name ) ] = max( 0, intval( $position ) );
                 }

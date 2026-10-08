@@ -1,8 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 /**
  * Admin-side booking operations: Square sync, delete, cancel.
  *
@@ -74,13 +70,8 @@ trait YATOON_Ajax_Operations {
         // Pull all bookings from Square
         $square_bookings = $this->square_api->list_all_bookings($start_at, $end_at);
 
-        if (empty($square_bookings)) {
-            wp_send_json_success(array(
-                'message'  => __( 'Square returned 0 bookings in the date range. Local DB unchanged.', 'yatoon-booking-system' ),
-                'updated'  => 0,
-                'inserted' => 0,
-                'cancelled'=> 0,
-            ));
+        if ( is_wp_error( $square_bookings ) ) {
+            wp_send_json_error( array( 'message' => $square_bookings->get_error_message() ) );
         }
 
         // Build a map: square_booking_id => Square booking object
@@ -114,6 +105,11 @@ trait YATOON_Ajax_Operations {
                AND start_time <= DATE_ADD(NOW(), INTERVAL 60 DAY)"
         );
 
+        $sq_map = $this->square_api->resolve_missing_bookings( $sq_map, $local_rows );
+        if ( is_wp_error( $sq_map ) ) {
+            wp_send_json_error( array( 'message' => $sq_map->get_error_message() ) );
+        }
+
         $local_sq_ids = array();
         $customer_cache = array();
         $reconciled_square_ids = array();
@@ -129,14 +125,7 @@ trait YATOON_Ajax_Operations {
             }
             $local_sq_ids[] = $local->square_booking_id;
 
-            if (!isset($sq_map[ $local->square_booking_id ])) {
-                // Not found in Square at all - mark as cancelled if still active
-                if (!in_array($local->status, array('cancelled','no_show'))) {
-                    yatoon_db_update($table, array('status' => 'cancelled'), array('id' => $local->id));
-                    ++$cancelled;
-                }
-                continue;
-            }
+            if (!isset($sq_map[ $local->square_booking_id ])) { continue; }
 
             $sq_booking  = $sq_map[ $local->square_booking_id ];
             $sq_status   = isset($sq_booking['status']) ? $sq_booking['status'] : '';
@@ -167,8 +156,14 @@ trait YATOON_Ajax_Operations {
                 $update_fields['status'] = $local_new;
             }
             if (!empty($update_fields)) {
-                yatoon_db_update($table, $update_fields, array('id' => $local->id));
+                if ( false === yatoon_db_update($table, $update_fields, array('id' => $local->id)) ) {
+                    wp_send_json_error( array( 'message' => __( 'The Square booking status could not be saved. Please retry sync.', 'yatoon-booking-system' ) ) );
+                }
                 ++$updated;
+                if ( isset( $update_fields['status'] ) ) {
+                    if ( 'cancelled' === $update_fields['status'] ) { ++$cancelled; }
+                    do_action( 'yatoon_booking_status_changed', $local->id, $update_fields['status'] );
+                }
             }
         }
 
@@ -208,7 +203,7 @@ trait YATOON_Ajax_Operations {
             }
 
             $start_dt = new DateTime($start_at_sq);
-            $start_dt->setTimezone($tz_obj);
+            $start_dt->setTimezone( yatoon_timezone( yatoon_location_id_for_external( $sb['location_id'] ?? '' ) ?: null, 'square' ) );
             $end_dt   = clone $start_dt;
 
             // Duration: prefer Square segment value, fall back to local option/service duration.
@@ -265,6 +260,8 @@ trait YATOON_Ajax_Operations {
                 'end_time'          => $end_dt->format('Y-m-d H:i:s'),
                 'status'            => $local_status,
                 'square_synced'     => 1,
+                'location_id'       => yatoon_location_id_for_external( $sb['location_id'] ?? '' ) ?: null,
+                'booking_timezone'  => $start_dt->getTimezone()->getName(),
                 'total_price'       => 0,
             ));
             $new_bk_id = $wpdb->insert_id;

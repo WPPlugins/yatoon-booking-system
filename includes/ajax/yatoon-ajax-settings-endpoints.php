@@ -181,7 +181,7 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
             'yatoon_deposit_amount', 'yatoon_deposit_type',
             'yatoon_deposit_stripe_key', 'yatoon_deposit_stripe_secret',
             'yatoon_stripe_webhook_secret',
-            'yatoon_deposit_gateway', 'yatoon_paypal_environment',
+            'yatoon_deposit_gateway', 'yatoon_native_payment_mode', 'yatoon_paypal_environment',
             'yatoon_paypal_client_id', 'yatoon_paypal_client_secret',
             'yatoon_whatsapp_enabled', 'yatoon_whatsapp_number',
             'yatoon_whatsapp_prefill', 'yatoon_whatsapp_label',
@@ -337,7 +337,7 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
         'yatoon_deposit_enabled', 'yatoon_deposit_amount', 'yatoon_deposit_type',
         'yatoon_deposit_stripe_key', 'yatoon_deposit_stripe_secret',
         'yatoon_stripe_webhook_secret', 'yatoon_payment_request_url',
-        'yatoon_deposit_gateway', 'yatoon_paypal_environment',
+        'yatoon_deposit_gateway', 'yatoon_native_payment_mode', 'yatoon_paypal_environment',
         'yatoon_paypal_client_id', 'yatoon_paypal_client_secret',
         'yatoon_square_checkout_url', 'yatoon_square_app_url',
         'yatoon_square_checkout_note',
@@ -442,6 +442,9 @@ add_action('wp_ajax_yatoon_save_all_settings', function () {
             }
             if ($key === 'yatoon_staff_pin_length') {
                 $val = in_array((int) $val, array(4, 6), true) ? (string) (int) $val : '4';
+            }
+            if ( $key === 'yatoon_native_payment_mode' ) {
+                $val = in_array( sanitize_key( $val ), array( 'deposit', 'full' ), true ) ? sanitize_key( $val ) : 'deposit';
             }
 
             // Never overwrite protected keys with empty value

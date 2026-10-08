@@ -204,9 +204,9 @@
                 });
             });
         
-        // Delete Service
+        // Archive Service; preserve booking history and allow reactivation.
         $(document).on('click', '.sbs-delete-service', function() {
-            if (!confirm(sbsAdmin.strings.confirm_delete)) {
+            if (!confirm('Archive this service? Existing bookings and options will be preserved. You can reactivate it by editing the service.')) {
                 return;
             }
             
@@ -214,7 +214,7 @@
             const serviceId = $button.data('id');
             const $row = $button.closest('tr');
             
-            $button.prop('disabled', true).text('Deleting...');
+            $button.prop('disabled', true).text('Archiving...');
             
             $.ajax({
                 url: sbsAdmin.ajax_url,
@@ -226,18 +226,16 @@
                 },
                 success: function(response) {
                     if (response.success) {
-                        $row.fadeOut(300, function() {
-                            $(this).remove();
-                        });
                         showNotice('success', response.data.message);
+                        window.location.reload();
                     } else {
                         showNotice('error', response.data.message);
-                        $button.prop('disabled', false).text('Delete');
+                        $button.prop('disabled', false).text('Archive');
                     }
                 },
                 error: function() {
-                    showNotice('error', 'Failed to delete service');
-                    $button.prop('disabled', false).text('Delete');
+                    showNotice('error', 'Failed to archive service');
+                    $button.prop('disabled', false).text('Archive');
                 }
             });
         });

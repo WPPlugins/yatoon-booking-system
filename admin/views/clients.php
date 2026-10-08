@@ -1,11 +1,9 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 global $wpdb;
 
 // -- Pagination & Search ---------------------------------------------------
-// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list pagination/search/sort for an admin-only screen; no state is changed by these GET params.
 $per_page = 30;
 $page     = isset( $_GET['paged'] ) ? max( 1, intval( $_GET['paged'] ) ) : 1;
 $offset   = ( $page - 1 ) * $per_page;
@@ -33,13 +31,17 @@ $where = '';
 $args  = array();
 if ( $search ) {
     $like  = '%' . $wpdb->esc_like( $search ) . '%';
-    $where = 'WHERE (c.customer_name LIKE %s OR c.customer_email LIKE %s OR c.customer_phone LIKE %s OR c.tags LIKE %s)';
+    $alias_search = YATOON_Client_Merge::ready() ? " OR EXISTS (SELECT 1 FROM {$wpdb->prefix}yatoon_client_merges cm WHERE cm.target_id=c.id AND (cm.customer_email LIKE %s OR cm.customer_phone LIKE %s))" : '';
+    $where = 'WHERE (c.customer_name LIKE %s OR c.customer_email LIKE %s OR c.customer_phone LIKE %s OR c.tags LIKE %s' . $alias_search . ')';
     $args  = array( $like, $like, $like, $like );
+    if ( $alias_search ) { $args[] = $like; $args[] = $like; }
 }
 
 $total_sql = "SELECT COUNT(*) FROM $table c $where";
 $total     = $args ? yatoon_db_get_var( $wpdb->prepare( $total_sql, $args ) ) : yatoon_db_get_var( $total_sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Table and clauses are internal; arguments are prepared when present.
-$pages     = ceil( $total / $per_page );
+$pages     = max( 1, (int) ceil( $total / $per_page ) );
+$page      = min( $page, $pages );
+$offset    = ( $page - 1 ) * $per_page;
 
 // 4.6.1 V2 -- this list was empty on every install, for everyone.
 //
@@ -81,6 +83,7 @@ if ( 'last_visit' === $orderby ) {
 }
 $order_sql .= ', c.customer_name ASC, c.id ASC';
 
+$merge_match = YATOON_Client_Merge::booking_match_sql();
 $select_sql = "SELECT c.*,
     COUNT(b.id)      AS visit_count,
     MAX(CASE WHEN b.start_time < NOW() THEN b.start_time ELSE NULL END) AS last_visit,
@@ -89,7 +92,7 @@ $select_sql = "SELECT c.*,
     SUM(CASE WHEN b.payment_status IS NULL OR b.payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
     SUM(CASE WHEN b.start_time >= NOW() AND b.status NOT IN ('cancelled','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show','NO_SHOW') THEN 1 ELSE 0 END) AS upcoming_count
 FROM $table c
-LEFT JOIN $bookings b ON (b.customer_phone = c.customer_phone OR b.customer_email = c.customer_email)
+LEFT JOIN $bookings b ON {$merge_match}
     AND b.status NOT IN ('cancelled','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED')
 $where
 GROUP BY c.id
@@ -108,11 +111,14 @@ if ( $clients_query_error && $total > 0 ) {
 }
 
 $nonce = wp_create_nonce( 'yatoon_client_nonce' );
+wp_enqueue_script( 'yatoon-client-merge-ui', YATOON_PLUGIN_URL . 'assets/js/client-merge-ui.js', array(), YATOON_INTERNAL_BUILD, true );
+wp_enqueue_style( 'yatoon-client-merge-ui', YATOON_PLUGIN_URL . 'assets/css/client-merge-ui.css', array(), YATOON_INTERNAL_BUILD );
 // Handed to assets/js/admin-clients.js rather than printed into the page.
 // The screen script is enqueued in the footer, so localizing from the view
 // still lands ahead of it.
 wp_localize_script( 'yatoon-admin-clients', 'yatoonClientsData', array(
 	'nonce' => $nonce,
+    'loyaltyAvailable' => class_exists('YATOON_Loyalty'),
 ) );
 $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortable_columns ) {
     $next_order = $sortable_columns[ $column ]['default_order'];
@@ -134,7 +140,7 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
 <div class="wrap" id="yatoon-clients-wrap">
 <h1 style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
     <span style="font-size:24px;">👤</span> <?php esc_html_e( 'Clients', 'yatoon-booking-system' ); ?>
-    <span style="font-size:14px;color:#888;font-weight:400;margin-left:4px;"><?php echo intval($total); ?> total</span>
+    <span style="font-size:14px;color:#888;font-weight:400;margin-left:4px;"><?php echo esc_html( sprintf( __( '%s customers', 'yatoon-booking-system' ), number_format_i18n( $total ) ) ); ?></span>
 </h1>
 <p style="color:#666;margin-top:0;"><?php esc_html_e( 'Client profiles are automatically created when a booking is made. Add notes, allergies, and preferences here.', 'yatoon-booking-system' ); ?></p>
 
@@ -144,7 +150,7 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
     <input type="hidden" name="page" value="yatoon-clients">
     <input type="hidden" name="orderby" value="<?php echo esc_attr( $orderby ); ?>">
     <input type="hidden" name="order" value="<?php echo esc_attr( $order ); ?>">
-    <input type="text" name="s" value="<?php echo esc_attr($search); ?>" placeholder="<?php echo esc_attr__( 'Search name, email, phone, tag...', 'yatoon-booking-system' ); ?>">
+    <input type="search" name="s" aria-label="<?php esc_attr_e( 'Search customers', 'yatoon-booking-system' ); ?>" value="<?php echo esc_attr($search); ?>" placeholder="<?php echo esc_attr__( 'Search name, email, phone, tag...', 'yatoon-booking-system' ); ?>">
     <button type="submit" class="button"><?php esc_html_e( 'Search', 'yatoon-booking-system' ); ?></button>
     <?php if ($search) : ?><a href="?page=yatoon-clients" class="button"><?php esc_html_e( 'Clear', 'yatoon-booking-system' ); ?></a><?php endif; ?>
 </form>
@@ -163,11 +169,12 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
         <p><code><?php echo esc_html( $clients_query_error ); ?></code></p>
     </div>
 <?php elseif ( empty($clients) ) : ?>
-    <div style="background:#fff;border:1px solid #ddd;border-radius:8px;padding:40px;text-align:center;color:#888;">
+    <div class="yat-list-empty">
                     <?php echo esc_html( $search ? __( 'No clients found matching your search.', 'yatoon-booking-system' ) : __( 'No clients yet - they will appear automatically after bookings are made.', 'yatoon-booking-system' ) ); ?>
     </div>
 <?php else : ?>
 <div style="margin-bottom:10px;display:flex;align-items:center;gap:10px;">
+    <button type="button" id="yc-merge-selected" class="button" disabled><?php esc_html_e( 'Merge selected profiles', 'yatoon-booking-system' ); ?></button>
     <button type="button" id="yc-delete-selected" class="button" disabled><?php esc_html_e( 'Delete Selected', 'yatoon-booking-system' ); ?></button>
     <span id="yc-selected-summary" style="color:#666;font-size:13px;"></span>
 </div>
@@ -312,7 +319,8 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
                 <!-- Look history -->
                 <div class="yc-looks-section">
                     <div class="yc-looks-head">
-                        <h3><?php esc_html_e( 'ð Look History', 'yatoon-booking-system' ); ?></h3>
+                        <h3><?php esc_html_e( 'ð
+ Look History', 'yatoon-booking-system' ); ?></h3>
                         <button type="button" class="button button-small" id="yc-add-look-btn"><?php esc_html_e( '+ Log this visit', 'yatoon-booking-system' ); ?></button>
                     </div>
                     <p class="description" style="margin:2px 0 10px;"><?php esc_html_e( 'What this client asked for, and what you actually did -- so next time nobody has to guess.', 'yatoon-booking-system' ); ?></p>

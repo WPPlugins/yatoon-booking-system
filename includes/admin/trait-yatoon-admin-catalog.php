@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Service catalogue editing: services, options, add-ons, categories, images, staff assignments.
  *
@@ -26,7 +25,7 @@ trait YATOON_Admin_Catalog {
     }
 
     /**
-     * AJAX: delete service
+     * AJAX: archive services without breaking booking or option references.
      */
     public function ajax_delete_service() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
@@ -37,9 +36,9 @@ trait YATOON_Admin_Catalog {
 
         $service_ids = array();
         if (isset($_POST['service_ids']) && is_array($_POST['service_ids'])) {
-            $service_ids = array_map('intval', wp_unslash($_POST['service_ids']));
+            $service_ids = array_map('absint', wp_unslash($_POST['service_ids']));
         } elseif (isset($_POST['service_id'])) {
-            $service_ids = array(intval($_POST['service_id']));
+            $service_ids = array(absint($_POST['service_id']));
         }
 
         $service_ids = array_values(array_unique(array_filter($service_ids)));
@@ -49,33 +48,30 @@ trait YATOON_Admin_Catalog {
         }
 
         global $wpdb;
-        $services_table       = esc_sql( $wpdb->prefix . 'yatoon_services' );
-        $options_table        = esc_sql( $wpdb->prefix . 'yatoon_service_options' );
-        $staff_services_table = esc_sql( $wpdb->prefix . 'yatoon_staff_services' );
-        $deleted              = 0;
+        $services_table = esc_sql( $wpdb->prefix . 'yatoon_services' );
+        $placeholders   = implode( ',', array_fill( 0, count( $service_ids ), '%d' ) );
+        // Even an apparently unused service may already have been selected by
+        // an in-flight booking. Retain its options and assignments as well as
+        // the service row; a deletion-only lock cannot protect those writers.
+        // One statement also avoids partially deleting related configuration.
+        $archived = yatoon_db_query( $wpdb->prepare(
+            "UPDATE {$services_table} SET is_active = 0 WHERE id IN ({$placeholders})",
+            $service_ids
+        ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed table and generated placeholders; IDs are prepared.
 
-        foreach ($service_ids as $service_id) {
-            // Remove related configuration first so deleted services do not leave orphan rows.
-            yatoon_db_delete($options_table, array('service_id' => $service_id), array('%d')); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            yatoon_db_delete($staff_services_table, array('service_id' => $service_id), array('%d')); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-
-            $result = yatoon_db_delete($services_table, array('id' => $service_id), array('%d')); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            if ($result) {
-                ++$deleted;
-            }
-        }
-
-        if ($deleted > 0) {
+        if ( false !== $archived ) {
             wp_send_json_success(array(
-                'message' => sprintf(
-                    /* translators: %d: number of deleted services */
-                    _n('%d service deleted successfully', '%d services deleted successfully', $deleted, 'yatoon-booking-system'),
-                    $deleted
-                ),
-                'deleted' => $deleted,
+                'message' => $archived ? sprintf(
+                    /* translators: %d: number of archived services */
+                    _n('%d service archived. Booking history and options were preserved.', '%d services archived. Booking history and options were preserved.', $archived, 'yatoon-booking-system'),
+                    $archived
+                ) : __( 'The selected services are already inactive or no longer exist.', 'yatoon-booking-system' ),
+                // Retain the legacy response key for existing admin clients.
+                'deleted'  => (int) $archived,
+                'archived' => (int) $archived,
             ));
         } else {
-            wp_send_json_error(array('message' => __('Failed to delete service', 'yatoon-booking-system')));
+            wp_send_json_error(array('message' => __('Failed to archive service. Please try again.', 'yatoon-booking-system')));
         }
     }
 
@@ -167,7 +163,9 @@ trait YATOON_Admin_Catalog {
                     'label'            => '  ' . $option->option_name,
                     'name'             => $option->option_name,
                     'duration_minutes' => intval($option->duration_minutes),
-                    'price'            => (float) $option->base_price + (float) $option->price_modifier,
+                    'price'            => 'Add-on' === $option->group_name
+                        ? (float) $option->price_modifier
+                        : (float) $option->base_price + (float) $option->price_modifier,
                     'shared_id'        => (string) $option->square_id,
                 );
             }
@@ -210,23 +208,16 @@ trait YATOON_Admin_Catalog {
             $square_id = (string) $source_service->square_id;
         } elseif ($source_option_id > 0) {
             $source_option = yatoon_db_get_row($wpdb->prepare(
-                "SELECT id, square_id FROM {$wpdb->prefix}yatoon_service_options WHERE id = %d LIMIT 1",
+                "SELECT id, square_id, square_version FROM {$wpdb->prefix}yatoon_service_options WHERE id = %d LIMIT 1",
                 $source_option_id
             ));
             if (!$source_option) {
                 wp_send_json_error(__( 'The selected source option no longer exists.', 'yatoon-booking-system' ));
             }
             $square_id = (string) $source_option->square_id;
-            if ($square_id === '') {
-                $square_id = 'local_option_' . intval($source_option->id);
-                yatoon_db_update(
-                    $wpdb->prefix . 'yatoon_service_options',
-                    array('square_id' => $square_id),
-                    array('id' => intval($source_option->id)),
-                    array('%s'),
-                    array('%d')
-                );
-            }
+            // Local reuse must not invent a Square catalog id or mutate its source.
+            if ( 0 === strpos( $square_id, 'local_option_' ) ) { $square_id = ''; }
+            $square_version = $square_id ? (int) ( $source_option->square_version ?? 0 ) : null;
         }
 
         // Check for duplicate square_id within THIS service only
@@ -805,6 +796,9 @@ trait YATOON_Admin_Catalog {
         if ($result !== false) {
             if ( class_exists( 'YATOON_Service_Categories' ) ) {
                 YATOON_Service_Categories::rename( $old_category, $new_category );
+                if ( isset( $_POST['display_name'] ) ) {
+                    YATOON_Service_Categories::set_display_label( $new_category, sanitize_text_field( wp_unslash( $_POST['display_name'] ) ) );
+                }
             }
             wp_send_json_success(array('updated' => (int) $result));
         }

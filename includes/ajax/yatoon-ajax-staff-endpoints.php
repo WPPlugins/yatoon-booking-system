@@ -1,8 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 /**
  * Staff record endpoints: save/delete/fetch an employee, assignment strategy, portal permissions.
  *
@@ -114,6 +110,17 @@ add_action('wp_ajax_yatoon_save_staff', function () {
     $time_off_rules = isset($_POST['time_off_rules']) ? wp_unslash($_POST['time_off_rules']) : '';
     $weekly_hours_raw = isset($_POST['weekly_hours']) ? wp_unslash($_POST['weekly_hours']) : null;
     $weekly_hours = is_string($weekly_hours_raw) ? json_decode($weekly_hours_raw, true) : null;
+    $schedule_managed = isset($_POST['schedule_mode']);
+    $schedule_mode = $schedule_managed ? sanitize_key(wp_unslash($_POST['schedule_mode'])) : 'custom';
+    $date_overrides = isset($_POST['date_overrides']) ? json_decode(wp_unslash($_POST['date_overrides']),true) : null;
+    if ($schedule_managed || null !== $weekly_hours_raw) {
+        if (!is_array($weekly_hours) || (isset($_POST['date_overrides']) && !is_array($date_overrides))) {
+            wp_send_json_error(array('message'=>__('Employee hours could not be read. Refresh the editor and try again.', 'yatoon-booking-system')));
+        }
+        $schedule_check=YATOON_Schedule_Repository::validate_staff_booking_schedule($schedule_mode,$weekly_hours,$date_overrides);
+        if(is_wp_error($schedule_check)){wp_send_json_error(array('message'=>$schedule_check->get_error_message()));}
+    }
+
     $portal_role = isset($_POST['portal_role']) ? sanitize_key(wp_unslash($_POST['portal_role'])) : 'staff';
     if (!in_array($portal_role, array('staff', 'manager', 'owner'), true)) {
         $portal_role = 'staff';
@@ -185,10 +192,12 @@ add_action('wp_ajax_yatoon_save_staff', function () {
 
     if ($id > 0) {
         $result = yatoon_db_update($table, $data, array('id' => $id), $formats, array('%d'));
+        if(false===$result){wp_send_json_error(array('message'=>__('Employee details could not be saved.', 'yatoon-booking-system')));}
         if (class_exists('YATOON_Business_Hours')) {
             YATOON_Business_Hours::save_staff_time_off_rules( $id, $time_off_rules );
-            if ( is_array( $weekly_hours ) && ! YATOON_Business_Hours::save_staff_hours( $id, $weekly_hours ) ) {
-                wp_send_json_error(array('message' => __( 'Staff details were saved, but bookable hours could not be saved.', 'yatoon-booking-system' )));
+            if ( is_array( $weekly_hours ) ) {
+                $hours_saved=YATOON_Schedule_Repository::save_staff_booking_schedule($id,$schedule_mode,$weekly_hours,$date_overrides);
+                if(is_wp_error($hours_saved)){wp_send_json_error(array('message'=>__('Staff details were saved, but the schedule was not changed. ', 'yatoon-booking-system').$hours_saved->get_error_message()));}
             }
         }
         if ($manages_login) {
@@ -211,16 +220,19 @@ add_action('wp_ajax_yatoon_save_staff', function () {
         if ($result === false) {
             wp_send_json_error(array('message' => sprintf( __( 'Database error: %s', 'yatoon-booking-system' ), $wpdb->last_error )));
         }
+        // Schedule inserts change wpdb::insert_id; retain the employee identity.
+        $new_staff_id = absint($wpdb->insert_id);
         if (class_exists('YATOON_Business_Hours')) {
-            YATOON_Business_Hours::save_staff_time_off_rules( $wpdb->insert_id, $time_off_rules );
-            if ( is_array( $weekly_hours ) && ! YATOON_Business_Hours::save_staff_hours( $wpdb->insert_id, $weekly_hours ) ) {
-                wp_send_json_error(array('message' => __( 'Staff member was added, but bookable hours could not be saved.', 'yatoon-booking-system' )));
+            YATOON_Business_Hours::save_staff_time_off_rules( $new_staff_id, $time_off_rules );
+            if ( is_array( $weekly_hours ) ) {
+                $hours_saved=YATOON_Schedule_Repository::save_staff_booking_schedule($new_staff_id,$schedule_mode,$weekly_hours,$date_overrides);
+                if(is_wp_error($hours_saved)){wp_send_json_error(array('message'=>__('Employee was added, but the schedule could not be saved. ', 'yatoon-booking-system').$hours_saved->get_error_message()));}
             }
         }
         if ($manages_login) {
-            yatoon_sync_staff_login_authorization($wpdb->insert_id, $allow_google, $allow_otp);
+            yatoon_sync_staff_login_authorization($new_staff_id, $allow_google, $allow_otp);
         }
-        wp_send_json_success(array('message' => __( 'Staff member added.', 'yatoon-booking-system' ), 'id' => $wpdb->insert_id));
+        wp_send_json_success(array('message' => __( 'Staff member added.', 'yatoon-booking-system' ), 'id' => $new_staff_id));
     }
 });
 
@@ -369,6 +381,7 @@ function yatoon_staff_portal_permission_keys() {
         'cancel_booking',
         'view_clients',
         'manage_clients',
+        'merge_clients',
         'send_messages',
         'checkout',
         'request_time_off',
@@ -395,7 +408,7 @@ function yatoon_staff_portal_role_permissions( $role ) {
     ));
 
     if ($role === 'owner') {
-        return yatoon_staff_portal_permission_keys();
+        return array_values( array_diff( yatoon_staff_portal_permission_keys(), array( 'merge_clients' ) ) );
     }
     return $role === 'manager' ? array_values(array_unique($manager)) : $staff;
 }

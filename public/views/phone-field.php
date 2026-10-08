@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 /** Shared phone field; remains usable when optional telephone widgets are unavailable. */
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 // Phone is required for every booking in both Free and Pro. SMS delivery is

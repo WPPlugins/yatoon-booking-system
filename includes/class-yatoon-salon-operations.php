@@ -3,7 +3,6 @@
  * Configurable salon commissions, tip allocation, local retail inventory,
  * low-stock monitoring, and Any Staff assignment strategies.
  */
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This operational module reads and writes live plugin-owned scheduling, compensation, and inventory tables; identifiers use only the WordPress prefix and fixed suffixes.
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
@@ -348,7 +347,7 @@ class YATOON_Salon_Operations {
         );
     }
 
-    public static function rank_staff( array $staff, $service_id = 0, $start_at = '', $customer_email = '' ) {
+    public static function rank_staff( array $staff, $service_id = 0, $start_at = '', $customer_email = '', $advance_cursor = true ) {
         if ( count( $staff ) < 2 || ! self::available() ) {
             return $staff;
         }
@@ -364,7 +363,7 @@ class YATOON_Salon_Operations {
                 $bk = (int) $b->id > $last ? (int) $b->id : (int) $b->id + PHP_INT_MAX / 2;
                 return $ak <=> $bk;
             } );
-            if ( $staff ) {
+            if ( $staff && $advance_cursor ) {
                 update_option( 'yatoon_round_robin_last_staff', (int) $staff[0]->id, false );
             }
             return $staff;

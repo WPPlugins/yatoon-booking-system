@@ -4,6 +4,68 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 
+/**
+ * Combine one guest's appointment rows for one employee's calendar display.
+ * Clones retain component rows so actions never target a synthetic booking.
+ *
+ * @param array $bookings Normalized calendar rows with service/option names.
+ * @return array Display rows; persisted bookings remain untouched.
+ */
+function yatoon_calendar_group_staff_bookings( $bookings ) {
+    $buckets = array();
+    foreach ( (array) $bookings as $source ) {
+        $row = clone $source;
+        $customer = array_map( static function ( $value ) { return strtolower( trim( (string) $value ) ); }, array(
+            $row->customer_name ?? '', $row->customer_email ?? '', $row->customer_phone ?? '',
+        ) );
+        $visit = ! empty( $row->square_booking_id ) ? 'square:' . $row->square_booking_id
+            : ( ! empty( $row->group_booking_id ) ? 'group:' . $row->group_booking_id
+                : 'legacy:' . ( $row->start_time ?? '' ) );
+        if ( ! implode( '', $customer ) ) { $visit = 'booking:' . $row->id; }
+        $key = wp_json_encode( array( $visit, (int) ( $row->staff_id ?? 0 ), (int) ( $row->location_id ?? 0 ), $customer ) );
+        $buckets[ $key ][] = $row;
+    }
+    $result = array();
+    foreach ( $buckets as $rows ) {
+        usort( $rows, static function ( $a, $b ) {
+            return strcmp( $a->start_time, $b->start_time )
+                ?: ( (int) ( $a->service_order ?? 0 ) <=> (int) ( $b->service_order ?? 0 ) )
+                ?: ( (int) $a->id <=> (int) $b->id );
+        } );
+        $merged = clone $rows[0];
+        $labels = array();
+        $notes = array();
+        $total = 0;
+        $end = $merged->end_time;
+        $statuses = array();
+        $payments = array();
+        foreach ( $rows as $row ) {
+            $label = trim( (string) ( $row->service_name ?? '' ) ) ?: __( 'Service', 'yatoon-booking-system' );
+            $options = trim( (string) ( $row->option_names ?? '' ) );
+            if ( '' !== $options && $options !== $label ) { $label .= ' — ' . $options; }
+            $labels[] = $label;
+            $total += (float) ( $row->total_price ?? 0 );
+            $end = max( $end, $row->end_time );
+            if ( ! empty( $row->notes ) ) { $notes[] = $row->notes; }
+            $statuses[] = $row->status ?? 'pending';
+            $payments[] = $row->payment_status ?? 'unpaid';
+            if ( empty( $merged->design_image_url ) && ! empty( $row->design_image_url ) ) { $merged->design_image_url = $row->design_image_url; }
+        }
+        $merged->service_name = implode( ', ', array_unique( $labels ) );
+        $merged->end_time = $end;
+        $merged->total_price = $total;
+        $merged->notes = implode( "\n", array_unique( $notes ) );
+        $merged->status = count( array_unique( $statuses ) ) === 1 ? $statuses[0] : 'mixed';
+        $merged->payment_status = in_array( 'unpaid', $payments, true ) ? 'unpaid'
+            : ( count( array_unique( $payments ) ) === 1 ? $payments[0] : 'mixed' );
+        if ( count( $rows ) > 1 ) { $merged->_calendar_rows = $rows; }
+        $result[] = $merged;
+    }
+    usort( $result, static function ( $a, $b ) { return strcmp( $a->start_time, $b->start_time ); } );
+    return $result;
+}
+
+
 /** Only explicitly public employee fields may cross the frontend boundary. */
 function yatoon_public_staff_record( $member ) {
     $source = (array) $member;
@@ -15,6 +77,18 @@ function yatoon_public_staff_record( $member ) {
     );
     return (object) array_intersect_key( $source, array_fill_keys( $allowed, true ) );
 }
+
+
+/** Public slot lookups must never advance the booking assignment cursor. */
+function yatoon_advance_assignment_cursor( $booking ) {
+    if ( 'round_robin' !== get_option( 'yatoon_assignment_strategy', 'service_order' ) ) { return; }
+    global $wpdb;
+    $id = absint( is_array( $booking ) ? ( $booking['booking_id'] ?? $booking['id'] ?? 0 ) : ( $booking->booking_id ?? $booking->id ?? 0 ) );
+    if ( ! $id ) { return; }
+    $row = yatoon_db_get_row( $wpdb->prepare( "SELECT staff_id,is_any_staff FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id ) );
+    if ( $row && ! empty( $row->is_any_staff ) ) { update_option( 'yatoon_round_robin_last_staff', absint( $row->staff_id ), false ); }
+}
+add_action( 'yatoon_booking_created', 'yatoon_advance_assignment_cursor', 20 );
 
 /**
  * Return the duration of the appointment that was actually booked.
@@ -85,7 +159,12 @@ function yatoon_square_segment_is_addon( $option, $current_service_id ) {
  * @param array $square_booking Square Booking API object.
  * @return int Number of local rows changed.
  */
-function yatoon_reconcile_square_booking_segments( $square_booking ) {
+function yatoon_reconcile_square_booking_segments( $square_booking, $strict = false ) {
+    $write = static function( $method, ...$args ) use ( $strict ) {
+        $result = yatoon_db_call( $method, $args );
+        if ( $strict && false === $result ) { throw new RuntimeException( 'square_segment_' . $method ); }
+        return $result;
+    };
     global $wpdb;
 
     $square_id = sanitize_text_field( (string) ( $square_booking['id'] ?? '' ) );
@@ -118,7 +197,7 @@ function yatoon_reconcile_square_booking_segments( $square_booking ) {
 
     try {
         $cursor = new DateTime( $square_booking['start_at'] );
-        $cursor->setTimezone( yatoon_timezone() );
+        $cursor->setTimezone( yatoon_timezone( yatoon_location_id_for_external( $square_booking['location_id'] ?? '' ) ?: null, 'square' ) );
     } catch ( Exception $e ) {
         return 0;
     }
@@ -266,7 +345,7 @@ break; }
             || ( isset( $update['staff_id'] ) && intval( $update['staff_id'] ) !== intval( $row->staff_id ) )
             || isset( $update['group_booking_id'] )
             || isset( $update['status'] ) ) {
-            yatoon_db_update( $bookings_table, $update, array( 'id' => $row->id ) );
+            $write( 'update', $bookings_table, $update, array( 'id' => $row->id ) );
             ++$changed;
         }
 
@@ -277,6 +356,13 @@ break; }
         // replacement when every segment was mapped locally.
         if ( ! empty( $group['fully_mapped'] ) ) {
             $desired_ids  = array_values( array_unique( array_filter( array_map( 'absint', $group['option_ids'] ) ) ) );
+            // Square cannot describe local-only extras on older appointments.
+            // Keep these selections when repairing times/statuses.
+            $local_extras = yatoon_db_get_col( $wpdb->prepare(
+                "SELECT o.id FROM {$links_table} l INNER JOIN {$options_table} o ON o.id=l.option_id WHERE l.booking_id=%d AND o.group_name='Add-on' AND (o.square_id IS NULL OR o.square_id='')",
+                $row->id
+            ) );
+            $desired_ids = array_values( array_unique( array_merge( $desired_ids, array_map( 'intval', (array) $local_extras ) ) ) );
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             $existing_ids = array_map( 'absint', (array) yatoon_db_get_col( $wpdb->prepare(
                 "SELECT option_id FROM {$links_table} WHERE booking_id = %d ORDER BY id ASC",
@@ -284,10 +370,10 @@ break; }
             ) ) );
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             foreach ( array_diff( $existing_ids, $desired_ids ) as $option_id ) {
-                yatoon_db_delete( $links_table, array( 'booking_id' => $row->id, 'option_id' => $option_id ), array( '%d', '%d' ) );
+                $write( 'delete', $links_table, array( 'booking_id' => $row->id, 'option_id' => $option_id ), array( '%d', '%d' ) );
             }
             foreach ( array_diff( $desired_ids, $existing_ids ) as $option_id ) {
-                yatoon_db_insert( $links_table, array( 'booking_id' => $row->id, 'option_id' => $option_id ), array( '%d', '%d' ) );
+                $write( 'insert', $links_table, array( 'booking_id' => $row->id, 'option_id' => $option_id ), array( '%d', '%d' ) );
             }
         }
     }
@@ -333,12 +419,12 @@ break; }
                 'group_booking_id'  => $group_booking_id,
                 'service_order'     => $next_order,
             );
-            yatoon_db_insert( $bookings_table, $insert );
+            $write( 'insert', $bookings_table, $insert );
             $new_id = $wpdb->insert_id;
             ++$next_order;
             if ( $new_id ) {
                 foreach ( array_unique( $group['option_ids'] ) as $option_id ) {
-                    yatoon_db_insert( $links_table, array( 'booking_id' => $new_id, 'option_id' => $option_id ) );
+                    $write( 'insert', $links_table, array( 'booking_id' => $new_id, 'option_id' => $option_id ) );
                 }
                 ++$changed;
             }
@@ -352,7 +438,7 @@ break; }
     if ( $row_count > $group_count ) {
         for ( $i = $group_count; $i < $row_count; $i++ ) {
             $extra = $rows[ $i ];
-            yatoon_db_update(
+            $write( 'update',
                 $bookings_table,
                 array( 'status' => 'cancelled', 'updated_at' => current_time( 'mysql' ) ),
                 array( 'id' => absint( $extra->id ) ),
@@ -375,6 +461,17 @@ if ( !function_exists( 'yatoon_db_call' ) ) {
         $allowed = array( 'get_var', 'get_row', 'get_results', 'get_col', 'query', 'insert', 'update', 'delete', 'replace' );
         if ( !in_array( $method, $allowed, true ) ) {
             return null;
+        }
+        $write = in_array( $method, array( 'insert', 'update', 'delete', 'replace' ), true )
+            || ( 'query' === $method && preg_match( '/^\s*(?:INSERT|UPDATE|DELETE|REPLACE|ALTER|DROP|TRUNCATE|CREATE)\b/i', (string) ( $args[0] ?? '' ) ) );
+        if ( $write && class_exists( 'YATOON_Reliability' ) && YATOON_Reliability::maintenance_busy() ) {
+            $wpdb->last_error = 'Yatoon restore is in progress'; return false;
+        }
+        if ( in_array( $method, array( 'insert', 'update', 'replace' ), true ) && ( $args[0] ?? '' ) === $wpdb->prefix . 'yatoon_staff' && class_exists( 'YATOON_License' ) ) {
+            $data = (array) ( $args[1] ?? array() );
+            if ( ( 'update' !== $method || array_key_exists( 'is_active', $data ) ) && ! YATOON_License::can_create_staff( $data['is_active'] ?? 1, 'update' === $method ? absint( $args[2]['id'] ?? 0 ) : 0 ) ) {
+                $wpdb->last_error = 'Yatoon active staff limit reached'; return false;
+            }
         }
         return call_user_func_array( array( $wpdb, $method ), $args );
     }
@@ -445,12 +542,15 @@ if ( ! function_exists( 'yatoon_resolve_client_id' ) ) {
         $email = sanitize_email( (string) $email );
         $phone = trim( sanitize_text_field( (string) $phone ) );
         $table = $wpdb->prefix . 'yatoon_clients';
+        if ( class_exists( 'YATOON_Client_Merge' ) ) {
+            $resolved = YATOON_Client_Merge::resolve( $email, $phone );
+            if ( null !== $resolved ) { return $resolved; }
+        }
+
 
         if ( '' !== $email ) {
-            $id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id ASC LIMIT 1", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-            if ( $id ) {
-                return $id;
-            }
+            $email_ids = (array) yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id ASC LIMIT 2", $email ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            if ( $email_ids ) { return 1 === count( $email_ids ) ? (int) $email_ids[0] : 0; }
         }
 
         if ( '' === $phone ) {
@@ -459,7 +559,18 @@ if ( ! function_exists( 'yatoon_resolve_client_id' ) ) {
 
         // Two rows is all we need to know the number is shared.
         $ids = (array) yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE customer_phone=%s ORDER BY id ASC LIMIT 2", $phone ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-        return ( 1 === count( $ids ) ) ? (int) $ids[0] : 0;
+        if ( $ids ) { return ( 1 === count( $ids ) ) ? (int) $ids[0] : 0; }
+        // Square exports use E.164. Existing bookings often keep national formatting.
+        if ( class_exists( 'YATOON_Loyalty_Migration' ) ) {
+            $normalized = YATOON_Loyalty_Migration::phone( $phone, get_option( 'yatoon_loyalty_phone_country', '1' ) );
+            if ( ! $normalized ) { return 0; }
+            $matches = array();
+            foreach ( (array) $wpdb->get_results( "SELECT id,customer_phone FROM {$table}" ) as $client ) {
+                if ( YATOON_Loyalty_Migration::phone( $client->customer_phone, get_option( 'yatoon_loyalty_phone_country', '1' ) ) === $normalized ) { $matches[] = $client->id; }
+            }
+            return 1 === count( $matches ) ? absint( $matches[0] ) : 0;
+        }
+        return 0;
     }
 }
 
@@ -1069,4 +1180,45 @@ if ( !function_exists( 'yatoon_track_created_booking_milestone' ) ) {
         yatoon_record_onboarding_milestone( $is_test ? 'first_test_booking' : 'first_real_booking' );
     }
     add_action( 'yatoon_booking_created', 'yatoon_track_created_booking_milestone', 1, 1 );
+}
+
+/** Appointment units use stored identities, never a customer's name or date. */
+function yatoon_appointment_unit_sql() {
+    return "CASE WHEN b.group_booking_id IS NOT NULL AND b.group_booking_id <> '' THEN CONCAT('group:', b.group_booking_id) WHEN b.square_booking_id IS NOT NULL AND b.square_booking_id <> '' THEN CONCAT('square:', b.square_booking_id) ELSE CONCAT('booking:', b.id) END";
+}
+
+/** Normalize provider cancellation variants for presentation only. */
+function yatoon_booking_display_status( $status ) {
+    $status = strtolower( (string) $status );
+    return in_array( $status, array( 'cancelled', 'canceled', 'cancelled_by_customer', 'cancelled_by_seller', 'declined' ), true ) ? 'cancelled' : $status;
+}
+
+/** Summarize Today's list by stored appointment identity, retaining real action rows. */
+function yatoon_group_daily_appointments( $bookings ) {
+    $groups = array();
+    foreach ( (array) $bookings as $source ) {
+        $row = clone $source;
+        $row->status = yatoon_booking_display_status( $row->status );
+        $key = ! empty( $row->group_booking_id ) ? 'group:' . $row->group_booking_id
+            : ( ! empty( $row->square_booking_id ) ? 'square:' . $row->square_booking_id : 'booking:' . $row->id );
+        $groups[ $key ][] = $row;
+    }
+    $result = array();
+    foreach ( $groups as $rows ) {
+        usort( $rows, static fn( $a, $b ) => strcmp( $a->start_time, $b->start_time ) ?: ( (int) ( $a->service_order ?? 0 ) <=> (int) ( $b->service_order ?? 0 ) ) );
+        $active = array_values( array_filter( $rows, static fn( $row ) => 'cancelled' !== $row->status ) );
+        if ( ! $active ) { continue; }
+        $summary = clone $active[0];
+        $summary->_appointment_rows = $rows;
+        $summary->service_name = implode( ' + ', array_map( static fn( $row ) => ( $row->service_name ?: __( 'Service', 'yatoon-booking-system' ) ) . ( ! empty( $row->service_is_addon ) ? ' (' . __( 'Add-on', 'yatoon-booking-system' ) . ')' : '' ), $active ) );
+        $summary->staff_name = implode( ', ', array_unique( array_map( static fn( $row ) => $row->staff_name ?: __( 'Any', 'yatoon-booking-system' ), $active ) ) );
+        $statuses = array_unique( array_column( $active, 'status' ) );
+        $summary->status = count( $statuses ) === 1 ? $statuses[0] : 'mixed';
+        $summary->_has_arrived = in_array( 'arrived', $statuses, true );
+        $summary->_has_active = (bool) array_intersect( array( 'pending', 'confirmed', 'arrived', 'in_progress', 'accepted' ), $statuses );
+        $summary->_has_unpaid = (bool) array_filter( $active, static fn( $row ) => 'unpaid' === ( $row->payment_status ?: 'unpaid' ) );
+        $result[] = $summary;
+    }
+    usort( $result, static fn( $a, $b ) => strcmp( $a->start_time, $b->start_time ) );
+    return $result;
 }

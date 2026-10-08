@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
@@ -25,6 +24,7 @@ if ( ! isset($_GET['tab']) && 'yatoon-noshow-pro' === $yatoon_settings_page ) { 
 $tabs = array(
     'general'    => __( 'General', 'yatoon-booking-system' ),
     'hours'      => __( 'Business Hours', 'yatoon-booking-system' ),
+    'customer_self_service' => __( 'Customer self-service', 'yatoon-booking-system' ),
     'email'      => __( 'Email', 'yatoon-booking-system' ),
     'sms'        => __( 'SMS & WhatsApp', 'yatoon-booking-system' ),
     'calendar'   => __( 'Google Calendar', 'yatoon-booking-system' ),
@@ -91,7 +91,7 @@ $yatoon_setup_items = array(
         'done'   => $yatoon_setup_manage_page_id > 0,
         'label'  => __( 'Manage Booking page', 'yatoon-booking-system' ),
         'detail' => $yatoon_setup_manage_page_id ? sprintf( /* translators: %s is the selected WordPress page title. */ __( 'Selected: %s', 'yatoon-booking-system' ), get_the_title( $yatoon_setup_manage_page_id ) ) : __( 'Create/select a page with [yatoon_manage_booking].', 'yatoon-booking-system' ),
-        'url'    => admin_url( 'admin.php?page=yatoon-booking-system&tab=email' ),
+        'url'    => admin_url( 'admin.php?page=yatoon-booking-system&tab=customer_self_service' ),
     ),
     array(
         'done'   => $yatoon_setup_portal_page_id > 0 || get_option( 'yatoon_portal_url', '' ),
@@ -150,16 +150,33 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
     <?php endif; ?>
     <?php // phpcs:enable WordPress.Security.NonceVerification.Recommended ?>
 
-    <nav class="nav-tab-wrapper" style="margin-bottom:20px;">
-        <?php foreach ($tabs as $slug => $label) : ?>
-            <a href="<?php echo esc_url( admin_url('admin.php?page=yatoon-booking-system&tab=' . $slug) ); ?>"
-               class="nav-tab <?php echo $active_tab === $slug ? 'nav-tab-active' : ''; ?>">
-                <?php echo esc_html( $label ); ?>
-            </a>
+    <?php
+    $yatoon_settings_groups = array(
+        __( 'Shop & hours', 'yatoon-booking-system' ) => array( 'general', 'hours' ),
+        __( 'Services & team', 'yatoon-booking-system' ) => array( 'staff_crud' ),
+        __( 'Booking rules', 'yatoon-booking-system' ) => array( 'customer_self_service', 'noshow' ),
+        __( 'Notifications', 'yatoon-booking-system' ) => array( 'email', 'sms' ),
+        __( 'Connections', 'yatoon-booking-system' ) => array( 'calendar', 'integrations' ),
+        __( 'Appearance', 'yatoon-booking-system' ) => array( 'colors' ),
+    );
+    ?>
+    <details class="yat-settings-browser"><summary><?php echo esc_html( $tabs[ $active_tab ] ?? __( 'Settings', 'yatoon-booking-system' ) ); ?> · <?php esc_html_e( 'Browse settings', 'yatoon-booking-system' ); ?></summary>
+    <nav class="yatoon-settings-task-nav" aria-label="<?php esc_attr_e( 'Settings tasks', 'yatoon-booking-system' ); ?>">
+        <?php foreach ( $yatoon_settings_groups as $yatoon_task_label => $yatoon_task_tabs ) : ?>
+            <div class="yatoon-settings-task-group"><strong><?php echo esc_html( $yatoon_task_label ); ?></strong>
+            <?php if ( in_array( 'staff_crud', $yatoon_task_tabs, true ) && YATOON_Access::can_view_page( 'sbs-services' ) ) : ?>
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-services' ) ); ?>"><span><?php esc_html_e( 'Services', 'yatoon-booking-system' ); ?></span><span class="yatoon-settings-link-chevron" aria-hidden="true"></span></a>
+            <?php endif; ?>
+            <?php foreach ( $yatoon_task_tabs as $slug ) : if ( ! isset( $tabs[ $slug ] ) ) { continue; } ?>
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-booking-system&tab=' . $slug ) ); ?>" <?php echo $active_tab === $slug ? 'aria-current="page"' : ''; ?>><span><?php echo esc_html( $tabs[ $slug ] ); ?></span><span class="yatoon-settings-link-chevron" aria-hidden="true"></span></a>
+            <?php endforeach; ?>
+            </div>
         <?php endforeach; ?>
+        <div class="yatoon-settings-task-group"><strong><?php esc_html_e( 'Payments', 'yatoon-booking-system' ); ?></strong><a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-booking-system&tab=general&section=deposit' ) ); ?>"><span><?php esc_html_e( 'Payment methods & deposits', 'yatoon-booking-system' ); ?></span><span class="yatoon-settings-link-chevron" aria-hidden="true"></span></a></div>
     </nav>
-
-    <?php if ( $is_pro && in_array( $active_tab, array( 'general', 'sms', 'calendar', 'integrations' ), true ) ) : ?>
+    </details>
+    <p class="description"><a class="yatoon-settings-checklist-link" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-setup-wizard' ) ); ?>"><span><?php esc_html_e( 'Reopen setup checklist', 'yatoon-booking-system' ); ?></span><span class="yatoon-settings-link-chevron" aria-hidden="true"></span></a></p>
+  <?php if ( $is_pro && in_array( $active_tab, array( 'general', 'sms', 'calendar', 'integrations' ), true ) ) : ?>
         <div class="notice notice-warning inline" style="margin:0 0 18px;">
             <p><strong><?php esc_html_e( 'Encrypted credential recovery:', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'Yatoon encrypts saved API secrets using the WordPress security salts in', 'yatoon-booking-system' ); ?> <code>wp-config.php</code>. <?php esc_html_e( 'If those salts are rotated, re-enter and test all Yatoon integration credentials afterward.', 'yatoon-booking-system' ); ?></p>
         </div>
@@ -175,12 +192,6 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         <?php wp_nonce_field('yatoon_save_general_settings'); ?>
         <input type="hidden" name="action" value="yatoon_save_general_settings">
         <input type="hidden" name="yatoon_return_tab" value="<?php echo esc_attr($active_tab); ?>">
-        <div class="yatoon-settings-save-bar" role="region" aria-label="<?php echo esc_attr__( 'Settings save controls', 'yatoon-booking-system' ); ?>">
-            <span id="sbs-settings-save-msg" class="yatoon-settings-save-status" role="status" aria-live="polite"></span>
-            <button type="button" id="sbs-save-settings-sticky" class="button button-primary">
-                <?php esc_html_e( 'Save Settings', 'yatoon-booking-system' ); ?>
-            </button>
-        </div>
         <?php
         $active_platform = get_option('yatoon_active_platform', 'local');
         if ( ! $is_pro ) {
@@ -195,6 +206,14 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         );
         ?>
 
+        <div class="yat-settings-savebar">
+            <div class="yatoon-settings-actions">
+                <button type="button" id="sbs-save-settings-btn" class="button button-primary button-large"><?php esc_html_e( 'Save Settings', 'yatoon-booking-system' ); ?></button>
+                <span id="yatoon-settings-dirty" data-clean="<?php esc_attr_e( 'No unsaved changes', 'yatoon-booking-system' ); ?>" data-dirty="<?php esc_attr_e( 'Unsaved changes', 'yatoon-booking-system' ); ?>" role="status" aria-live="polite"></span>
+                <details class="yat-settings-save-tools"><summary><?php esc_html_e( 'More tools', 'yatoon-booking-system' ); ?></summary><div><button type="button" id="sbs-restore-defaults-btn" class="button">&#8635; <?php esc_html_e( 'Restore Default Templates', 'yatoon-booking-system' ); ?></button></div></details>
+            </div>
+            <span id="sbs-settings-save-msg" class="yatoon-settings-save-status" data-yatoon-settings-save-status role="status" aria-live="polite" aria-atomic="true"></span>
+        </div>
         <div class="yatoon-subtab-nav" role="tablist" aria-label="<?php echo esc_attr__( 'Settings sections', 'yatoon-booking-system' ); ?>">
             <?php foreach ( $yatoon_general_subtabs as $yt_slug => $yt_label ) : ?>
                 <button type="button" class="yatoon-subtab-btn<?php echo $yt_slug === 'overview' ? ' is-active' : ''; ?>" data-yatoon-subtab="<?php echo esc_attr( $yt_slug ); ?>" role="tab"><?php echo esc_html( $yt_label ); ?></button>
@@ -428,6 +447,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
 							<tr><th><?php esc_html_e( 'Central Redirect URL', 'yatoon-booking-system' ); ?></th><td><input type="text" readonly value="<?php echo esc_attr( YATOON_Square_OAuth::broker_callback_url() ); ?>" class="large-text code" onclick="this.select();"><p class="description"><?php esc_html_e( 'Register this exact URL once in the Yatoon Square application. Customer websites do not register their own redirect URLs.', 'yatoon-booking-system' ); ?></p></td></tr>
 						</table>
 					<button type="button" id="sbs-save-settings-btn-api" class="button button-primary"><?php esc_html_e( 'Save Yatoon Connect setup', 'yatoon-booking-system' ); ?></button>
+					<span class="yatoon-settings-save-status" data-yatoon-settings-save-status role="status" aria-live="polite" aria-atomic="true"></span>
 					</details>
 					<?php endif; ?>
 					<?php endif; ?>
@@ -919,6 +939,7 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                         <p class="description"><?php esc_html_e( 'Decoration stays inside the Yatoon Booking Widget, never blocks interaction, and automatically turns off when the visitor prefers reduced motion.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
+                <tr><th><label for="yatoon_booking_glass_reveal_enabled">Glass scroll reveal</label></th><td><label><input type="checkbox" name="yatoon_booking_glass_reveal_enabled" id="yatoon_booking_glass_reveal_enabled" value="1" <?php checked(get_option('yatoon_booking_glass_reveal_enabled','0'),'1'); ?>>Enable a subtle glass surface as service cards enter the screen</label><p class="description">Text and controls remain clear. Disabled automatically for reduced motion.</p></td></tr>
                 <tr>
                     <th><label for="yatoon_admin_color_scheme"><?php esc_html_e( 'Yatoon Admin color mode', 'yatoon-booking-system' ); ?></label></th>
                     <td>
@@ -942,11 +963,11 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
                 <tr>
                     <th><?php esc_html_e( 'Admin menu', 'yatoon-booking-system' ); ?></th>
                     <td>
-                        <label>
-                            <input type="checkbox" name="yatoon_show_advanced_menu" value="1" <?php checked(get_option('yatoon_show_advanced_menu', '0'), '1'); ?>>
-                            <?php esc_html_e( 'Show advanced tools in the left menu', 'yatoon-booking-system' ); ?>
-                        </label>
-                        <p class="description"><?php esc_html_e( 'Off keeps the daily menu focused on Launch Center, Settings, Services, Staff, Bookings, Calendar, Clients, and Reports.', 'yatoon-booking-system' ); ?></p>
+                        <?php if ( '1' === get_option( 'yatoon_show_advanced_menu', '0' ) ) : ?>
+                            <input type="hidden" name="yatoon_show_advanced_menu" value="1">
+                        <?php endif; ?>
+                        <p class="description"><?php esc_html_e( 'Advanced tools live in All tools. Search there or use the top bar to find any permitted feature.', 'yatoon-booking-system' ); ?></p>
+                        <a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-tools' ) ); ?>"><?php esc_html_e( 'All tools', 'yatoon-booking-system' ); ?></a>
                     </td>
                 </tr>
                 <tr>
@@ -1815,29 +1836,29 @@ $yatoon_setup_done = count( array_filter( $yatoon_setup_items, static function (
         <div class="sbs-card" style="border:2px solid #e5e7eb;margin-top:20px;">
             <h2 style="margin-bottom:4px;"><?php esc_html_e( 'Payments & Checkout', 'yatoon-booking-system' ); ?> <span style="background:#f3f4f6;color:#6b7280;font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px;vertical-align:middle;"><?php esc_html_e( 'Pro checkout', 'yatoon-booking-system' ); ?></span></h2>
             <p style="color:#6b7280;font-size:13px;margin:0 0 16px;">
-                <?php esc_html_e( 'Choose a payment section below. Square handles website checkout; Stripe and PayPal handle deposits; staff links support payment requests. Square is recommended for salons already using Square Appointments or Square POS.', 'yatoon-booking-system' ); ?>
+                <?php esc_html_e( 'Choose a payment section below. Square, Stripe, and PayPal can collect the full booking total or a deposit. Staff links support payment requests. Square is recommended for salons already using Square Appointments or Square POS.', 'yatoon-booking-system' ); ?>
             </p>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:0 0 18px;">
-                <a href="#yatoon-square-payments-enable-row" style="display:block;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:12px;text-decoration:none;">
-                    <strong style="display:block;color:#1d4ed8;margin-bottom:4px;"><?php esc_html_e( 'Square Online Payments', 'yatoon-booking-system' ); ?></strong>
-                    <span style="display:block;color:#475569;font-size:12px;"><?php esc_html_e( 'Website checkout with card, wallets, and Square Gift Card.', 'yatoon-booking-system' ); ?></span>
-                    <span style="display:block;color:#1d4ed8;font-size:12px;font-weight:700;margin-top:8px;"><?php esc_html_e( 'Configure Square ↓', 'yatoon-booking-system' ); ?></span>
+            <div class="yatoon-settings-payment-nav">
+                <a href="#yatoon-square-payments-enable-row" class="yatoon-settings-payment-card">
+                    <strong><?php esc_html_e( 'Square Online Payments', 'yatoon-booking-system' ); ?></strong>
+                    <span class="yatoon-settings-payment-description"><?php esc_html_e( 'Website checkout with card, wallets, and Square Gift Card.', 'yatoon-booking-system' ); ?></span>
+                    <span class="yatoon-settings-payment-action"><?php esc_html_e( 'Configure Square ↓', 'yatoon-booking-system' ); ?></span>
                 </a>
-                <a href="#yatoon-deposit-enable-row" style="display:block;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;text-decoration:none;">
-                    <strong style="display:block;color:#334155;margin-bottom:4px;"><?php esc_html_e( 'Stripe / PayPal Deposits', 'yatoon-booking-system' ); ?></strong>
-                    <span style="display:block;color:#64748b;font-size:12px;"><?php esc_html_e( 'Turn on Require Deposit below, then choose Stripe or PayPal. These gateways are hidden when Square online checkout is enabled.', 'yatoon-booking-system' ); ?></span>
-                    <span style="display:block;color:#1d4ed8;font-size:12px;font-weight:700;margin-top:8px;"><?php esc_html_e( 'Configure deposits ↓', 'yatoon-booking-system' ); ?></span>
+                <a href="#yatoon-deposit-enable-row" class="yatoon-settings-payment-card">
+                    <strong><?php esc_html_e( 'Stripe / PayPal Payments', 'yatoon-booking-system' ); ?></strong>
+                    <span class="yatoon-settings-payment-description"><?php esc_html_e( 'Native full payment or deposit at booking. Enable online payment below, then choose Stripe or PayPal.', 'yatoon-booking-system' ); ?></span>
+                    <span class="yatoon-settings-payment-action"><?php esc_html_e( 'Configure payments ↓', 'yatoon-booking-system' ); ?></span>
                 </a>
-                <a href="#yatoon-payment-links-pos" style="display:block;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;text-decoration:none;">
-                    <strong style="display:block;color:#334155;margin-bottom:4px;"><?php esc_html_e( 'Payment Links & Staff POS', 'yatoon-booking-system' ); ?></strong>
-                    <span style="display:block;color:#64748b;font-size:12px;"><?php esc_html_e( 'Links and Square App helpers for staff checkout and payment requests.', 'yatoon-booking-system' ); ?></span>
-                    <span style="display:block;color:#1d4ed8;font-size:12px;font-weight:700;margin-top:8px;"><?php esc_html_e( 'Configure links ↓', 'yatoon-booking-system' ); ?></span>
+                <a href="#yatoon-payment-links-pos" class="yatoon-settings-payment-card">
+                    <strong><?php esc_html_e( 'Payment Links & Staff POS', 'yatoon-booking-system' ); ?></strong>
+                    <span class="yatoon-settings-payment-description"><?php esc_html_e( 'Links and Square App helpers for staff checkout and payment requests.', 'yatoon-booking-system' ); ?></span>
+                    <span class="yatoon-settings-payment-action"><?php esc_html_e( 'Configure links ↓', 'yatoon-booking-system' ); ?></span>
                 </a>
                 <?php if ( $is_pro ) : ?>
-                <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-booking-system&tab=integrations#yatoon-woocommerce-checkout' ) ); ?>" style="display:block;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;text-decoration:none;">
-                    <strong style="display:block;color:#334155;margin-bottom:4px;"><?php esc_html_e( 'WooCommerce Checkout', 'yatoon-booking-system' ); ?></strong>
-                    <span style="display:block;color:#64748b;font-size:12px;"><?php esc_html_e( 'Optional checkout bridge. Requires the separate WooCommerce plugin and a configured WooCommerce payment method.', 'yatoon-booking-system' ); ?></span>
-                    <span style="display:block;color:#1d4ed8;font-size:12px;font-weight:700;margin-top:8px;"><?php esc_html_e( 'Open WooCommerce settings ↗', 'yatoon-booking-system' ); ?></span>
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-booking-system&tab=integrations#yatoon-woocommerce-checkout' ) ); ?>" class="yatoon-settings-payment-card">
+                    <strong><?php esc_html_e( 'WooCommerce Checkout', 'yatoon-booking-system' ); ?></strong>
+                    <span class="yatoon-settings-payment-description"><?php esc_html_e( 'Optional checkout bridge. Requires the separate WooCommerce plugin and a configured WooCommerce payment method.', 'yatoon-booking-system' ); ?></span>
+                    <span class="yatoon-settings-payment-action"><?php esc_html_e( 'Configure WooCommerce →', 'yatoon-booking-system' ); ?></span>
                 </a>
                 <?php endif; ?>
             </div>
@@ -1989,20 +2010,20 @@ if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key
                 </tr>
                 <tr>
                     <th colspan="2" style="padding-top:22px;">
-                        <h3 style="margin:0;color:#111827;"><?php esc_html_e( 'Deposit / Prepay Rules', 'yatoon-booking-system' ); ?></h3>
-                        <p class="description" style="margin-top:4px;"><?php esc_html_e( 'Use these rules when Square payment mode is set to Deposit only, or when Stripe deposits are enabled.', 'yatoon-booking-system' ); ?></p>
+                        <h3 style="margin:0;color:#111827;"><?php esc_html_e( 'Online Payment & Prepay Rules', 'yatoon-booking-system' ); ?></h3>
+                        <p class="description" style="margin-top:4px;"><?php esc_html_e( 'Stripe and PayPal can collect the full booking total or a deposit. Square has its own payment mode above. WooCommerce checkout remains optional.', 'yatoon-booking-system' ); ?></p>
                     </th>
                 </tr>
                 <tr id="yatoon-deposit-enable-row" style="scroll-margin-top:100px;">
-                    <th><?php esc_html_e( 'Require Deposit', 'yatoon-booking-system' ); ?></th>
+                    <th><?php esc_html_e( 'Require Online Payment', 'yatoon-booking-system' ); ?></th>
                     <td>
                         <label>
                             <input type="checkbox" name="yatoon_deposit_enabled" value="1"
                                    id="yatoon_deposit_enabled"
                                    <?php checked(get_option('yatoon_deposit_enabled', '0'), '1'); ?>>
-                            <?php esc_html_e( 'Require a deposit / prepayment to complete booking', 'yatoon-booking-system' ); ?>
+                            <?php esc_html_e( 'Require payment to complete booking', 'yatoon-booking-system' ); ?>
                         </label>
-                        <p class="description"><?php esc_html_e( 'Used by Stripe deposits and by Square deposit mode. For Square full-payment mode, this amount is ignored because the full service total is charged.', 'yatoon-booking-system' ); ?></p>
+                        <p class="description"><?php esc_html_e( 'Enables native Stripe or PayPal booking payments. The deposit amount below is also used by Square deposit mode and optional WooCommerce deposits; full-payment modes charge the booking total.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
                 <tr class="yatoon-payment-rule-row">
@@ -2024,20 +2045,31 @@ if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key
                         <p class="description"><?php esc_html_e( 'e.g. $20 fixed, or 30 for 30%', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
-                <tr class="yatoon-payment-rule-row">
-                    <th><label for="yatoon_deposit_gateway"><?php esc_html_e( 'Online Deposit Gateway', 'yatoon-booking-system' ); ?></label></th>
+                <tr class="yatoon-native-gateway-row">
+                    <th><label for="yatoon_deposit_gateway"><?php esc_html_e( 'Checkout Gateway', 'yatoon-booking-system' ); ?></label></th>
                     <td>
                         <select name="yatoon_deposit_gateway" id="yatoon_deposit_gateway">
                             <option value="stripe" <?php selected(get_option('yatoon_deposit_gateway','stripe'),'stripe'); ?>><?php esc_html_e( 'Stripe', 'yatoon-booking-system' ); ?></option>
                             <option value="paypal" <?php selected(get_option('yatoon_deposit_gateway','stripe'),'paypal'); ?>><?php esc_html_e( 'PayPal', 'yatoon-booking-system' ); ?></option>
+                            <option value="woocommerce" <?php selected(get_option('yatoon_deposit_gateway','stripe'),'woocommerce'); ?>><?php esc_html_e( 'WooCommerce (optional bridge)', 'yatoon-booking-system' ); ?></option>
                         </select>
-                        <p class="description"><?php esc_html_e( 'Used when Square Online Payments is off. Only the selected gateway is loaded on the booking page.', 'yatoon-booking-system' ); ?></p>
+                        <p class="description"><?php esc_html_e( 'Used when Square Online Payments is off. Only the selected native gateway loads on the booking page. WooCommerce also requires its bridge to be enabled under Integrations.', 'yatoon-booking-system' ); ?></p>
+                    </td>
+                </tr>
+                <tr class="yatoon-native-payment-mode-row">
+                    <th><label for="yatoon_native_payment_mode"><?php esc_html_e( 'Stripe / PayPal Charge', 'yatoon-booking-system' ); ?></label></th>
+                    <td>
+                        <select name="yatoon_native_payment_mode" id="yatoon_native_payment_mode">
+                            <option value="deposit" <?php selected( get_option( 'yatoon_native_payment_mode', 'deposit' ), 'deposit' ); ?>><?php esc_html_e( 'Deposit only (existing behavior)', 'yatoon-booking-system' ); ?></option>
+                            <option value="full" <?php selected( get_option( 'yatoon_native_payment_mode', 'deposit' ), 'full' ); ?>><?php esc_html_e( 'Full booking total', 'yatoon-booking-system' ); ?></option>
+                        </select>
+                        <p class="description"><?php esc_html_e( 'Full payment charges the verified booking total and marks the booking paid. Deposit mode uses the amount rules above.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
                 <tr class="yatoon-stripe-gateway-row">
                     <th colspan="2" style="padding-top:18px;">
-                        <h3 style="margin:0;color:#111827;"><?php esc_html_e( 'Stripe Deposit Gateway', 'yatoon-booking-system' ); ?></h3>
-                        <p class="description" style="margin-top:4px;"><?php esc_html_e( 'Optional alternate gateway. Square Online Payments is recommended when the salon already uses Square Appointments or POS.', 'yatoon-booking-system' ); ?></p>
+                        <h3 style="margin:0;color:#111827;"><?php esc_html_e( 'Stripe Payment Gateway', 'yatoon-booking-system' ); ?></h3>
+                        <p class="description" style="margin-top:4px;"><?php esc_html_e( 'Enter the API keys for the Stripe account that will receive this salon’s payments. Square Online Payments is recommended when the salon already uses Square Appointments or POS.', 'yatoon-booking-system' ); ?></p>
                     </th>
                 </tr>
                 <tr class="yatoon-stripe-gateway-row">
@@ -2046,13 +2078,18 @@ if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key
                         <input type="text" name="yatoon_deposit_stripe_key" id="yatoon_deposit_stripe_key"
                                value="<?php echo esc_attr(get_option('yatoon_deposit_stripe_key', '')); ?>"
                                class="large-text" placeholder="<?php echo esc_attr__( 'pk_live_...', 'yatoon-booking-system' ); ?>">
-                        <p class="description"><?php esc_html_e( 'Get from', 'yatoon-booking-system' ); ?> <a href="https://dashboard.stripe.com/apikeys" target="_blank">Stripe Dashboard > <?php esc_html_e( 'API Keys', 'yatoon-booking-system' ); ?></a></p>
+                        <p class="description"><?php esc_html_e( 'Use a matching test or live publishable key and secret key from', 'yatoon-booking-system' ); ?> <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Stripe Dashboard → API keys', 'yatoon-booking-system' ); ?></a>. <?php esc_html_e( 'Test keys start with pk_test_ and sk_test_; live keys start with pk_live_ and sk_live_.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
                 <tr class="yatoon-paypal-gateway-row">
                     <th colspan="2" style="padding-top:18px;">
-                        <h3 style="margin:0;color:#111827;"><?php esc_html_e( 'PayPal Deposit Gateway', 'yatoon-booking-system' ); ?></h3>
-                        <p class="description" style="margin-top:4px;"><?php esc_html_e( 'PayPal Checkout using the server-side Orders v2 API. Create a REST app in the PayPal Developer Dashboard.', 'yatoon-booking-system' ); ?></p>
+                        <h3 style="margin:0;color:#111827;"><?php esc_html_e( 'PayPal Payment Gateway', 'yatoon-booking-system' ); ?></h3>
+                        <p class="description" style="margin-top:4px;"><?php esc_html_e( 'PayPal Checkout uses your own PayPal REST app. Choose Sandbox or Live below, then copy the matching Client ID and Secret from PayPal.', 'yatoon-booking-system' ); ?></p>
+                        <ol class="description" style="margin:8px 0 0 20px;list-style:decimal;">
+                            <li><a href="https://developer.paypal.com/dashboard/applications/sandbox" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open PayPal Sandbox apps and credentials', 'yatoon-booking-system' ); ?></a> <?php esc_html_e( 'or', 'yatoon-booking-system' ); ?> <a href="https://developer.paypal.com/dashboard/applications/live" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'open Live apps and credentials', 'yatoon-booking-system' ); ?></a>.</li>
+                            <li><?php esc_html_e( 'Select an existing REST app or create one, then copy its Client ID and Secret into the fields below.', 'yatoon-booking-system' ); ?></li>
+                            <li><?php esc_html_e( 'Save settings. Enable online payment and select PayPal as the Checkout Gateway when you are ready to accept payments.', 'yatoon-booking-system' ); ?> <a href="https://developer.paypal.com/api/get-started/" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'PayPal setup guide', 'yatoon-booking-system' ); ?></a></li>
+                        </ol>
                     </th>
                 </tr>
                 <tr class="yatoon-paypal-gateway-row">
@@ -2062,6 +2099,7 @@ if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key
                             <option value="live" <?php selected(get_option('yatoon_paypal_environment','live'),'live'); ?>><?php esc_html_e( 'Live', 'yatoon-booking-system' ); ?></option>
                             <option value="sandbox" <?php selected(get_option('yatoon_paypal_environment','live'),'sandbox'); ?>><?php esc_html_e( 'Sandbox / Test', 'yatoon-booking-system' ); ?></option>
                         </select>
+                        <p class="description"><?php esc_html_e( 'This version stores one PayPal credential pair. When you change environments, replace the Client ID and Secret with the pair for that environment before enabling checkout.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
                 <tr class="yatoon-paypal-gateway-row">
@@ -2150,10 +2188,6 @@ if (!is_array($sq_methods)) { $sq_methods = array_filter(array_map('sanitize_key
         </div>
         </div><!-- /subtab deposit -->
 
-        <p>
-            <button type="button" id="sbs-save-settings-btn" class="button button-primary button-large"><?php esc_html_e( 'Save Settings', 'yatoon-booking-system' ); ?></button>
-            <button type="button" id="sbs-restore-defaults-btn" class="button" style="margin-left:8px;color:#9ca3af;">&#8635; <?php esc_html_e( 'Restore Default Templates', 'yatoon-booking-system' ); ?></button>
-        </p>
     </form>
 
 <?php elseif ($active_tab === 'hours') : ?>
@@ -2500,6 +2534,14 @@ Best regards,
             </table>
         </div>
 
+        <?php submit_button('Save Email Settings'); ?>
+    </form>
+
+<?php elseif ($active_tab === 'customer_self_service') : ?>
+    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+        <?php wp_nonce_field('yatoon_save_customer_self_service_settings'); ?>
+        <input type="hidden" name="action" value="yatoon_save_customer_self_service_settings">
+        <input type="hidden" name="yatoon_return_tab" value="customer_self_service">
         <!-- 
              CUSTOMER SELF-SERVICE Cancel & Reschedule
         -->
@@ -2508,7 +2550,7 @@ Best regards,
             <p style="color:#6b7280;font-size:13px;margin:0 0 16px;">
                 <?php esc_html_e( 'A secure link is automatically added to every confirmation email. Customers can cancel or reschedule without calling you.
                 Create a WordPress page, add the shortcode', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( '[yatoon_manage_booking]', 'yatoon-booking-system' ); ?></code>, <?php esc_html_e( 'then select it below.
-                This page is for one-click email links; the Customer Portal above is for customers who want to look up all appointments.', 'yatoon-booking-system' ); ?>
+                This page is for one-click email links; the Customer Portal in General settings is for customers who want to look up all appointments.', 'yatoon-booking-system' ); ?>
             </p>
             <table class="form-table">
                 <tr>
@@ -2591,8 +2633,7 @@ echo esc_attr( ( $token_days >= 1 && $token_days <= 30 ) ? $token_days : 7 ); ?>
                 </tr>
             </table>
         </div>
-
-        <?php submit_button('Save Email Settings'); ?>
+        <?php submit_button( __( 'Save Booking Rules', 'yatoon-booking-system' ) ); ?>
     </form>
 
 <?php elseif ($active_tab === 'sms') : ?>

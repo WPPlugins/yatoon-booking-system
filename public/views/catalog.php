@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if (!defined('ABSPATH')) { exit; }
 
@@ -39,7 +38,7 @@ if ( class_exists( 'YATOON_Service_Categories' ) ) {
 <div class="ycat-filter-tabs">
     <button type="button" class="ycat-tab active" data-cat="all"><?php esc_html_e( 'All', 'yatoon-booking-system' ); ?></button>
     <?php foreach ($categories as $cat): ?>
-    <button type="button" class="ycat-tab" data-cat="<?php echo esc_attr(strtolower($cat)); ?>"><?php echo esc_html($cat); ?></button>
+    <button type="button" class="ycat-tab" data-cat="<?php echo esc_attr(strtolower($cat)); ?>"><?php echo esc_html( class_exists( 'YATOON_Service_Categories' ) ? YATOON_Service_Categories::label( $cat ) : $cat ); ?></button>
     <?php endforeach; ?>
 </div>
 <?php endif; ?>
@@ -71,7 +70,7 @@ if ( class_exists( 'YATOON_Service_Categories' ) ) {
     <div class="ycat-card-body">
         <h3 class="ycat-name"><?php echo esc_html($svc->name); ?></h3>
         <?php if ($svc->category): ?>
-        <div class="ycat-category"><?php echo esc_html($svc->category); ?></div>
+        <div class="ycat-category"><?php echo esc_html( class_exists( 'YATOON_Service_Categories' ) ? YATOON_Service_Categories::label( $svc->category ) : $svc->category ); ?></div>
         <?php endif; ?>
         <?php if ($svc->description): ?>
         <p class="ycat-desc"><?php echo esc_html(mb_strimwidth($svc->description, 0, 90, '...')); ?></p>

@@ -1,60 +1,66 @@
 {
-  "version": "4.7.6",
-  "generated_at": "2026-09-12T00:00:00Z",
+  "version": "4.8.0",
+  "generated_at": "2026-10-08T19:29:22Z",
   "distribution": "focused-maintained-locales",
   "source_language": "en_US",
-  "native_review_note": "Technical and contextual review is not native-speaker certification.",
+  "native_review_note": "Existing translations retained; new messages can fall back to English. Counts exclude fuzzy entries. No native-speaker certification.",
   "locales": {
-    "zh_CN": {
-      "total": 3455,
-      "translated": 3353,
-      "technical_percent": 97.0,
-      "review_status": "maintainer-reviewed Chinese",
-      "tier": "pro"
-    },
-    "zh_SG": {
-      "total": 3455,
-      "translated": 3353,
-      "technical_percent": 97.0,
-      "review_status": "maintainer-reviewed Chinese",
-      "tier": "pro"
-    },
-    "zh_TW": {
-      "total": 3455,
-      "translated": 3353,
-      "technical_percent": 97.0,
-      "review_status": "maintainer-reviewed Chinese",
-      "tier": "pro"
-    },
-    "zh_HK": {
-      "total": 3455,
-      "translated": 3353,
-      "technical_percent": 97.0,
-      "review_status": "maintainer-reviewed Chinese",
-      "tier": "pro"
-    },
     "es_ES": {
-      "total": 3455,
-      "translated": 3316,
-      "technical_percent": 96.0,
-      "review_status": "WordPress Current translations plus contextual product review; native review welcome",
-      "tier": "pro"
+      "total": 5725,
+      "translated": 3258,
+      "fuzzy": 0,
+      "untranslated": 2467,
+      "technical_percent": 56.9,
+      "review_status": "Existing translations retained; new strings pending language review"
     },
     "es_MX": {
-      "total": 3455,
-      "translated": 3317,
-      "technical_percent": 96.0,
-      "review_status": "WordPress Current translations plus contextual product review; native review welcome",
-      "tier": "pro"
+      "total": 5725,
+      "translated": 3258,
+      "fuzzy": 0,
+      "untranslated": 2467,
+      "technical_percent": 56.9,
+      "review_status": "Existing translations retained; new strings pending language review"
     },
     "vi": {
-      "total": 3455,
-      "translated": 3314,
-      "technical_percent": 95.9,
-      "review_status": "WordPress translation memory plus contextual product review; native review required",
-      "tier": "pro"
+      "total": 5725,
+      "translated": 3258,
+      "fuzzy": 0,
+      "untranslated": 2467,
+      "technical_percent": 56.9,
+      "review_status": "Existing translations retained; new strings pending language review"
+    },
+    "zh_CN": {
+      "total": 5725,
+      "translated": 3258,
+      "fuzzy": 0,
+      "untranslated": 2467,
+      "technical_percent": 56.9,
+      "review_status": "Existing translations retained; new strings pending language review"
+    },
+    "zh_HK": {
+      "total": 5725,
+      "translated": 3258,
+      "fuzzy": 0,
+      "untranslated": 2467,
+      "technical_percent": 56.9,
+      "review_status": "Existing translations retained; new strings pending language review"
+    },
+    "zh_SG": {
+      "total": 5725,
+      "translated": 3258,
+      "fuzzy": 0,
+      "untranslated": 2467,
+      "technical_percent": 56.9,
+      "review_status": "Existing translations retained; new strings pending language review"
+    },
+    "zh_TW": {
+      "total": 5725,
+      "translated": 3258,
+      "fuzzy": 0,
+      "untranslated": 2467,
+      "technical_percent": 56.9,
+      "review_status": "Existing translations retained; new strings pending language review"
     }
   },
-  "source_catalog_entries": 3455,
-  "coverage_note": "Counts are based on non-empty translated msgstr values matching the source catalog; untranslated entries intentionally fall back to English."
+  "count_method": "GNU msgfmt --statistics on bundled PO catalogs; fuzzy messages excluded from translated count."
 }

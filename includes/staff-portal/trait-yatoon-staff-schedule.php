@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * The staff member's own schedule and time-off requests.
  *
@@ -94,6 +93,8 @@ trait YATOON_Staff_Schedule {
 
         $start_dt = $range_start->format( 'Y-m-d H:i:s' );
         $end_dt   = $range_end->format( 'Y-m-d H:i:s' );
+        $query_start_dt = ( clone $range_start )->modify( '-2 days' )->format( 'Y-m-d H:i:s' );
+        $query_end_dt   = ( clone $range_end )->modify( '+2 days' )->format( 'Y-m-d H:i:s' );
 
         $can_view_all = self::staff_has_permission( $staff_id, 'view_all_schedules' );
 
@@ -101,8 +102,8 @@ trait YATOON_Staff_Schedule {
         if ( $can_view_all ) {
             $bookings_raw = yatoon_db_get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                 "SELECT b.id, b.service_id, b.staff_id, b.customer_name, b.customer_email, b.customer_phone,
-                    b.start_time, b.end_time, b.created_at, b.created_at_gmt, b.status, b.notes, b.total_price, b.payment_status, b.payment_note,
-                    b.square_booking_id, b.square_synced,
+                    b.start_time, b.end_time, b.booking_timezone, b.created_at, b.created_at_gmt, b.status, b.notes, b.total_price, b.payment_status, b.payment_note,
+                    b.square_booking_id, b.square_synced, b.deposit_paid, b.deposit_amount, b.deposit_intent_id,
                     b.design_attachment_id, b.design_image_url, b.group_booking_id,
                     c.id AS client_id, c.allergies AS client_allergies, c.preferences AS client_preferences,
                     c.notes AS client_notes, c.tags AS client_tags,
@@ -136,16 +137,16 @@ trait YATOON_Staff_Schedule {
              LEFT JOIN {$wpdb->prefix}yatoon_service_options so ON bo.option_id = so.id
              WHERE  b.start_time >= %s
              AND    b.start_time <= %s
-             AND    b.status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED')
+             AND    LOWER(b.status) NOT IN ('cancelled','canceled','cancelled_by_customer','canceled_by_customer','cancelled_by_seller','canceled_by_seller','declined')
              GROUP  BY b.id
              ORDER  BY b.start_time ASC",
-                $start_dt, $end_dt
+                $query_start_dt, $query_end_dt
             ) );
         } else {
             $bookings_raw = yatoon_db_get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                 "SELECT b.id, b.service_id, b.staff_id, b.customer_name, b.customer_email, b.customer_phone,
-                    b.start_time, b.end_time, b.created_at, b.created_at_gmt, b.status, b.notes, b.total_price, b.payment_status, b.payment_note,
-                    b.square_booking_id, b.square_synced,
+                    b.start_time, b.end_time, b.booking_timezone, b.created_at, b.created_at_gmt, b.status, b.notes, b.total_price, b.payment_status, b.payment_note,
+                    b.square_booking_id, b.square_synced, b.deposit_paid, b.deposit_amount, b.deposit_intent_id,
                     b.design_attachment_id, b.design_image_url, b.group_booking_id,
                     c.id AS client_id, c.allergies AS client_allergies, c.preferences AS client_preferences,
                     c.notes AS client_notes, c.tags AS client_tags,
@@ -180,10 +181,10 @@ trait YATOON_Staff_Schedule {
              WHERE  b.staff_id  = %d
              AND    b.start_time >= %s
              AND    b.start_time <= %s
-             AND    b.status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED')
+             AND    LOWER(b.status) NOT IN ('cancelled','canceled','cancelled_by_customer','canceled_by_customer','cancelled_by_seller','canceled_by_seller','declined')
              GROUP  BY b.id
              ORDER  BY b.start_time ASC",
-                $staff_id, $start_dt, $end_dt
+                $staff_id, $query_start_dt, $query_end_dt
             ) );
         }
 
@@ -191,7 +192,50 @@ trait YATOON_Staff_Schedule {
         // DB stores local WP time.
         // Send as Unix timestamp (milliseconds) so JS Date() is unambiguous across all browsers.
         $bookings = array();
+        $order_balances = array();
+        $balance_keys = array();
+        foreach ( $bookings_raw as $balance_booking ) {
+            $balance_keys[] = ! empty( $balance_booking->group_booking_id ) ? 'group:' . $balance_booking->group_booking_id : 'booking:' . $balance_booking->id;
+        }
+        $balance_keys = array_values( array_unique( $balance_keys ) );
+        if ( $balance_keys && yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix . 'yatoon_orders' ) ) ) ) {
+            $balance_placeholders = implode( ',', array_fill( 0, count( $balance_keys ), '%s' ) );
+            $balance_rows = yatoon_db_get_results( $wpdb->prepare(
+                "SELECT source_key, balance_due, currency FROM {$wpdb->prefix}yatoon_orders WHERE source_key IN ({$balance_placeholders})",
+                $balance_keys
+            ) );
+            foreach ( $balance_rows as $balance_row ) { $order_balances[ $balance_row->source_key ] = $balance_row; }
+        }
+        $canonical_profiles = array();
         foreach ( $bookings_raw as $b ) {
+            $canonical_id = yatoon_resolve_client_id( $b->customer_email, $b->customer_phone );
+            if ( $canonical_id && ! array_key_exists($canonical_id,$canonical_profiles) ) {
+                $canonical_profiles[$canonical_id] = yatoon_db_get_row( $wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d",$canonical_id) );
+            }
+            $canonical_profile = $canonical_profiles[$canonical_id] ?? null;
+            $b->client_id = $canonical_profile ? $canonical_id : 0;
+            if ($canonical_profile) {
+                $history_match=YATOON_Client_Merge::booking_match_sql();
+                $history_stats=yatoon_db_get_row($wpdb->prepare("SELECT COUNT(b.id) AS visits, MAX(CASE WHEN b.id<>%d THEN b.start_time ELSE NULL END) AS last_visit FROM {$wpdb->prefix}yatoon_bookings b INNER JOIN {$wpdb->prefix}yatoon_clients c ON c.id=%d WHERE {$history_match}",$b->id,$canonical_id));
+                $b->client_booking_count=$history_stats ? (int)$history_stats->visits : 0;
+                $b->client_last_booking=$history_stats ? $history_stats->last_visit : '';
+            } else { $b->client_booking_count=0; $b->client_last_booking=''; }
+
+            foreach (array('allergies','preferences','notes','tags') as $field) { $b->{'client_'.$field} = $canonical_profile ? ($canonical_profile->{$field} ?? '') : ''; }
+
+            $balance_key = ! empty( $b->group_booking_id ) ? 'group:' . $b->group_booking_id : 'booking:' . $b->id;
+            $b->balance_currency = strtoupper( sanitize_key( get_option( 'yatoon_currency', 'USD' ) ) );
+            $b->balance_scope = 'booking:' . $b->id;
+            $b->balance_due = in_array( $b->payment_status, array( 'paid', 'paid_square_pos', 'waived', 'paid_gift_card' ), true ) ? 0.0
+                : max( 0, (float) $b->total_price - ( ! empty( $b->deposit_paid ) ? (float) $b->deposit_amount : 0 ) );
+            if ( isset( $order_balances[ $balance_key ] ) ) {
+                $b->balance_scope = $balance_key;
+                $b->balance_currency = strtoupper( sanitize_key( $order_balances[ $balance_key ]->currency ) );
+                // A manual paid/waived mark is authoritative even before the ledger hook refreshes.
+                if ( ! in_array( $b->payment_status, array( 'paid', 'paid_square_pos', 'waived', 'paid_gift_card' ), true ) ) {
+                    $b->balance_due = max( 0, (float) $order_balances[ $balance_key ]->balance_due );
+                }
+            }
             // Keep the base service name and any selected options as
             // separate fields. This used to collapse into a single
             // $service_name that showed ONLY the option list (e.g. "With Gel
@@ -219,10 +263,17 @@ trait YATOON_Staff_Schedule {
                 }
             }
 
-            // Convert local DB time to Unix timestamp (ms) for unambiguous JS parsing
+            // Interpret each row in the timezone where its wall time was
+            // stored, then send one unambiguous instant to the staff device.
             try {
-                $start_dt = new DateTime( $b->start_time, $tz_obj );
-                $end_dt   = new DateTime( $b->end_time,   $tz_obj );
+                $booking_tz = ! empty( $b->booking_timezone )
+                    ? new DateTimeZone( $b->booking_timezone )
+                    : $tz_obj;
+                $start_dt = new DateTime( $b->start_time, $booking_tz );
+                $end_dt   = new DateTime( $b->end_time, $booking_tz );
+                $start_dt->setTimezone( $tz_obj );
+                $end_dt->setTimezone( $tz_obj );
+                $b->booking_timezone = $tz_obj->getName();
                 $b->start_time = $start_dt->getTimestamp() * 1000;
                 $b->end_time   = $end_dt->getTimestamp()   * 1000;
             } catch ( Exception $e ) {

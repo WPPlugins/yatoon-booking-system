@@ -65,6 +65,7 @@ var __ = (function () {
             cancel_booking: false,
             view_clients: false,
             manage_clients: false,
+            merge_clients: false,
             send_messages: false,
             checkout: false,
             request_time_off: false,
@@ -726,7 +727,8 @@ var __ = (function () {
 
         state.weekDays.forEach((iso, i) => {
             const info = formatDayTab(iso);
-            const count = (state.schedule[iso] || []).filter(b => isStaffVisible(b.staff_id)).length;
+            // Count the same appointment groups shown in the calendar cards.
+            const count = groupBookingsForDisplay((state.schedule[iso] || []).filter(b => isStaffVisible(b.staff_id))).length;
             const btn = document.createElement('button');
             btn.className = 'ysp-day-tab' + (i === state.tab ? ' active' : '');
             btn.innerHTML = `
@@ -881,7 +883,7 @@ var __ = (function () {
     /* Render schedule */
     function statusLabel(status) {
         const labels = {
-            confirmed: __('Confirmed'), pending: __('Pending'), arrived: __('Checked in'),
+            confirmed: __('Confirmed'), pending: __('Pending'), arrived: __('Checked in'), in_progress: __('In service'),
             no_show: __('No-show'), cancelled: __('Cancelled'), completed: __('Completed'),
         };
         return labels[status] || String(status || '').replace(/_/g, ' ');
@@ -889,7 +891,7 @@ var __ = (function () {
 
     function statusBadgeHTML(status) {
         const map = {
-            confirmed: 'confirmed', pending: 'pending', arrived: 'arrived',
+            confirmed: 'confirmed', pending: 'pending', arrived: 'arrived', in_progress: 'in_progress',
             no_show: 'no_show', cancelled: 'cancelled', completed: 'completed',
         };
         const cls = map[status] || 'pending';
@@ -984,16 +986,33 @@ var __ = (function () {
     }
 
     function todayAppointmentCard(booking, className) {
-        const actionHint = state.permissions.update_status
-            ? (String(booking.status || '').toLowerCase() === 'arrived' ? __('Open to complete') : __('Open to check in'))
-            : '';
+        const nextAction = visitNextAction(booking);
+        const actionHint = nextAction ? nextAction.label : '';
         return `
-            <button type="button" class="${className}${booking.design_image_url ? ' ysp-has-design' : ''}" data-today-booking="${booking.id}">
+            <article class="${className}${booking.design_image_url ? ' ysp-has-design' : ''}">
+            <button type="button" class="ysp-today-open" data-today-booking="${booking.id}">
                 <span class="ysp-next-time">${formatTime(booking.start_time)}</span>
-                <span><strong>${escapeHTML(booking.customer_name || __('Appointment'))}</strong><em>${escapeHTML(booking.service_name || __('Service'))}${booking.staff_name && state.permissions.view_all_schedules ? ' - ' + escapeHTML(booking.staff_name) : ''}</em></span>
-                <span class="ysp-today-card-meta">${statusBadgeHTML(booking.status)}<em>${escapeHTML(paymentLabel(booking.payment_status))}</em>${actionHint ? '<b>' + escapeHTML(actionHint) + '</b>' : ''}</span>
+                <span><strong>${escapeHTML(booking.customer_name || __('Appointment'))}</strong><em>${escapeHTML(booking.display_service_name || booking.service_name || __('Service'))}${booking.staff_name && state.permissions.view_all_schedules ? ' - ' + escapeHTML(booking.staff_name) : ''}</em></span>
+                <span class="ysp-today-card-meta">${statusBadgeHTML(booking.status)}<em>${escapeHTML(paymentLabel(booking.payment_status))}</em>${state.permissions.checkout && Number(booking.balance_due) > 0 ? '<b>' + escapeHTML(__('Due') + ' ' + portalMoney(booking.balance_due, booking.balance_currency)) + '</b>' : ''}</span>
             </button>
+            ${state.permissions.update_status && nextAction ? `<button type="button" class="ysp-today-quick" data-today-action="${nextAction.status}" data-booking-id="${booking.id}">${escapeHTML(actionHint)}</button>` : ''}
+            ${state.permissions.checkout && String(booking.status) === 'completed' && Number(booking.balance_due) > 0 ? `<button type="button" class="ysp-today-quick" data-today-checkout="${booking.id}">${escapeHTML(__('Collect payment'))}</button>` : ''}
+            </article>
         `;
+    }
+
+    function portalMoney(value, currency) {
+        currency = currency || yspData.currency || 'USD';
+        try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: currency }).format(Number(value) || 0); }
+        catch (error) { return `${Number(value || 0).toFixed(2)} ${currency}`; }
+    }
+
+    function visitNextAction(booking) {
+        const statuses = (booking._groupBookings || [booking]).map(b => String(b.status || '').toLowerCase());
+        if (statuses.every(status => ['confirmed', 'pending'].includes(status))) return { status: 'arrived', label: __('Check in') };
+        if (statuses.every(status => status === 'arrived')) return { status: 'in_progress', label: __('Start service') };
+        if (statuses.every(status => status === 'in_progress')) return { status: 'completed', label: __('Complete') };
+        return null;
     }
 
     function renderToday() {
@@ -1001,11 +1020,10 @@ var __ = (function () {
         const bookings = groupBookingsForDisplay(todayBookings());
         const now = Date.now();
         const terminalStatuses = ['completed', 'no_show', 'cancelled'];
-        const inProgress = bookings.filter(b => String(b.status || '').toLowerCase() === 'arrived');
-        const next = bookings.find(b => new Date(b.start_time).getTime() >= now && !['arrived'].concat(terminalStatuses).includes(String(b.status || '').toLowerCase()));
-        const unpaid = bookings.filter(b => !b.payment_status || b.payment_status === 'unpaid').length;
-        const pending = bookings.filter(b => String(b.status || '').toLowerCase() === 'pending').length;
-        const late = bookings.filter(b => new Date(b.start_time).getTime() < now && !['arrived'].concat(terminalStatuses).includes(String(b.status || '').toLowerCase())).length;
+        const inProgress = bookings.filter(b => ['arrived', 'in_progress'].includes(String(b.status || '').toLowerCase()));
+        const next = bookings.find(b => new Date(b.start_time).getTime() >= now && !['arrived', 'in_progress'].concat(terminalStatuses).includes(String(b.status || '').toLowerCase()));
+        const unpaid = bookings.filter(b => !['no_show', 'cancelled'].includes(String(b.status || '').toLowerCase()) && Number(b.balance_due) > 0).length;
+        const late = bookings.filter(b => new Date(b.start_time).getTime() < now && !['arrived', 'in_progress'].concat(terminalStatuses).includes(String(b.status || '').toLowerCase())).length;
         list.innerHTML = `
             <div class="ysp-today-view">
                 <div class="ysp-today-head">
@@ -1013,10 +1031,10 @@ var __ = (function () {
                     <h2>Good ${new Date().getHours() < 12 ? 'morning' : (new Date().getHours() < 18 ? 'afternoon' : 'evening')}, ${escapeHTML(state.staffName || '')}</h2>
                 </div>
                 <div class="ysp-today-metrics">
-                    <div><span>Appointments</span><strong>${bookings.length}</strong></div>
-                    <div><span>Unpaid</span><strong>${unpaid}</strong></div>
-                    <div><span>Pending</span><strong>${pending}</strong></div>
-                    <div class="${late ? 'attention' : ''}"><span>Late</span><strong>${late}</strong></div>
+                    <div><span>${escapeHTML(__('Appointments'))}</span><strong>${bookings.length}</strong></div>
+                    <div><span>${escapeHTML(__('Payment due'))}</span><strong>${unpaid}</strong></div>
+                    <div><span>${escapeHTML(__('No-show'))}</span><strong>${bookings.filter(b => b.status === 'no_show').length}</strong></div>
+                    <div class="${late ? 'attention' : ''}"><span>${escapeHTML(__('Late'))}</span><strong>${late}</strong></div>
                 </div>
                 ${inProgress.length ? `<section class="ysp-today-current"><div class="ysp-today-section-title"><h3>Checked in</h3><span>${inProgress.length} ${inProgress.length === 1 ? 'client' : 'clients'}</span></div>${inProgress.map(b => todayAppointmentCard(b, 'ysp-next-client ysp-today-current-card')).join('')}</section>` : ''}
                 <section class="ysp-today-next">
@@ -1025,13 +1043,7 @@ var __ = (function () {
                 </section>
                 <section class="ysp-today-agenda">
                     <div class="ysp-today-section-title"><h3>Today</h3><span>${bookings.length} total</span></div>
-                    ${bookings.length ? bookings.map(b => `
-                        <button type="button" class="ysp-today-row${b.design_image_url ? ' ysp-has-design' : ''}" data-today-booking="${b.id}">
-                            <span>${formatTime(b.start_time)}</span>
-                            <span><strong>${escapeHTML(b.customer_name || __('Appointment'))}</strong><em>${escapeHTML(b.service_name || __('Service'))}</em></span>
-                            ${statusBadgeHTML(b.status)}
-                        </button>
-                    `).join('') : `<div class="ysp-today-open ysp-today-empty-actions"><strong>Open day</strong><span>No appointments are booked today.</span><div>${state.permissions.create_booking ? '<button type="button" class="ysp-small-primary" data-today-add="1">Add appointment</button>' : ''}<button type="button" class="ysp-mini-ghost" data-today-tomorrow="1">View tomorrow</button></div></div>`}
+                    ${bookings.length ? bookings.map(b => todayAppointmentCard(b, 'ysp-next-client ysp-today-agenda-card')).join('') : `<div class="ysp-today-open ysp-today-empty-actions"><strong>Open day</strong><span>No appointments are booked today.</span><div>${state.permissions.create_booking ? '<button type="button" class="ysp-small-primary" data-today-add="1">Add appointment</button>' : ''}<button type="button" class="ysp-mini-ghost" data-today-tomorrow="1">View tomorrow</button></div></div>`}
                 </section>
             </div>
         `;
@@ -1041,6 +1053,17 @@ var __ = (function () {
                 if (booking) openDetail(booking);
             });
         });
+        list.querySelectorAll('[data-today-action]').forEach(btn => btn.addEventListener('click', () => {
+            const booking = bookings.find(b => String(b.id) === String(btn.dataset.bookingId));
+            if (!booking || btn.disabled) return;
+            btn.disabled = true;
+            state.activeBooking = booking;
+            updateStatus(booking._isGroup ? booking._groupBookings.map(b => b.id) : booking.id, btn.dataset.todayAction);
+        }));
+        list.querySelectorAll('[data-today-checkout]').forEach(btn => btn.addEventListener('click', () => {
+            const booking = bookings.find(b => String(b.id) === String(btn.dataset.todayCheckout));
+            if (booking) openCheckoutSheet(booking);
+        }));
         const calendarBtn = list.querySelector('[data-open-calendar]');
         if (calendarBtn) calendarBtn.addEventListener('click', () => switchPortalView('calendar'));
         const addBtn = list.querySelector('[data-today-add]');
@@ -1067,34 +1090,44 @@ var __ = (function () {
      * two different customers' back-to-back appointments.
      */
     function groupBookingsForDisplay(bookings) {
-        const buckets = {};
-        const order = [];
+        const buckets = new Map();
         bookings.forEach(b => {
-            const gid = b.group_booking_id || ('fallback:' + [
-                (b.customer_name || '').trim().toLowerCase(),
-                b.staff_id,
-                new Date(b.start_time).getTime(),
-            ].join('|'));
-            if (!buckets[gid]) {
-                buckets[gid] = [];
-                order.push({ gid });
-            }
-            buckets[gid].push(b);
+            const customer = [b.customer_name, b.customer_email, b.customer_phone].map(v => String(v || '').trim().toLowerCase());
+            const visit = b.square_booking_id ? `square:${b.square_booking_id}`
+                : b.group_booking_id ? `group:${b.group_booking_id}`
+                : `legacy:${new Date(b.start_time).getTime()}`;
+            const key = JSON.stringify([customer.some(Boolean) ? visit : `booking:${b.id}`, String(b.staff_id || 0), String(b.location_id || 0), customer]);
+            if (!buckets.has(key)) buckets.set(key, []);
+            buckets.get(key).push(b);
         });
-        const result = order.map(entry => {
-            const group = buckets[entry.gid];
-            if (group.length === 1) return group[0];
-            const sorted = group.slice().sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
+        const result = [...buckets.values()].map(group => {
+            const sorted = group.slice().sort((a, b) => new Date(a.start_time) - new Date(b.start_time) || Number(a.service_order || 0) - Number(b.service_order || 0) || Number(a.id) - Number(b.id));
             const merged = Object.assign({}, sorted[0]);
+            const unique = values => [...new Set(values.filter(Boolean))];
+            merged.display_service_name = unique(sorted.map(x => {
+                const service = x.service_name || __('Service');
+                return x.option_names && x.option_names !== service ? `${service} — ${x.option_names}` : service;
+            })).join(', ');
+            if (group.length === 1) return merged;
             merged._isGroup = true;
             merged._groupBookings = sorted;
             merged.start_time = Math.min(...sorted.map(x => new Date(x.start_time).getTime()));
             merged.end_time = Math.max(...sorted.map(x => new Date(x.end_time).getTime()));
             merged.total_price = sorted.reduce((sum, x) => sum + (parseFloat(x.total_price) || 0), 0);
-            merged.service_name = sorted.map(x => x.service_name || __('Service')).join(', ');
+            const balanceScopes = new Map();
+            sorted.forEach(x => {
+                const scope = x.balance_scope || `booking:${x.id}`;
+                balanceScopes.set(scope, Math.max(balanceScopes.get(scope) || 0, Number(x.balance_due) || 0));
+            });
+            merged.balance_due = [...balanceScopes.values()].reduce((sum, balance) => sum + balance, 0);
+            merged.service_name = unique(sorted.map(x => x.service_name || __('Service'))).join(', ');
+            merged.option_names = unique(sorted.map(x => x.option_names)).join(', ');
+            merged.notes = unique(sorted.map(x => x.notes)).join('\n');
             merged.design_image_url = sorted.map(x => x.design_image_url).find(Boolean) || '';
-            // If any sub-service still needs payment, surface that on the merged card.
-            merged.payment_status = sorted.some(x => x.payment_status === 'unpaid') ? 'unpaid' : sorted[0].payment_status;
+            const statuses = unique(sorted.map(x => x.status || 'pending'));
+            merged.status = statuses.length === 1 ? statuses[0] : 'mixed';
+            const payments = unique(sorted.map(x => x.payment_status || 'unpaid'));
+            merged.payment_status = payments.includes('unpaid') ? 'unpaid' : payments.length === 1 ? payments[0] : 'mixed';
             return merged;
         });
         return result.sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
@@ -1246,7 +1279,7 @@ var __ = (function () {
                 card.innerHTML = `
                     <span class="ysp-timeline-time">${formatTime(b.start_time)}</span>
                     <strong>${escapeHTML(b.customer_name || __('Appointment'))}</strong>
-                    <span>${escapeHTML(b.service_name || __('Service'))}</span>
+                    <span>${escapeHTML(b.display_service_name || b.service_name || __('Service'))}</span>
                     <span class="ysp-timeline-meta">${escapeHTML(paymentLabel(b.payment_status))}</span>
                 `;
                 card.addEventListener('click', function(e) {
@@ -1296,7 +1329,7 @@ var __ = (function () {
                     ${statusBadgeHTML(b.status)}
                 </div>
                 <div class="ysp-card-customer">${escapeHTML(b.customer_name)}</div>
-                <div class="ysp-card-service">${escapeHTML(b.service_name || __('Service'))}${state.permissions.view_all_schedules && b.staff_name ? ' - ' + escapeHTML(b.staff_name) : ''}</div>
+                <div class="ysp-card-service">${escapeHTML(b.display_service_name || b.service_name || __('Service'))}${state.permissions.view_all_schedules && b.staff_name ? ' - ' + escapeHTML(b.staff_name) : ''}</div>
                 <div class="ysp-card-price">$${Math.abs(parseFloat(b.total_price || 0)).toFixed(2)}</div>
                 ${b.notes ? `<div class="ysp-card-notes">${escapeHTML(b.notes)}</div>` : ''}
             `;
@@ -1328,7 +1361,7 @@ var __ = (function () {
                             <span class="ysp-client-avatar">${formatTime(b.start_time).replace(':00', '')}</span>
                             <span class="ysp-client-main">
                                 <strong>${escapeHTML(b.customer_name || __('Appointment'))}</strong>
-                                <span>${escapeHTML(b.service_name || __('Service'))}${b.staff_name ? ' - ' + escapeHTML(b.staff_name) : ''}</span>
+                                <span>${escapeHTML(b.display_service_name || b.service_name || __('Service'))}${b.staff_name ? ' - ' + escapeHTML(b.staff_name) : ''}</span>
                             </span>
                             <span class="ysp-client-meta">${escapeHTML(paymentLabel(b.payment_status))}</span>
                         </button>
@@ -1397,7 +1430,7 @@ var __ = (function () {
                         <span class="ysp-client-avatar">${formatTime(b.start_time).replace(':00', '')}</span>
                         <span class="ysp-client-main">
                             <strong>${escapeHTML(b.customer_name || __('Appointment'))}</strong>
-                            <span>${escapeHTML(b.service_name || __('Service'))}${state.permissions.view_all_schedules && b.staff_name ? ' - ' + escapeHTML(b.staff_name) : ''}</span>
+                            <span>${escapeHTML(b.display_service_name || b.service_name || __('Service'))}${state.permissions.view_all_schedules && b.staff_name ? ' - ' + escapeHTML(b.staff_name) : ''}</span>
                         </span>
                         <span class="ysp-client-meta">${escapeHTML(paymentLabel(b.payment_status))}</span>
                     </button>
@@ -1461,13 +1494,10 @@ var __ = (function () {
     function clientFromBooking(booking) {
         const email = String(booking.customer_email || '').toLowerCase();
         const phone = String(booking.customer_phone || '').replace(/\D/g, '');
-        const name = String(booking.customer_name || '').toLowerCase();
-        const match = state.clients.find(c => {
-            const cEmail = String(c.customer_email || '').toLowerCase();
-            const cPhone = String(c.customer_phone || '').replace(/\D/g, '');
-            const cName = String(c.customer_name || '').toLowerCase();
-            return (email && cEmail === email) || (phone && cPhone === phone) || (name && cName === name);
-        });
+        const byId = booking.client_id ? state.clients.find(c => String(c.id) === String(booking.client_id)) : null;
+        const emailMatches = email ? state.clients.filter(c => String(c.customer_email || '').toLowerCase() === email) : [];
+        const phoneMatches = phone ? state.clients.filter(c => String(c.customer_phone || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '') === phone.replace(/^1(?=\d{10}$)/, '')) : [];
+        const match = byId || (emailMatches.length === 1 ? emailMatches[0] : emailMatches.length ? null : phoneMatches.length === 1 ? phoneMatches[0] : null);
         return match || {
             id: booking.client_id || 0,
             booking_id: booking.id,
@@ -1563,7 +1593,7 @@ var __ = (function () {
                         <div class="ysp-client-history-row">
                             <span>
                                 <strong>${escapeHTML(formatDateValue(b.start_time))} ${escapeHTML(formatTime(b.start_time))}</strong>
-                                <em>${escapeHTML(b.service_name || __('Service'))}${b.staff_name ? ' - ' + escapeHTML(b.staff_name) : ''}</em>
+                                <em>${escapeHTML(b.display_service_name || b.service_name || __('Service'))}${b.staff_name ? ' - ' + escapeHTML(b.staff_name) : ''}</em>
                                 ${b.notes ? `<em>${escapeHTML(b.notes)}</em>` : ''}
                                 ${bookedOn ? `<em>${escapeHTML(bookedOn)}</em>` : ''}
                             </span>
@@ -1605,6 +1635,7 @@ var __ = (function () {
             return;
         }
         state.activeClient = client;
+        clearCheckoutFullscreen();
         $('ysp-sheet-body').innerHTML = `
             <div class="ysp-detail-top ysp-client-detail-top">
                 <button type="button" class="ysp-detail-close" data-ysp-close="detail" aria-label="Close">&times;</button>
@@ -1623,9 +1654,12 @@ var __ = (function () {
                 ${client.customer_phone ? '<button class="ysp-action-btn call" data-call-client="1">Call</button>' : ''}
                 ${state.permissions.send_messages ? '<button class="ysp-action-btn call" data-message-client="1">Message</button>' : ''}
                 ${state.permissions.manage_clients && client.id ? '<button class="ysp-action-btn call" data-edit-client="1">Edit</button>' : ''}
+                ${state.permissions.manage_clients && state.permissions.merge_clients && client.id ? '<button class="ysp-action-btn call" data-merge-client="1">Merge profiles</button>' : ''}
                 ${state.permissions.manage_clients && client.id ? '<button class="ysp-action-btn no-show" data-delete-client="1">Delete</button>' : ''}
             </div>
         `;
+        const mergeBtn = $('ysp-sheet-body').querySelector('[data-merge-client]');
+        if (mergeBtn) mergeBtn.addEventListener('click', () => openClientMerge(client));
         const editBtn = $('ysp-sheet-body').querySelector('[data-edit-client]');
         if (editBtn) editBtn.addEventListener('click', () => openClientEditor(client));
         const deleteBtn = $('ysp-sheet-body').querySelector('[data-delete-client]');
@@ -1645,7 +1679,25 @@ var __ = (function () {
             });
         });
         $('ysp-detail-overlay').classList.remove('ysp-settings-overlay', 'ysp-checkout-overlay');
+        $('ysp-detail-sheet').scrollTop = 0;
+        $('ysp-sheet-body').scrollTop = 0;
         $('ysp-detail-overlay').classList.add('open');
+    }
+
+    function openClientMerge(client) {
+        if (!state.permissions.merge_clients || !state.permissions.manage_clients || !window.YatoonClientMerge) return;
+        $('ysp-editor-overlay').classList.add('open');
+        $('ysp-editor-sheet').scrollTop = 0;
+        YatoonClientMerge.open({
+            container: $('ysp-editor-body'), client, translate: __, showPoints: !!yspData.loyaltyAvailable,
+            request(step, params) { return jQuery.post(yspData.ajaxUrl, Object.assign({}, params, {action: 'yatoon_staff_merge_' + step, nonce: yspData.nonce, staff_id: state.staffId, portal_token: state.portalToken})); },
+            cancel: closeEditor,
+            complete(result, ids) {
+                if (typeof loyaltySelections !== 'undefined') ids.forEach(id => loyaltySelections.delete(String(id)));
+                closeEditor(); closeDetail(); toast(result.message || __('Profiles merged'));
+                loadClients('', () => { const retained = clientById(result.target_id); if (retained) openClientDetail(retained); });
+            }
+        });
     }
 
     function openClientEditor(client) {
@@ -1777,6 +1829,7 @@ var __ = (function () {
     function paymentLabel(status) {
         const map = {
             unpaid: __('Unpaid'),
+            paid: __('Paid'),
             paid_square_pos: 'Paid',
             deposit_paid: __('Deposit paid'),
             refunded: __('Refunded'),
@@ -1811,7 +1864,7 @@ var __ = (function () {
                 <span class="ysp-client-avatar">$</span>
                 <span class="ysp-client-main">
                     <strong>${escapeHTML(b.customer_name || __('Appointment'))}</strong>
-                    <span>${formatTime(b.start_time)} - ${escapeHTML(b.service_name || __('Service'))}</span>
+                    <span>${formatTime(b.start_time)} - ${escapeHTML(b.display_service_name || b.service_name || __('Service'))}</span>
                 </span>
                 <span class="ysp-client-meta">$${Math.abs(parseFloat(b.total_price || 0)).toFixed(2)}<br>${escapeHTML(paymentLabel(b.payment_status))}</span>
             </button>
@@ -1824,66 +1877,13 @@ var __ = (function () {
         });
     }
 
-    function loadLoyaltySection(booking) {
-        const section = document.getElementById('ysp-loyalty-section');
-        if (!section) return;
-        jQuery.post(yspData.ajaxUrl, {
-            action: 'yatoon_get_loyalty_balance',
-            nonce: yspData.nonce,
-            staff_id: state.staffId,
-            portal_token: state.portalToken,
-            phone: booking.customer_phone || '',
-            email: booking.customer_email || '',
-        }, function(resp) {
-            if (!resp.success || !resp.data.enabled) return;
-            const balance = resp.data.balance || 0;
-            const rewards = resp.data.rewards || [];
-            const availableIds = (resp.data.available_reward_ids || []).map(String);
-            if (!rewards.length && balance <= 0) return;
-
-            section.style.display = '';
-            section.innerHTML = `
-                <div class="ysp-checkout-group-title">Loyalty - ${balance} point${balance === 1 ? '' : 's'}</div>
-                ${!rewards.length ? '<p class="ysp-sheet-muted">No rewards configured yet.</p>' : `
-                <div class="ysp-sheet-actions ysp-checkout-actions">
-                    ${rewards.map(r => {
-                        const canRedeem = availableIds.includes(String(r.id));
-                        const label = r.discount_type === 'percent' ? (r.discount_value + '% off') : ('$' + parseFloat(r.discount_value).toFixed(2) + ' off');
-                        return `<button class="ysp-action-btn ${canRedeem ? 'call' : 'cancel'}" data-redeem-reward="${r.id}" ${canRedeem ? '' : 'disabled'}>${escapeHTML(r.name)} (${r.points_required} pts -> ${label})</button>`;
-                    }).join('')}
-                </div>`}
-            `;
-            section.querySelectorAll('[data-redeem-reward]').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    if (!window.confirm(__('Redeem "') + btn.textContent.trim() + '" for this checkout?')) return;
-                    btn.disabled = true;
-                    jQuery.post(yspData.ajaxUrl, {
-                        action: 'yatoon_redeem_loyalty_reward',
-                        nonce: yspData.nonce,
-                        staff_id: state.staffId,
-                        portal_token: state.portalToken,
-                        reward_id: btn.dataset.redeemReward,
-                        phone: booking.customer_phone || '',
-                        email: booking.customer_email || '',
-                        booking_id: booking.id,
-                    }, function(r) {
-                        if (r.success) {
-                            toast(__('Reward redeemed - apply the discount manually when collecting payment.'));
-                            loadLoyaltySection(booking);
-                        } else {
-                            toast((r.data && r.data.message) || __('Could not redeem.'));
-                            btn.disabled = false;
-                        }
-                    });
-                });
-            });
-        });
-    }
-
     function openCheckoutSheet(booking) {
         if (!booking || !state.permissions.checkout) return;
         const payUrl = checkoutPayUrl();
-        const squareNote = (yspData.squareCheckoutNote || __('Open Square App and use Tap to Pay, then return here and mark the appointment paid.')).trim();
+        const hasSquareCheckout = yspData.activePlatform === 'square' || !!(yspData.squareAppUrl || yspData.squareCheckoutUrl);
+        const squareNote = hasSquareCheckout
+            ? (yspData.squareCheckoutNote || __('Open Square App and use Tap to Pay, then return here and mark the appointment paid.')).trim()
+            : __('Collect payment at the salon, then mark this appointment paid after receiving the money.');
         const showNoShowTools = squareNoShowFeeEnabled() && booking.status === 'no_show';
         $('ysp-detail-overlay').classList.remove('ysp-settings-overlay');
         $('ysp-sheet-body').innerHTML = `
@@ -1892,26 +1892,24 @@ var __ = (function () {
                 <strong>Checkout</strong>
                 <span aria-hidden="true"></span>
             </div>
-            <div class="ysp-sheet-time ysp-checkout-title">Checkout</div>
             <div class="ysp-checkout-hero">
                 <div>
                     <div class="ysp-sheet-customer">${escapeHTML(booking.customer_name || __('Appointment'))}</div>
-                    <div class="ysp-sheet-service">${escapeHTML(booking.service_name || __('Service'))} - ${formatTime(booking.start_time)}</div>
+                    <div class="ysp-sheet-service">${escapeHTML(booking.display_service_name || booking.service_name || __('Service'))} - ${formatTime(booking.start_time)}</div>
                     <div class="ysp-status-row">${statusBadgeHTML(booking.status)} <span class="ysp-status-badge ${safeClassToken(booking.payment_status, 'unpaid')}">${escapeHTML(paymentLabel(booking.payment_status))}</span></div>
                 </div>
-                <strong class="ysp-checkout-amount">$${Math.abs(parseFloat(booking.total_price || 0)).toFixed(2)}</strong>
+                <strong class="ysp-checkout-amount"><small>${escapeHTML(__('Balance due'))}</small> ${escapeHTML(portalMoney(booking.balance_due, booking.balance_currency))}</strong>
             </div>
             <div class="ysp-checkout-help">
                 <strong>In-person checkout</strong>
                 <span>${escapeHTML(squareNote)}</span>
             </div>
             <div class="ysp-checkout-groups">
-                <section class="ysp-checkout-group" id="ysp-loyalty-section" style="display:none;"></section>
                 <section class="ysp-checkout-group">
                     <div class="ysp-checkout-group-title">Collect now</div>
                     <div class="ysp-sheet-actions ysp-checkout-actions">
                         ${yspData.squareAppUrl ? '<button class="ysp-action-btn ysp-checkout-primary" data-open-square-app="1">Open Square App</button>' : ''}
-                        <button class="ysp-action-btn complete" data-checkout-op="mark_square_pos">Paid in Square POS</button>
+                        ${hasSquareCheckout ? '<button class="ysp-action-btn complete" data-checkout-op="mark_square_pos">Paid in Square POS</button>' : ''}
                         <button class="ysp-action-btn call" data-checkout-op="mark_cash">Mark paid manually</button>
                     </div>
                 </section>
@@ -1919,9 +1917,7 @@ var __ = (function () {
                     <div class="ysp-checkout-group-title">Payment link</div>
                     <div class="ysp-sheet-actions ysp-checkout-actions">
                         ${payUrl ? '<button class="ysp-action-btn call" data-open-pay-link="1">Open link</button><button class="ysp-action-btn call" data-copy-pay-link="1">Copy link</button>' : '<p class="ysp-sheet-muted">No payment link configured yet.</p>'}
-                        <button class="ysp-action-btn call" data-checkout-op="send_request" data-channel="email">Email link</button>
-                        <button class="ysp-action-btn call" data-checkout-op="send_request" data-channel="sms">SMS link</button>
-                        <button class="ysp-action-btn call" data-checkout-op="send_request" data-channel="whatsapp">WhatsApp link</button>
+                        ${payUrl ? '<button class="ysp-action-btn call" data-checkout-op="send_request" data-channel="email">Email link</button><button class="ysp-action-btn call" data-checkout-op="send_request" data-channel="sms">SMS link</button><button class="ysp-action-btn call" data-checkout-op="send_request" data-channel="whatsapp">WhatsApp link</button>' : ''}
                     </div>
                 </section>
                 <section class="ysp-checkout-group ysp-checkout-danger">
@@ -1944,7 +1940,6 @@ var __ = (function () {
         $('ysp-sheet-body').querySelectorAll('[data-checkout-op]').forEach(btn => {
             btn.addEventListener('click', () => staffCheckout(booking.id, btn.dataset.checkoutOp, btn.dataset.channel || 'email', btn));
         });
-        loadLoyaltySection(booking);
         const squareAppBtn = $('ysp-sheet-body').querySelector('[data-open-square-app]');
         if (squareAppBtn) {
             squareAppBtn.addEventListener('click', () => window.open(yspData.squareAppUrl, '_blank', 'noopener'));
@@ -1962,6 +1957,8 @@ var __ = (function () {
             copySquareBookingBtn.addEventListener('click', () => copyText(booking.square_booking_id || ''));
         }
         forceCheckoutFullscreen();
+        $('ysp-detail-sheet').scrollTop = 0;
+        $('ysp-sheet-body').scrollTop = 0;
         $('ysp-detail-overlay').classList.add('open', 'ysp-checkout-overlay');
         document.body.classList.add('ysp-overlay-lock');
     }
@@ -2040,6 +2037,7 @@ var __ = (function () {
             portal_token: state.portalToken,
             booking_id: bookingId,
             checkout_op: checkoutOp,
+            expected_payment_status: (Object.values(state.schedule).flat().find(b => String(b.id) === String(bookingId)) || {}).payment_status || '',
             channel,
         }, function(resp) {
             if (btn) btn.disabled = false;
@@ -2123,33 +2121,82 @@ var __ = (function () {
     }
 
     /* Detail sheet */
+    let closeDesignPreview = null;
+
     function openDesignPreview(url) {
         if (!url) return;
-        const existing = document.querySelector('.ysp-design-lightbox');
-        if (existing) existing.remove();
-        const safeUrl = escapeHTML(url);
+        // The original link must never accept executable or non-web URLs.
+        let imageUrl;
+        try {
+            imageUrl = new URL(url, window.location.href);
+            if (!['https:', 'http:'].includes(imageUrl.protocol)) return;
+        } catch (error) {
+            return;
+        }
+        if (closeDesignPreview) closeDesignPreview();
+        const trigger = document.activeElement;
+        const safeUrl = escapeHTML(imageUrl.href);
         const lightbox = document.createElement('div');
         lightbox.className = 'ysp-design-lightbox';
         lightbox.innerHTML = `
-            <div class="ysp-design-lightbox-panel" role="dialog" aria-modal="true" aria-label="Design reference image">
-                <button type="button" class="ysp-design-lightbox-close" aria-label="Close">&times;</button>
-                <img src="${safeUrl}" alt="Customer design reference">
-                <a href="${safeUrl}" target="_blank" rel="noopener">Open original</a>
+            <div class="ysp-design-lightbox-panel" role="dialog" aria-modal="true" aria-labelledby="ysp-design-preview-title">
+                <div class="ysp-design-lightbox-toolbar">
+                    <div><strong id="ysp-design-preview-title">${escapeHTML(__('Design reference'))}</strong><span>${escapeHTML(__('Full-size image'))}</span></div>
+                    <button type="button" class="ysp-design-lightbox-close" aria-label="${escapeHTML(__('Close image preview'))}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                </div>
+                <div class="ysp-design-lightbox-stage">
+                    <img src="${safeUrl}" alt="${escapeHTML(__('Customer design reference'))}">
+                    <p class="ysp-design-lightbox-status" role="status">${escapeHTML(__('Loading image…'))}</p>
+                </div>
+                <div class="ysp-design-lightbox-footer"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer">${escapeHTML(__('Open original'))}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4L10 14M10 4H4v16h16v-6"/></svg></a></div>
             </div>
         `;
+        const image = lightbox.querySelector('img');
+        const status = lightbox.querySelector('.ysp-design-lightbox-status');
+        image.addEventListener('load', () => { status.hidden = true; });
+        image.addEventListener('error', () => {
+            image.hidden = true;
+            status.hidden = false;
+            status.textContent = __('Image could not be loaded. Try Open original.');
+        });
+        // Keep the underlying sheet and its scroll position, but remove it from
+        // keyboard and assistive-technology navigation until the image closes.
+        const sheets = Array.from(document.querySelectorAll('.ysp-overlay.open'))
+            .map(sheet => ({ sheet, inert: sheet.hasAttribute('inert') }));
+        sheets.forEach(({ sheet }) => sheet.setAttribute('inert', ''));
+        document.body.classList.add('ysp-design-preview-lock');
         document.body.appendChild(lightbox);
-        const close = () => lightbox.remove();
-        lightbox.addEventListener('click', e => {
-            if (e.target === lightbox || e.target.classList.contains('ysp-design-lightbox-close')) close();
-        });
-        document.addEventListener('keydown', function escHandler(e) {
+        const closeButton = lightbox.querySelector('.ysp-design-lightbox-close');
+        const originalLink = lightbox.querySelector('a');
+        const close = () => {
+            document.removeEventListener('keydown', onKeydown, true);
+            lightbox.remove();
+            document.body.classList.remove('ysp-design-preview-lock');
+            sheets.forEach(({ sheet, inert }) => { if (!inert) sheet.removeAttribute('inert'); });
+            closeDesignPreview = null;
+            if (trigger && trigger.isConnected) trigger.focus({ preventScroll: true });
+        };
+        const onKeydown = e => {
             if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopImmediatePropagation();
                 close();
-                document.removeEventListener('keydown', escHandler);
+            } else if (e.key === 'Tab') {
+                if (e.shiftKey && document.activeElement === closeButton) {
+                    e.preventDefault();
+                    originalLink.focus();
+                } else if (!e.shiftKey && document.activeElement === originalLink) {
+                    e.preventDefault();
+                    closeButton.focus();
+                }
             }
-        });
+        };
+        closeDesignPreview = close;
+        closeButton.addEventListener('click', close);
+        lightbox.addEventListener('click', e => { if (e.target === lightbox) close(); });
+        document.addEventListener('keydown', onKeydown, true);
+        closeButton.focus({ preventScroll: true });
     }
-
     function openGroupEditPicker(booking) {
         const items = booking._groupBookings.map(sub => {
             const subDuration = Math.round((new Date(sub.end_time) - new Date(sub.start_time)) / 60000);
@@ -2220,8 +2267,7 @@ var __ = (function () {
         const statusActions = state.permissions.update_status ? `
             <div class="ysp-square-section ysp-detail-actions">
                 ${state.permissions.checkout ? '<button class="ysp-square-primary" data-checkout-booking="1">Review & checkout</button>' : ''}
-                <button class="ysp-square-row-action" data-action="arrived"><span>Client is here</span><strong>Check in</strong></button>
-                <button class="ysp-square-row-action" data-action="completed"><span>Finish the visit</span><strong>Complete</strong></button>
+                ${visitNextAction(booking) ? `<button class="ysp-square-row-action" data-action="${visitNextAction(booking).status}"><span>${escapeHTML(__('Next action'))}</span><strong>${escapeHTML(visitNextAction(booking).label)}</strong></button>` : ''}
                 ${showNoShow ? '<button class="ysp-square-row-action danger" data-action="no_show"><span>Appointment time has started</span><strong>No-show</strong></button>' : ''}
             </div>
         ` : '';
@@ -2274,7 +2320,7 @@ var __ = (function () {
                 })() : `
                 <div class="ysp-square-line">
                     <span>
-                        <strong>${escapeHTML(booking.service_name || __('Service'))}</strong>
+                        <strong>${escapeHTML(booking.display_service_name || booking.service_name || __('Service'))}</strong>
                         ${booking.option_names ? `<em>${escapeHTML(booking.option_names)}</em>` : ''}
                         <em>${duration} min${staffLabel}</em>
                     </span>
@@ -2826,6 +2872,7 @@ var __ = (function () {
         btn.disabled = true;
         jQuery.post(yspData.ajaxUrl, {
             action: 'yatoon_staff_save_booking',
+            client_reference: btn.dataset.yatoonRequest || (btn.dataset.yatoonRequest = (window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'ys-' + Date.now() + '-' + Math.random().toString(16).slice(2))),
             nonce: yspData.nonce,
             staff_id: state.staffId,
             portal_token: state.portalToken,
@@ -2875,8 +2922,11 @@ var __ = (function () {
         });
     }
     /* Update status */
+    const statusUpdates = new Set();
     function updateStatus(bookingIds, newStatus) {
         const ids = Array.isArray(bookingIds) ? bookingIds : [bookingIds];
+        if (ids.some(id => statusUpdates.has(String(id)))) return;
+        ids.forEach(id => statusUpdates.add(String(id)));
         const btns = $('ysp-sheet-body').querySelectorAll('[data-action]');
         btns.forEach(b => b.disabled = true);
 
@@ -2884,6 +2934,7 @@ var __ = (function () {
         let anyFailed = false;
 
         ids.forEach(bookingId => {
+            const current = Object.values(state.schedule).flat().find(b => String(b.id) === String(bookingId));
             jQuery.post(yspData.ajaxUrl, {
                 action:     'yatoon_staff_update_booking_status',
                 nonce:      yspData.nonce,
@@ -2891,7 +2942,9 @@ var __ = (function () {
                 portal_token: state.portalToken,
                 booking_id: bookingId,
                 status:     newStatus,
+                expected_status: current ? current.status : '',
             }, function (resp) {
+                statusUpdates.delete(String(bookingId));
                 remaining -= 1;
                 if (resp.success) {
                     Object.keys(state.schedule).forEach(date => {
@@ -2906,6 +2959,7 @@ var __ = (function () {
                     if (anyFailed) {
                         toast(__('Some services could not be updated.'));
                         btns.forEach(b => b.disabled = false);
+                        loadSchedule(true);
                     } else {
                         const shouldOpenFeeSheet = newStatus === 'no_show' && openNoShowFeeSheet(state.activeBooking || null);
                         if (!shouldOpenFeeSheet) {
@@ -2920,11 +2974,13 @@ var __ = (function () {
                     }
                 }
             }).fail(function () {
+                statusUpdates.delete(String(bookingId));
                 remaining -= 1;
                 anyFailed = true;
                 if (remaining === 0) {
                     toast(__('Network error'));
                     btns.forEach(b => b.disabled = false);
+                    loadSchedule(true);
                 }
             });
         });

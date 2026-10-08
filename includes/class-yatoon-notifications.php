@@ -1,7 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
@@ -42,6 +39,8 @@ class YATOON_Notifications {
         add_action( 'wp_ajax_yatoon_test_reminder_email',       array( $this, 'ajax_test_reminder' ) );
         add_action( 'wp_ajax_yatoon_test_review_request_email', array( $this, 'ajax_test_review' ) );
         add_action( 'wp_ajax_yatoon_preview_review_request_email', array( $this, 'ajax_preview_review' ) );
+        add_action( 'wp_ajax_yatoon_search_review_customers', array( $this, 'ajax_search_review_customers' ) );
+        add_action( 'wp_ajax_yatoon_update_booking_email_and_resend_review', array( $this, 'ajax_update_booking_email_and_resend_review' ) );
         add_action( 'wp_ajax_yatoon_test_cancel_email',         array( $this, 'ajax_test_cancel_email' ) );
         add_action( 'wp_ajax_yatoon_test_reschedule_email',     array( $this, 'ajax_test_reschedule_email' ) );
         add_action( 'wp_ajax_yatoon_test_no_show_email',        array( $this, 'ajax_test_no_show_email' ) );
@@ -658,7 +657,14 @@ if ( false === $end_ts ) { return;
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( is_numeric( $booking_id ) ) {
             return yatoon_db_get_row( $wpdb->prepare(
-                "SELECT b.*, s.name AS service_name, st.name AS staff_name
+                "SELECT b.*,
+                        CASE WHEN COALESCE(b.group_booking_id, '') <> '' THEN
+                            (SELECT GROUP_CONCAT(DISTINCT grouped_service.name ORDER BY grouped_service.name SEPARATOR ', ')
+                             FROM $table grouped_booking
+                             LEFT JOIN $services_table grouped_service ON grouped_service.id = grouped_booking.service_id
+                             WHERE grouped_booking.group_booking_id = b.group_booking_id)
+                        ELSE s.name END AS service_name,
+                        st.name AS staff_name
                  FROM $table b
                  LEFT JOIN $services_table s ON s.id = b.service_id
                  LEFT JOIN $staff_table st ON st.id = b.staff_id
@@ -928,18 +934,18 @@ We look forward to seeing you!
     // Send review request email
     // -------------------------------------------------------------------------
 
-    public function send_review_request_email( $booking_id ) {
-        if ( get_option( 'yatoon_review_enabled', '1' ) !== '1' ) { return;
+    public function send_review_request_email( $booking_id, $manual = false ) {
+        if ( ! $manual && get_option( 'yatoon_review_enabled', '1' ) !== '1' ) { return false;
         }
 
         $booking = $this->get_booking( $booking_id );
-        if ( ! $booking || empty( $booking->customer_email ) ) { return;
+        if ( ! $booking || empty( $booking->customer_email ) ) { return false;
         }
 
         $payload = $this->review_email_payload( $booking );
 
         $headers = array( 'Content-Type: text/html; charset=UTF-8' );
-        self::send_tracked_mail(
+        return self::send_tracked_mail(
             $booking->customer_email,
             $payload['subject'],
             $payload['html'],
@@ -953,6 +959,59 @@ We look forward to seeing you!
                 'variables_missing' => $payload['missing_variables'],
             )
         );
+    }
+
+    /**
+     * Save a corrected address for one booking and optionally send its review request.
+     * The address change is retained even if the mail transport reports a failure.
+     */
+    public function ajax_update_booking_email_and_resend_review() {
+        $nonce = sanitize_text_field( wp_unslash( $_POST['nonce'] ?? '' ) );
+        if ( ! wp_verify_nonce( $nonce, 'yatoon_admin_nonce' ) && ! wp_verify_nonce( $nonce, 'yatoon_notifications_nonce' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed. Refresh the page and try again.', 'yatoon-booking-system' ) ), 403 );
+        }
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) && ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ), 403 );
+        }
+
+        $booking_id = absint( $_POST['booking_id'] ?? 0 );
+        $email      = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
+        $send       = ! empty( $_POST['send_review'] );
+        if ( ! $booking_id || ! is_email( $email ) ) {
+            wp_send_json_error( array( 'message' => __( 'Enter a valid email address.', 'yatoon-booking-system' ) ), 400 );
+        }
+
+        $booking = self::get_booking( $booking_id );
+        if ( ! $booking ) {
+            wp_send_json_error( array( 'message' => __( 'Booking not found.', 'yatoon-booking-system' ) ), 404 );
+        }
+
+        global $wpdb;
+        $where        = ! empty( $booking->group_booking_id )
+            ? array( 'group_booking_id' => sanitize_text_field( $booking->group_booking_id ) )
+            : array( 'id' => $booking_id );
+        $where_format = ! empty( $booking->group_booking_id ) ? array( '%s' ) : array( '%d' );
+        $updated      = yatoon_db_update(
+            $wpdb->prefix . 'yatoon_bookings',
+            array( 'customer_email' => $email ),
+            $where,
+            array( '%s' ),
+            $where_format
+        );
+        if ( false === $updated ) {
+            wp_send_json_error( array( 'message' => __( 'Could not save the email address.', 'yatoon-booking-system' ) ), 500 );
+        }
+
+        if ( ! $send ) {
+            wp_send_json_success( array( 'message' => __( 'Booking email updated.', 'yatoon-booking-system' ) ) );
+        }
+
+        $sent = $this->send_review_request_email( $booking_id, true );
+        if ( ! $sent ) {
+            wp_send_json_error( array( 'message' => __( 'Email address saved, but the review invitation could not be sent. Check Delivery activity for details.', 'yatoon-booking-system' ) ) );
+        }
+
+        wp_send_json_success( array( 'message' => sprintf( __( 'Review invitation sent to %s.', 'yatoon-booking-system' ), $email ) ) );
     }
 
     /**
@@ -1026,6 +1085,67 @@ We look forward to seeing you!
              ORDER BY b.id DESC LIMIT %d",
             $limit
         ) );
+    }
+
+    /** Search all non-cancelled bookings and return one representative booking per customer. */
+    public function ajax_search_review_customers() {
+        check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ), 403 );
+        }
+
+        $query = isset( $_POST['query'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['query'] ) ) ) : '';
+        $query = substr( $query, 0, 100 );
+        if ( strlen( $query ) < 2 ) {
+            wp_send_json_success( array( 'customers' => array() ) );
+        }
+
+        global $wpdb;
+        $like      = '%' . $wpdb->esc_like( $query ) . '%';
+        $customers = array();
+        $seen      = array();
+        $offset    = 0;
+        do {
+            $rows = yatoon_db_get_results( $wpdb->prepare(
+                "SELECT b.id AS booking_id, b.customer_name, b.customer_email, b.customer_phone,
+                        b.start_time
+                 FROM {$wpdb->prefix}yatoon_bookings b
+                 WHERE LOWER(b.status) NOT LIKE 'cancel%'
+                   AND (b.customer_name LIKE %s OR b.customer_email LIKE %s OR b.customer_phone LIKE %s)
+                 ORDER BY b.start_time DESC, b.id DESC
+                 LIMIT %d OFFSET %d",
+                $like,
+                $like,
+                $like,
+                500,
+                $offset
+            ) );
+
+            foreach ( (array) $rows as $row ) {
+                $name         = trim( (string) ( $row->customer_name ?? '' ) );
+                $email        = sanitize_email( $row->customer_email ?? '' );
+                $phone        = trim( (string) ( $row->customer_phone ?? '' ) );
+                $phone_digits = preg_replace( '/\D+/', '', $phone );
+                $identity     = $phone_digits ? 'phone:' . $phone_digits . '|name:' . strtolower( $name ) : ( $email ? 'email:' . strtolower( $email ) : 'name:' . strtolower( $name ) );
+                if ( isset( $seen[ $identity ] ) ) {
+                    continue;
+                }
+                $seen[ $identity ] = true;
+                $customers[] = array(
+                    'booking_id' => absint( $row->booking_id ),
+                    'name'       => $name,
+                    'email'      => $email,
+                    'phone'      => $phone,
+                    'start_time' => sanitize_text_field( $row->start_time ?? '' ),
+                );
+                if ( count( $customers ) >= 30 ) {
+                    break 2;
+                }
+            }
+            $offset += 500;
+        } while ( count( (array) $rows ) === 500 && $offset < 10000 );
+
+        wp_send_json_success( array( 'customers' => $customers ) );
     }
 
     // -------------------------------------------------------------------------
@@ -1230,6 +1350,49 @@ Thank you so much!
     // Auto-upsert client record on every new booking
     // -------------------------------------------------------------------------
 
+    /** Restore a Square contact independently of notification preferences. */
+    public static function sync_square_client_profile( $booking, $country_code = '1' ) {
+        global $wpdb;
+        $booking = (array) $booking;
+        $phone = YATOON_Phone::match_key( $booking['customer_phone'] ?? '', $country_code );
+        if ( ! $phone ) { return 'review'; }
+        $email = strtolower( sanitize_email( $booking['customer_email'] ?? '' ) );
+        $name = sanitize_text_field( $booking['customer_name'] ?? '' );
+        $privacy_lock = YATOON_Reliability::lock( 'backup-privacy' );
+        if ( is_wp_error( $privacy_lock ) ) { return $privacy_lock; }
+        $lock = YATOON_Reliability::lock( 'loyalty-balances' );
+        if ( is_wp_error( $lock ) ) { YATOON_Reliability::unlock( $privacy_lock ); return $lock; }
+        try {
+            $customer_id = (string) ( $booking['square_customer_id'] ?? '' );
+            $erased = (array) get_option( 'yatoon_loyalty_erased_customers', array() );
+            if ( $customer_id && isset( $erased[ hash_hmac( 'sha256', $customer_id, wp_salt( 'auth' ) ) ] ) ) { return 'review'; }
+            $table = $wpdb->prefix . 'yatoon_clients';
+            $clients = (array) $wpdb->get_results( "SELECT id,customer_name,customer_email,customer_phone FROM {$table}", ARRAY_A );
+            if ( $wpdb->last_error ) { return new WP_Error( 'client_read', __( 'Customer profiles could not be checked.', 'yatoon-booking-system' ) ); }
+            $phones = array(); $emails = array();
+            foreach ( $clients as $client ) {
+                if ( YATOON_Phone::match_key( $client['customer_phone'], $country_code ) === $phone ) { $phones[] = $client; }
+                if ( $email && strtolower( trim( (string) $client['customer_email'] ) ) === $email ) { $emails[] = $client; }
+            }
+            if ( count( $phones ) > 1 || count( $emails ) > 1 || ( $phones && $emails && (int) $phones[0]['id'] !== (int) $emails[0]['id'] ) ) { return 'review'; }
+            $existing = $phones[0] ?? ( $emails[0] ?? null );
+            if ( $existing ) {
+                // A unique email may fill a missing phone, but cannot reassign another phone.
+                if ( ! $phones && trim( (string) $existing['customer_phone'] ) !== '' ) { return 'review'; }
+                if ( $email && trim( (string) $existing['customer_email'] ) !== '' && strtolower( trim( (string) $existing['customer_email'] ) ) !== $email ) { return 'review'; }
+                $data = array();
+                if ( '' === trim( (string) $existing['customer_phone'] ) ) { $data['customer_phone'] = $phone; }
+                if ( $name && '' === trim( (string) $existing['customer_name'] ) ) { $data['customer_name'] = $name; }
+                if ( $email && '' === trim( (string) $existing['customer_email'] ) ) { $data['customer_email'] = $email; }
+                if ( ! $data ) { return 'unchanged'; }
+                if ( false === yatoon_db_update( $table, $data, array( 'id' => (int) $existing['id'] ) ) ) { return new WP_Error( 'client_update', __( 'A customer profile could not be updated.', 'yatoon-booking-system' ) ); }
+                return 'updated';
+            }
+            if ( ! yatoon_db_insert( $table, array( 'customer_name' => $name ?: __( 'Square customer', 'yatoon-booking-system' ), 'customer_email' => $email, 'customer_phone' => $phone ) ) ) { return new WP_Error( 'client_insert', __( 'A customer profile could not be restored.', 'yatoon-booking-system' ) ); }
+            return 'created';
+        } finally { YATOON_Reliability::unlock( $lock ); YATOON_Reliability::unlock( $privacy_lock ); }
+    }
+
     public function upsert_client( $booking ) {
         global $wpdb;
 
@@ -1242,31 +1405,15 @@ Thank you so much!
 
         $table = $wpdb->prefix . 'yatoon_clients';
 
-        $existing = null;
-        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-        if ( $phone ) {
-            $existing = yatoon_db_get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-                "SELECT id, customer_name FROM $table WHERE customer_phone = %s LIMIT 1",
-                $phone
-            ) );
-        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-        }
-        if ( ! $existing && $email ) {
-            $existing = yatoon_db_get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-                "SELECT id, customer_name FROM $table WHERE customer_email = %s LIMIT 1",
-                $email
-            ) );
-        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        }
-
+        $existing_id = yatoon_resolve_client_id( $email, $phone );
+        $existing = $existing_id ? yatoon_db_get_row( $wpdb->prepare( "SELECT id,customer_name,customer_phone,customer_email FROM {$table} WHERE id=%d", $existing_id ) ) : null;
         if ( $existing ) {
             $update = array();
             if ( $name  && empty($existing->customer_name) ) { $update['customer_name']  = $name;
             }
-            if ( $phone ) { $update['customer_phone'] = $phone;
+            if ( $phone && empty($existing->customer_phone) ) { $update['customer_phone'] = $phone;
             }
-            if ( $email ) { $update['customer_email'] = $email;
+            if ( $email && empty($existing->customer_email) ) { $update['customer_email'] = $email;
             }
             if ( $update ) {
                 yatoon_db_update( $table, $update, array('id' => $existing->id) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching

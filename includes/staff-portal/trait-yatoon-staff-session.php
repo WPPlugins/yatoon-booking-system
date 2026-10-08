@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Staff login, PIN handling, sessions and permission checks.
  *
@@ -22,7 +21,7 @@ trait YATOON_Staff_Session {
             return yatoon_normalize_staff_portal_permissions( $raw );
         }
 
-        $allowed = array( 'view_schedule', 'view_all_schedules', 'update_status', 'create_booking', 'edit_booking', 'cancel_booking', 'view_clients', 'manage_clients', 'send_messages', 'checkout', 'request_time_off', 'approve_time_off' );
+        $allowed = array( 'view_schedule', 'view_all_schedules', 'update_status', 'create_booking', 'edit_booking', 'cancel_booking', 'view_clients', 'manage_clients', 'merge_clients', 'send_messages', 'checkout', 'request_time_off', 'approve_time_off' );
         $parts   = is_array( $raw ) ? $raw : explode( ',', (string) $raw );
         $clean   = array( 'view_schedule' );
         foreach ( $parts as $part ) {
@@ -45,6 +44,7 @@ trait YATOON_Staff_Session {
             'cancel_booking'     => in_array( 'cancel_booking', $keys, true ),
             'view_clients'       => in_array( 'view_clients', $keys, true ) || in_array( 'manage_clients', $keys, true ) || in_array( 'send_messages', $keys, true ),
             'manage_clients'     => in_array( 'manage_clients', $keys, true ),
+            'merge_clients'      => in_array( 'merge_clients', $keys, true ),
             'send_messages'      => in_array( 'send_messages', $keys, true ),
             'checkout'           => in_array( 'checkout', $keys, true ),
             'request_time_off'   => in_array( 'request_time_off', $keys, true ),

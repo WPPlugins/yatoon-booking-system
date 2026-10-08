@@ -28,12 +28,15 @@ class YATOON_App_Shell {
 			return false;
 		}
 
+		if ( class_exists( 'YATOON_Admin_Navigation' ) && isset( YATOON_Admin_Navigation::get_registered_entries()[ $page_slug ] ) ) { return true; }
+
 		if ( strpos( $page_slug, 'sbs-' ) === 0 ) {
 			return true;
 		}
 
 		$booking_slugs = array(
 			'yatoon-booking-system',
+			'yatoon-tools',
 			'yatoon-dashboard',
 			'yatoon-calendar',
 			'yatoon-clients',
@@ -54,7 +57,6 @@ class YATOON_App_Shell {
 			'yatoon-booking-channels',
 			'yatoon-ai-assistant',
 			'yatoon-resources',
-			'yatoon-service-menu',
 			'yatoon-locations',
 			'yatoon-orders',
 			'yatoon-operations',
@@ -70,6 +72,9 @@ class YATOON_App_Shell {
 			'yatoon-deposit-pro',
 			'yatoon-noshow-pro',
 			'yatoon-waitlist-pro',
+			'yatoon-availability-diagnosis',
+			'yatoon-checkout-recovery',
+			'yatoon-service-stages',
 		);
 
 		if ( in_array( $page_slug, $booking_slugs, true ) ) {
@@ -111,7 +116,10 @@ class YATOON_App_Shell {
 	 * Grouped nav structure. Kept in one place so the sidebar, the topbar
 	 * search index, and (eventually) breadcrumbs all stay in sync.
 	 */
-	public static function get_nav_groups() {
+	public static function get_nav_groups( $all_tools = false ) {
+        if ( ! $all_tools && class_exists( 'YATOON_Admin_Navigation' ) && YATOON_Admin_Navigation::get_registered_entries() ) {
+            return YATOON_Admin_Navigation::get_primary_navigation();
+        }
 		$is_pro = function_exists( 'ybs_is_pro' ) ? ybs_is_pro() : false;
 		$people_items = array(
 			array( 'slug' => 'yatoon-clients', 'label' => 'Clients', 'icon' => 'dashicons-groups' ),
@@ -138,6 +146,9 @@ class YATOON_App_Shell {
 			array( 'slug' => 'yatoon-growth-modules', 'label' => 'Growth Modules', 'icon' => 'dashicons-chart-line' ),
 		);
 		$advanced_items = array(
+			array( 'slug' => 'yatoon-checkout-recovery', 'label' => 'Checkout Recovery', 'icon' => 'dashicons-money-alt' ),
+			array( 'slug' => 'yatoon-availability-diagnosis', 'label' => 'Availability Diagnosis', 'icon' => 'dashicons-search' ),
+			array( 'slug' => 'yatoon-service-stages', 'label' => 'Service Stages', 'icon' => 'dashicons-clock' ),
 			array( 'slug' => 'yatoon-import', 'label' => 'Import & Migration', 'icon' => 'dashicons-migrate' ),
 			array( 'slug' => 'yatoon-orders', 'label' => 'Orders & Invoices', 'icon' => 'dashicons-media-spreadsheet' ),
 			array( 'slug' => 'yatoon-operations', 'label' => 'Operations', 'icon' => 'dashicons-clipboard' ),
@@ -182,14 +193,15 @@ class YATOON_App_Shell {
 
 		$groups = array(
 			array(
-				'label' => 'Today',
+				'label' => 'Overview',
 				'items' => array(
 					array( 'slug' => 'yatoon-dashboard', 'label' => 'Today', 'icon' => 'dashicons-admin-home' ),
+                    array( 'slug' => 'yatoon-tools', 'label' => 'All tools', 'icon' => 'dashicons-screenoptions' ),
 				),
 			),
-			array( 'label' => 'Schedule', 'items' => $schedule_items ),
-			array( 'label' => 'People', 'items' => $people_items ),
-			array( 'label' => 'Catalog', 'items' => $catalog_items ),
+			array( 'label' => 'Appointments', 'items' => $schedule_items ),
+			array( 'label' => 'Customers', 'items' => $people_items ),
+			array( 'label' => 'Services', 'items' => $catalog_items ),
 			array( 'label' => 'Growth', 'items' => $growth_items ),
 			array(
 				'label' => 'Settings',
@@ -208,7 +220,7 @@ class YATOON_App_Shell {
 		// Match the existing "Show advanced tools in the left menu" setting.
 		// Keep the group visible while an advanced page is open so its current
 		// destination remains clear even when reached from Settings or search.
-		if ( '1' !== get_option( 'yatoon_show_advanced_menu', '0' ) ) {
+		if ( ! $all_tools && '1' !== get_option( 'yatoon_show_advanced_menu', '0' ) ) {
 			$current_page = isset( $_GET['page'] ) && is_scalar( $_GET['page'] )
 				? sanitize_key( wp_unslash( $_GET['page'] ) )
 				: '';
@@ -225,7 +237,7 @@ class YATOON_App_Shell {
 			} ) );
 		}
 
-		if ( YATOON_Access::is_front_desk() ) {
+		if ( ! $all_tools && YATOON_Access::is_front_desk() ) {
 			$available_items = array();
 			foreach ( $groups as $group ) {
 				foreach ( $group['items'] as $item ) {
@@ -286,11 +298,13 @@ class YATOON_App_Shell {
 				margin-right: 28px;
 				border-radius: 10px;
 			}
+			body.yatoon-app-shell-on .yatoon-app-nav-group.is-collapsed > .yatoon-app-nav-items { display: none !important; }
 			body.yatoon-app-shell-on .yatoon-app-nav-label {
-				color: #475569 !important;
-				font-size: 11.5px !important;
-				font-weight: 800 !important;
-				letter-spacing: .09em !important;
+				color: #64748b !important;
+				font-size: 12px !important;
+				font-weight: 650 !important;
+				letter-spacing: 0 !important;
+				text-transform: none !important;
 			}
 			body.yatoon-app-shell-on .yatoon-app-nav-label:hover,
 			body.yatoon-app-shell-on .yatoon-app-nav-label:focus-visible,
@@ -316,10 +330,10 @@ class YATOON_App_Shell {
 			}
 		}
 
-		echo '<div class="yatoon-app-sidebar" id="yatoon-app-sidebar">';
+			echo '<div class="yatoon-app-sidebar" id="yatoon-app-sidebar" aria-label="' . esc_attr__( 'Yatoon navigation', 'yatoon-booking-system' ) . '">';
 		echo '<div class="yatoon-app-brand"><span class="dot"></span>' . esc_html( defined( 'YATOON_BRAND_NAME' ) ? YATOON_BRAND_NAME : 'Yatoon' ) . ' Booking</div>';
 		echo '<nav class="yatoon-app-nav">';
-		foreach ( $groups as $group ) {
+		foreach ( $groups as $group_index => $group ) {
 			$group_active = false;
 			foreach ( $group['items'] as $group_item ) {
 				if ( $current_page === $group_item['slug'] ) {
@@ -327,23 +341,28 @@ class YATOON_App_Shell {
 					break;
 				}
 			}
-			echo '<div class="yatoon-app-nav-group' . ( $group_active ? ' has-active' : '' ) . '">';
+			$group_id = 'yatoon-nav-group-' . sanitize_html_class( strtolower( preg_replace( '/[^a-z0-9]+/i', '-', $group['label'] ) ) ) . '-' . absint( $group_index );
+			echo '<div class="yatoon-app-nav-group' . ( empty( $group['label'] ) ? ' is-flat' : '' ) . ( ! empty( $group['utility'] ) ? ' is-utility' : '' ) . ( $group_active ? ' has-active' : '' ) . '" id="' . esc_attr( $group_id ) . '">';
 			if ( ! empty( $group['label'] ) ) {
-				echo '<button type="button" class="yatoon-app-nav-label" aria-expanded="true"><span>' . esc_html( $group['label'] ) . '</span><span class="dashicons dashicons-arrow-up-alt2" aria-hidden="true"></span></button>';
+				echo '<button type="button" class="yatoon-app-nav-label" aria-controls="' . esc_attr( $group_id ) . '-items" aria-expanded="true"><span>' . esc_html( $group['label'] ) . '</span><span class="dashicons dashicons-arrow-up-alt2" aria-hidden="true"></span></button>';
 			}
+			echo '<div class="yatoon-app-nav-items" id="' . esc_attr( $group_id ) . '-items">';
 			foreach ( $group['items'] as $item ) {
-				$is_active = ( $current_page === $item['slug'] );
+				$is_current = ( $current_page === $item['slug'] );
+                $is_active = $is_current || ! empty( $item['active'] );
 				$locked    = ! empty( $item['locked'] );
 				$url       = admin_url( 'admin.php?page=' . $item['slug'] );
 				printf(
-					'<a href="%1$s" class="%2$s"><span class="dashicons %3$s"></span>%4$s%5$s</a>',
+					'<a href="%1$s" class="%2$s"%6$s><span class="dashicons %3$s" aria-hidden="true"></span><span class="yatoon-app-nav-text">%4$s</span>%5$s</a>',
 					esc_url( $url ),
 					$is_active ? 'is-active' : ( $locked ? 'is-locked' : '' ),
 					esc_attr( $item['icon'] ),
 					esc_html( $item['label'] ),
-					$locked ? '<span class="lock-badge">PRO</span>' : ''
+					$locked ? '<span class="lock-badge">PRO</span>' : '',
+					$is_current ? ' aria-current="page"' : ( $is_active ? ' aria-current="location"' : '' )
 				);
 			}
+			echo '</div>';
 			echo '</div>';
 		}
 		echo '</nav>';
@@ -351,26 +370,29 @@ class YATOON_App_Shell {
 		echo '</div>';
 
 		echo '<div class="yatoon-app-topbar">';
-		echo '<button type="button" class="yatoon-app-menu-toggle" aria-label="Menu" aria-controls="yatoon-app-sidebar" aria-expanded="false"><span class="dashicons dashicons-menu"></span></button>';
+		echo '<button type="button" class="yatoon-app-menu-toggle" aria-label="' . esc_attr__( 'Open navigation', 'yatoon-booking-system' ) . '" aria-controls="yatoon-app-sidebar" aria-expanded="false"><span class="dashicons dashicons-menu" aria-hidden="true"></span></button>';
 		echo '<div class="yatoon-app-search">';
-		echo '<span class="dashicons dashicons-search"></span>';
-		echo '<input type="text" id="yatoon-app-search-input" placeholder="' . esc_attr( $is_front_desk ? __( 'Search Front Desk pages... (press /)', 'yatoon-booking-system' ) : __( 'Search all Yatoon pages and settings... (press /)', 'yatoon-booking-system' ) ) . '" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" />';
+		echo '<span class="dashicons dashicons-search" aria-hidden="true"></span>';
+		echo '<input type="text" id="yatoon-app-search-input" aria-label="' . esc_attr__( 'Search Yatoon pages and settings', 'yatoon-booking-system' ) . '" placeholder="' . esc_attr( $is_front_desk ? __( 'Search Front Desk pages... (press /)', 'yatoon-booking-system' ) : __( 'Search all Yatoon pages and settings... (press /)', 'yatoon-booking-system' ) ) . '" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" />';
 		echo '<div class="yatoon-app-search-results" id="yatoon-app-search-results"></div>';
 		echo '</div>';
 		echo '<div class="yatoon-app-topbar-spacer"></div>';
-		if ( ! $is_front_desk ) {
-			printf(
-				'<a class="yatoon-app-topbar-icon" href="%s" title="System notices"><span class="dashicons dashicons-warning"></span></a>',
-				esc_url( admin_url( 'update-core.php' ) )
-			);
-		}
 		if ( $book_url ) {
 			printf(
-				'<a class="yatoon-app-quick-create" href="%s" target="_blank" rel="noreferrer"><span class="dashicons dashicons-plus-alt2"></span>New Booking</a>',
-				esc_url( $book_url )
+				'<a class="yatoon-app-quick-create" href="%1$s" target="_blank" rel="noreferrer"><span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span><span>%2$s</span></a>',
+				esc_url( $book_url ),
+				esc_html__( 'New Booking', 'yatoon-booking-system' )
 			);
 		}
+		echo '<button type="button" class="yatoon-app-actions-toggle" aria-label="' . esc_attr__( 'Quick actions', 'yatoon-booking-system' ) . '" aria-controls="yatoon-app-actions" aria-expanded="false"><span class="dashicons dashicons-ellipsis" aria-hidden="true"></span></button>';
+		echo '<div class="yatoon-app-actions" id="yatoon-app-actions">';
 		if ( ! $is_front_desk ) {
+			printf(
+				'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" aria-label="%2$s"><span class="dashicons dashicons-warning" aria-hidden="true"></span><span class="yatoon-app-action-label">%3$s</span></a>',
+				esc_url( admin_url( 'update-core.php' ) ),
+				esc_attr__( 'System notices', 'yatoon-booking-system' ),
+				esc_html__( 'System notices', 'yatoon-booking-system' )
+			);
 			$failed_delivery_count = class_exists( 'YATOON_Notifications' ) && YATOON_Access::can( 'yatoon_manage_settings' )
 				? YATOON_Notifications::failed_delivery_count()
 				: 0;
@@ -378,24 +400,32 @@ class YATOON_App_Shell {
 				? add_query_arg( 'delivery_status', 'failed', admin_url( 'admin.php?page=sbs-notifications' ) )
 				: admin_url( 'admin.php?page=sbs-notifications' );
 			printf(
-				'<a class="yatoon-app-topbar-icon" href="%s" title="Sync Log"><span class="dashicons dashicons-update-alt"></span></a>',
-				esc_url( admin_url( 'admin.php?page=sbs-sync-log' ) )
+				'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" aria-label="%2$s"><span class="dashicons dashicons-update-alt" aria-hidden="true"></span><span class="yatoon-app-action-label">%3$s</span></a>',
+				esc_url( admin_url( 'admin.php?page=sbs-sync-log' ) ),
+				esc_attr__( 'Sync Log', 'yatoon-booking-system' ),
+				esc_html__( 'Sync Log', 'yatoon-booking-system' )
 			);
 			printf(
-				'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" style="position:relative"><span class="dashicons dashicons-bell"></span>%3$s</a>',
+				'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" aria-label="%2$s" style="position:relative"><span class="dashicons dashicons-bell" aria-hidden="true"></span><span class="yatoon-app-action-label">%4$s</span>%3$s</a>',
 				esc_url( $notifications_url ),
 				esc_attr( $failed_delivery_count ? sprintf( _n( '%d failed notification', '%d failed notifications', $failed_delivery_count, 'yatoon-booking-system' ), $failed_delivery_count ) : __( 'Notifications', 'yatoon-booking-system' ) ),
-				$failed_delivery_count ? '<span class="yatoon-app-notification-count" aria-hidden="true" style="background:#d63638;border-radius:999px;color:#fff;font-size:10px;font-weight:700;line-height:16px;min-width:16px;position:absolute;right:-5px;text-align:center;top:-5px">' . absint( $failed_delivery_count ) . '</span>' : ''
+				$failed_delivery_count ? '<span class="yatoon-app-notification-count" aria-hidden="true" style="background:#d63638;border-radius:999px;color:#fff;font-size:10px;font-weight:700;line-height:16px;min-width:16px;position:absolute;right:-5px;text-align:center;top:-5px">' . absint( $failed_delivery_count ) . '</span>' : '',
+				esc_html__( 'Notifications', 'yatoon-booking-system' )
 			);
 		}
 		printf(
-			'<a class="yatoon-app-topbar-icon" href="%s" title="Back to WordPress Dashboard"><span class="dashicons dashicons-wordpress"></span></a>',
-			esc_url( admin_url() )
+			'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" aria-label="%2$s"><span class="dashicons dashicons-wordpress" aria-hidden="true"></span><span class="yatoon-app-action-label">%3$s</span></a>',
+			esc_url( admin_url() ),
+			esc_attr__( 'Back to WordPress Dashboard', 'yatoon-booking-system' ),
+			esc_html__( 'WordPress Dashboard', 'yatoon-booking-system' )
 		);
 		printf(
-			'<a class="yatoon-app-topbar-icon" href="%s" title="View Site" target="_blank" rel="noreferrer"><span class="dashicons dashicons-external"></span></a>',
-			esc_url( home_url( '/' ) )
+			'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" aria-label="%2$s" target="_blank" rel="noreferrer"><span class="dashicons dashicons-external" aria-hidden="true"></span><span class="yatoon-app-action-label">%3$s</span></a>',
+			esc_url( home_url( '/' ) ),
+			esc_attr__( 'View Site', 'yatoon-booking-system' ),
+			esc_html__( 'View Site', 'yatoon-booking-system' )
 		);
+		echo '</div>';
 		echo '</div>';
 	}
 
@@ -431,6 +461,9 @@ class YATOON_App_Shell {
 			array( 'Notifications', 'sbs-notifications', 'dashicons-bell', 'email reminder review follow up alerts 通知 提醒 邮件' ),
 			array( 'Sync & Logs', 'sbs-sync-log', 'dashicons-update-alt', 'synchronization log errors square sync 同步 日志 错误' ),
 			array( 'Blacklist', 'sbs-blacklist', 'dashicons-shield', 'blocked customers phones email deny 黑名单 屏蔽' ),
+			array( 'Checkout Recovery', 'yatoon-checkout-recovery', 'dashicons-money-alt', 'payment checkout recovery interrupted pending paid unbooked 支付恢复 结账恢复 支付未预约' ),
+			array( 'Availability Diagnosis', 'yatoon-availability-diagnosis', 'dashicons-search', 'availability slots schedule diagnosis troubleshooting 可用时间 预约时段 排班诊断' ),
+			array( 'Service Stages', 'yatoon-service-stages', 'dashicons-clock', 'service stages processing waiting hands on 服务阶段 等待时间 操作时间' ),
 			array( 'SMS Notifications', 'sbs-sms-pro', 'dashicons-smartphone', 'twilio text message sms 短信', true ),
 			array( 'Google Calendar', 'sbs-gcal-pro', 'dashicons-calendar', 'calendar sync busy events 谷歌日历 日历同步', true ),
 			array( 'Deposits & Prepay', 'yatoon-deposit-pro', 'dashicons-money-alt', 'payments stripe paypal square deposit refund 支付 押金 预付 退款', true ),
@@ -480,7 +513,7 @@ class YATOON_App_Shell {
 			array( 'Platform & Booking Setup', 'general', 'platform', 'square vagaro local platform connection api booking setup 平台 连接 预约设置' ),
 			array( 'Rules & Policies', 'general', 'rules', 'booking rules cancellation policy consent lead time 规则 政策 取消 同意' ),
 			array( 'Customer Portal & Messaging', 'general', 'portal', 'customer portal manage booking text us whatsapp link 客户门户 管理预约 消息' ),
-			array( 'Payments Settings', 'general', 'deposit', 'payments tax invoice tips gifts coupons deposit 支付 税 发票 小费 押金' ),
+			array( 'Payments Settings', 'general', 'deposit', 'square stripe paypal woocommerce full payment deposit checkout payments tax invoice tips gifts coupons 全款 支付 税 发票 小费 押金' ),
 			array( 'AI Assistant Setup', 'general', '', 'ai artificial intelligence connectors models assistant service helper 人工智能 助手 模型 连接器', false, 'yatoon-ai-settings' ),
 			array( 'Business Hours', 'hours', '', 'opening closing breaks schedule hours 营业时间 休息时间' ),
 			array( 'Email Settings', 'email', '', 'email confirmation reminder cancellation reschedule review 邮件 确认 提醒' ),
@@ -537,7 +570,9 @@ class YATOON_App_Shell {
 		global $submenu;
 		$runtime_is_pro = function_exists( 'ybs_is_pro' ) && ybs_is_pro() && is_dir( YATOON_PLUGIN_DIR . 'includes/pro' );
 		$pro_only_slugs = array( 'yatoon-packages', 'sbs-sms-pro', 'sbs-gcal-pro', 'yatoon-deposit-pro', 'yatoon-noshow-pro', 'yatoon-waitlist-pro', 'yatoon-automations', 'yatoon-loyalty', 'yatoon-broadcasts' );
-		foreach ( (array) $submenu as $entries ) {
+		$search_menus = (array) $submenu;
+        if ( class_exists( 'YATOON_Admin_Navigation' ) ) { $search_menus[] = YATOON_Admin_Navigation::get_registered_entries(); }
+		foreach ( (array) $search_menus as $entries ) {
 			foreach ( (array) $entries as $entry ) {
 				$slug = isset( $entry[2] ) ? (string) $entry[2] : '';
 				if ( strpos( $slug, 'yatoon-' ) !== 0 && strpos( $slug, 'sbs-' ) !== 0 && 'yatoon-booking-system' !== $slug ) { continue;

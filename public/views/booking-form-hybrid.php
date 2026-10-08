@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
@@ -118,7 +117,7 @@ YATOON_Service_Pricing::preload( $services );
                 <button type="button" 
                         class="sbs-category-tab <?php echo $index === 0 ? 'active' : ''; ?>" 
                         data-category="<?php echo esc_attr($category); ?>">
-                    <?php echo esc_html($category); ?>
+                    <?php echo esc_html( class_exists( 'YATOON_Service_Categories' ) ? YATOON_Service_Categories::label( $category ) : $category ); ?>
                 </button>
             <?php endforeach; ?>
         </div>

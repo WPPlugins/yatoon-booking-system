@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Clients, messages and waitlist maintenance endpoints.
  *
@@ -167,6 +166,7 @@ trait YATOON_Admin_Clients {
             wp_send_json_error( array( 'message' => __( 'No clients selected.', 'yatoon-booking-system' ) ) );
         }
 
+        foreach ( $ids as $id ) { if ( ! YATOON_Client_Merge::erase_target( $id ) ) { wp_send_json_error( array( 'message' => __( 'Merged aliases could not be deleted.', 'yatoon-booking-system' ) ) ); } }
         $placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
         yatoon_db_query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
@@ -195,6 +195,7 @@ trait YATOON_Admin_Clients {
         ) );
         if ( ! $client ) { wp_send_json_error( array( 'message' => __( 'Client not found', 'yatoon-booking-system' ) ) ); }
 
+        $merge_match = YATOON_Client_Merge::booking_match_sql();
         $bookings = yatoon_db_get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             "SELECT b.id, b.start_time, b.end_time, b.status, b.payment_status, b.total_price, b.notes,
                     b.consent_accepted, b.policy_acknowledged,
@@ -202,9 +203,10 @@ trait YATOON_Admin_Clients {
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s  ON b.service_id = s.id
              LEFT JOIN {$wpdb->prefix}yatoon_staff   st ON b.staff_id   = st.id
-             WHERE b.customer_phone = %s OR b.customer_email = %s
+             INNER JOIN {$wpdb->prefix}yatoon_clients c ON c.id=%d
+             WHERE {$merge_match}
              ORDER BY b.start_time DESC LIMIT 50",
-            $client->customer_phone, $client->customer_email
+            $client->id
         ) );
 
         $staff_list = yatoon_db_get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -213,16 +215,17 @@ trait YATOON_Admin_Clients {
 
         $stats = yatoon_db_get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             "SELECT
-                COUNT(id) AS total_bookings,
+                COUNT(b.id) AS total_bookings,
                 SUM(CASE WHEN status IN ('completed','COMPLETED') THEN 1 ELSE 0 END) AS completed_count,
                 SUM(CASE WHEN status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
                 SUM(CASE WHEN status LIKE 'cancelled%%' OR status LIKE 'CANCELLED%%' THEN 1 ELSE 0 END) AS cancelled_count,
                 SUM(CASE WHEN payment_status IS NULL OR payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
                 SUM(total_price) AS lifetime_value,
                 MAX(start_time) AS last_visit
-             FROM {$wpdb->prefix}yatoon_bookings
-             WHERE customer_phone = %s OR customer_email = %s",
-            $client->customer_phone, $client->customer_email
+             FROM {$wpdb->prefix}yatoon_bookings b
+             INNER JOIN {$wpdb->prefix}yatoon_clients c ON c.id=%d
+             WHERE {$merge_match}",
+            $client->id
         ) );
 
         $looks = class_exists( 'YATOON_Client_Looks' ) ? YATOON_Client_Looks::get_looks_for_client( $client->id ) : array();

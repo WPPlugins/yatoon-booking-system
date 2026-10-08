@@ -1,7 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
 /**
  * Orders, invoices, payments, balances, and refunds.
  */
@@ -39,7 +36,7 @@ class YATOON_Commerce {
             if ( false === $saved ) { return false; }
             $payments = array();
             if ( (float) ( $item->gift_card_amount ?? 0 ) > 0 ) { $payments[] = array( 'gift:' . $item->id, (float) $item->gift_card_amount, 'gift_card', 'gift_card', (string) $item->id ); }
-            if ( ! empty( $item->deposit_paid ) && (float) $item->deposit_amount > 0 ) { $payments[] = array( 'deposit:' . $item->deposit_intent_id, (float) $item->deposit_amount, 'deposit', strpos( $item->deposit_intent_id, 'square:' ) === 0 ? 'square' : ( strpos( $item->deposit_intent_id, 'paypal:' ) === 0 ? 'paypal' : 'stripe' ), $item->deposit_intent_id ); }
+            if ( ! empty( $item->deposit_paid ) && (float) $item->deposit_amount > 0 ) { $payments[] = array( 'deposit:' . $item->deposit_intent_id, (float) $item->deposit_amount, 'paid' === $item->payment_status ? 'full_payment' : 'deposit', strpos( $item->deposit_intent_id, 'square:' ) === 0 ? 'square' : ( strpos( $item->deposit_intent_id, 'paypal:' ) === 0 ? 'paypal' : 'stripe' ), $item->deposit_intent_id ); }
             foreach ( $payments as $payment ) {
                 $exists = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND (idempotency_key=%s OR (booking_id=%d AND method=%s AND provider_reference=%s)) LIMIT 1", $order_id, $payment[0], $item->id, $payment[2], $payment[4] ) );
                 if ( ! $exists && ! self::insert_payment( $order_id, $item->id, 'payment', $payment[1], $payment[2], $payment[3], $payment[4], 'Booking payment', 0, 'succeeded', $payment[0] ) ) { return false; }
@@ -283,11 +280,11 @@ $total = max( 0, $subtotal + $tip );
                 'issued_at' => current_time( 'mysql' ),
             )
         );
-        if ( 'deposit_paid' === $row->payment_status && (float) $row->deposit_amount > 0 ) {
+        if ( in_array( $row->payment_status, array( 'deposit_paid', 'paid' ), true ) && (float) $row->deposit_amount > 0 ) {
             $deposit_ref      = (string) ( $row->deposit_intent_id ?? '' );
             $deposit_provider = strpos( $deposit_ref, 'square:' ) === 0 ? 'square' : ( strpos( $deposit_ref, 'paypal:' ) === 0 ? 'paypal' : 'stripe' );
 $deposit_note     = ucfirst( $deposit_provider ) . ' payment captured before booking confirmation.';
-self::insert_payment( $order_id, $booking_id, 'payment', (float) $row->deposit_amount, 'deposit', $deposit_provider, $deposit_ref, $deposit_note );
+self::insert_payment( $order_id, $booking_id, 'payment', (float) $row->deposit_amount, 'paid' === $row->payment_status ? 'full_payment' : 'deposit', $deposit_provider, $deposit_ref, $deposit_note );
         }
         self::recalculate( $order_id );
     }

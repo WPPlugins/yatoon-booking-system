@@ -122,6 +122,12 @@ final class YATOON_Access {
 	 */
 	public static function page_capability( $page_slug ) {
 		$map = array(
+            'yatoon-tools' => 'yatoon_access_admin',
+            'yatoon-website' => 'yatoon_access_admin',
+            'yatoon-settings' => 'yatoon_manage_settings',
+			'yatoon-checkout-recovery'      => 'manage_options',
+			'yatoon-availability-diagnosis' => 'manage_options',
+			'yatoon-service-stages'         => 'manage_options',
 			'yatoon-dashboard'        => 'yatoon_manage_bookings',
 			'sbs-bookings'            => 'yatoon_manage_bookings',
 			'yatoon-calendar'         => 'yatoon_manage_bookings',

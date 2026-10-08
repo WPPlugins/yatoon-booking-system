@@ -59,7 +59,7 @@ jQuery(document).ready(function($) {
     });
     $('#sbs-booking-clear-filters').on('click', function() {
         $('#sbs-booking-search').val('');
-        $('#sbs-booking-status-filter').val('');
+        $('#sbs-booking-status-filter').val('active');
         $('#sbs-booking-design-filter').val('');
         $('#sbs-booking-location-filter').val('0');
         $('#sbs-booking-filters').trigger('submit');
@@ -113,17 +113,32 @@ jQuery(document).ready(function($) {
     });
 
     // -- Expand / Collapse group rows ------------------------------------------
+    function groupElements(gid, selector) {
+        return $(selector).filter(function() { return String($(this).attr('data-gid')) === String(gid); });
+    }
+    function setGroupOpen(gid, open) {
+        const $rows = groupElements(gid, '.sbs-group-row');
+        const $button = groupElements(gid, '.sbs-toggle-group');
+        $rows.hide().filter('[data-folded-cancelled="0"]').toggle(open);
+        $rows.find('[data-folded-neighbor="1"]').prop('disabled', true);
+        $button.attr('aria-expanded', String(open)).text($button.attr(open ? 'data-collapse' : 'data-expand'));
+        const $cancelled = groupElements(gid, '.sbs-toggle-cancelled');
+        $cancelled.attr('aria-expanded', 'false').text($cancelled.attr('data-show'));
+    }
     $(document).on('click', '.sbs-toggle-group, .sbs-group-header', function(e) {
-        if ($(e.target).is('.sbs-cancel-booking')) return; // don't expand on cancel click
-        // The button sits inside the clickable group row. Without this guard
-        // one tap toggles twice and leaves the appointment collapsed.
-        if ($(this).is('.sbs-group-header') && $(e.target).closest('.sbs-toggle-group').length) return;
-        const gid = $(this).data('gid') || $(this).closest('tr').data('gid');
-        const $rows = $('.sbs-group-' + gid);
-        const $btn  = $('.sbs-toggle-group[data-gid="' + gid + '"]');
-        const isOpen = $rows.first().is(':visible');
-        $rows.toggle(!isOpen);
-        $btn.text(isOpen ? 'Expand' : 'Collapse');
+        if ($(this).is('.sbs-group-header') && $(e.target).closest('button, a, input, select, summary').length) return;
+        const gid = $(this).attr('data-gid');
+        const open = groupElements(gid, '.sbs-toggle-group').attr('aria-expanded') === 'true';
+        setGroupOpen(gid, !open);
+    });
+    $(document).on('click', '.sbs-toggle-cancelled', function() {
+        const gid = $(this).attr('data-gid');
+        const open = $(this).attr('aria-expanded') !== 'true';
+        if (groupElements(gid, '.sbs-toggle-group').attr('aria-expanded') !== 'true') setGroupOpen(gid, true);
+        const $rows = groupElements(gid, '.sbs-group-row');
+        $rows.filter('[data-folded-cancelled="1"]').toggle(open);
+        $rows.find('[data-folded-neighbor="1"]').prop('disabled', !open);
+        $(this).attr('aria-expanded', String(open)).text($(this).attr(open ? 'data-hide' : 'data-show'));
     });
 
     // -- Move service UP (swap with previous in group) -------------------------
@@ -321,68 +336,193 @@ jQuery(document).ready(function($) {
         });
     });
 
-    // -- Delete booking (permanent local DB removal) ------------------------------
+    // One responsive detail panel for Today and the booking list.
+    const detailText = function(text) {
+        return window.wp && wp.i18n ? wp.i18n.__(text, 'yatoon-booking-system') : text;
+    };
+    $('#sbs-bookings-table tbody tr[data-booking-id]').each(function() {
+        $(this).children('td').each(function() {
+            if (this.colSpan > 1) return;
+            const heading = $('#sbs-bookings-table thead tr').first().children().eq(this.cellIndex).text().trim();
+            $(this).attr('data-label', heading);
+        });
+    });
+    $(document).on('click', '#sbs-bookings-table tr[data-booking-id], #yatoon-dashboard-wrap tr[data-booking-id]', function(e) {
+        if ($(e.target).closest('a,button,input,select,textarea,label,summary').length) return;
+        $(this).find('.sbs-view-booking').first().trigger('click');
+    });
     $(document).on('click', '.sbs-view-booking', function(e) {
         e.stopPropagation();
-        const btn = $(this);
-        const escapeHtml = function(value) {
-            return $('<div>').text(value == null ? '' : String(value)).html();
-        };
-        const designUrl = btn.attr('data-design-url') || '';
-        const clientUrl = btn.attr('data-client-url') || '';
-        const rows = [
-            ['Booking ID', '#' + btn.data('id')],
-            ['Customer', btn.data('customer'), clientUrl],
-            ['Email', btn.data('email')],
-            ['Phone', btn.data('phone') || '-'],
-            ['Service', btn.data('service')],
-            ['Staff', btn.data('staff')],
-            ['Date', btn.data('date')],
-            ['Time', btn.data('time')],
-            ['Status', btn.data('status')],
-            ['Payment', btn.data('payment')],
-            ['Total', '$' + btn.data('total')],
-            ['Booked on', btn.data('booked-at') || '-'],
-        ];
-
-        if (btn.data('note')) {
-            rows.push(['Payment Note', btn.data('note')]);
-        }
-
-        let html = '<div id="sbs-booking-view-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;">';
-        html += '<div style="background:#fff;border-radius:10px;max-width:420px;width:100%;box-shadow:0 12px 30px rgba(0,0,0,.25);overflow:hidden;">';
-        html += '<div style="padding:20px 22px;border-bottom:1px solid #e5e7eb;"><h3 style="margin:0;font-size:20px;">Booking Details</h3></div>';
-        html += '<div style="padding:18px 22px;max-height:70vh;overflow:auto;">';
-        rows.forEach(function(row) {
-            html += '<div style="display:flex;gap:14px;padding:9px 0;border-bottom:1px solid #f3f4f6;">';
-            html += '<div style="width:110px;flex-shrink:0;color:#6b7280;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;">' + escapeHtml(row[0]) + '</div>';
-            if (row[2]) {
-                html += '<div style="flex:1;color:#111827;font-size:14px;line-height:1.5;"><a href="' + escapeHtml(row[2]) + '" style="font-weight:700;text-decoration:none;">' + escapeHtml(row[1]) + '</a></div>';
-            } else {
-                html += '<div style="flex:1;color:#111827;font-size:14px;line-height:1.5;">' + escapeHtml(row[1]) + '</div>';
+        const trigger = $(this);
+        const returnFocus = trigger.closest('.yc-card').length ? trigger.closest('.yc-card') : trigger;
+        if (document.getElementById('sbs-booking-view-modal')) return;
+        const d = trigger.data();
+        const status = String(d.status || '').toLowerCase();
+        const active = ['pending','confirmed','arrived','in_progress','accepted'].includes(status);
+        const settings = window.yatoonBookingsData || {};
+        const canManage = !!settings.canManageBookings && !d.displayGroup;
+        const dialog = $('<dialog id="sbs-booking-view-modal" class="yatoon-admin-detail" aria-labelledby="yd-detail-title">');
+        const header = $('<header class="yd-detail-header">').appendTo(dialog);
+        $('<div>').append($('<small>').text(detailText('Booking') + ' #' + d.id), $('<h2 id="yd-detail-title">').text(d.customer || detailText('Guest'))).appendTo(header);
+        $('<button type="button" class="button yd-detail-close" autofocus>').text(detailText('Close')).appendTo(header).on('click', () => dialog[0].close());
+        const content = $('<div class="yd-detail-content">').appendTo(dialog);
+        const feedback = $('<p class="yd-detail-feedback" role="status" aria-live="polite">').appendTo(content);
+        const list = $('<dl class="yd-detail-facts">').appendTo(content);
+        const facts = [ ['Service',d.service], ['Staff',d.staff], ['Date',d.date], ['Time',d.time], ['Status',status.replace(/_/g,' ')], ['Payment',String(d.payment || '').replace(/_/g,' ')], ['Total',d.total], ['Email',d.email], ['Phone',d.phone], ['Appointment notes',d.notes], ['Payment note',d.note], ['Booked on',d.bookedAt] ];
+        facts.forEach(function(row) {
+            if (row[1] == null || row[1] === '') return;
+            const pair = $('<div>').appendTo(list);
+            $('<dt>').text(detailText(row[0])).appendTo(pair);
+            $('<dd>').text(row[1]).appendTo(pair);
+        });
+        if (canManage) {
+            const emailSection = $('<details class="yd-detail-section">').appendTo(content);
+            $('<summary>').text(detailText('Correct email / resend review invitation')).appendTo(emailSection);
+            $('<p class="description">').text(detailText('This changes the email for this appointment, including its split service rows.')).appendTo(emailSection);
+            $('<label for="yd-booking-email">').text(detailText('Booking email')).appendTo(emailSection);
+            const bookingEmail = $('<input type="email" id="yd-booking-email" autocomplete="email" required>').val(d.email || '').appendTo(emailSection);
+            const emailActions = $('<div class="yd-detail-email-actions">').css({display:'flex',gap:'8px',flexWrap:'wrap',marginTop:'10px'}).appendTo(emailSection);
+            const saveEmail = $('<button type="button" class="button">').text(detailText('Save email')).appendTo(emailActions);
+            const saveAndSend = $('<button type="button" class="button button-primary">').text(detailText('Save & resend review invitation')).appendTo(emailActions);
+            function saveBookingEmail(sendReview) {
+                if (!bookingEmail[0].reportValidity()) return;
+                request('yatoon_update_booking_email_and_resend_review', {
+                    email: bookingEmail.val(),
+                    send_review: sendReview ? 1 : 0
+                }, emailActions.find('button'), function(response) {
+                    emailActions.find('button').prop('disabled', false);
+                    feedback.removeClass('is-error').text(response.data && response.data.message ? response.data.message : detailText('Saved'));
+                    list.find('dd').filter(function() { return $(this).text() === d.email; }).first().text(bookingEmail.val());
+                    d.email = bookingEmail.val();
+                });
             }
-            html += '</div>';
-        });
-        if (designUrl) {
-            html += '<div style="padding:14px 0 2px;">';
-            html += '<div style="color:#6b7280;font-size:12px;font-weight:700;text-transform:uppercase;margin-bottom:8px;">Design Reference</div>';
-            html += '<a href="' + escapeHtml(designUrl) + '" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;">';
-            html += '<img src="' + escapeHtml(designUrl) + '" alt="" style="display:block;max-width:240px;max-height:240px;object-fit:contain;border:1px solid #e5e7eb;border-radius:8px;background:#f8fafc;">';
-            html += '<span style="display:block;margin-top:7px;">Open image</span></a></div>';
+            saveEmail.on('click',function() { saveBookingEmail(false); });
+            saveAndSend.on('click',function() { saveBookingEmail(true); });
         }
-        html += '</div>';
-        html += '<div style="padding:16px 22px;text-align:right;border-top:1px solid #e5e7eb;">';
-        html += '<button type="button" id="sbs-booking-view-close" class="button button-primary">Close</button>';
-        html += '</div></div></div>';
-
-        const modal = $(html);
-        $('body').append(modal);
-        modal.on('click', function(ev) {
-            if ($(ev.target).is(modal)) modal.remove();
-        });
-        modal.find('#sbs-booking-view-close').on('click', function() {
-            modal.remove();
-        });
+        const safeUrl = function(raw) {
+            try { const url = new URL(raw, window.location.href); return ['https:','http:'].includes(url.protocol) ? url.href : ''; } catch(error) { return ''; }
+        };
+        const clientUrl = safeUrl(d.clientUrl || '');
+        if (d.clientUrl && clientUrl && settings.canViewClients) $('<a class="button">').attr('href',clientUrl).text(detailText('Open customer')).appendTo(content);
+        const designUrl = safeUrl(d.designUrl || '');
+        if (d.designUrl && designUrl) $('<a class="yd-detail-image" target="_blank" rel="noopener noreferrer">').attr('href',designUrl).append($('<img alt="">').attr('src',designUrl), $('<span>').text(detailText('Design reference'))).appendTo(content);
+        const errors = response => response && typeof response.data === 'string' ? response.data : response && response.data && response.data.message ? response.data.message : detailText('Could not save. Please try again.');
+        function request(action, data, controls, success) {
+            controls.prop('disabled',true);
+            feedback.removeClass('is-error').text(detailText('Saving…'));
+            return $.post(ajaxurl, Object.assign({action, nonce:settings.adminNonce, booking_id:d.id},data)).done(function(response) {
+                if (response.success) { feedback.text(detailText('Saved')); success(response); }
+                else { controls.prop('disabled',false); feedback.addClass('is-error').text(errors(response)); }
+            }).fail(function() { controls.prop('disabled',false); feedback.addClass('is-error').text(detailText('Network error. Please try again.')); });
+        }
+        const footer = $('<footer class="yd-detail-footer">').appendTo(dialog);
+        const steps = {pending:['confirmed','Confirm appointment'],confirmed:['arrived','Check in'],arrived:['in_progress','Start service'],in_progress:['completed','Complete service']};
+        if (canManage && settings.platform === 'local' && steps[status]) {
+            const next = steps[status];
+            $('<button type="button" class="button button-primary yd-detail-primary">').text(detailText(next[1])).appendTo(footer).on('click',function() {
+                request('yatoon_update_booking_status',{status:next[0],expected_status:status},dialog.find('button,select,input,textarea'),() => location.reload());
+            });
+        }
+        if (settings.platform !== 'local' && active) $('<p class="description">').text(detailText('Change connected appointments in the source calendar, then sync.')).appendTo(content);
+        if (canManage && active && settings.platform === 'local' && !d.group && d.staffId) {
+            const reschedule = $('<details class="yd-detail-section">').appendTo(content);
+            $('<summary>').text(detailText('Reschedule')).appendTo(reschedule);
+            const dateId='yd-reschedule-date'; const timeId='yd-reschedule-time';
+            $('<label>').attr('for',dateId).text(detailText('Date')).appendTo(reschedule);
+            const date = $('<input type="date">').attr('id',dateId).val(d.dateIso).appendTo(reschedule);
+            const load = $('<button type="button" class="button">').text(detailText('Find available times')).appendTo(reschedule);
+            $('<label>').attr('for',timeId).text(detailText('Time')).appendTo(reschedule);
+            const slots = $('<select disabled>').attr('id',timeId).appendTo(reschedule);
+            const notify=$('<label>').appendTo(reschedule);
+            const email=$('<input type="checkbox">').prop('checked',true).appendTo(notify);
+            notify.append(document.createTextNode(detailText('Email the customer')));
+            const move = $('<button type="button" class="button" disabled>').text(detailText('Save new time')).appendTo(reschedule);
+            let slotRequest = null;
+            function resetSlots() { if (slotRequest) slotRequest.abort(); slots.empty().prop('disabled',true); move.prop('disabled',true); load.prop('disabled',false); }
+            date.on('change',resetSlots);
+            load.on('click',function() {
+                if (!date[0].reportValidity() || !date.val()) return;
+                resetSlots(); load.prop('disabled',true); feedback.removeClass('is-error').text(detailText('Checking availability…'));
+                const selectedDate=date.val();
+                slotRequest=$.post(ajaxurl,{action:'yatoon_get_admin_reschedule_slots',nonce:settings.adminNonce,booking_id:d.id,staff_id:d.staffId,date:selectedDate}).done(function(response) {
+                    if (date.val() !== selectedDate || !dialog[0].open) return;
+                    if (!response.success) { feedback.addClass('is-error').text(errors(response)); return; }
+                    (response.data.slots || []).forEach(slot => slots.append($('<option>').val(slot.datetime).text(slot.display)));
+                    slots.prop('disabled', !slots.children().length); move.prop('disabled', !slots.children().length);
+                    feedback.text(slots.children().length ? '' : detailText('No available times on this date. Choose another date.'));
+                }).fail(function(xhr, reason) { if (reason !== 'abort') feedback.addClass('is-error').text(detailText('Could not load available times. Try again.')); }).always(function() { load.prop('disabled',false); });
+            });
+            move.on('click',function() { request('yatoon_admin_reschedule_booking',{staff_id:d.staffId,start_at:slots.val(),notify_method:email.prop('checked')?'email':'none'},reschedule.find('button,input,select'),() => location.reload()); });
+            dialog.on('close',function() { if (slotRequest) slotRequest.abort(); });
+        }
+        if (settings.canManagePayments && !d.displayGroup) {
+            const payments=$('<details class="yd-detail-section">').appendTo(content);
+            $('<summary>').text(detailText('Payment & note')).appendTo(payments);
+            $('<label for="yd-payment-status">').text(detailText('Payment status')).appendTo(payments);
+            const select=$('<select id="yd-payment-status">').appendTo(payments);
+            const labels={unpaid:'Unpaid',paid:'Paid',paid_square_pos:'Paid in Square POS',deposit_paid:'Deposit paid',partially_refunded:'Partially refunded',refunded:'Refunded',waived:'Waived',no_show_fee_charged:'No-show fee charged',no_show_fee_waived:'No-show fee waived'};
+            Object.entries(labels).forEach(([key,label]) => select.append($('<option>').val(key).text(detailText(label))));
+            // Preserve provider-owned states (e.g. gift cards) until an explicit manual choice.
+            if (!Object.prototype.hasOwnProperty.call(labels,d.payment)) select.append($('<option>').val(d.payment).text(String(d.payment || '').replace(/_/g,' ')));
+            select.val(d.payment || 'unpaid');
+            $('<label for="yd-payment-note">').text(detailText('Payment note')).appendTo(payments);
+            const note=$('<textarea id="yd-payment-note" rows="3">').val(d.note || '').appendTo(payments);
+            $('<button type="button" class="button">').text(detailText('Save payment')).appendTo(payments).on('click',function() {
+                if (select.val() === 'paid_gift_card') { feedback.text(detailText('Gift card payment is managed by its transaction.')); return; }
+                request('yatoon_update_payment_status',{payment_status:select.val(),payment_note:note.val()},payments.find('button,select,textarea'),() => location.reload());
+            });
+            if (active && ['unpaid','deposit_paid'].includes(d.payment)) $('<button type="button" class="button yatoon-send-payment-request">').attr('data-id',d.id).text(detailText('Send payment request')).appendTo(payments);
+        }
+        if (canManage) {
+            const more=$('<details class="yd-detail-more">').appendTo(footer);
+            $('<summary>').text(detailText('More actions')).appendTo(more);
+            function forwardAction(css,label) {
+                $('<button type="button" class="button">').text(detailText(label)).appendTo(more).on('click',function() {
+                    dialog[0].close();
+                    const proxy=$('<button type="button">').addClass(css).attr('data-id',d.id).hide().appendTo('body');
+                    proxy.trigger('click'); proxy.remove();
+                });
+            }
+            if (active) forwardAction('sbs-cancel-booking','Cancel appointment');
+            forwardAction('sbs-delete-booking','Delete from local database');
+        }
+        // Calendar groups share one detail entry. Component actions are optional.
+        const calendarSource = trigger.closest('.yc-card').find('.yc-detail-source .yc-controls').first();
+        if (calendarSource.length) {
+            const serviceActions = $('<details class="yd-detail-section">').appendTo(content);
+            $('<summary>').text(detailText(d.displayGroup ? 'Manage services' : 'Appointment actions')).appendTo(serviceActions);
+            const controls = calendarSource.clone().addClass('yc-detail-controls is-grouped').appendTo(serviceActions);
+            controls.find('.yc-grouped-booking-note,.yc-reschedule-toggle,.yc-reschedule-panel').remove();
+            if (!d.displayGroup) controls.find('.yc-payment-select').remove();
+            controls.toggleClass('is-no-show', status === 'no_show');
+            if (!settings.canManageBookings) controls.find('.yc-status-select').remove();
+            if (!settings.canManagePayments) controls.find('.yc-payment-select,.yc-no-show-tools').remove();
+            controls.find('.yc-component-actions').each(function() {
+                const component = $(this);
+                const statusSelect = component.find('.yc-status-select');
+                const componentId = statusSelect.data('booking-id') || component.find('.yc-payment-select').data('booking-id');
+                component.toggleClass('is-no-show', statusSelect.val() === 'no_show');
+                if (!settings.canManageBookings || !componentId) return;
+                const actions = $('<details class="yd-detail-more">').appendTo(component);
+                $('<summary>').text(detailText('More actions')).appendTo(actions);
+                const addAction = function(css, label) {
+                    $('<button type="button" class="button">').text(detailText(label)).appendTo(actions).on('click', function() {
+                        dialog[0].close();
+                        const proxy = $('<button type="button">').addClass(css).attr('data-id', componentId).hide().appendTo('body');
+                        proxy.trigger('click');
+                        proxy.remove();
+                    });
+                };
+                if (['pending','confirmed','arrived','in_progress','accepted'].includes(String(statusSelect.val() || '').toLowerCase())) addAction('sbs-cancel-booking', 'Cancel service');
+                addAction('sbs-delete-booking', 'Delete service record');
+            });
+        }
+        const previousOverflow=document.body.style.overflow;
+        dialog.appendTo('body');
+        document.body.style.overflow='hidden';
+        dialog.on('close',function() { document.body.style.overflow=previousOverflow; dialog.remove(); returnFocus.trigger('focus'); });
+        dialog.on('click',function(event) { if (event.target === dialog[0]) { const rect=dialog[0].getBoundingClientRect(); if(event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog[0].close(); } });
+        dialog[0].showModal();
     });
 
     // -- Delete booking (permanent local DB removal) ------------------------------

@@ -141,6 +141,8 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                 $time_off_rules = class_exists('YATOON_Business_Hours') ? YATOON_Business_Hours::get_staff_time_off_rules($member->id) : '';
                 $time_off_blocks = class_exists('YATOON_Business_Hours') ? YATOON_Business_Hours::get_staff_time_off_blocks($member->id) : array();
                 $weekly_hours = class_exists('YATOON_Schedule_Repository') ? YATOON_Schedule_Repository::get_staff_weekly_hours($member->id) : null;
+                $schedule_mode = YATOON_Schedule_Repository::get_staff_schedule_mode($member->id);
+                $date_overrides = YATOON_Schedule_Repository::get_staff_date_overrides($member->id);
                 // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 ?>
                 <tr id="sbs-staff-row-<?php echo esc_html( $member->id ); ?>"
@@ -156,6 +158,9 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                     data-permissions="<?php echo esc_attr($member->portal_permissions ?? 'view_schedule'); ?>"
                     data-timeoff="<?php echo esc_attr($time_off_rules); ?>"
                     data-weekly="<?php echo esc_attr( wp_json_encode( $weekly_hours ) ); ?>"
+                    data-schedule-error="<?php echo (is_wp_error($weekly_hours) || is_wp_error($schedule_mode) || is_wp_error($date_overrides)) ? '1' : '0'; ?>"
+                    data-schedule-mode="<?php echo esc_attr( is_wp_error($schedule_mode) ? 'inherit' : $schedule_mode ); ?>"
+                    data-date-overrides="<?php echo esc_attr( wp_json_encode( is_wp_error($date_overrides) ? array() : $date_overrides ) ); ?>"
                     data-status="<?php echo esc_attr($member->is_active ? 'active' : 'inactive'); ?>"
                     data-online="<?php echo esc_attr($member->is_bookable ? 'visible' : 'hidden'); ?>"
                     data-sort-order="<?php echo esc_attr( intval( $member->sort_order ?? 0 ) ); ?>"
@@ -241,11 +246,12 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                             $permission_labels[] = 'Cancel';
                         }
                         if (in_array('view_clients', $portal_permissions, true)) {
-                            $permission_labels[] = 'Clients';
+                            $permission_labels[] = __( 'All salon clients', 'yatoon-booking-system' );
                         }
                         if (in_array('manage_clients', $portal_permissions, true)) {
                             $permission_labels[] = 'Manage clients';
                         }
+                        if (in_array('merge_clients', $portal_permissions, true)) { $permission_labels[] = 'Merge clients'; }
                         if (in_array('send_messages', $portal_permissions, true)) {
                             $permission_labels[] = 'Messages';
                         }
@@ -297,6 +303,9 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                                 data-google-login="<?php echo in_array( (int) $member->id, $yatoon_google_login_ids, true ) ? '1' : '0'; ?>"
                                 data-otp-login="<?php echo in_array( (int) $member->id, $yatoon_otp_login_ids, true ) ? '1' : '0'; ?>"
                                 data-weekly="<?php echo esc_attr( wp_json_encode( $weekly_hours ) ); ?>"
+                    data-schedule-error="<?php echo (is_wp_error($weekly_hours) || is_wp_error($schedule_mode) || is_wp_error($date_overrides)) ? '1' : '0'; ?>"
+                    data-schedule-mode="<?php echo esc_attr( is_wp_error($schedule_mode) ? 'inherit' : $schedule_mode ); ?>"
+                    data-date-overrides="<?php echo esc_attr( wp_json_encode( is_wp_error($date_overrides) ? array() : $date_overrides ) ); ?>"
                                 data-timeoff="<?php echo esc_attr($time_off_rules); ?>">
                             <?php esc_html_e( 'Edit', 'yatoon-booking-system' ); ?>
                         </button>
@@ -319,7 +328,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
     <div class="sbs-staff-modal-card" style="width:min(960px,100%);margin:0 auto;background:#fff;border-radius:12px;max-height:90vh;overflow:auto;">
         <div style="padding:20px;border-bottom:1px solid #e5e7eb;display:flex;justify-content:space-between;align-items:center;">
             <h2 id="sbs-staff-modal-title" style="margin:0;"><?php esc_html_e( 'Add Staff Member', 'yatoon-booking-system' ); ?></h2>
-            <button id="sbs-staff-modal-close" style="background:none;border:none;font-size:24px;cursor:pointer;color:#999;" type="button"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
+            <button id="sbs-staff-modal-close" style="background:none;border:none;font-size:24px;cursor:pointer;color:#999;" type="button" aria-label="<?php esc_attr_e( 'Close', 'yatoon-booking-system' ); ?>">×</button>
         </div>
         <div class="sbs-staff-modal-body" style="padding:24px;overflow-x:hidden;">
             <input type="hidden" id="sbs-staff-id" value="0">
@@ -364,8 +373,10 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                             <label><input type="checkbox" class="sbs-staff-permission" value="create_booking"> <?php esc_html_e( 'Add appointments from Staff Portal', 'yatoon-booking-system' ); ?></label>
                             <label><input type="checkbox" class="sbs-staff-permission" value="edit_booking"> <?php esc_html_e( 'Edit appointment time, service, staff, and notes', 'yatoon-booking-system' ); ?></label>
                             <label><input type="checkbox" class="sbs-staff-permission" value="cancel_booking"> <?php esc_html_e( 'Cancel appointments from Staff Portal', 'yatoon-booking-system' ); ?></label>
-                            <label><input type="checkbox" class="sbs-staff-permission" value="view_clients"> <?php esc_html_e( 'View client list and profiles', 'yatoon-booking-system' ); ?></label>
+                            <label><input type="checkbox" class="sbs-staff-permission" value="view_clients" aria-describedby="sbs-staff-client-scope"> <?php esc_html_e( 'View all salon clients, profiles, and appointment history', 'yatoon-booking-system' ); ?></label>
+                            <p id="sbs-staff-client-scope" class="description"><?php esc_html_e( 'Includes clients and history across all employees, even when this employee can only view their own schedule.', 'yatoon-booking-system' ); ?></p>
                             <label><input type="checkbox" class="sbs-staff-permission" value="manage_clients"> <?php esc_html_e( 'Add, edit, and delete clients', 'yatoon-booking-system' ); ?></label>
+                            <label><input type="checkbox" class="sbs-staff-permission" value="merge_clients"> <?php esc_html_e( 'Merge matching customer profiles (requires client management)', 'yatoon-booking-system' ); ?></label>
                             <label><input type="checkbox" class="sbs-staff-permission" value="send_messages"> <?php esc_html_e( 'Send SMS or WhatsApp messages', 'yatoon-booking-system' ); ?></label>
                             <label><input type="checkbox" class="sbs-staff-permission" value="checkout"> <?php esc_html_e( 'Checkout, send payment requests, and mark paid', 'yatoon-booking-system' ); ?></label>
                             <label><input type="checkbox" class="sbs-staff-permission" value="request_time_off"> <?php esc_html_e( 'Request time off', 'yatoon-booking-system' ); ?></label>
@@ -433,13 +444,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                 <tr>
                     <th><?php esc_html_e( 'Bookable Hours', 'yatoon-booking-system' ); ?></th>
                     <td>
-                        <div id="sbs-staff-weekly-hours" class="sbs-staff-weekly-hours">
-                            <?php foreach ( array( 'mon'=>'Mon','tue'=>'Tue','wed'=>'Wed','thu'=>'Thu','fri'=>'Fri','sat'=>'Sat','sun'=>'Sun' ) as $day_key=>$day_label ) : ?>
-                                <label style="display:inline-flex;align-items:center;gap:4px;margin:0 10px 8px 0;"><input type="checkbox" class="sbs-staff-weekday" value="<?php echo esc_attr( $day_key ); ?>"> <?php echo esc_html( $day_label ); ?></label>
-                            <?php endforeach; ?>
-                            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;"><label><?php esc_html_e( 'Start', 'yatoon-booking-system' ); ?> <input type="time" id="sbs-staff-weekly-start" value="09:00"></label><label><?php esc_html_e( 'End', 'yatoon-booking-system' ); ?> <input type="time" id="sbs-staff-weekly-end" value="18:00"></label></div>
-                        </div>
-                        <p class="description"><?php esc_html_e( 'These hours control when customers can book this team member. Business hours still act as the salon-wide limit.', 'yatoon-booking-system' ); ?></p>
+                        <div id="sbs-staff-weekly-hours" class="sbs-staff-weekly-hours"></div>
                     </td>
                 </tr>
                 <tr>

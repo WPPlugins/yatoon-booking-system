@@ -68,14 +68,37 @@ jQuery(function($) {
     }
 
     function positionCardPopover($card) {
-        if (!desktopQuery.matches) return;
+        if (!desktopQuery.matches) {
+            $card.find('.yc-card-popover').removeAttr('style');
+            return;
+        }
         const cardElement = $card.get(0);
-        const scrollerElement = $('.yc-time-grid-scroller').get(0);
-        if (!cardElement || !scrollerElement) return;
+        const popoverElement = $card.find('.yc-card-popover').get(0);
+        if (!cardElement || !popoverElement) return;
         const cardRect = cardElement.getBoundingClientRect();
-        const scrollerRect = scrollerElement.getBoundingClientRect();
-        $card.toggleClass('is-popover-above', scrollerRect.bottom - cardRect.bottom < 330);
-        $card.toggleClass('is-popover-end', scrollerRect.right - cardRect.left < 320);
+        const popoverRect = popoverElement.getBoundingClientRect();
+        const gap = 8;
+        const width = Math.min(popoverRect.width || 300, window.innerWidth - (gap * 2));
+        const height = Math.min(popoverRect.height || 220, window.innerHeight - (gap * 2));
+        const below = cardRect.bottom + gap;
+        const above = cardRect.top - height - gap;
+        const top = below + height <= window.innerHeight - gap
+            ? below
+            : Math.max(gap, above);
+        const left = Math.max(gap, Math.min(cardRect.left, window.innerWidth - width - gap));
+        // The time grid is its own scroll container. Keep the detail panel
+        // viewport-fixed so its upper rows remain visible when a card is near
+        // the top edge of that scroller.
+        $(popoverElement).css({
+            position: 'fixed',
+            inset: 'auto',
+            top: Math.min(top, window.innerHeight - height - gap),
+            left: left,
+            width: width,
+            maxWidth: 'calc(100vw - 16px)',
+            maxHeight: 'calc(100vh - 16px)',
+            overflow: 'auto'
+        });
     }
 
     /**
@@ -584,7 +607,8 @@ jQuery(function($) {
                 return;
             }
             $select.data('previous', nextStatus);
-            $select.closest('.yc-card').removeClass('yc-status-pending yc-status-confirmed yc-status-arrived yc-status-completed yc-status-no_show yc-status-cancelled').addClass('yc-status-' + nextStatus);
+            if ($select.closest('.yc-card, .yc-detail-controls').hasClass('is-grouped')) { window.location.reload(); return; }
+            $select.closest('.yc-card, .yc-detail-controls').removeClass('yc-status-pending yc-status-confirmed yc-status-arrived yc-status-in_progress yc-status-completed yc-status-no_show yc-status-cancelled').addClass('yc-status-' + nextStatus);
         }).fail(function() {
             if (previous) $select.val(previous);
             window.alert(strings.networkError || 'Network error. Please try again.');
@@ -615,6 +639,7 @@ jQuery(function($) {
                 return;
             }
             $select.data('previous', nextStatus);
+            if ($select.closest('.yc-card, .yc-detail-controls').hasClass('is-grouped')) window.location.reload();
         }).fail(function() {
             if (previous) $select.val(previous);
             window.alert(strings.networkError || 'Network error. Please try again.');
@@ -630,7 +655,9 @@ jQuery(function($) {
     $(document).on('click', '.yc-no-show-fee', function() {
         const $button = $(this);
         const status = $button.data('status');
-        const $select = $button.closest('.yc-card').find('.yc-payment-select').first();
+        const $select = $button.closest('.yc-card, .yc-detail-controls').find('.yc-payment-select').filter(function() {
+            return String($(this).data('booking-id')) === String($button.data('booking-id'));
+        }).first();
         const previous = $select.data('previous') || $select.val() || '';
         const note = status === 'no_show_fee_charged' ? 'No-show fee charged in Square' : 'No-show fee waived';
         $button.prop('disabled', true).attr('aria-busy', 'true');
@@ -647,6 +674,7 @@ jQuery(function($) {
                 return;
             }
             $select.val(status).data('previous', status);
+            if ($button.closest('.yc-card, .yc-detail-controls').hasClass('is-grouped')) window.location.reload();
         }).fail(function() {
             if (previous) $select.val(previous);
             window.alert(strings.networkError || 'Network error. Please try again.');
@@ -678,6 +706,7 @@ jQuery(function($) {
             pending: strings.pending || 'Pending',
             confirmed: strings.confirmed || 'Confirmed',
             arrived: strings.arrived || 'Checked in',
+            in_progress: strings.inProgress || 'In service',
             completed: strings.completed || 'Completed',
             no_show: strings.noShow || 'No-show',
             cancelled: strings.cancelled || 'Cancelled',
@@ -691,6 +720,11 @@ jQuery(function($) {
     function openBookingDetails(bookingId) {
         closeHoverPreviews();
         closeCardPopovers();
+        const sharedTrigger = $('.sbs-view-booking[data-id="' + Number(bookingId) + '"]');
+        if (sharedTrigger.length && window.yatoonBookingsData) {
+            sharedTrigger.first().trigger('click');
+            return;
+        }
         const booking = (data.bookings || {})[bookingId];
         if (!booking) return;
         let html = '<h2 id="yc-detail-heading">' + escapeHTML(booking.customer_name || strings.appointment || 'Appointment') + '</h2>';

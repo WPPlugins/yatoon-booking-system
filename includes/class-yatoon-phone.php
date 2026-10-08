@@ -3,6 +3,20 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 class YATOON_Phone {
+    /** Strict key for customer matching; never compare only a local suffix. */
+    public static function match_key( $raw, $country_code = '1' ) {
+        $raw = trim( (string) $raw );
+        $country_code = (string) $country_code;
+        if ( ! preg_match( '/^[1-9][0-9]{0,2}$/D', $country_code ) || ! preg_match( '/^\+?[0-9 ().-]+$/D', $raw ) ) { return ''; }
+        $digits = preg_replace( '/\D/', '', $raw );
+        if ( '+' !== substr( $raw, 0, 1 ) ) {
+            if ( '1' === $country_code && 11 === strlen( $digits ) && '1' === $digits[0] ) { /* Already country-prefixed. */ }
+            elseif ( '1' === $country_code && 10 !== strlen( $digits ) ) { return ''; }
+            else { $digits = $country_code . $digits; }
+        }
+        return preg_match( '/^[1-9][0-9]{7,14}$/D', $digits ) ? '+' . $digits : '';
+    }
+
     /** Return a translated error, or an empty string for an acceptable format. */
     public static function error( $raw, $mode, $required = false ) {
         $raw = trim( (string) $raw );

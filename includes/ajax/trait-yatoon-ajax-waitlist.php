@@ -1,8 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 /**
  * Waitlist sign-ups and their notifications.
  *
@@ -131,9 +127,47 @@ trait YATOON_Ajax_Waitlist {
             wp_send_json_error( array( 'message' => __( 'One of the selected services is no longer available. Please refresh and try again.', 'yatoon-booking-system' ) ) );
         }
 
+        // Keep the employee preference for each service, including multi-service visits.
+        if ( isset( $_POST['staff_ids'] ) && ! is_array( $_POST['staff_ids'] ) ) {
+            wp_send_json_error( array( 'message' => __( 'Please choose a valid staff preference.', 'yatoon-booking-system' ) ) );
+        }
+        $submitted_staff = isset( $_POST['staff_ids'] ) && is_array( $_POST['staff_ids'] ) ? wp_unslash( $_POST['staff_ids'] ) : array();
+        $staff_ids_by_service = array();
+        $staff_labels = array();
+        foreach ( $service_ids as $service_id ) {
+            $raw_staff_id = $submitted_staff[ $service_id ] ?? ( $_POST['staff_id'] ?? 0 );
+            if ( ! is_scalar( $raw_staff_id ) || ! preg_match( '/^\d+$/', (string) $raw_staff_id ) ) {
+                wp_send_json_error( array( 'message' => __( 'Please choose a valid staff preference.', 'yatoon-booking-system' ) ) );
+            }
+            $staff_id = absint( $raw_staff_id );
+            $staff_name = __( 'Any available staff', 'yatoon-booking-system' );
+            if ( $staff_id ) {
+                $member = yatoon_db_get_row( $wpdb->prepare( "SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $staff_id ) );
+                if ( ! $member || ! YATOON_Business_Hours::staff_can_perform_service( $service_id, $staff_id, null, null, $location_id ) ) {
+                    wp_send_json_error( array( 'message' => __( 'The selected staff member cannot perform one of these services at this location. Please choose another staff member.', 'yatoon-booking-system' ) ) );
+                }
+                $staff_name = (string) $member->name;
+            }
+            $staff_ids_by_service[ $service_id ] = $staff_id;
+            $staff_labels[] = $service_names_by_id[ $service_id ] . ': ' . $staff_name;
+        }
+
+        $option_map = ! empty( $_POST['selected_options_json'] ) ? json_decode( wp_unslash( $_POST['selected_options_json'] ), true ) : array();
+        if ( ! is_array( $option_map ) ) { wp_send_json_error( array( 'message' => __( 'Please review your waitlist options.', 'yatoon-booking-system' ) ) ); }
+        $option_ids_by_service = array();
+        foreach ( $service_ids as $service_id ) {
+            if ( ! array_key_exists( $service_id, $option_map ) ) { continue; }
+            $selected = $option_map[ $service_id ];
+            if ( ! is_array( $selected ) || is_wp_error( yatoon_validate_service_options( $service_id, $selected ) ) ) {
+                wp_send_json_error( array( 'message' => __( 'Please review the options for your waitlist services.', 'yatoon-booking-system' ) ) );
+            }
+            $option_ids_by_service[ $service_id ] = array_map( 'absint', $selected );
+        }
+
         // A request for multiple services needs a row for each service so the
         // availability checker can actually find openings for every choice.
         $result = true;
+        $waitlist_ids = array();
         if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
             wp_send_json_error( array( 'message' => __( 'The waitlist could not be saved right now. Please try again.', 'yatoon-booking-system' ) ) );
         }
@@ -143,7 +177,7 @@ trait YATOON_Ajax_Waitlist {
                 'customer_email' => $email,
                 'customer_phone' => $phone,
                 'service_id'     => $service_id,
-                'staff_id'       => null,
+                'staff_id'       => $staff_ids_by_service[ $service_id ] ?: null,
                 'location_id'    => $location_id,
                 'preferred_date' => $preferred_date,
                 'preferred_time' => $preferred_time,
@@ -156,20 +190,32 @@ trait YATOON_Ajax_Waitlist {
                 $result = false;
                 break;
             }
+            $waitlist_ids[] = (int) $wpdb->insert_id;
+        }
+        // Existing rows remain separate for the admin list, but new multi-service
+        // requests are checked as one complete visit, without a schema change.
+        if ( $result && $waitlist_ids ) {
+            $primary_id = $waitlist_ids[0];
+            foreach ( $waitlist_ids as $waitlist_id ) {
+                $value = $waitlist_id === $primary_id ? array( 'service_ids' => $service_ids, 'row_ids' => $waitlist_ids, 'staff_ids' => $staff_ids_by_service, 'option_ids' => $option_ids_by_service ) : $primary_id;
+                if ( ! add_option( 'yatoon_waitlist_visit_' . $waitlist_id, $value, '', false ) ) { $result = false; break; }
+            }
         }
         if ( $result && false === yatoon_db_query( 'COMMIT' ) ) {
             $result = false;
         }
         if ( ! $result ) {
             yatoon_db_query( 'ROLLBACK' );
+            foreach ( $waitlist_ids as $waitlist_id ) { delete_option( 'yatoon_waitlist_visit_' . $waitlist_id ); }
         }
 
         if ($result) {
             // Customer confirmation email
             $service_names = array_map( static function ( $id ) use ( $service_names_by_id ) { return $service_names_by_id[ $id ]; }, $service_ids );
-            $this->send_waitlist_confirmation_v2($name, $email, $service_names, $preferred_date, $preferred_time, $location_name);
+            $request_details = array( 'phone' => $phone, 'staff' => $staff_labels, 'notes' => $notes, 'flexible_dates' => (bool) $flexible_dates, 'flexible_times' => (bool) $flexible_times );
+            $this->send_waitlist_confirmation_v2($name, $email, $service_names, $preferred_date, $preferred_time, $location_name, $request_details);
             // Admin notification
-            $this->notify_admin_waitlist_v2($name, $email, $phone, $service_names, $preferred_date, $preferred_time, $notes, $location_name);
+            $this->notify_admin_waitlist_v2($name, $email, $phone, $service_names, $preferred_date, $preferred_time, $notes, $location_name, $request_details);
 
             wp_send_json_success(array('message' => __( 'Successfully joined waitlist', 'yatoon-booking-system' )));
         } else {
@@ -180,7 +226,7 @@ trait YATOON_Ajax_Waitlist {
     /**
      * Enhanced waitlist customer confirmation (multi-service)
      */
-    private function send_waitlist_confirmation_v2( $name, $email, $service_names, $date, $time_pref, $location_name = '' ) {
+    private function send_waitlist_confirmation_v2( $name, $email, $service_names, $date, $time_pref, $location_name = '', $request_details = array() ) {
         $business_name  = get_option('yatoon_business_name', 'Your Business');
         $business_email = get_option('yatoon_contact_email', '');
         $subject        = "You're on our waitlist - $business_name";
@@ -199,16 +245,20 @@ trait YATOON_Ajax_Waitlist {
         $message .= "Thank you for joining our waitlist!\n\n";
         $message .= "---------------------\n";
         $message .= "Service(s):     $services_str\n";
+        if ( ! empty( $request_details['phone'] ) ) {
+            $message .= __( 'Phone:', 'yatoon-booking-system' ) . ' ' . $request_details['phone'] . "\n";
+        }
         if ($location_name) {
             $message .= "Location:       $location_name\n";
         }
         $message .= "Preferred Date: $date_fmt\n";
         $message .= "Preferred Time: $time_label\n";
+        $message .= $this->waitlist_preference_details( $request_details );
         $message .= "---------------------\n\n";
         $message .= "We'll contact you as soon as a spot opens up.\n\n";
         $message .= "Best regards,\n$business_name";
 
-        $headers = array();
+        $headers = array( 'Content-Type: text/plain; charset=UTF-8' );
         if ($business_email) {
             $headers[] = 'From: ' . $business_name . ' <' . $business_email . '>';
         }
@@ -218,7 +268,7 @@ trait YATOON_Ajax_Waitlist {
     /**
      * Enhanced waitlist admin notification (multi-service)
      */
-    private function notify_admin_waitlist_v2( $name, $email, $phone, $service_names, $date, $time_pref, $notes, $location_name = '' ) {
+    private function notify_admin_waitlist_v2( $name, $email, $phone, $service_names, $date, $time_pref, $notes, $location_name = '', $request_details = array() ) {
         $business_name  = get_option('yatoon_business_name', 'Your Business');
         $admin_email    = get_option('yatoon_contact_email', '');
         if (empty($admin_email)) { return;
@@ -245,12 +295,29 @@ trait YATOON_Ajax_Waitlist {
         }
         $message .= "Preferred Date: $date_fmt\n";
         $message .= "Preferred Time: $time_label\n";
-        if ($notes) {
-            $message .= "\nNotes:\n$notes\n";
-        }
-            $message .= "\n" . __( 'Check your admin panel for details.', 'yatoon-booking-system' );
+        $request_details['notes'] = $notes;
+        $message .= $this->waitlist_preference_details( $request_details );
+        $message .= "\n" . __( 'Check your admin panel for details.', 'yatoon-booking-system' );
 
-        wp_mail($admin_email, $subject, $message);
+        wp_mail($admin_email, $subject, $message, array( 'Content-Type: text/plain; charset=UTF-8' ));
+    }
+
+    /** Shared request details for the customer receipt and salon notification. */
+    private function waitlist_preference_details( $details ) {
+        $message = '';
+        if ( ! empty( $details['staff'] ) ) {
+            $message .= __( 'Preferred Staff:', 'yatoon-booking-system' ) . "\n" . implode( "\n", $details['staff'] ) . "\n";
+        }
+        if ( array_key_exists( 'flexible_dates', $details ) ) {
+            $message .= __( 'Flexible Dates:', 'yatoon-booking-system' ) . ' ' . ( $details['flexible_dates'] ? __( 'Yes (within 7 days)', 'yatoon-booking-system' ) : __( 'No', 'yatoon-booking-system' ) ) . "\n";
+        }
+        if ( array_key_exists( 'flexible_times', $details ) ) {
+            $message .= __( 'Flexible Times:', 'yatoon-booking-system' ) . ' ' . ( $details['flexible_times'] ? __( 'Yes', 'yatoon-booking-system' ) : __( 'No', 'yatoon-booking-system' ) ) . "\n";
+        }
+        if ( isset( $details['notes'] ) && '' !== (string) $details['notes'] ) {
+            $message .= "\n" . __( 'Notes:', 'yatoon-booking-system' ) . "\n" . $details['notes'] . "\n";
+        }
+        return $message;
     }
 
     /**

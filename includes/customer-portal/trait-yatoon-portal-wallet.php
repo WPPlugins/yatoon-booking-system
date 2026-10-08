@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
 /**
  * Client record, loyalty wallet and profile updates.
  *
@@ -51,12 +50,12 @@ trait YATOON_Portal_Wallet {
         };
 
         $wallet = array(
-            'gift_cards'      => array( 'enabled' => get_option( 'yatoon_gift_card_enabled', '1' ) === '1', 'balance' => '$0.00', 'count' => 0, 'items' => array() ),
+            'gift_cards'      => array( 'enabled' => get_option( 'yatoon_gift_card_enabled', '1' ) === '1', 'balance' => YATOON_Tax::format_money( 0 ), 'count' => 0, 'items' => array() ),
             'packages'        => array( 'enabled' => false, 'remaining' => 0, 'items' => array(), 'history' => array() ),
             'membership'      => array( 'enabled' => false, 'items' => array(), 'history' => array() ),
             'loyalty'         => array( 'enabled' => get_option( 'yatoon_loyalty_enabled', '0' ) === '1', 'points' => 0, 'next_reward' => '', 'rewards' => array() ),
             'profile'         => array( 'name' => sanitize_text_field( $customer['name'] ?? '' ), 'email' => $email, 'phone' => sanitize_text_field( $customer['phone'] ?? '' ), 'preferences' => '' ),
-            'balance_due'     => '$0.00',
+            'balance_due'     => YATOON_Tax::format_money( 0 ),
             'payment_history' => array(),
         );
 
@@ -75,12 +74,12 @@ trait YATOON_Portal_Wallet {
                 $gift_balance += max( 0, (float) $card->balance );
                 $wallet['gift_cards']['items'][] = array(
                     'label'   => '•••• ' . substr( preg_replace( '/[^A-Z0-9]/i', '', (string) $card->code ), -4 ),
-                    'balance' => '$' . number_format( (float) $card->balance, 2 ),
+                    'balance' => YATOON_Tax::format_money( (float) $card->balance ),
                     'expires' => $card->expires_at ? mysql2date( get_option( 'date_format' ), $card->expires_at ) : '',
                 );
             }
             $wallet['gift_cards']['count']   = count( $wallet['gift_cards']['items'] );
-            $wallet['gift_cards']['balance'] = '$' . number_format( $gift_balance, 2 );
+            $wallet['gift_cards']['balance'] = YATOON_Tax::format_money( $gift_balance );
         }
 
         $package_table = $wpdb->prefix . 'yatoon_customer_packages';
@@ -136,7 +135,7 @@ trait YATOON_Portal_Wallet {
                 $rewards = yatoon_db_get_results( "SELECT id,name,points_required,discount_type,discount_value FROM {$rewards_table} WHERE is_enabled=1 ORDER BY points_required ASC LIMIT 30" );
                 foreach ( (array) $rewards as $reward ) {
                     $eligible = $wallet['loyalty']['points'] >= (int) $reward->points_required;
-                    $wallet['loyalty']['rewards'][] = array( 'id' => (int) $reward->id, 'name' => sanitize_text_field( $reward->name ), 'points' => (int) $reward->points_required, 'eligible' => $eligible, 'value' => $reward->discount_type === 'percent' ? rtrim( rtrim( number_format( (float) $reward->discount_value, 2 ), '0' ), '.' ) . '%' : '$' . number_format( (float) $reward->discount_value, 2 ) );
+                    $wallet['loyalty']['rewards'][] = array( 'id' => (int) $reward->id, 'name' => sanitize_text_field( $reward->name ), 'points' => (int) $reward->points_required, 'eligible' => $eligible, 'value' => $reward->discount_type === 'percent' ? rtrim( rtrim( number_format( (float) $reward->discount_value, 2 ), '0' ), '.' ) . '%' : YATOON_Tax::format_money( (float) $reward->discount_value ) );
                     if ( ! $eligible && $wallet['loyalty']['next_reward'] === '' ) { $wallet['loyalty']['next_reward'] = sprintf( /* translators: %1$s is the reward name and %2$d is the points threshold. */ __( '%1$s at %2$d points', 'yatoon-booking-system' ), $reward->name, $reward->points_required );
                     }
                 }
@@ -161,10 +160,10 @@ trait YATOON_Portal_Wallet {
                 if ( $is_future && in_array( $payment, array( '', 'unpaid', 'pending', 'deposit_required', 'deposit_paid', 'gift_pending' ), true ) ) { $due += $amount;
                 }
                 if ( count( $wallet['payment_history'] ) < 10 && ! in_array( $payment, array( '', 'unpaid', 'pending' ), true ) ) {
-                    $wallet['payment_history'][] = array( 'date' => mysql2date( get_option( 'date_format' ), $row->start_time ), 'amount' => '$' . number_format( $amount, 2 ), 'status' => ucwords( str_replace( '_', ' ', $payment ) ) );
+                    $wallet['payment_history'][] = array( 'date' => mysql2date( get_option( 'date_format' ), $row->start_time ), 'amount' => YATOON_Tax::format_money( $amount ), 'status' => ucwords( str_replace( '_', ' ', $payment ) ) );
                 }
             }
-            $wallet['balance_due'] = '$' . number_format( $due, 2 );
+            $wallet['balance_due'] = YATOON_Tax::format_money( $due );
         }
 
         return $wallet;

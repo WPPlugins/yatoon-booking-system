@@ -2,7 +2,6 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- this file is an included frontend view template; its variables are local to that template scope, not real globals.
 
 // -- Location context --------------------------------------------------------
 if ( ! isset( $yatoon_location ) ) { $yatoon_location = null;
@@ -298,33 +297,8 @@ $yatoon_leaves_enabled = get_option('yatoon_booking_leaves_enabled', '0') === '1
             <!-- Step 1: Select Service -->
             <div class="sbs-form-step sbs-step-1 active" role="group" aria-labelledby="sbs-step-1-label" aria-hidden="false"><span id="sbs-step-1-label" class="screen-reader-text"><?php esc_html_e( 'Choose service', 'yatoon-booking-system' ); ?></span>
                 <?php
-                // Category order & labels: read from admin Brand & Colors setting
-                $saved_order = get_option('yatoon_category_order', '');
-                $cat_label_map = array(); // db_name => display_label
-                // Defensive: option might be stored as array in some configurations
-                if (is_array($saved_order)) {
-                    $saved_order = implode('
-', $saved_order);
-                }
-                if ($saved_order && is_string($saved_order)) {
-                    $raw_lines = array_filter(array_map('trim', explode('
-', $saved_order)));
-                    $category_order = array();
-                    foreach ($raw_lines as $line) {
-                        if (strpos($line, '|') !== false) {
-                            list($label, $db) = explode('|', $line, 2);
-                            $db = trim($db);
-$label = trim($label);
-                            $category_order[] = $db;
-                            $cat_label_map[ $db ] = $label;
-                        } else {
-                            $category_order[] = trim($line);
-                        }
-                    }
-                } else {
-                    $category_order = array('Enhancements','Manicures','Pedicures','Polish Change','Add On',"Kid's Menu");
-                }
-
+                // All storefronts share the Services category manager settings.
+                $cat_label_map = array();
                 // Collect categories that actually exist in the database
                 $existing_cats = array();
                 foreach ($services as $service) {
@@ -333,21 +307,11 @@ $label = trim($label);
                     }
                 }
 
-                // Sort by specified order, append any unrecognised categories at end
-                $categories = array();
-                foreach ($category_order as $ordered_cat) {
-                    foreach ($existing_cats as $existing) {
-                        if (strcasecmp(trim($existing), trim($ordered_cat)) === 0) {
-                            $categories[] = $existing;
-                            break;
-                        }
-                    }
-                }
-                // Append any remaining unmatched categories
-                foreach ($existing_cats as $existing) {
-                    if (!in_array($existing, $categories)) {
-                        $categories[] = $existing;
-                    }
+                $categories = class_exists( 'YATOON_Service_Categories' )
+                    ? YATOON_Service_Categories::ordered( $existing_cats ) : $existing_cats;
+                foreach ( $categories as $cat ) {
+                    $cat_label_map[ $cat ] = class_exists( 'YATOON_Service_Categories' )
+                        ? YATOON_Service_Categories::label( $cat ) : $cat;
                 }
 
                 // Re-sort $services in category order
@@ -551,7 +515,7 @@ $label = trim($label);
                         <?php endforeach; ?>
                         <?php if (count($categories) > 1) : ?>
                         <!-- More button: sits inside tab row, dropdown rendered outside -->
-                        <button type="button" class="sbs-cat-tab sbs-cat-more-btn" id="sbs-cat-more-btn">
+                        <button type="button" class="sbs-cat-tab sbs-cat-more-btn" id="sbs-cat-more-btn" aria-expanded="false" aria-controls="sbs-cat-more-dropdown">
                             <?php esc_html_e( 'More ⌄', 'yatoon-booking-system' ); ?>
                         </button>
                         <?php endif; ?>
@@ -562,12 +526,12 @@ $label = trim($label);
                         <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/>
                         <line x1="21" y1="21" x2="16.65" y2="16.65" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                     </svg>
-                    <input type="text" id="sbs-service-search" class="sbs-service-search-input"
+                    <input type="text" id="sbs-service-search" aria-label="<?php esc_attr_e( 'Search services', 'yatoon-booking-system' ); ?>" class="sbs-service-search-input"
                            placeholder="<?php esc_attr_e('Search services...', 'yatoon-booking-system'); ?>"
                            autocomplete="off">
                     <button type="button" id="sbs-service-search-clear" class="sbs-service-search-clear" aria-label="<?php esc_attr_e('Clear search', 'yatoon-booking-system'); ?>" style="display:none;"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
                 </div>
-                <p id="sbs-service-search-empty" class="sbs-service-search-empty" style="display:none;"><?php esc_html_e('No services match your search.', 'yatoon-booking-system'); ?></p>
+                <p id="sbs-service-search-empty" class="sbs-service-search-empty" style="display:none;"><?php esc_html_e('No services match your search.', 'yatoon-booking-system'); ?> <button type="button" id="sbs-service-search-reset" class="sbs-service-search-reset"><?php esc_html_e( 'Clear search', 'yatoon-booking-system' ); ?></button></p>
                 <?php if (count($categories) > 1) : ?>
                 <!-- Dropdown rendered outside overflow container to avoid clipping -->
                 <div id="sbs-cat-more-dropdown" class="sbs-cat-more-dropdown">
@@ -1354,6 +1318,9 @@ $label = trim($label);
 
         <form id="sbs-waitlist-form" class="sbs-text-modal-body">
             <?php wp_nonce_field('yatoon_frontend_nonce', 'waitlist_nonce', false); ?>
+            <?php if ( $yatoon_location ) : ?>
+                <input type="hidden" name="yatoon_location_id" value="<?php echo esc_attr( $yatoon_location->id ); ?>">
+            <?php endif; ?>
 
             <!-- Contact Info -->
             <div style="margin-bottom:16px;">
@@ -1366,12 +1333,13 @@ $label = trim($label);
             <!-- Service Multi-Select -->
             <div style="margin-bottom:16px;">
                 <p style="font-size:12px; font-weight:600; color:var(--sbs-muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 8px;"><?php esc_html_e( 'Services you\'re interested in', 'yatoon-booking-system' ); ?> <span style="color:var(--sbs-danger);">*</span></p>
-                <p style="font-size:12px; color:var(--sbs-faint); margin:0 0 10px;"><?php esc_html_e( 'Select one or more services', 'yatoon-booking-system' ); ?></p>
+                <p style="font-size:12px; color:var(--sbs-faint); margin:0 0 10px;"><?php esc_html_e( 'Select services for one complete visit. We will look for enough time for all of them.', 'yatoon-booking-system' ); ?></p>
                 <div id="waitlist-service-checkboxes" style="display:grid; gap:6px; max-height:200px; overflow-y:auto; padding:2px;">
                     <?php
                     global $wpdb;
                     // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                     $wl_services = yatoon_db_get_results("SELECT id, name, category, price FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 AND is_addon_only = 0 ORDER BY sort_order, name");
+                    $wl_staff = yatoon_db_get_results("SELECT id, name FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 AND is_bookable=1 ORDER BY sort_order, name");
                     YATOON_Service_Pricing::preload( $wl_services );
                     $wl_current_cat = null;
                     foreach ($wl_services as $wl_svc) :
@@ -1388,8 +1356,32 @@ $label = trim($label);
                                 <span style="font-size:12px; color:var(--sbs-muted);">from $<?php echo esc_html( number_format( $wl_minimum, 0 ) ); ?></span>
                             <?php endif; ?>
                         </label>
+                        <?php
+                        $wl_eligible_staff = array_values( array_filter( (array) $wl_staff, static function ( $member ) use ( $wl_svc, $yatoon_location ) {
+                            return YATOON_Business_Hours::staff_can_perform_service( $wl_svc->id, $member->id, null, null, $yatoon_location ? absint( $yatoon_location->id ) : 0 );
+                        } ) );
+                        ?>
+                        <div id="waitlist-staff-<?php echo esc_attr( $wl_svc->id ); ?>" class="waitlist-staff-choice" style="display:none;padding:0 12px 10px;">
+                            <?php if ( 1 === count( $wl_eligible_staff ) ) : ?>
+                                <span style="font-size:12px;"><?php esc_html_e( 'Preferred Staff', 'yatoon-booking-system' ); ?>:</span>
+                                <strong><?php echo esc_html( $wl_eligible_staff[0]->name ); ?></strong>
+                                <input type="hidden" id="waitlist-staff-select-<?php echo esc_attr( $wl_svc->id ); ?>" name="staff_ids[<?php echo esc_attr( $wl_svc->id ); ?>]" value="<?php echo esc_attr( $wl_eligible_staff[0]->id ); ?>" disabled>
+                            <?php else : ?>
+                                <label for="waitlist-staff-select-<?php echo esc_attr( $wl_svc->id ); ?>" style="display:block;font-size:12px;margin-bottom:6px;">
+                                    <?php esc_html_e( 'Preferred Staff', 'yatoon-booking-system' ); ?>
+                                    <span class="screen-reader-text"> — <?php echo esc_html( $wl_svc->name ); ?></span>
+                                </label>
+                                <select id="waitlist-staff-select-<?php echo esc_attr( $wl_svc->id ); ?>" name="staff_ids[<?php echo esc_attr( $wl_svc->id ); ?>]" disabled style="width:100%;padding:10px;border:1px solid var(--sbs-line);border-radius:8px;background:var(--sbs-surface);color:var(--sbs-ink);font-size:16px;">
+                                    <option value="0"><?php esc_html_e( 'Any available staff', 'yatoon-booking-system' ); ?></option>
+                                    <?php foreach ( $wl_eligible_staff as $wl_member ) : ?>
+                                        <option value="<?php echo esc_attr( $wl_member->id ); ?>"><?php echo esc_html( $wl_member->name ); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            <?php endif; ?>
+                        </div>
                     <?php endforeach; ?>
                 </div>
+                <p style="font-size:12px;color:var(--sbs-muted);margin:8px 0 0;"><?php esc_html_e( 'Automatic openings for multiple services need one common staff member. If your choices differ, the salon will contact you.', 'yatoon-booking-system' ); ?></p>
             </div>
 
             <!-- Date Preference -->

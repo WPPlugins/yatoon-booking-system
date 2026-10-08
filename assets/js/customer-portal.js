@@ -68,7 +68,59 @@ var __ = (function () {
     }
 
     function showMsg($el, msg, type) {
-        $el.text(msg).removeClass('success error').addClass(type || '');
+        $el.attr({ role: type === 'error' ? 'alert' : 'status', 'aria-live': type === 'error' ? 'assertive' : 'polite', 'aria-atomic': 'true' })
+            .text(msg).removeClass('success error').addClass(type || '');
+    }
+
+    // Native dialogs keep background controls out of the keyboard sequence.
+    // Keep the existing close handlers and request guards for every action.
+    function activatePortalDialog(overlaySelector, closeSelector) {
+        const $overlay = $(overlaySelector);
+        const $panel = $overlay.children().first();
+        const dialog = document.createElement('dialog');
+        const titleId = $overlay.attr('id') + '-title';
+        dialog.className = $panel.attr('class') || 'sbs-portal-modal';
+        dialog.setAttribute('aria-modal', 'true');
+        dialog.setAttribute('aria-labelledby', titleId);
+        dialog.setAttribute('tabindex', '-1');
+        $panel.children('h3').first().attr('id', titleId);
+        $overlay.data('returnFocus', document.activeElement);
+        $(dialog).append($panel.contents());
+        $panel.replaceWith(dialog);
+        $(dialog).find('.sbs-portal-modal-close').attr({ type: 'button', 'aria-label': __('Close') });
+        $(dialog).find('input[type="date"]').attr('aria-label', __('Date'));
+        $(dialog).find('.sbs-portal-msg').attr({ role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+        $(dialog).on('cancel', function (event) {
+            event.preventDefault();
+            $(closeSelector).trigger('click');
+        }).on('click', function (event) {
+            if (event.target !== dialog) return;
+            const bounds = dialog.getBoundingClientRect();
+            if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+                $(closeSelector).trigger('click');
+            }
+        }).on('keydown', function (event) {
+            if (event.key === 'Escape') { event.preventDefault(); $(closeSelector).trigger('click'); }
+            if (event.key !== 'Tab') return;
+            const $controls = $(dialog).find('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]').filter(':visible');
+            const first = $controls[0], last = $controls[$controls.length - 1];
+            if (!first) { event.preventDefault(); return; }
+            if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        });
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        else dialog.setAttribute('open', '');
+        $(closeSelector).trigger('focus');
+    }
+
+    function closePortalDialog($overlays) {
+        $overlays.each(function () {
+            const returnFocus = $(this).data('returnFocus');
+            const dialog = $(this).children('dialog')[0];
+            if (dialog && dialog.open && typeof dialog.close === 'function') dialog.close();
+            $(this).remove();
+            if (returnFocus && document.contains(returnFocus)) returnFocus.focus();
+        });
     }
 
     function loading(show) {
@@ -86,7 +138,8 @@ var __ = (function () {
             ACCEPTED: 'confirmed', PENDING: 'pending',
             CANCELLED_BY_CUSTOMER: 'cancelled', CANCELLED_BY_SELLER: 'cancelled',
             DECLINED: 'cancelled', NO_SHOW: 'no_show',
-            confirmed: 'confirmed', pending: 'pending', completed: 'confirmed',
+            CONFIRMED: 'confirmed', ARRIVED: 'arrived', IN_PROGRESS: 'in_progress', COMPLETED: 'completed',
+            confirmed: 'confirmed', pending: 'pending', arrived: 'arrived', in_progress: 'in_progress', completed: 'completed',
             cancelled: 'cancelled', no_show: 'no_show'
         };
         return 'sbs-status-' + (map[status] || 'pending');
@@ -152,7 +205,7 @@ var __ = (function () {
                     ${cfg.smsLoginEnabled ? `<button type="button" class="sbs-portal-auth-tab ${defaultChannel === 'sms' ? 'active' : ''}" data-channel="sms">${__('Text me a code')}</button>` : ''}
                 </div>
                 <input type="${defaultChannel === 'email' ? 'email' : 'tel'}" id="sbs-portal-identifier" class="sbs-portal-input"
-                       data-channel="${defaultChannel}" placeholder="${defaultChannel === 'email' ? cfg.strings.emailPlaceholder : cfg.strings.phonePlaceholder}" autocomplete="${defaultChannel === 'email' ? 'email' : 'tel'}">
+                       data-channel="${defaultChannel}" placeholder="${defaultChannel === 'email' ? cfg.strings.emailPlaceholder : cfg.strings.phonePlaceholder}" aria-label="${escHtml(defaultChannel === 'email' ? cfg.strings.emailPlaceholder : cfg.strings.phonePlaceholder)}" autocomplete="${defaultChannel === 'email' ? 'email' : 'tel'}">
                 <button id="sbs-portal-send-otp" class="sbs-portal-btn">${cfg.strings.sendCode}</button>` : `<p class="subtitle">${__('Code sign-in is currently disabled. Please use Apple, Google, or contact the salon.')}</p>`}
                 <p class="sbs-portal-msg" id="sbs-portal-phone-msg"></p>
             </div>
@@ -167,6 +220,7 @@ var __ = (function () {
                 type: channel === 'email' ? 'email' : 'tel',
                 'data-channel': channel,
                 placeholder: channel === 'email' ? cfg.strings.emailPlaceholder : cfg.strings.phonePlaceholder,
+                'aria-label': channel === 'email' ? cfg.strings.emailPlaceholder : cfg.strings.phonePlaceholder,
                 autocomplete: channel === 'email' ? 'email' : 'tel'
             }).val('').focus();
         });
@@ -209,7 +263,7 @@ var __ = (function () {
                     <small style="color:#9ca3af">${hint}</small>
                 </p>
                 <input type="text" id="sbs-portal-code" class="sbs-portal-input"
-                       placeholder="${cfg.strings.codePlaceholder}" maxlength="6"
+                       placeholder="${cfg.strings.codePlaceholder}" aria-label="${escHtml(cfg.strings.codePlaceholder)}" maxlength="6"
                        inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code">
                 <button id="sbs-portal-verify" class="sbs-portal-btn">${cfg.strings.verify}</button>
                 <p class="sbs-portal-msg" id="sbs-portal-code-msg"></p>
@@ -321,7 +375,7 @@ var __ = (function () {
                         <div class="label">${__('Upcoming')}</div>
                     </div>
                     <div class="sbs-portal-stat">
-                        <div class="value">${escHtml(d.total_spent || '$0.00')}</div>
+                        <div class="value">${escHtml(d.total_spent || cfg.zeroMoney || '-')}</div>
                         <div class="label">${cfg.strings.totalSpent}</div>
                     </div>
                 </div>
@@ -405,7 +459,7 @@ var __ = (function () {
             const statusCls = statusClass(b.status);
             const isCancelled = b.is_cancelled;
 
-            const rebook = cfg.bookNewUrl && tab === 'past' && b.rebook && (b.rebook.services || []).length
+            const rebook = cfg.bookNewUrl && (tab === 'past' || b.is_cancelled) && b.rebook && (b.rebook.services || []).length
                 ? `<button type="button" class="sbs-portal-btn-sm sbs-portal-btn-outline" data-action="rebook" data-id="${escHtml(b.id)}">${cfg.strings.rebook}</button>`
                 : '';
             const payNow = b.pay_url ? `<a class="sbs-portal-btn-sm sbs-portal-btn-primary" href="${escHtml(b.pay_url)}">${__('Pay now')}</a>` : '';
@@ -449,7 +503,7 @@ var __ = (function () {
     function renderWallet(data) {
         const next = data.upcoming && data.upcoming.length ? data.upcoming[0] : null;
         const wallet = data.wallet || {};
-        const gifts = wallet.gift_cards || { enabled: false, balance: '$0.00', count: 0, items: [] };
+        const gifts = wallet.gift_cards || { enabled: false, balance: cfg.zeroMoney || '-', count: 0, items: [] };
         const packages = wallet.packages || { enabled: false, remaining: 0, items: [], history: [] };
         const membership = wallet.membership || { enabled: false, items: [], history: [] };
         const loyalty = wallet.loyalty || { enabled: false, points: 0, next_reward: '', rewards: [] };
@@ -486,18 +540,18 @@ var __ = (function () {
                     <div class="sbs-portal-wallet-mark" aria-hidden="true">Y</div>
                 </div>
                 <div class="sbs-portal-wallet-grid">
-                    <div><span>${__('Gift card balance')}</span><strong>${escHtml(gifts.balance || '$0.00')}</strong></div>
+                    <div><span>${__('Gift card balance')}</span><strong>${escHtml(gifts.balance || cfg.zeroMoney || '-')}</strong></div>
                     <div><span>${__('Package visits left')}</span><strong>${escHtml(packages.remaining || 0)}</strong></div>
-                    <div><span>${__('Balance due')}</span><strong>${escHtml(wallet.balance_due || '$0.00')}</strong></div>
+                    <div><span>${__('Balance due')}</span><strong>${escHtml(wallet.balance_due || cfg.zeroMoney || '-')}</strong></div>
                 </div>
                 <div class="sbs-portal-wallet-assets">
-                    <div class="sbs-portal-wallet-asset"><div><strong>${__('Gift cards')}</strong><p>${cleanSeparator(giftDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(gifts.balance || '$0.00')}</strong></div>
+                    <div class="sbs-portal-wallet-asset"><div><strong>${__('Gift cards')}</strong><p>${cleanSeparator(giftDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(gifts.balance || cfg.zeroMoney || '-')}</strong></div>
                     <div class="sbs-portal-wallet-asset"><div><strong>${__('Packages')}</strong><p>${cleanSeparator(packageDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(packages.remaining || 0)} ${__('left')}</strong></div>
                     <div class="sbs-portal-wallet-asset"><div><strong>${__('Membership')}</strong><p>${cleanSeparator(membershipDetail)}</p></div><strong class="sbs-portal-wallet-asset-value">${membership.items && membership.items.length ? __('Active') : __('None')}</strong></div>
                     <div class="sbs-portal-wallet-asset"><div><strong>${__('Rewards')}</strong><p>${loyaltyDetail}</p></div><strong class="sbs-portal-wallet-asset-value">${escHtml(loyalty.points || 0)} ${__('points')}</strong></div>
                 </div>
                 ${rewardRows ? `<div class="sbs-portal-rewards"><h4>${__('Available rewards')}</h4>${rewardRows}<p class="sbs-portal-reward-message" role="status" aria-live="polite"></p></div>` : ''}
-                <div class="sbs-portal-wallet-note"><span aria-hidden="true">&#10003;</span><div><strong>${escHtml(data.total_spent || '$0.00')} ${__('spent across')} ${escHtml(data.visit_count || 0)} ${Number(data.visit_count) === 1 ? __('completed visit') : __('completed visits')}</strong><p>${__('Balances and benefits are read from your verified salon account.')}</p></div></div>
+                <div class="sbs-portal-wallet-note"><span aria-hidden="true">&#10003;</span><div><strong>${escHtml(cfg.strings.totalSpent)}: ${escHtml(data.total_spent || cfg.zeroMoney || '-')}</strong><p>${__('Balances and benefits are read from your verified salon account.')}</p></div></div>
                 ${packageHistory ? `<div class="sbs-portal-wallet-history"><h4>${__('Package history')}</h4>${packageHistory}</div>` : ''}
                 ${paymentRows ? `<div class="sbs-portal-wallet-history"><h4>${__('Payment history')}</h4>${paymentRows}</div>` : ''}
                 ${next ? `<p class="sbs-portal-wallet-next"><span>${__('Next visit')}</span><strong>${escHtml(next.date)} · ${escHtml(next.time)}</strong></p>` : ''}
@@ -526,20 +580,24 @@ var __ = (function () {
     function bindDashboardEvents() {
         $(document).off('click.sbsPortalRebook', '[data-action="rebook"]').on('click.sbsPortalRebook', '[data-action="rebook"]', function () {
             const bookingId = String($(this).data('id') || '');
-            const bookings = [].concat((allData && allData.upcoming) || [], (allData && allData.past) || []);
-            const booking = bookings.find(function (item) { return String(item.id || '') === bookingId; });
-            const request = booking && booking.rebook;
-
-            if (request && Array.isArray(request.services) && request.services.length) {
+            const $button = $(this);
+            if ($button.prop('disabled')) return;
+            $button.prop('disabled', true);
+            ajax('yatoon_portal_get_bookings', {}, function (data) {
+                allData = data;
+                const booking = [].concat(data.upcoming || [], data.past || []).find(item => String(item.id || '') === bookingId);
+                const request = booking && booking.rebook;
+                if (!request || !Array.isArray(request.services) || !request.services.length) {
+                    $button.prop('disabled', false);
+                    defaultFail({ message: __('These services are no longer available. Please choose a new service.') });
+                    return;
+                }
                 try {
                     sessionStorage.removeItem('yatoon_booking_state');
-                    sessionStorage.setItem('yatoon_rebook_request', JSON.stringify(Object.assign({}, request, {
-                        createdAt: Date.now()
-                    })));
+                    sessionStorage.setItem('yatoon_rebook_request', JSON.stringify(Object.assign({}, request, { createdAt: Date.now() })));
                 } catch (e) {}
-            }
-
-            window.location.href = freshBookingUrl(cfg.bookNewUrl);
+                window.location.href = freshBookingUrl(cfg.bookNewUrl);
+            }, function (error) { $button.prop('disabled', false); defaultFail(error); });
         });
 
         /* Tab switch */
@@ -622,8 +680,8 @@ var __ = (function () {
 
             // Build confirm modal with notify checkbox
             const $modal = $(`
-                <div id="yn-portal-cancel-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;">
-                  <div style="background:#fff;border-radius:10px;padding:28px 30px;max-width:340px;width:90%;box-shadow:0 8px 32px rgba(0,0,0,.2);">
+                <div id="yn-portal-cancel-modal" class="sbs-portal-modal-overlay">
+                  <div class="sbs-portal-modal sbs-portal-cancel-modal">
                     <h3 style="margin:0 0 10px;font-size:16px;">${__('Cancel Appointment')}</h3>
                     <p style="margin:0 0 14px;color:#555;font-size:14px;">${escHtml(cfg.strings.confirmCancel)}</p>
                     <label style="display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:18px;cursor:pointer;">
@@ -631,19 +689,19 @@ var __ = (function () {
                       ${__('Send me a confirmation email')}
                     </label>
                     <div style="display:flex;gap:10px;justify-content:flex-end;">
-                      <button id="yn-pcm-no"  style="padding:8px 16px;border:1px solid #ccc;border-radius:6px;background:#f5f5f5;cursor:pointer;">${__('Keep')}</button>
-                      <button id="yn-pcm-yes" style="padding:8px 16px;border:none;border-radius:6px;background:#e53e3e;color:#fff;cursor:pointer;">${__('Yes, Cancel')}</button>
+                      <button type="button" id="yn-pcm-no" class="sbs-portal-btn-sm sbs-portal-btn-outline">${__('Keep')}</button>
+                      <button type="button" id="yn-pcm-yes" class="sbs-portal-btn-sm sbs-portal-cancel">${__('Yes, Cancel')}</button>
                     </div>
                   </div>
                 </div>`);
 
             $('body').append($modal);
-            $modal.find('#yn-pcm-no').on('click', function () { $modal.remove(); });
-            $modal.on('click', function (ev) { if ($(ev.target).is($modal)) $modal.remove(); });
+            $modal.find('#yn-pcm-no').on('click', function () { closePortalDialog($modal); });
+            $modal.on('click', function (ev) { if ($(ev.target).is($modal)) closePortalDialog($modal); });
 
             $modal.find('#yn-pcm-yes').on('click', function () {
                 const notify = $modal.find('#yn-portal-notify').is(':checked') ? 1 : 0;
-                $modal.remove();
+                closePortalDialog($modal);
                 $btn.prop('disabled', true).text(__('Cancelling...'));
                 ajax('yatoon_portal_cancel_booking', { booking_id: id, notify_customer: notify }, function () {
                     loadDashboard();
@@ -652,6 +710,7 @@ var __ = (function () {
                     alert(d && d.message ? d.message : __('Failed to cancel'));
                 });
             });
+            activatePortalDialog('#yn-portal-cancel-modal', '#yn-pcm-no');
         });
 
         /* Reschedule */
@@ -672,9 +731,25 @@ var __ = (function () {
     /* ══════════════════════════════════════════════════════
        RESCHEDULE MODAL
     ══════════════════════════════════════════════════════ */
+    function getPortalBookingDates(bookingId) {
+        const booking = allData && (allData.upcoming || []).find(b => String(b.id) === String(bookingId));
+        const now = new Date();
+        let today = '';
+        const timezone = (booking && booking.timezone) || cfg.timezone;
+        if (timezone) {
+            try {
+                const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+                const part = type => parts.find(p => p.type === type).value;
+                today = `${part('year')}-${part('month')}-${part('day')}`;
+            } catch (e) { /* Older browsers fall back to their local calendar day. */ }
+        }
+        if (!today) today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const bookedDate = booking && booking.date_iso;
+        return { today, date: /^\d{4}-\d{2}-\d{2}$/.test(bookedDate || '') && bookedDate >= today ? bookedDate : today };
+    }
+
     function openRescheduleModal(bookingId) {
-        const today = new Date();
-        const todayStr = today.toISOString().split('T')[0];
+        const dates = getPortalBookingDates(bookingId);
 
         $('body').append(`
             <div class="sbs-portal-modal-overlay" id="sbs-reschedule-overlay">
@@ -682,7 +757,7 @@ var __ = (function () {
                     <button class="sbs-portal-modal-close" id="sbs-modal-close">✕</button>
                     <h3>${cfg.strings.rescheduleTitle}</h3>
                     <input type="date" id="sbs-reschedule-date" class="sbs-portal-input"
-                           value="${todayStr}" min="${todayStr}" style="margin-bottom:0;">
+                           value="${dates.date}" min="${dates.today}" style="margin-bottom:0;">
                     <div id="sbs-reschedule-slots" style="margin-top:14px;min-height:60px;">
                         <p style="color:#9ca3af;font-size:13px;text-align:center;">${__('Select a date to see available times.')}</p>
                     </div>
@@ -699,7 +774,7 @@ var __ = (function () {
         $('#sbs-modal-close, #sbs-reschedule-back, #sbs-reschedule-overlay').on('click', function (e) {
             if (e.target.id === 'sbs-reschedule-overlay' || e.target.id === 'sbs-modal-close' || e.target.id === 'sbs-reschedule-back') {
                 rescheduleSlotsRequest++;
-                $('#sbs-reschedule-overlay').remove();
+                closePortalDialog($('#sbs-reschedule-overlay'));
             }
         });
 
@@ -707,8 +782,10 @@ var __ = (function () {
             loadRescheduleSlots(bookingId, $(this).val());
         });
 
-        // Load today's slots immediately
-        loadRescheduleSlots(bookingId, todayStr);
+        activatePortalDialog('#sbs-reschedule-overlay', '#sbs-modal-close');
+
+        // Start at the appointment's salon-local date, without a UTC-day shift.
+        loadRescheduleSlots(bookingId, dates.date);
     }
 
     /* ══════════════════════════════════════════════════════
@@ -749,10 +826,11 @@ var __ = (function () {
 
         $('#sbs-ai-modal-close, #sbs-ai-modal-back, #sbs-ai-assistant-overlay').on('click', function (e) {
             if (e.target.id === 'sbs-ai-assistant-overlay' || e.target.id === 'sbs-ai-modal-close' || e.target.id === 'sbs-ai-modal-back') {
-                $('#sbs-ai-assistant-overlay').remove();
+                closePortalDialog($('#sbs-ai-assistant-overlay'));
             }
         });
 
+        activatePortalDialog('#sbs-ai-assistant-overlay', '#sbs-ai-modal-close');
         $('#sbs-ai-reschedule-send').on('click', function () { sendAiAssistantMessage(bookingId); });
         $('#sbs-ai-reschedule-input').on('keydown', function (e) {
             if (e.key === 'Enter') { e.preventDefault(); sendAiAssistantMessage(bookingId); }
@@ -824,7 +902,7 @@ var __ = (function () {
             $('#sbs-ai-confirm-proposal').off('click').on('click', function () {
                 const $btn = $(this).prop('disabled', true).text(__('Cancelling...'));
                 ajax('yatoon_portal_cancel_booking', { booking_id: bookingId }, function () {
-                    $('#sbs-ai-assistant-overlay, #sbs-reschedule-overlay').remove();
+                    closePortalDialog($('#sbs-ai-assistant-overlay, #sbs-reschedule-overlay'));
                     loadDashboard();
                 }, function (d) {
                     $btn.prop('disabled', false).text(__('Yes, cancel it'));
@@ -852,7 +930,7 @@ var __ = (function () {
                 staff_id:        (proposal.staff_ids || [])[0] || '',
                 notify_customer: notify,
             }, function () {
-                $('#sbs-ai-assistant-overlay, #sbs-reschedule-overlay').remove();
+                closePortalDialog($('#sbs-ai-assistant-overlay, #sbs-reschedule-overlay'));
                 loadDashboard();
             }, function (d) {
                 $btn.prop('disabled', false).text(__('Confirm this time'));
@@ -904,7 +982,7 @@ var __ = (function () {
                     staff_id:        selectedStaff || '',
                     notify_customer: notify,
                 }, function () {
-                    $('#sbs-reschedule-overlay').remove();
+                    closePortalDialog($('#sbs-reschedule-overlay'));
                     loadDashboard();
                 }, function (d) {
                     $btn.prop('disabled', false).text(__('Confirm Reschedule'));
@@ -919,7 +997,7 @@ var __ = (function () {
 
     function openChangeServiceModal(bookingId) {
         const optionsRequestId = ++changeServiceOptionsRequest;
-        const today = new Date().toISOString().split('T')[0];
+        const dates = getPortalBookingDates(bookingId);
         $('body').append(`
             <div class="sbs-portal-modal-overlay" id="sbs-change-service-overlay">
                 <div class="sbs-portal-modal sbs-portal-change-service-modal">
@@ -927,7 +1005,7 @@ var __ = (function () {
                     <h3>${cfg.strings.changeService}</h3>
                     <p class="subtitle">${__('Choose the new service first. Your existing appointment remains unchanged until final confirmation.')}</p>
                     <div id="sbs-change-service-options"><span class="sbs-portal-spinner" style="display:inline-block;"></span></div>
-                    <input type="date" id="sbs-change-service-date" class="sbs-portal-input" value="${today}" min="${today}" disabled>
+                    <input type="date" id="sbs-change-service-date" class="sbs-portal-input" value="${dates.date}" min="${dates.today}" disabled>
                     <div id="sbs-change-service-slots"></div>
                     <p class="sbs-portal-msg" id="sbs-change-service-msg"></p>
                     <div class="sbs-portal-modal-footer"><button type="button" class="sbs-portal-btn-sm sbs-portal-btn-outline" id="sbs-change-service-back">← ${__('Back to appointments')}</button></div>
@@ -937,9 +1015,10 @@ var __ = (function () {
             if (e.target.id === 'sbs-change-service-overlay' || e.target.id === 'sbs-change-service-close' || e.target.id === 'sbs-change-service-back') {
                 changeServiceOptionsRequest++;
                 changeServiceSlotsRequest++;
-                $('#sbs-change-service-overlay').remove();
+                closePortalDialog($('#sbs-change-service-overlay'));
             }
         });
+        activatePortalDialog('#sbs-change-service-overlay', '#sbs-change-service-close');
         ajax('yatoon_portal_get_change_service_options', { booking_id: bookingId }, function (data) {
             if (optionsRequestId !== changeServiceOptionsRequest || !$('#sbs-change-service-overlay').length) return;
             const choices = data.choices || [];
@@ -970,7 +1049,7 @@ var __ = (function () {
             $('#sbs-change-service-confirm').on('click', function () {
                 const $slot = $('.sbs-change-service-slot.selected'); if (!$slot.length) return;
                 const $btn = $(this).prop('disabled', true).text(__('Updating...'));
-                ajax('yatoon_portal_change_booking_service', Object.assign({}, payload, { new_start_at: $slot.data('start'), staff_id: $slot.data('staff') }), function () { $('#sbs-change-service-overlay').remove(); loadDashboard(); }, function (d) { $btn.prop('disabled', false).text(__('Confirm Service Change')); showMsg($('#sbs-change-service-msg'), d && d.message ? d.message : __('Service change failed.'), 'error'); });
+                ajax('yatoon_portal_change_booking_service', Object.assign({}, payload, { new_start_at: $slot.data('start'), staff_id: $slot.data('staff') }), function () { closePortalDialog($('#sbs-change-service-overlay')); loadDashboard(); }, function (d) { $btn.prop('disabled', false).text(__('Confirm Service Change')); showMsg($('#sbs-change-service-msg'), d && d.message ? d.message : __('Service change failed.'), 'error'); });
             });
         }, function (d) {
             if (requestId !== changeServiceSlotsRequest || !$('#sbs-change-service-overlay').length || String($('#sbs-change-service-date').val() || '') !== String(date)) return;

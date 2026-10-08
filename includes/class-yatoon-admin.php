@@ -1,11 +1,11 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
 // Method groups extracted for readability (identical behaviour -- PHP traits
 // are compile-time composition, not runtime indirection).
+require_once __DIR__ . '/class-yatoon-admin-navigation.php';
 require_once __DIR__ . '/admin/trait-yatoon-admin-menu.php';
 require_once __DIR__ . '/admin/trait-yatoon-admin-settings.php';
 require_once __DIR__ . '/admin/trait-yatoon-admin-onboarding.php';
@@ -29,11 +29,18 @@ class YATOON_Admin {
     public function __construct() {
         $this->square_api = new YATOON_Square_API();
 
-        add_action('admin_menu', array($this, 'add_admin_menu'));
+        // Register the parent before tool modules (priority 10) so WordPress
+        // builds their page hooks with the correct parent and keeps Settings
+        // as the top-level entry's destination, regardless of include order.
+        add_action('admin_menu', array($this, 'add_admin_menu'), 5);
+        YATOON_Admin_Navigation::init();
         add_action('admin_post_yatoon_wizard_save',    array($this, 'handle_wizard_save'));
         add_action('admin_post_yatoon_dismiss_wizard', array($this, 'handle_wizard_dismiss'));
         add_action('admin_post_yatoon_start_test_booking', array($this, 'handle_start_test_booking'));
+        add_action('admin_post_yatoon_notification_test', array($this, 'handle_notification_test'));
         add_action('admin_notices', array($this, 'show_wizard_notice'));
+        add_action( 'admin_notices', array( $this, 'maybe_render_plugin_review_invitation' ) );
+        add_action( 'admin_post_yatoon_plugin_review_preference', array( $this, 'handle_plugin_review_preference' ) );
         add_action('admin_init', array($this, 'register_settings'));
         // Brand & Colors uses WordPress' Settings API (options.php), rather
         // than the admin-post handler used by the older Settings tab. Watch
@@ -118,6 +125,7 @@ class YATOON_Admin {
         // Admin-post.php handlers for each settings tab
         add_action( 'admin_post_yatoon_save_general_settings',  array( $this, 'handle_save_general' ) );
         add_action( 'admin_post_yatoon_save_email_settings',    array( $this, 'handle_save_email' ) );
+        add_action( 'admin_post_yatoon_save_customer_self_service_settings', array( $this, 'handle_save_customer_self_service' ) );
         add_action( 'admin_post_yatoon_save_sms_settings',      array( $this, 'handle_save_sms' ) );
         add_action( 'admin_post_yatoon_save_calendar_settings', array( $this, 'handle_save_calendar' ) );
         add_action( 'admin_post_yatoon_save_integrations_settings', array( $this, 'handle_save_integrations' ) );

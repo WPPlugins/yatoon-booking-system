@@ -227,7 +227,7 @@ $yatoon_policy_ack_label = get_option('yatoon_policy_ack_label', __('I have read
                     <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
                     <?php foreach ($categories as $category) : ?>
                         <button type="button" class="sbs-category-tab" data-category="<?php echo esc_attr($category); ?>">
-                            <?php echo esc_html($category); ?>
+                            <?php echo esc_html( class_exists( 'YATOON_Service_Categories' ) ? YATOON_Service_Categories::label( $category ) : $category ); ?>
                         </button>
                     <?php endforeach; ?>
                 </div>

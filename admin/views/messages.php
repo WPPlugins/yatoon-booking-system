@@ -35,7 +35,7 @@
         <div class="sbs-admin-table-wrap">
         <table class="wp-list-table widefat fixed striped" id="sbs-messages-table">
             <thead>
-                <tr data-search="<?php echo esc_attr(strtolower($msg->id . ' ' . $msg->name . ' ' . $msg->phone . ' ' . $msg->message . ' ' . $msg->ip_address)); ?>">
+                <tr>
                     <td class="manage-column check-column">
                         <input type="checkbox" id="sbs-select-all-messages">
                     </td>
@@ -53,7 +53,7 @@
             <tbody>
                 <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
                 <?php foreach ($messages as $msg) : ?>
-                <tr>
+                <tr data-search="<?php echo esc_attr(strtolower($msg->id . ' ' . $msg->name . ' ' . $msg->phone . ' ' . $msg->message . ' ' . $msg->ip_address)); ?>">
                     <th class="check-column">
                         <input type="checkbox" class="sbs-message-checkbox" value="<?php echo esc_html( $msg->id ); ?>">
                     </th>
@@ -71,14 +71,17 @@
                         $trimmed = wp_trim_words($fullMessage, 15); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         $isTrimmed = strlen($fullMessage) > strlen($trimmed); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                         ?>
-                        <span class="message-preview" style="cursor: <?php echo esc_html( $isTrimmed ? 'pointer' : 'default' ); ?>;" 
-                              data-full-message="<?php echo esc_attr($fullMessage); ?>"
-                              onclick="<?php echo esc_html( $isTrimmed ? 'showFullMessage(this)' : '' ); ?>">
-                            <?php echo esc_html( nl2br(esc_html($trimmed)) ); ?>
-                            <?php if ($isTrimmed) : ?>
-                                <span style="color: #2271b1; text-decoration: underline; margin-left: 4px;"><?php esc_html_e( 'Read more', 'yatoon-booking-system' ); ?></span>
-                            <?php endif; ?>
-                        </span>
+                        <?php if ($isTrimmed) : ?>
+                            <details class="yatoon-message-details">
+                                <summary>
+                                    <?php echo esc_html($trimmed); ?>
+                                    <span><?php esc_html_e( 'Read more', 'yatoon-booking-system' ); ?></span>
+                                </summary>
+                                <p class="yatoon-message-full"><?php echo esc_html($fullMessage); ?></p>
+                            </details>
+                        <?php else : ?>
+                            <span class="yatoon-message-full"><?php echo esc_html($fullMessage); ?></span>
+                        <?php endif; ?>
                     </td>
                     <?php if (function_exists('yatoon_is_pro') && yatoon_is_pro()) : ?>
                     <td>

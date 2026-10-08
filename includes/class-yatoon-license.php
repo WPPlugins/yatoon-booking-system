@@ -63,6 +63,12 @@ class YATOON_License {
             return true;
         }
 
+        // Held through the request, covering count + insert in AJAX, REST and import paths.
+        static $seat_lock = '';
+        if ( ! $seat_lock ) {
+            $seat_lock = YATOON_Reliability::lock( 'staff-seats' );
+            if ( is_wp_error( $seat_lock ) ) { $seat_lock = ''; return false; }
+        }
         global $wpdb;
         $table      = $wpdb->prefix . 'yatoon_staff';
         $exclude_id = absint( $exclude_id );
@@ -70,7 +76,7 @@ class YATOON_License {
         $active_staff = $exclude_id
             ? (int) yatoon_db_get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE is_active = 1 AND id <> %d", $exclude_id ) )
             : (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$table} WHERE is_active = 1" );
-        return self::check_limit( 'staff', $active_staff + 1 );
+        return ! $wpdb->last_error && self::check_limit( 'staff', $active_staff + 1 );
     }
     public static function has_feature( $feature ) {
  return self::is_pro(); }

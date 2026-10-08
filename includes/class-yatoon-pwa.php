@@ -15,6 +15,55 @@ if ( ! defined( 'ABSPATH' ) ) { exit;
 
 class YATOON_PWA {
 
+    /**
+     * Return the business-uploaded logo when configured, otherwise the Yatoon
+     * app icon bundled with the plugin. This is shared by every installable
+     * surface so the booking, staff, and admin PWAs stay in sync.
+     */
+    private static function get_business_logo_url() {
+        $logo_url = trim( (string) get_option( 'yatoon_business_logo', '' ) );
+        if ( '' === $logo_url ) {
+            $logo_id  = absint( get_option( 'yatoon_business_logo_id', 0 ) );
+            $logo_url = $logo_id ? (string) wp_get_attachment_image_url( $logo_id, 'full' ) : '';
+        }
+
+        return '' !== $logo_url ? esc_url_raw( $logo_url ) : '';
+    }
+
+    public static function get_app_icon_url( $size = 192 ) {
+        $logo_url = self::get_business_logo_url();
+        if ( '' !== $logo_url ) {
+            return $logo_url;
+        }
+
+        $size = 512 === absint( $size ) ? 512 : 192;
+        $icon_path = YATOON_PLUGIN_DIR . 'assets/images/pwa-icon-' . $size . '.png';
+        $icon_url  = YATOON_PLUGIN_URL . 'assets/images/pwa-icon-' . $size . '.png';
+        // A changed default image needs a new URL so browsers fetch it instead
+        // of reusing a previously cached YOYO Nails icon.
+        $version = file_exists( $icon_path ) ? (string) filemtime( $icon_path ) : YATOON_VERSION;
+        return add_query_arg( 'ver', $version, $icon_url );
+    }
+
+    /**
+     * Return manifest icon entries. Uploaded logos keep their actual dimensions
+     * instead of being mislabeled as the bundled 192px and 512px PNG files.
+     */
+    public static function get_manifest_icons() {
+        $logo_url = self::get_business_logo_url();
+        if ( '' !== $logo_url ) {
+            $path = wp_parse_url( $logo_url, PHP_URL_PATH );
+            $file = wp_check_filetype( $path ? $path : $logo_url );
+            $mime = ! empty( $file['type'] ) && 0 === strpos( $file['type'], 'image/' ) ? $file['type'] : 'image/png';
+            return array( array( 'src' => $logo_url, 'type' => $mime ) );
+        }
+
+        return array(
+            array( 'src' => self::get_app_icon_url( 192 ), 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any maskable' ),
+            array( 'src' => self::get_app_icon_url( 512 ), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable' ),
+        );
+    }
+
     public function __construct() {
         // -- Customer booking side --------------------------------------------
         add_action( 'wp_head',                array( $this, 'booking_pwa_meta' ), 1 );
@@ -49,7 +98,7 @@ class YATOON_PWA {
         $name        = esc_attr( get_bloginfo( 'name' ) . ' - Customer App' );
         $color       = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
         $manifest    = esc_url( home_url( '/yatoon-booking-manifest.json' ) );
-        $icon_192    = esc_url( YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png' );
+        $icon_192    = esc_url( self::get_app_icon_url( 192 ) );
         ?>
         <!-- Yatoon PWA: Booking Side -->
         <link rel="manifest" href="<?php echo esc_url( $manifest ); ?>">
@@ -102,7 +151,7 @@ class YATOON_PWA {
         $name     = esc_attr( get_bloginfo( 'name' ) . ' - Yatoon Admin' );
         $color    = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
         $manifest = esc_url( home_url( '/yatoon-admin-manifest.json' ) );
-        $icon_192 = esc_url( YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png' );
+        $icon_192 = esc_url( self::get_app_icon_url( 192 ) );
         ?>
         <!-- Yatoon PWA: Admin Side -->
         <link rel="manifest" href="<?php echo esc_url( $manifest ); ?>">
@@ -220,8 +269,8 @@ class YATOON_PWA {
 
         $site_name    = html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES, 'UTF-8' );
         $primary      = get_option( 'yatoon_primary_color', '#ec4899' );
-        $icon_192     = YATOON_PLUGIN_URL . 'assets/images/pwa-icon-192.png';
-        $icon_512     = YATOON_PLUGIN_URL . 'assets/images/pwa-icon-512.png';
+        $icon_192     = self::get_app_icon_url( 192 );
+        $manifest_icons = self::get_manifest_icons();
         $booking_url  = $this->get_booking_page_url();
 
         switch ( $file ) {
@@ -240,14 +289,11 @@ class YATOON_PWA {
                     'theme_color'      => $primary,
                     'orientation'      => 'portrait-primary',
                     'lang'             => get_bloginfo( 'language' ),
-                    'icons'            => array(
-                        array( 'src' => $icon_192, 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any maskable' ),
-                        array( 'src' => $icon_512, 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable' ),
-                    ),
+                    'icons'            => $manifest_icons,
                     'screenshots'      => array(),
                     'categories'       => array( 'beauty', 'lifestyle' ),
                     'shortcuts'        => array_values( array_filter( array(
-                        array( 'name' => 'Book now', 'short_name' => 'Book', 'url' => $booking_url, 'icons' => array( array( 'src' => $icon_192, 'sizes' => '192x192', 'type' => 'image/png' ) ) ),
+                        array( 'name' => 'Book now', 'short_name' => 'Book', 'url' => $booking_url, 'icons' => array( self::get_manifest_icons()[0] ) ),
                         class_exists( 'YATOON_Customer_Portal' ) && YATOON_Customer_Portal::portal_url() ? array( 'name' => 'My appointments', 'short_name' => 'Appointments', 'url' => YATOON_Customer_Portal::portal_url() ) : null,
                         'publish' === get_post_status( absint( get_option( 'yatoon_discovery_page_id', 0 ) ) ) ? array( 'name' => 'Discover services', 'short_name' => 'Discover', 'url' => get_permalink( absint( get_option( 'yatoon_discovery_page_id', 0 ) ) ) ) : null,
                     ) ) ),
@@ -271,10 +317,7 @@ class YATOON_PWA {
                     'theme_color'      => $primary,
                     'orientation'      => 'portrait-primary',
                     'lang'             => get_bloginfo( 'language' ),
-                    'icons'            => array(
-                        array( 'src' => $icon_192, 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any maskable' ),
-                        array( 'src' => $icon_512, 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable' ),
-                    ),
+                    'icons'            => $manifest_icons,
                     'categories'       => array( 'business', 'productivity' ),
                 );
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode,WordPress.Security.EscapeOutput.OutputNotEscaped

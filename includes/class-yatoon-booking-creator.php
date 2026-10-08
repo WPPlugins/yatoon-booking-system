@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
@@ -47,6 +46,7 @@ final class YATOON_Booking_Creator {
 
     public function handle() {
         check_ajax_referer('yatoon_frontend_nonce', 'nonce');
+        YATOON_Checkout_Recovery::use_own_hold( $_POST );
 
         // 4.5.4: a privacy-safe reference lets the customer and salon match a
         // visible failure to the corresponding log entry without exposing a
@@ -93,7 +93,8 @@ final class YATOON_Booking_Creator {
         // other layers (honeypot, timing, blacklist) still apply either way.
         // We only ever REJECT here when a token was actually returned and
         // Cloudflare says it's invalid.
-        if (get_option('yatoon_turnstile_enabled', '0') === '1' && !empty(YATOON_Crypto::get_option('yatoon_turnstile_secret_key', ''))) {
+        $verified_checkout = ! empty( $_POST['checkout_token'] ) && ! is_wp_error( YATOON_Checkout_Recovery::authorize( $_POST ) );
+        if (!$verified_checkout && get_option('yatoon_turnstile_enabled', '0') === '1' && !empty(YATOON_Crypto::get_option('yatoon_turnstile_secret_key', ''))) {
             $ts_token = isset($_POST['cf_turnstile_response']) ? sanitize_text_field(wp_unslash($_POST['cf_turnstile_response'])) : '';
             $turnstile_fail_closed = get_option('yatoon_turnstile_fail_closed', '0') === '1';
             if (empty($ts_token) && $turnstile_fail_closed) {
@@ -532,13 +533,13 @@ final class YATOON_Booking_Creator {
             // membership / coupon discounts, so $booking_total reflects the
             // actual amount due at the salon. If discounts cover the whole
             // booking, skip the deposit step entirely.
-            $booking_total = Yatoon_Stripe::calculate_total_from_request( $_POST );
+            $booking_total = Yatoon_Stripe::booking_total_for_payment( $_POST );
             if ( is_wp_error( $booking_total ) ) {
                 wp_send_json_error( array( 'message' => $booking_total->get_error_message() ) );
             }
             if ( $booking_total > 0 ) {
                 if ( empty( $deposit_intent_id ) ) {
-                    wp_send_json_error( array( 'message' => __('A deposit payment is required to complete this booking.', 'yatoon-booking-system') ) );
+                    wp_send_json_error( array( 'message' => __('An online payment is required to complete this booking.', 'yatoon-booking-system') ) );
                 }
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 $existing_deposit_booking = yatoon_db_get_var(
@@ -550,7 +551,7 @@ final class YATOON_Booking_Creator {
                 if ( $existing_deposit_booking ) {
                     wp_send_json_error( array( 'message' => __('This deposit payment has already been used for a booking.', 'yatoon-booking-system') ) );
                 }
-                $verify = Yatoon_Stripe::verify_payment( $deposit_intent_id, Yatoon_Stripe::calculate_deposit_cents( $booking_total ) );
+                $verify = Yatoon_Stripe::verify_booking_payment( $deposit_intent_id, Yatoon_Stripe::calculate_payment_cents( $booking_total ), $_POST );
                 if ( is_wp_error( $verify ) ) {
                     wp_send_json_error( array( 'message' => $verify->get_error_message() ) );
                 }
@@ -561,12 +562,12 @@ final class YATOON_Booking_Creator {
                     'deposit_paid'      => 1,
                     'deposit_intent_id' => $deposit_intent_id,
                     'deposit_amount'    => $deposit_amount,
-                    'payment_status'    => 'deposit_paid',
+                    'payment_status'    => (int) ( $verify['amount'] ?? 0 ) >= Yatoon_Stripe::to_stripe_amount( $booking_total ) ? 'paid' : 'deposit_paid',
                 );
             }
         }
         if ( $paypal_enabled_opt ) {
-            $booking_total = Yatoon_Stripe::calculate_total_from_request( $_POST );
+            $booking_total = Yatoon_Stripe::booking_total_for_payment( $_POST );
             if ( is_wp_error( $booking_total ) ) {
                 wp_send_json_error( array( 'message' => $booking_total->get_error_message() ) );
             }
@@ -584,7 +585,7 @@ final class YATOON_Booking_Creator {
                 if ( $existing_paypal_booking ) {
                     wp_send_json_error( array( 'message' => __('This PayPal payment has already been used for a booking.', 'yatoon-booking-system') ) );
                 }
-                $verify = Yatoon_PayPal::verify_payment( $paypal_order_id, Yatoon_Stripe::calculate_deposit_cents( $booking_total ) );
+                $verify = Yatoon_PayPal::verify_payment( $paypal_order_id, Yatoon_Stripe::calculate_payment_cents( $booking_total ) );
                 if ( is_wp_error( $verify ) ) {
                     wp_send_json_error( array( 'message' => $verify->get_error_message() ) );
                 }
@@ -592,7 +593,7 @@ final class YATOON_Booking_Creator {
                     'deposit_paid'      => 1,
                     'deposit_intent_id' => $paypal_reference . ':' . sanitize_text_field( $verify['capture_id'] ?? '' ),
                     'deposit_amount'    => (float) ( $verify['amount'] ?? 0 ),
-                    'payment_status'    => 'deposit_paid',
+                    'payment_status'    => Yatoon_Stripe::to_stripe_amount( (float) ( $verify['amount'] ?? 0 ) ) >= Yatoon_Stripe::to_stripe_amount( $booking_total ) ? 'paid' : 'deposit_paid',
                 );
             }
         }
@@ -970,7 +971,17 @@ final class YATOON_Booking_Creator {
             // The complete Square segments are verified immediately before creation.
             // A second check here used catalog duration and could reject a valid slot.
         }
-        if ($platform === 'square' && !$staff) {
+        $square_group_services = $platform === 'square' && $services_json_input ? json_decode( $services_json_input, true ) : array();
+        $square_group_request = is_array( $square_group_services ) && count( $square_group_services ) > 1;
+        if ( $square_group_request && ! $staff ) {
+            // Pricing needs a primary staff row here; the complete guest planner
+            // resolves and live-checks the actual assignment in the Square branch.
+            $staff = yatoon_db_get_row( $wpdb->prepare( "SELECT s.* FROM $table_staff s INNER JOIN {$wpdb->prefix}yatoon_staff_services ss ON s.id=ss.staff_id WHERE ss.service_id=%d AND s.is_active=1 AND s.is_bookable=1 ORDER BY s.sort_order ASC,s.name ASC LIMIT 1", $service_id ) );
+            if ( ! $staff ) {
+                $staff = yatoon_db_get_row( "SELECT * FROM $table_staff WHERE is_active=1 AND is_bookable=1 ORDER BY sort_order ASC,name ASC LIMIT 1" );
+            }
+        }
+        if ($platform === 'square' && !$staff && ! $square_group_request) {
             // Any-staff: ask Square directly who is available at this time.
             // Square knows working hours, personal events (Busy blocks), and existing bookings.
             // We trust Square's answer completely - same principle as Pass2.
@@ -1166,6 +1177,9 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
 
         $site_tz = $booking_timezone;
         $start_time = new DateTime($start_at, $site_tz);
+        // Explicit RFC 3339 offsets override the constructor timezone.
+        // Persist the same salon wall time that the booking calendar displays.
+        $start_time->setTimezone( $site_tz );
         $end_time   = clone $start_time;
         $end_time->modify("+{$total_duration} minutes");
 
@@ -1188,7 +1202,10 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
 
         $rule_platform = sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) );
         $defer_local_staff = 'local' === $rule_platform && 0 === (int) $requested_staff_id;
-        $staff_location_allowed = $defer_local_staff || ! class_exists( 'YATOON_Staff_Locations' )
+        // The group pricing seed is not an assignment. Check the actual staff
+        // against location and Outlook rules in the complete Square branch.
+        $defer_square_group_staff = $square_group_request && 0 === (int) $requested_staff_id;
+        $staff_location_allowed = $defer_local_staff || $defer_square_group_staff || ! class_exists( 'YATOON_Staff_Locations' )
             || ( 'local' === $rule_platform
                 ? YATOON_Staff_Locations::allows( $staff->id, $service_id, $booking_location_id, $start_time, $end_time )
                 : YATOON_Staff_Locations::is_assigned( $staff->id, $service_id, $booking_location_id ) );
@@ -1198,7 +1215,7 @@ $sg_win_e->modify('+' . ( $sg_svc_dur + 61 ) . ' minutes')->setTimezone(new Date
         if ( ! $defer_local_staff && 'local' === $rule_platform && class_exists( 'YATOON_Group_Appointments' ) && YATOON_Group_Appointments::staff_has_session_conflict( $staff->id, $start_time, $end_time ) ) {
             wp_send_json_error( array( 'message' => __( 'The selected staff member is leading a group session at this time.', 'yatoon-booking-system' ) ) );
         }
-        if ( ! $defer_local_staff && class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $start_time, $end_time, $staff->id ) ) {
+        if ( ! $defer_local_staff && ! $defer_square_group_staff && class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $start_time, $end_time, $staff->id ) ) {
             wp_send_json_error( array( 'message' => __( 'That time is busy in Outlook Calendar. Please choose another time.', 'yatoon-booking-system' ) ) );
         }
 

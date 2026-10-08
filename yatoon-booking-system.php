@@ -3,7 +3,7 @@
  * Plugin Name: Yatoon Salon Booking & Appointments
  * Plugin URI:  https://yatoon.com/bookingdemo/
  * Description: Salon booking with unlimited staff, Square and Vagaro workflows, online payments, reminders, and customer self-service.
- * Version:     4.7.8
+ * Version:     4.8.0
  * Author:      Yatoon
  * Author URI:  https://yatoon.com
  * License:     GPL v2 or later
@@ -13,11 +13,9 @@
  * Requires at least: 5.8
  * Requires PHP: 7.4
  */
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 
 /*
- * Yatoon Appointment Booking for Salons & Spas
+ * Yatoon Salon Booking & Appointments
  * Copyright (c) 2026 Yatoon.
  *
  * This plugin code is distributed under the GPL v2 or later. Yatoon names,
@@ -33,7 +31,8 @@ if ( defined( 'YATOON_BOOKING_BOOTSTRAPPED' ) ) {
 }
 define( 'YATOON_BOOKING_BOOTSTRAPPED', true );
 // -- Constants --------------------------------------------------------------
-define( 'YATOON_VERSION', '4.7.8' );
+define( 'YATOON_VERSION', '4.8.0' );
+define( 'YATOON_INTERNAL_BUILD', '480-appointments-help-20261006' );
 define( 'YATOON_CAPABILITY_SCHEMA_VERSION', '3' );
 // NOTE: this was pinned at '3.3.20' while the Free package moved on to
 // '4.2.0'. That mismatch silently skipped every schema migration added since
@@ -222,6 +221,12 @@ if ( YATOON_Feature_Modules::enabled( 'insights' ) || YATOON_Feature_Modules::en
 }
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-job-queue.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-booking-lock.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-reliability.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-remote-bookings.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-private-designs.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-checkout-recovery.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-booking-tools.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-service-stages.php';
 // 4.7.0: surface a database that cannot grant advisory locks. Registering the
 // hooks costs nothing on the front end; the probe itself only runs in wp-admin
 // and Site Health, and is cached for an hour.
@@ -360,7 +365,7 @@ if ( !function_exists( 'yatoon_get_int_option' ) ) {
 }
 if ( !function_exists( 'yatoon_secret_placeholder' ) ) {
     function yatoon_secret_placeholder( $option_name, $empty_placeholder = '' ) {
-        return ( get_option( $option_name, '' ) !== '' ? 'Saved - leave blank to keep the current value' : $empty_placeholder );
+        return ( get_option( $option_name, '' ) !== '' ? __( 'Saved - leave blank to keep the current value', 'yatoon-booking-system' ) : $empty_placeholder );
     }
 
 }
@@ -464,6 +469,40 @@ if ( ! function_exists( 'yatoon_cleanup_site_after_uninstall' ) ) {
             return;
         }
 
+        if ( class_exists( 'YATOON_Release_Safety' ) && is_wp_error( YATOON_Release_Safety::begin_privacy_change() ) ) {
+            wp_die( esc_html__( 'Yatoon backups could not be deleted. Check database permissions and retry uninstall.', 'yatoon-booking-system' ) );
+        }
+        // Only attachments tagged by this plugin are removed.
+        do {
+            $ids = get_posts( array( 'post_type' => 'attachment', 'post_status' => array( 'inherit', 'private' ), 'fields' => 'ids', 'posts_per_page' => 100, 'meta_key' => '_yatoon_design_upload_token' ) );
+            $removed = 0;
+            foreach ( $ids as $id ) { if ( wp_delete_attachment( $id, true ) ) { ++$removed; } }
+            if ( $ids && ! $removed ) { wp_die( esc_html__( 'Reference photos could not be deleted. Check file permissions and retry uninstall.', 'yatoon-booking-system' ) ); }
+        } while ( count( $ids ) === 100 );
+        $owned_caps = array( 'yatoon_access_admin', 'yatoon_manage_settings', 'yatoon_manage_bookings', 'yatoon_manage_services', 'yatoon_manage_staff', 'yatoon_manage_clients', 'yatoon_manage_commerce', 'yatoon_manage_marketing', 'yatoon_view_reports' );
+        $owned_roles = array( 'yatoon_manager', 'yatoon_receptionist', 'yatoon_catalog_manager' );
+        foreach ( wp_roles()->role_objects as $role ) { foreach ( $owned_caps as $cap ) { $role->remove_cap( $cap ); } }
+        $offset = 0;
+        do {
+            $users = get_users( array( 'blog_id' => get_current_blog_id(), 'number' => 100, 'offset' => $offset ) );
+            foreach ( $users as $user ) {
+                foreach ( $owned_caps as $cap ) { $user->remove_cap( $cap ); }
+                foreach ( $owned_roles as $role ) { if ( in_array( $role, $user->roles, true ) ) { $user->remove_role( $role ); } }
+                if ( ! $user->roles ) { $user->add_role( 'subscriber' ); }
+                foreach ( array( 'yatoon_push_subscriptions', 'yatoon_module_hint_dismissed', 'yatoon_salt_notice_dismissed', 'yatoon_plugin_review_preference' ) as $key ) { delete_user_meta( $user->ID, $key ); }
+            }
+            $offset += 100;
+        } while ( count( $users ) === 100 );
+        foreach ( $owned_roles as $role ) { remove_role( $role ); }
+        $uploads = wp_upload_dir();
+        $assets = trailingslashit( $uploads['basedir'] ) . 'yatoon-assets';
+        if ( is_dir( $assets ) && ! is_link( $assets ) ) {
+            foreach ( (array) glob( $assets . '/*' ) as $asset ) {
+                if ( is_file( $asset ) && ! is_link( $asset ) && preg_match( '/\.(?:css|js)$/D', $asset ) ) { wp_delete_file( $asset ); }
+            }
+            if ( ! (array) glob( $assets . '/*' ) ) { rmdir( $assets ); }
+        }
+        YATOON_Private_Designs::cleanup_orphans();
         $table_pattern = $wpdb->esc_like( $wpdb->prefix . 'yatoon_' ) . '%';
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- uninstall must enumerate plugin-owned tables.
         $tables = yatoon_db_get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_pattern ) );
@@ -650,7 +689,7 @@ if ( !function_exists( 'ybs_fs' ) ) {
         if ( !current_user_can( 'manage_options' ) ) {
             return;
         }
-        echo '<div class="notice notice-warning is-dismissible"><p>' . 'Warning: <strong>Yatoon Booking System</strong>: Freemius SDK not found. ' . 'Run <code>php install-freemius-sdk.php</code> from the plugin folder via SSH, ' . 'or manually place the <a href="https://github.com/Freemius/wordpress-sdk" target="_blank">Freemius SDK</a> into the <code>vendor/freemius/</code> folder.' . '</p></div>';
+        echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html__( 'Yatoon Booking: the licensing component is missing. Reinstall the complete official plugin package to restore it.', 'yatoon-booking-system' ) . '</p></div>';
     } );
 }
 // -- Helper: is Pro? --------------------------------------------------------
@@ -757,7 +796,7 @@ function yatoon_purge_frontend_caches() {
     // WooCommerce, theme and unrelated plugin state on Redis/Memcached sites.
 }
 function yatoon_purge_caches_on_build_change() {
-    $build = YATOON_VERSION . '-4786';
+    $build = YATOON_VERSION . '-4806';
     if ( get_option( 'yatoon_asset_build' ) === $build ) {
         return;
     }
@@ -810,6 +849,7 @@ require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-service-menu.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-reviews.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-discovery.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-locations.php';
+require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-client-merge.php';
 require_once YATOON_PLUGIN_DIR . 'includes/class-yatoon-staff-portal.php';
 if ( YATOON_Feature_Modules::enabled( 'ai' ) ) {
     // Customer-facing AI Chat is a shared Free/Pro feature. Keep one canonical
@@ -1027,6 +1067,8 @@ function yatoon_should_load_optional_integration( $integration ) {
     if ( 'square_api' === $integration ) {
         $action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         return 'square' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) )
+            || 'square' === get_option( 'yatoon_loyalty_points_source', 'booking' )
+            || 0 === strpos( $action, 'yatoon_loyalty_' )
             || 0 === strpos( $action, 'yatoon_square_oauth_' );
     }
     if ( 'vagaro' === $integration ) { return 'vagaro' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) ); }
@@ -1050,6 +1092,7 @@ function yatoon_should_load_optional_integration( $integration ) {
     if ( 'square_payments' === $integration ) { return '1' === get_option( 'yatoon_square_payments_enabled', '0' ); }
     if ( 'square_webhook' === $integration ) {
         return 'square' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) )
+            || 'square' === get_option( 'yatoon_loyalty_points_source', 'booking' )
             || isset( $_GET['yatoon_square_webhook'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
     }
     if ( 'dynamic_pricing' === $integration ) { return '1' === get_option( 'yatoon_dynamic_pricing_enabled', '0' ); }
@@ -1119,6 +1162,8 @@ function yatoon_load_feature_classes() {
         }
         if ( file_exists( YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-loyalty.php' ) ) {
             require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-loyalty.php';
+            require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-loyalty-migration.php';
+            require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-loyalty-square.php';
         }
         if ( file_exists( YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-broadcasts.php' ) ) {
             require_once YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-broadcasts.php';
@@ -1184,6 +1229,10 @@ register_activation_hook( __FILE__, array('YATOON_Activator', 'activate') );
 register_deactivation_hook( __FILE__, array('YATOON_Deactivator', 'deactivate') );
 function yatoon_run_migrations() {
     global $wpdb;
+    if ( class_exists( 'YATOON_Reliability' ) && YATOON_Reliability::maintenance_busy() ) { return false; }
+    $backup_state = (array) get_option( 'yatoon_migration_status_v1', array() );
+    if ( 'backup_failed' === ( $backup_state['status'] ?? '' ) ) { return false; }
+
 
     // Pro-only schemas are loaded at plugins_loaded priority 2, while this
     // migration runs at priority 5. Keep their dbDelta migrations on the
@@ -1192,6 +1241,7 @@ function yatoon_run_migrations() {
     if ( class_exists( 'YATOON_Automations' ) ) {
         YATOON_Automations::maybe_create_tables();
     }
+
 
     $legacy_repair_option     = 'yatoon_legacy_schema_repairs_443_complete';
     $installed_schema_version = (string) get_option( 'yatoon_schema_version', '0' );
@@ -1344,16 +1394,17 @@ function yatoon_run_migrations() {
     // -- v2.96: Migrate sbs_ WP options -- yatoon_ options ----------------
     // Only if migration hasn't run yet
     if ( !get_option( 'yatoon_v296_options_migrated' ) ) {
-        $all_options = yatoon_db_get_results(
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-            "SELECT option_name, option_value FROM {$wpdb->prefix}options WHERE option_name LIKE 'sbs_%'"
-         );
+        $legacy_keys = array( 'sbs_add_for_person_btn_bg_color', 'sbs_add_for_person_btn_font', 'sbs_add_for_person_btn_label', 'sbs_add_for_person_btn_radius', 'sbs_add_for_person_btn_size', 'sbs_add_for_person_btn_text_color', 'sbs_add_guest_btn_bg_color', 'sbs_add_guest_btn_font', 'sbs_add_guest_btn_label', 'sbs_add_guest_btn_radius', 'sbs_add_guest_btn_size', 'sbs_add_guest_btn_text_color', 'sbs_addmore2_btn_bg_color', 'sbs_addmore2_btn_font', 'sbs_addmore2_btn_label', 'sbs_addmore2_btn_radius', 'sbs_addmore2_btn_size', 'sbs_addmore2_btn_text_color', 'sbs_addmore3_btn_bg_color', 'sbs_addmore3_btn_font', 'sbs_addmore3_btn_label', 'sbs_addmore3_btn_radius', 'sbs_addmore3_btn_size', 'sbs_addmore3_btn_text_color', 'sbs_addmore_btn_bg_color', 'sbs_addmore_btn_font', 'sbs_addmore_btn_label', 'sbs_addmore_btn_radius', 'sbs_addmore_btn_size', 'sbs_addmore_btn_text_color', 'sbs_booking_options', 'sbs_bookings', 'sbs_btn_font', 'sbs_business_address', 'sbs_business_hours', 'sbs_business_logo', 'sbs_business_logo_id', 'sbs_business_phone', 'sbs_business_website', 'sbs_button_radius', 'sbs_card_radius', 'sbs_cat_tab_size', 'sbs_confirm_btn_bg_color', 'sbs_confirm_btn_font', 'sbs_confirm_btn_label', 'sbs_confirm_btn_radius', 'sbs_confirm_btn_size', 'sbs_confirm_btn_text_color', 'sbs_confirm_single_btn_bg_color', 'sbs_confirm_single_btn_label', 'sbs_confirm_single_btn_radius', 'sbs_confirm_single_btn_size', 'sbs_confirm_single_btn_text_color', 'sbs_consent_enabled', 'sbs_consent_signature_label', 'sbs_consent_text', 'sbs_consent_title', 'sbs_contact_messages', 'sbs_continue_btn_bg_color', 'sbs_continue_btn_font', 'sbs_continue_btn_label', 'sbs_continue_btn_radius', 'sbs_continue_btn_size', 'sbs_continue_btn_text_color', 'sbs_font_family', 'sbs_header_offset', 'sbs_heading_color', 'sbs_heading_font', 'sbs_heading_size', 'sbs_local_tz', 'sbs_locations', 'sbs_main_title_size', 'sbs_max_guests', 'sbs_policy_ack_label', 'sbs_policy_enabled', 'sbs_policy_require_ack', 'sbs_policy_text', 'sbs_policy_title', 'sbs_popular_label', 'sbs_readmore_color', 'sbs_service_options', 'sbs_services', 'sbs_show_availability_source_note', 'sbs_show_success_next', 'sbs_slot_interval', 'sbs_square_booking_widget_id', 'sbs_square_environment', 'sbs_staff', 'sbs_staff_services', 'sbs_success_deposit_text', 'sbs_success_followup_text', 'sbs_success_next_title', 'sbs_success_pay_later_text', 'sbs_text_us_enabled', 'sbs_tz_string', 'sbs_utc_tz', 'sbs_waitlist' );
+        $placeholders = implode( ',', array_fill( 0, count( $legacy_keys ), '%s' ) );
+        $all_options = yatoon_db_get_results( $wpdb->prepare(
+            "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name IN ({$placeholders})", ...$legacy_keys
+        ) );
         foreach ( $all_options as $opt ) {
             $new_name = 'yatoon_' . substr( $opt->option_name, 4 );
             // strip 'sbs_'
             // Only migrate if yatoon_ version doesn't already exist
             if ( get_option( $new_name ) === false ) {
-                add_option( $new_name, $opt->option_value );
+                add_option( $new_name, maybe_unserialize( $opt->option_value ) );
             }
         }
         update_option( 'yatoon_v296_options_migrated', '1' );
@@ -1399,8 +1450,7 @@ function yatoon_run_migrations() {
         }
     }
     if ( $table_exists( 'yatoon_services' ) && !get_option( 'yatoon_design_upload_services_initialized' ) ) {
-        // Enable the new per-service setting for existing custom-design services.
-        yatoon_db_query( "UPDATE {$wpdb->prefix}yatoon_services\n             SET allow_design_upload = 1\n             WHERE LOWER(name) LIKE '%custom design%'\n                OR LOWER(name) LIKE '%nail art%'" );
+        // Uploads are explicitly enabled by the business; service names are not consent.
         update_option( 'yatoon_design_upload_services_initialized', '1' );
     }
     $staff_columns = array(

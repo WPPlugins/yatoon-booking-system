@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template locals are supplied by WordPress include scope.
 
 if ( ! defined( 'ABSPATH' ) ) { exit;
 }
@@ -138,7 +137,9 @@ $staff_portal_color_scheme = 'dark' === $staff_portal_color_scheme ? 'dark' : 'l
 
 <div class="ysp-overlay" id="ysp-editor-overlay">
     <div class="ysp-sheet" id="ysp-editor-sheet">
+        <div class="ysp-editor-toolbar">
         <button type="button" class="ysp-sheet-close" data-ysp-close="editor" aria-label="<?php echo esc_attr__( 'Close', 'yatoon-booking-system' ); ?>"><?php esc_html_e( '&times;', 'yatoon-booking-system' ); ?></button>
+        </div>
         <div class="ysp-sheet-handle"></div>
         <div class="ysp-sheet-body" id="ysp-editor-body"></div>
     </div>
@@ -151,6 +152,7 @@ window.yspData = {
     ajaxUrl: <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     nonce:   <?php echo wp_json_encode( wp_create_nonce( 'yatoon_staff_portal_nonce' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     bizName: <?php echo wp_json_encode( get_bloginfo( 'name' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
+    currency: <?php echo wp_json_encode( strtoupper( sanitize_key( get_option( 'yatoon_currency', 'USD' ) ) ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     businessToday: <?php echo wp_json_encode( current_time( 'Y-m-d' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     swUrl:   <?php echo wp_json_encode( home_url( '/yatoon-staff-sw.js' ) , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,
     swScope: <?php echo wp_json_encode( $staff_portal_scope , JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>,

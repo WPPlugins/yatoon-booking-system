@@ -1,6 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
 /**
  * Yatoon Growth Storefront - customer-facing self-service purchase page for
  * packages and memberships. Renders the [yatoon_growth_storefront] shortcode
@@ -442,12 +440,15 @@ class YATOON_Growth_Storefront {
             }
             if ( $row->status === 'active' ) { return true; // already activated
             }
-            yatoon_db_update( $tbl,
+            // A delayed success webhook must not reactivate a refunded purchase.
+            if ( 'refunded' === $row->status ) { return false; }
+            $activated = yatoon_db_update( $tbl,
                 array( 'status' => 'active', 'updated_at' => current_time( 'mysql' ) ),
-                array( 'id' => intval( $row->id ) ),
+                array( 'id' => intval( $row->id ), 'status' => $row->status ),
                 array( '%s', '%s' ),
-                array( '%d' )
+                array( '%d', '%s' )
             );
+            if ( ! $activated ) { return false; }
             self::send_buyer_receipt( $type, $row );
             self::notify_admin_purchase( $type, $row );
             return true;

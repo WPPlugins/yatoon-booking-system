@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Connection tests and manual sync triggers for the external platforms.
  *
@@ -94,11 +93,27 @@ trait YATOON_Admin_Integrations {
             if ($result) {
                 update_option('yatoon_last_sync', time());
                 wp_send_json_success(array(
-                    'message' => __('Sync completed successfully!', 'yatoon-booking-system'),
+                    'message' => ! empty( $result['warnings'] )
+                        ? implode( ' ', array_map( 'sanitize_text_field', $result['warnings'] ) )
+                        : __('Sync completed successfully!', 'yatoon-booking-system'),
                     'data' => $result,
                 ));
             } else {
-                wp_send_json_error(array('message' => __('Sync failed. Check the Sync Log tab for details.', 'yatoon-booking-system')));
+                $logs = get_option( 'yatoon_sync_logs', array() );
+                $last_log = is_array( $logs ) ? end( $logs ) : false;
+                $message = __( 'Sync failed. Check the Sync Log tab for details.', 'yatoon-booking-system' );
+                if ( is_array( $last_log ) && 'failed' === ( $last_log['status'] ?? '' ) && ! empty( $last_log['error_message'] ) ) {
+                    $stages = array(
+                        'locations' => __( 'Locations', 'yatoon-booking-system' ),
+                        'services' => __( 'Services', 'yatoon-booking-system' ),
+                        'staff' => __( 'Staff', 'yatoon-booking-system' ),
+                        'bookings' => __( 'Bookings', 'yatoon-booking-system' ),
+                    );
+                    $stage = $stages[$last_log['stage'] ?? ''] ?? __( 'Square', 'yatoon-booking-system' );
+                    /* translators: 1: failed sync phase, 2: error message. */
+                    $message = sprintf( __( '%1$s sync failed: %2$s', 'yatoon-booking-system' ), $stage, sanitize_text_field( $last_log['error_message'] ) );
+                }
+                wp_send_json_error( array( 'message' => $message ) );
             }
         } catch ( \Throwable $e ) {
             yatoon_safe_log('SBS ajax_sync_now fatal: ' . $e->getMessage());

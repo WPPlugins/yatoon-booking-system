@@ -3,7 +3,6 @@
  * Operational audit trail, notification delivery records, booking funnel,
  * customer timezone capture, and token-protected ICS subscription feeds.
  */
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- This module owns custom analytics tables, performs versioned schema maintenance, and reads current operational data; table identifiers use only the WordPress prefix and fixed suffixes.
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
@@ -159,6 +158,11 @@ $format[] = '%d'; }
     }
 
     public static function payment_status_changed( $booking_id, $new_status, $old_status = '', $note = '' ) {
+        // Existing publishers pass either the previous status or a booking
+        // snapshot. Preserve that hook contract and normalize only for display.
+        if ( is_object( $old_status ) ) { $old_status = $old_status->payment_status ?? ''; }
+        elseif ( is_array( $old_status ) ) { $old_status = $old_status['payment_status'] ?? ''; }
+        $old_status = is_scalar( $old_status ) ? sanitize_key( (string) $old_status ) : '';
         self::audit( 'payment_status_changed', sprintf( 'Payment status: %s → %s', $old_status, $new_status ), 'booking', $booking_id, array( 'note' => $note ) );
     }
 

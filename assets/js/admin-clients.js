@@ -419,6 +419,19 @@ jQuery(function($){
     }
 
     // -- Bulk select / delete --------------------------------------------
+    $('#yc-merge-selected').on('click', function() {
+        const ids = $('.yc-client-checkbox:checked').map(function(){return Number($(this).val());}).get();
+        if (ids.length < 2 || !window.YatoonClientMerge) return;
+        const first = $('tr[data-client-id="' + ids[0] + '"]');
+        const client = {id: ids[0], customer_name: first.find('.yc-client-name-cell strong').text() || ('Customer #' + ids[0]), customer_phone: first.children('td').eq(2).text().trim(), customer_email: first.children('td').eq(3).text().trim()};
+        const overlay = document.createElement('div'); overlay.className = 'ycm-admin-overlay';
+        overlay.innerHTML = '<div class="ycm-admin-panel"><div class="ycm-admin-body"></div></div>'; document.body.appendChild(overlay);
+        YatoonClientMerge.open({container:overlay.querySelector('.ycm-admin-body'),client,initialProfiles:ids.map(id=>{const row=$('tr[data-client-id="'+id+'"]');return {id,customer_name:row.find('.yc-client-name-cell strong').text(),customer_phone:row.children('td').eq(2).text().trim(),customer_email:row.children('td').eq(3).text().trim()};}),translate:__,showPoints:!!yatoonClientsData.loyaltyAvailable,
+            request(step, params){return $.post(ajaxurl,Object.assign({},params,{action:'yatoon_admin_merge_'+step,nonce}));},
+            cancel(){overlay.remove();},complete(){window.location.reload();}
+        });
+    });
+
     function updateClientSelectionState() {
         const total = $('.yc-client-checkbox').length;
         const checked = $('.yc-client-checkbox:checked').length;
@@ -432,6 +445,7 @@ jQuery(function($){
         $('.yc-client-checkbox').each(function() {
             $(this).closest('tr').toggleClass('is-selected', $(this).is(':checked'));
         });
+        $('#yc-merge-selected').prop('disabled', $('.yc-client-checkbox:checked').length < 2);
     }
 
     $('#yc-select-all').on('change', function() {

@@ -1,6 +1,5 @@
 <?php
 // SQL fragments below are built only from fixed internal expressions and esc_sql()-validated table names.
-// phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
 /**
  * Advanced business metrics and portable report exports.
  *
@@ -46,6 +45,61 @@ final class YATOON_Reporting {
 			$day = $day->modify( '+1 day' );
 		}
 		return $total;
+	}
+
+	/** Scheduled capacity, excluding shop closures, staff breaks and time off.
+	 * null means provider-only or unreadable hours, so no reliable denominator exists.
+	 */
+	public static function staff_capacity_minutes( $staff_id, $from, $to ) {
+		list( $from, $to ) = self::normalize_dates( $from, $to );
+		$timezone = yatoon_timezone();
+		$day = new DateTimeImmutable( $from, $timezone );
+		$end = new DateTimeImmutable( $to, $timezone );
+		$blocks = YATOON_Business_Hours::get_staff_time_off_blocks( $staff_id, $timezone );
+		$seconds = 0;
+		while ( $day <= $end ) {
+			$date = $day->format( 'Y-m-d' );
+			$shop = YATOON_Business_Hours::get_day_segments( $date, $timezone );
+			if ( $shop ) {
+				$staff = YATOON_Business_Hours::get_staff_day_segments( $staff_id, $date, $timezone );
+				if ( null === $staff || is_wp_error( $staff ) ) {
+					return null;
+				}
+				$windows = array();
+				foreach ( $shop as $opening ) {
+					foreach ( $staff as $shift ) {
+						$start = max( $opening['start']->getTimestamp(), $shift['start']->getTimestamp() );
+						$close = min( $opening['end']->getTimestamp(), $shift['end']->getTimestamp() );
+						if ( $close > $start ) {
+							$windows[] = array( $start, $close );
+						}
+					}
+				}
+				foreach ( $blocks as $block ) {
+					$remaining = array();
+					$start = $block['start']->getTimestamp();
+					$close = $block['end']->getTimestamp();
+					foreach ( $windows as $window ) {
+						if ( $start >= $window[1] || $close <= $window[0] ) {
+							$remaining[] = $window;
+						} else {
+							if ( $start > $window[0] ) { $remaining[] = array( $window[0], $start ); }
+							if ( $close < $window[1] ) { $remaining[] = array( $close, $window[1] ); }
+						}
+					}
+					$windows = $remaining;
+				}
+				// Union the intersections so overlapping legacy segments count only once.
+				usort( $windows, static function ( $a, $b ) { return $a[0] <=> $b[0]; } );
+				$last_end = 0;
+				foreach ( $windows as $window ) {
+					$seconds += max( 0, $window[1] - max( $window[0], $last_end ) );
+					$last_end = max( $last_end, $window[1] );
+				}
+			}
+			$day = $day->modify( '+1 day' );
+		}
+		return (int) round( $seconds / 60 );
 	}
 
 	public static function collect( $from, $to ) {
@@ -124,15 +178,21 @@ final class YATOON_Reporting {
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+		$supply_cost_total = (float) yatoon_db_get_var( $wpdb->prepare(
+			"SELECT COALESCE(SUM(COALESCE(s.estimated_cost,0)),0) FROM {$b} b LEFT JOIN {$s} s ON s.id=b.service_id WHERE b.start_time >= %s AND b.start_time < %s AND {$active}",
+			$range_start, $range_end
+		) );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed internal table names and status expression.
 		$staff_rows = yatoon_db_get_results( $wpdb->prepare(
 			"SELECT st.id,st.name,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN {$active} THEN TIMESTAMPDIFF(MINUTE,b.start_time,b.end_time) ELSE 0 END),0) booked_minutes,COALESCE(SUM(CASE WHEN {$active} THEN b.total_price ELSE 0 END),0) revenue FROM {$st} st LEFT JOIN {$b} b ON b.staff_id=st.id AND b.start_time >= %s AND b.start_time < %s WHERE st.is_active=1 GROUP BY st.id,st.name ORDER BY booked_minutes DESC",
 			$range_start, $range_end
 		) );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$capacity_each = self::business_capacity_minutes( $from, $to );
 		foreach ( $staff_rows as $row ) {
+			$capacity_each = self::staff_capacity_minutes( (int) $row->id, $from, $to );
 			$row->capacity_minutes = $capacity_each;
-			$row->utilization = $capacity_each > 0 ? round( (float) $row->booked_minutes * 100 / $capacity_each, 1 ) : 0;
+			$row->utilization = null === $capacity_each ? null : ( $capacity_each > 0 ? round( (float) $row->booked_minutes * 100 / $capacity_each, 1 ) : 0 );
 		}
 		$total = max( 0, (int) ( $base->total_bookings ?? 0 ) );
 		$unique = max( 0, (int) ( $base->unique_clients ?? 0 ) );
@@ -154,11 +214,9 @@ final class YATOON_Reporting {
 			'average_ticket' => $active_count ? round( $gross_revenue / $active_count, 2 ) : 0,
 			'revenue_per_booked_hour' => $booked_minutes ? round( $gross_revenue * 60 / $booked_minutes, 2 ) : 0,
 			'gross_revenue' => $gross_revenue,
-			'supply_cost_total' => array_sum( array_map( static function ( $row ) {
-			return (float) $row->supply_cost; }, (array) $service_profit ) ),
+			'supply_cost_total' => $supply_cost_total,
 			'commission_total' => $commission,
-			'contribution_after_commission' => max( 0, (float) ( $base->gross_revenue ?? 0 ) - $commission - array_sum( array_map( static function ( $row ) {
-			return (float) $row->supply_cost; }, (array) $service_profit ) ) ),
+			'contribution_after_commission' => max( 0, $gross_revenue - $commission - $supply_cost_total ),
 			'future_bookings_30' => (int) ( $future->booking_count ?? 0 ),
 			'future_revenue_30' => (float) ( $future->revenue ?? 0 ),
 			'sources' => $source_rows,

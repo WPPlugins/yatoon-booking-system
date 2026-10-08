@@ -708,3 +708,31 @@
     flex: 0 0 auto;
   }
 }
+
+/* Customer management shares the booking control rhythm. */
+.yatoon-manage-wrap{box-sizing:border-box;min-width:0}
+.yatoon-manage-wrap .ymr-value{min-width:0;overflow-wrap:anywhere}
+.yatoon-manage-wrap .yatoon-manage-row{gap:14px}
+.yatoon-manage-wrap :is(.yatoon-btn,input:not([type=checkbox]),select,textarea),#yatoon-manage-overlay button{min-height:44px;box-sizing:border-box;border-radius:12px;line-height:1.35}
+.yatoon-manage-wrap .yatoon-btn{white-space:normal;text-align:center}
+@media(max-width:640px){.yatoon-manage-wrap :is(input:not([type=checkbox]),select,textarea){font-size:16px}.yatoon-manage-wrap .yatoon-manage-row{align-items:flex-start}.yatoon-manage-wrap .ymr-label{flex-basis:85px}}
+
+/* Stable action meanings under site-wide theme button rules. */
+.yatoon-manage-wrap #yatoon-reschedule-btn { background:#15803d!important; border-color:#15803d!important; color:#fff!important; }
+.yatoon-manage-wrap #yatoon-change-services-btn { background:#1d4ed8!important; border-color:#1d4ed8!important; color:#fff!important; }
+.yatoon-manage-wrap #yatoon-cancel-btn { background:#b91c1c!important; border-color:#b91c1c!important; color:#fff!important; }
+.yatoon-manage-wrap #yatoon-reschedule-btn:hover { background:#166534!important; }
+.yatoon-manage-wrap #yatoon-change-services-btn:hover { background:#1e40af!important; }
+.yatoon-manage-wrap #yatoon-cancel-btn:hover { background:#991b1b!important; }
+.yatoon-manage-wrap .yatoon-slot-chip { color:#111827!important; background:#fff!important; border:1px solid #cbd5e1!important; min-height:44px; }
+.yatoon-manage-wrap .yatoon-slot-chip:hover { background:#f1f5f9!important; }
+.yatoon-manage-wrap .yatoon-slot-chip.selected { background:#fce7f3!important; border:2px solid #be185d!important; color:#111827!important; }
+
+/* The post-visit booking link uses the same control as appointment actions. */
+.yatoon-manage-wrap .yatoon-manage-rebook { margin:0; padding:0 30px 18px; }
+.yatoon-manage-wrap .yatoon-rebook-btn { min-height:44px!important; justify-content:center; background:#15803d!important; border-color:#15803d!important; color:#fff!important; text-decoration:none!important; }
+.yatoon-manage-wrap .yatoon-rebook-btn:hover { background:#166534!important; }
+@media(max-width:480px){
+ .yatoon-manage-wrap .yatoon-manage-rebook { padding-inline:18px; }
+ .yatoon-manage-wrap .yatoon-rebook-btn { width:100%; }
+}

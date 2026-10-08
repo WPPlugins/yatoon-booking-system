@@ -23,6 +23,7 @@ jQuery(function($){
     }
     const serviceCategories = yatoonServicesData.categories;
     const categoryNonce = yatoonServicesData.categoryNonce;
+    const categoryLabels = yatoonServicesData.categoryLabels || {};
 
     function escapeCategoryText(value) {
         return $('<div>').text(String(value || '')).html();
@@ -105,8 +106,13 @@ jQuery(function($){
         const safeCategory = escapeCategoryText(category);
         const $row = $(`<div class="sbs-category-manager-row" data-category="${safeCategory}">
             <button type="button" class="button-link sbs-category-drag-handle" title="Drag to reorder" aria-label="Drag to reorder category">&#9776;</button>
-            <span class="sbs-category-order" aria-label="Category order"></span>
-            <input type="text" class="regular-text sbs-category-name-input" value="${safeCategory}">
+            <input type="number" class="sbs-category-order" min="0" aria-label="Category order">
+            <button type="button" class="button button-small sbs-category-move-up" aria-label="Move category up">&#8593;</button>
+            <button type="button" class="button button-small sbs-category-move-down" aria-label="Move category down">&#8595;</button>
+            <div class="sbs-category-fields">
+                <label>Category name<input type="text" class="regular-text sbs-category-name-input" value="${safeCategory}"></label>
+                <label>Display name<input type="text" class="regular-text sbs-category-label-input" value="${escapeCategoryText(categoryLabels[category] || category)}"></label>
+            </div>
             <span class="sbs-category-count">${parseInt(count, 10) || 0} services</span>
             <button type="button" class="button button-small sbs-manage-category-services">Manage Services</button>
             <button type="button" class="button button-small sbs-save-category">Save</button>
@@ -122,7 +128,9 @@ jQuery(function($){
 
     function updateCategoryOrderLabels() {
         $('#sbs-category-list .sbs-category-manager-row').each(function(index) {
-            $(this).find('.sbs-category-order').text(index);
+            $(this).find('.sbs-category-order').val(index);
+            $(this).find('.sbs-category-move-up').prop('disabled', index === 0);
+            $(this).find('.sbs-category-move-down').prop('disabled', index === $('#sbs-category-list .sbs-category-manager-row').length - 1);
         });
     }
 
@@ -152,6 +160,7 @@ jQuery(function($){
             categories: categories
         }, function(resp) {
             if (!resp || !resp.success) {
+                if (!categoryOrderQueued) restoreCategoryOrder();
                 showCategoryMessage(categoryResponseMessage(resp, 'Failed to save category order.'), '#c00');
                 return;
             }
@@ -161,6 +170,7 @@ jQuery(function($){
             updateCategoryOrderLabels();
             showCategoryMessage('Category order saved.', '#008a20');
         }).fail(function() {
+            if (!categoryOrderQueued) restoreCategoryOrder();
             showCategoryMessage('Failed to save category order.', '#c00');
         }).always(function() {
             categoryOrderSaving = false;
@@ -177,6 +187,7 @@ jQuery(function($){
         $list.sortable({
             items: '> .sbs-category-manager-row',
             handle: '.sbs-category-drag-handle',
+            cancel: 'input,textarea,select,option,button:not(.sbs-category-drag-handle)',
             axis: 'y',
             update: function() {
                 updateCategoryOrderLabels();
@@ -185,6 +196,37 @@ jQuery(function($){
         });
         updateCategoryOrderLabels();
     }
+
+    function restoreCategoryOrder() {
+        const $list = $('#sbs-category-list');
+        serviceCategories.forEach(function(category) {
+            $list.children('.sbs-category-manager-row').filter(function() {
+                return String($(this).data('category') || '') === category;
+            }).appendTo($list);
+        });
+        updateCategoryOrderLabels();
+    }
+
+    function moveCategoryRow($row, target) {
+        const $rows = $('#sbs-category-list .sbs-category-manager-row');
+        const current = $rows.index($row);
+        target = Math.max(0, Math.min($rows.length - 1, target));
+        if (current === target || current < 0) { updateCategoryOrderLabels(); return; }
+        if (target < current) $row.insertBefore($rows.eq(target));
+        else $row.insertAfter($rows.eq(target));
+        updateCategoryOrderLabels();
+        saveCategoryOrder();
+    }
+
+    $(document).on('click', '.sbs-category-move-up, .sbs-category-move-down', function() {
+        const $row = $(this).closest('.sbs-category-manager-row');
+        const current = $('#sbs-category-list .sbs-category-manager-row').index($row);
+        moveCategoryRow($row, current + ($(this).hasClass('sbs-category-move-up') ? -1 : 1));
+    }).on('change', '.sbs-category-order', function() {
+        const value = Number($(this).val());
+        if (!Number.isInteger(value)) { updateCategoryOrderLabels(); return; }
+        moveCategoryRow($(this).closest('.sbs-category-manager-row'), value);
+    });
 
     function setCategoryField(category) {
         category = category || '';
@@ -216,6 +258,8 @@ jQuery(function($){
         $('#sbs-category-msg').text('').css('color', '');
         updateCategoryOrderLabels();
         $('#sbs-category-modal').show();
+        initCategorySortable();
+        if ($.fn.sortable) $('#sbs-category-list').sortable('refresh');
     });
 
     $('#sbs-category-close').on('click', function() {
@@ -354,11 +398,15 @@ jQuery(function($){
     });
 
     initCategorySortable();
+    if (new URLSearchParams(window.location.search).get('manage_categories') === '1') {
+        $('#sbs-manage-categories').trigger('click');
+    }
 
     $(document).on('click', '.sbs-save-category', function() {
         const $row = $(this).closest('.sbs-category-manager-row');
         const oldName = String($row.data('category') || '');
         const newName = $row.find('.sbs-category-name-input').val().trim();
+        const displayName = $row.find('.sbs-category-label-input').val().trim();
         if (!newName) {
             $('#sbs-category-msg').text('Category name cannot be empty.').css('color', '#c00');
             return;
@@ -368,7 +416,8 @@ jQuery(function($){
             action: 'yatoon_rename_service_category',
             nonce: categoryNonce,
             old_category: oldName,
-            new_category: newName
+            new_category: newName,
+            display_name: displayName
         }, function(resp) {
             if (resp.success) {
                 const savedName = resp.data && resp.data.category ? resp.data.category : newName;
@@ -378,6 +427,9 @@ jQuery(function($){
                 if (categoryIndex !== -1) serviceCategories[categoryIndex] = savedName;
                 $row.attr('data-category', savedName).data('category', savedName)
                     .find('.sbs-category-name-input').val(savedName);
+                delete categoryLabels[oldName];
+                categoryLabels[savedName] = displayName || savedName;
+                $row.find('.sbs-category-label-input').val(categoryLabels[savedName]);
                 updateCategorySelectOption(oldName, savedName);
                 updateServiceTableCategory(oldName, savedName);
                 if (managedServiceCategory.toLowerCase() === oldName.toLowerCase()) {
@@ -788,11 +840,11 @@ jQuery(function($){
         e.stopPropagation();
         const id = parseInt($(this).data('id'), 10);
         if (!id) return;
-        if (!confirm('Delete this service? This cannot be undone.')) return;
+        if (!confirm('Archive this service? It will be unavailable for new bookings. History and options are kept. You can enable it again by editing the service.')) return;
 
         const $btn = $(this);
         const originalText = $btn.text();
-        $btn.prop('disabled', true).text('Deleting...');
+        $btn.prop('disabled', true).text('Archiving...');
 
         $.post(ajaxurl, {
             action: 'yatoon_delete_service',
@@ -800,12 +852,10 @@ jQuery(function($){
             service_id: id
         }, function(resp) {
             if (resp.success) {
-                $('#sbs-sortable-services tr.sbs-main-service-row[data-id="' + id + '"]').fadeOut(200, function() { $(this).remove(); });
-                $('#sbs-sortable-services tr.sbs-options-row[data-service-id="' + id + '"], #options-' + id).remove();
-                if (window.YatoonToast) { window.YatoonToast('success', 'Service deleted.'); }
+                location.reload();
             } else {
                 $btn.prop('disabled', false).text(originalText);
-                alert(resp.data && resp.data.message ? resp.data.message : 'Failed to delete service.');
+                alert(resp.data && resp.data.message ? resp.data.message : 'Failed to archive service.');
             }
         }).fail(function() {
             $btn.prop('disabled', false).text(originalText);
@@ -822,11 +872,11 @@ jQuery(function($){
             return;
         }
 
-        if (!confirm('Delete selected services? This cannot be undone.')) {
+        if (!confirm('Archive selected services? They will be unavailable for new bookings. History and options are kept. You can enable them again by editing each service.')) {
             return;
         }
 
-        const $btn = $(this).prop('disabled', true).text('Deleting...');
+        const $btn = $(this).prop('disabled', true).text('Archiving...');
 
         $.post(ajaxurl, {
             action: 'yatoon_delete_service',
@@ -834,21 +884,14 @@ jQuery(function($){
             service_ids: ids
         }, function(resp) {
             if (resp.success) {
-                ids.forEach(function(id) {
-                    $('#sbs-sortable-services tr.sbs-main-service-row[data-id="' + id + '"]').remove();
-                    $('#sbs-sortable-services tr.sbs-options-row[data-service-id="' + id + '"], #options-' + id).remove();
-                });
-                updateSelectedServicesState();
-                if (!$('.sbs-svc-chk').length) {
-                    location.reload();
-                }
+                location.reload();
             } else {
-                alert(resp.data && resp.data.message ? resp.data.message : 'Failed to delete selected services.');
+                alert(resp.data && resp.data.message ? resp.data.message : 'Failed to archive selected services.');
             }
         }).fail(function() {
             alert('Network error. Please try again.');
         }).always(function() {
-            $btn.text('Delete Selected');
+            $btn.text('Archive Selected');
             updateSelectedServicesState();
         });
     });
@@ -1552,10 +1595,11 @@ jQuery(function($){
 
     function validateAddonManualFields() {
         var name = $('#sbs-addon-name').val().trim();
-        var duration = parseInt($('#sbs-addon-duration').val(), 10);
+        var durationRaw = $('#sbs-addon-duration').val().trim();
+        var duration = Number(durationRaw);
         var priceRaw = $('#sbs-addon-price').val();
-        var price = parseFloat(priceRaw);
-        var valid = !!name && duration > 0 && priceRaw !== '' && !isNaN(price) && price >= 0;
+        var price = Number(priceRaw);
+        var valid = !!name && durationRaw !== '' && Number.isInteger(duration) && duration >= 0 && priceRaw.trim() !== '' && Number.isFinite(price) && price >= 0;
         $('#sbs-addon-confirm').prop('disabled', !valid);
         return valid;
     }
@@ -1605,15 +1649,14 @@ jQuery(function($){
         var optId = parseInt($('#sbs-addon-source-option').val());
         var opt = addonAllOptions.find(function(o){ return o.option_id == optId; });
 
-        var name     = $('#sbs-addon-name').val().trim() || (opt ? opt.option_name : '');
-        var duration = parseInt($('#sbs-addon-duration').val()) || (opt ? opt.duration_minutes : 0);
-        var price    = parseFloat($('#sbs-addon-price').val()) || 0;
-
-        if (!name || duration <= 0 || price < 0) {
-            $('#sbs-addon-msg').text('Enter an Add-on name, duration, and price.').css('color','#c00');
-            validateAddonManualFields();
+        if (!validateAddonManualFields()) {
+            $('#sbs-addon-msg').text('Enter an Add-on name, a whole number of minutes (0 or more), and a price of 0 or more.').css('color','#c00');
             return;
         }
+
+        var name     = $('#sbs-addon-name').val().trim();
+        var duration = Number($('#sbs-addon-duration').val());
+        var price    = Number($('#sbs-addon-price').val());
 
         $(this).prop('disabled', true).text('Adding...');
         $('#sbs-addon-msg').text('').css('color','');

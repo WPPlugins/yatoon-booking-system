@@ -1,5 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
 /**
  * Admin-side booking operations: status, payment status, reschedule, delete, customer emails.
  *
@@ -27,7 +26,7 @@ trait YATOON_Admin_Bookings {
      */
     private function front_desk_filters_from_request( array $request ) {
         $status = isset( $request['front_desk_status'] ) ? sanitize_key( wp_unslash( $request['front_desk_status'] ) ) : '';
-        if ( ! in_array( $status, array( 'pending', 'confirmed', 'arrived', 'completed', 'no_show', 'cancelled' ), true ) ) {
+        if ( ! in_array( $status, array( 'pending', 'confirmed', 'arrived', 'in_progress', 'completed', 'no_show', 'cancelled' ), true ) ) {
             $status = '';
         }
 
@@ -140,6 +139,7 @@ trait YATOON_Admin_Bookings {
             'pending'   => __( 'Pending', 'yatoon-booking-system' ),
             'confirmed' => __( 'Confirmed', 'yatoon-booking-system' ),
             'arrived'   => __( 'Checked in', 'yatoon-booking-system' ),
+    'in_progress' => __( 'In service', 'yatoon-booking-system' ),
             'completed' => __( 'Completed', 'yatoon-booking-system' ),
             'no_show'   => __( 'No-show', 'yatoon-booking-system' ),
             'cancelled' => __( 'Cancelled', 'yatoon-booking-system' ),
@@ -265,32 +265,28 @@ trait YATOON_Admin_Bookings {
 
         $id = isset($_POST['booking_id']) ? intval($_POST['booking_id']) : 0;
         $status = isset($_POST['status']) ? sanitize_key(wp_unslash($_POST['status'])) : '';
-        $allowed = array('pending', 'confirmed', 'arrived', 'completed', 'no_show', 'cancelled');
+        $allowed = array('pending', 'confirmed', 'arrived', 'in_progress', 'completed', 'no_show', 'cancelled');
         if (!$id || !in_array($status, $allowed, true)) {
             wp_send_json_error(__( 'Invalid booking status', 'yatoon-booking-system' ));
         }
 
         global $wpdb;
-        $result = yatoon_db_update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-            $wpdb->prefix . 'yatoon_bookings',
-            array('status' => $status, 'updated_at' => current_time('mysql')),
-            array('id' => $id),
-            array('%s', '%s'),
-            array('%d')
-        );
-
-        if ($result === false) {
-            wp_send_json_error(__( 'Failed to update booking status', 'yatoon-booking-system' ));
+        if ( isset( $_POST['expected_status'] ) && ! is_scalar( $_POST['expected_status'] ) ) {
+            wp_send_json_error( __( 'Invalid visit transition.', 'yatoon-booking-system' ) );
         }
-        if ($status === 'no_show') {
-            do_action('yatoon_booking_marked_no_show', $id);
-        }
-        if ($status === 'cancelled') {
-            $cancelled_booking = yatoon_db_get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id));
-            if ($cancelled_booking) { do_action('yatoon_booking_cancelled', $cancelled_booking);
+        $expected_status = isset( $_POST['expected_status'] ) ? sanitize_key( wp_unslash( $_POST['expected_status'] ) ) : '';
+        $status_where = array( 'id' => $id );
+        if ( '' !== $expected_status ) {
+            $transitions = array( 'confirmed' => 'pending', 'arrived' => 'confirmed', 'in_progress' => 'arrived', 'completed' => 'in_progress' );
+            if ( ! isset( $transitions[ $status ] ) || $transitions[ $status ] !== $expected_status ) {
+                wp_send_json_error( __( 'Invalid visit transition.', 'yatoon-booking-system' ) );
             }
+            $status_where['status'] = $expected_status;
         }
-        do_action( 'yatoon_booking_status_changed', $id, $status );
+        $result = YATOON_Reliability::booking_status( $id, $status, $expected_status );
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( array( 'message' => $result->get_error_message(), 'error_code' => $result->get_error_code() ) );
+        }
         wp_send_json_success(array('message' => __( 'Booking status updated.', 'yatoon-booking-system' )));
     }
 
@@ -306,7 +302,7 @@ trait YATOON_Admin_Bookings {
         $id = isset($_POST['booking_id']) ? intval($_POST['booking_id']) : 0;
         $payment_status = isset($_POST['payment_status']) ? sanitize_key(wp_unslash($_POST['payment_status'])) : '';
         $note = isset($_POST['payment_note']) ? sanitize_textarea_field(wp_unslash($_POST['payment_note'])) : '';
-        $allowed = array('unpaid', 'paid_square_pos', 'deposit_paid', 'partially_refunded', 'refunded', 'waived', 'no_show_fee_charged', 'no_show_fee_waived');
+        $allowed = array('unpaid', 'paid', 'paid_square_pos', 'deposit_paid', 'partially_refunded', 'refunded', 'waived', 'no_show_fee_charged', 'no_show_fee_waived');
         if (!$id || !in_array($payment_status, $allowed, true)) {
             wp_send_json_error(__( 'Invalid payment status', 'yatoon-booking-system' ));
         }

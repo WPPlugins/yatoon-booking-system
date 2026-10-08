@@ -2616,6 +2616,16 @@
         // frontend.js dispatches `yatoon:cartbar` whenever that cart appears or
         // disappears. The initial check also covers a restored booking session.
         var $sbsCartBar = document.getElementById('sbs-mobile-cart-bar');
+        function syncCartClearance() {
+            var rect = $sbsCartBar ? $sbsCartBar.getBoundingClientRect() : null;
+            var active = rect && $sbsCartBar.classList.contains('sbs-bar-visible') && window.innerWidth <= 782;
+            var clearance = active ? Math.max(80, window.innerHeight - rect.top + 12) : 80;
+            $launcher.style.setProperty('--ycc-slot', clearance + 'px');
+        }
+        syncCartClearance();
+        window.addEventListener('resize', syncCartClearance, { passive: true });
+        document.addEventListener('yatoon:cartbar', syncCartClearance);
+        if ($sbsCartBar && window.ResizeObserver) { new ResizeObserver(syncCartClearance).observe($sbsCartBar); }
         if ($sbsCartBar && $sbsCartBar.classList.contains('sbs-bar-visible')) {
             $launcher.classList.add('is-compact-by-cartbar');
         }

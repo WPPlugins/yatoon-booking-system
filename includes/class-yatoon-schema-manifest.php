@@ -46,7 +46,7 @@ final class YATOON_Schema_Manifest {
      * version so an unreleased build can correct the schema without forcing a
      * public version number.
      */
-    const REVISION = '17';
+    const REVISION = '18';
 
     /** Tables that must exist. Suffixes, without the WordPress prefix. */
     public static function tables() {
@@ -316,6 +316,11 @@ final class YATOON_Schema_Manifest {
             }
         }
 
+        global $wpdb;
+        foreach ( array( 'slot_guard', 'deposit_intent_id' ) as $name ) {
+            $table = self::full( 'yatoon_bookings' );
+            if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name=%s AND Non_unique=0", $name ) ) ) { $missing['indexes'][] = $table . '.' . $name; }
+        }
         return $missing;
     }
 

@@ -3,8 +3,6 @@
 // check_ajax_referer( 'yatoon_frontend_nonce', 'nonce' ) as its first statement
 // and only then routes into this branch. The nonce check is therefore no longer
 // in the same file as these $_POST reads, which is all the sniff can see.
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended
-// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 /**
  * Local-mode booking creation (the plugin's own tables).
  *
@@ -121,168 +119,21 @@ trait YATOON_Booking_Local {
 
             // ===== MULTI-SERVICE LOCAL BOOKING ===============================
             if ($multi_services_local && is_array($multi_services_local) && count($multi_services_local) > 1) {
-
-                // -- Staff assignment -----------------------------------------
-                $assigned_local       = array();
-                // Track staff usage per guest_label so different guests can share
-                // the same staff member (they start at the same time, not sequentially).
-                $used_staff_per_guest = array(); // guest_label => [staff_id, ...]
-
-                // Pass 1: named staff
-                foreach ($multi_services_local as $idx => $svc_data) {
-                    $svc_stf     = intval($svc_data['staff_id'] ?? 0);
-                    $guest_label = isset($svc_data['guest_label']) && $svc_data['guest_label'] !== '' ? $svc_data['guest_label'] : 'Me';
-                    // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-                    if ($svc_stf > 0) {
-                        $stf_row = yatoon_db_get_row($wpdb->prepare("SELECT * FROM $table_staff WHERE id = %d AND is_active=1 AND is_bookable=1", $svc_stf));
-                    // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                        if ($stf_row) {
-                            $assigned_local[ $idx ] = $stf_row;
-                            $used_staff_per_guest[ $guest_label ][] = intval($stf_row->id);
-                        }
-                    }
+                $mapped = ! empty( $_POST['local_staff_map_json'] ) ? json_decode( wp_unslash( $_POST['local_staff_map_json'] ), true ) : array();
+                $planning_rows = $multi_services_local;
+                foreach ( $planning_rows as $idx => &$planning_row ) {
+                    if ( empty( $planning_row['staff_id'] ) && ! empty( $mapped[ $idx ] ) ) { $planning_row['staff_id'] = absint( $mapped[ $idx ] ); }
+                    // Client segment timestamps are estimates. The planner owns offsets.
+                    unset( $planning_row['start_at'] );
                 }
-
-                // Pass 2: any staff - prefer unused staff, but never assign a staff
-                // to two services whose time windows overlap (across any guest).
-                // Pre-compute offset+duration per index so we can check overlaps.
-	                {
-	                    $pos_dur_local = array();
-	                    $guest_off_tmp = array();
-                    foreach ($multi_services_local as $idx => $svc_data) {
-                        $gl  = isset($svc_data['guest_label']) && $svc_data['guest_label'] !== '' ? $svc_data['guest_label'] : 'Me';
-                        $sid = intval($svc_data['service_id'] ?? 0);
-                        $opts = array_map('intval', (array) ( $svc_data['option_ids'] ?? array() ));
-	                        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-	                        $dur = intval(yatoon_db_get_var($wpdb->prepare("SELECT duration_minutes FROM $table_services WHERE id = %d", $sid)) ?: 60);
-	                        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-	                        if (!empty($opts)) {
-	                            $ids_pl = implode(',', array_map('intval', $opts));
-	                            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-	                            $opt_rows = yatoon_db_get_results("SELECT * FROM $table_options_local WHERE id IN ($ids_pl) ORDER BY sort_order ASC, id ASC");
-	                            $dur = yatoon_option_totals( 0, $dur, $opt_rows )['duration'];
-	                        }
-	                        $requested_staff_for_duration = intval( $svc_data['staff_id'] ?? 0 );
-	                        $dur = YATOON_Business_Hours::get_staff_service_duration( $sid, $requested_staff_for_duration, max(1, $dur), $opts );
-                        $off = $guest_off_tmp[ $gl ] ?? 0;
-                        $pos_dur_local[ $idx ] = array('offset' => $off, 'duration' => $dur, 'guest_label' => $gl);
-	                        $guest_off_tmp[ $gl ] = $off + $dur;
-	                    }
-	                }
-
-                $local_candidate_available_for_window = function ( $candidate_staff_id, $offset_min, $duration_min, $resource_service_id = 0 ) use ( $wpdb, $table_bookings, $start_time_obj, $tz_obj_local, $booking_location_id ) {
-	                    $candidate_staff_id = intval($candidate_staff_id);
-	                    if ($candidate_staff_id <= 0) { return false;
-                        }
-
-	                    $svc_start_check = clone $start_time_obj;
-	                    if (intval($offset_min) > 0) { $svc_start_check->modify('+' . intval($offset_min) . ' minutes');
-                        }
-                    $svc_end_check = clone $svc_start_check;
-                    $svc_end_check->modify('+' . max(1, intval($duration_min)) . ' minutes');
-
-                    if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $candidate_staff_id, $resource_service_id, $booking_location_id, $svc_start_check, $svc_end_check ) ) { return false;
-                        }
-	                    if ( class_exists( 'YATOON_Group_Appointments' ) && YATOON_Group_Appointments::staff_has_session_conflict( $candidate_staff_id, $svc_start_check, $svc_end_check ) ) { return false;
-	                        }
-
-	                    $slot_date = $svc_start_check->format('Y-m-d');
-	                    $day_hours = YATOON_Business_Hours::get_day_hours($slot_date);
-	                    if (!$day_hours) { return false;
-                        }
-                        if ( ! YATOON_Business_Hours::window_fits_day_hours( $day_hours, $svc_start_check, $svc_end_check ) ) { return false;
-                        }
-
-	                    // 4.7.0: buffer-aware, and the notice window is enforced
-	                    // here too rather than only being hidden in the picker.
-	                    if ( YATOON_Business_Hours::violates_booking_cutoff( $svc_start_check, $resource_service_id, $tz_obj_local )
-	                        || YATOON_Business_Hours::violates_booking_horizon( $svc_start_check, $tz_obj_local ) ) { return false;
-                        }
-	                    $conflict = YATOON_Business_Hours::staff_has_buffered_conflict(
-	                        $candidate_staff_id,
-	                        $resource_service_id,
-	                        $svc_start_check,
-	                        $svc_end_check
-	                    );
-	                    if ($conflict) { return false;
-                        }
-	                    if ($resource_service_id && class_exists('YATOON_Resources') && !YATOON_Resources::is_available($resource_service_id, $svc_start_check, $svc_end_check, 0, $booking_location_id)) { return false;
-                        }
-	                    if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $svc_start_check, $svc_end_check, $candidate_staff_id ) ) { return false;
-                        }
-
-	                    // 4.4.3: external calendar busy time (two-way Google sync).
-	                    if (YATOON_Business_Hours::has_external_busy_conflict($candidate_staff_id, $svc_start_check, $svc_end_check)) { return false;
-                        }
-
-	                    return !YATOON_Business_Hours::has_staff_time_off_conflict($candidate_staff_id, $svc_start_check, $svc_end_check, $tz_obj_local);
-	                };
-
-	                $candidate_sets_local = array();
-	                foreach ($multi_services_local as $idx => $svc_data) {
-	                    $svc_id  = intval($svc_data['service_id'] ?? 0);
-	                    $svc_stf = intval($svc_data['staff_id'] ?? 0);
-	                    $candidates = array();
-	                    if ($svc_stf > 0) {
-	                        if (isset($assigned_local[ $idx ])) {
-	                            $candidates[] = $assigned_local[ $idx ];
-	                        }
-	                    } else {
-	                        $candidates = $get_eligible_local($svc_id);
-	                    }
-	                    $candidate_sets_local[ $idx ] = $candidates;
-	                }
-
-	                $assignment_is_available = function ( $candidate, $idx, $current_assignment ) use ( $pos_dur_local, $local_candidate_available_for_window, $multi_services_local ) {
-	                    $cid = intval($candidate->id);
-	                    $cur_off = $pos_dur_local[ $idx ]['offset'] ?? 0;
-	                    $cur_dur = $pos_dur_local[ $idx ]['duration'] ?? 60;
-	                    $cur_end = $cur_off + $cur_dur;
-	                    $resource_service_id = intval($multi_services_local[ $idx ]['service_id'] ?? 0);
-	                    if (!$local_candidate_available_for_window($cid, $cur_off, $cur_dur, $resource_service_id)) {
-	                        return false;
-	                    }
-	                    foreach ($current_assignment as $prev_idx => $prev_stf) {
-	                        if (!$prev_stf || intval($prev_stf->id) !== $cid) {
-	                            continue;
-	                        }
-	                        $prev_off = $pos_dur_local[ $prev_idx ]['offset'] ?? 0;
-	                        $prev_end = $prev_off + ( $pos_dur_local[ $prev_idx ]['duration'] ?? 60 );
-	                        if ($prev_off < $cur_end && $prev_end > $cur_off) {
-	                            return false;
-	                        }
-	                    }
-	                    return true;
-	                };
-
-	                $assigned_local = array();
-	                $assign_indexes_local = array_keys($multi_services_local);
-	                usort($assign_indexes_local, function ( $a, $b ) use ( $candidate_sets_local ) {
-	                    return count($candidate_sets_local[ $a ] ?? array()) <=> count($candidate_sets_local[ $b ] ?? array());
-	                });
-	                $try_assign_local = function ( $pos, $current_assignment ) use ( &$try_assign_local, $assign_indexes_local, $candidate_sets_local, $assignment_is_available ) {
-	                    if ($pos >= count($assign_indexes_local)) {
-	                        return $current_assignment;
-	                    }
-	                    $idx = $assign_indexes_local[ $pos ];
-	                    foreach (( $candidate_sets_local[ $idx ] ?? array() ) as $candidate) {
-	                        if (!$assignment_is_available($candidate, $idx, $current_assignment)) {
-	                            continue;
-	                        }
-	                        $next_assignment = $current_assignment;
-	                        $next_assignment[ $idx ] = $candidate;
-	                        $result = $try_assign_local($pos + 1, $next_assignment);
-	                        if ($result !== false) {
-	                            return $result;
-	                        }
-	                    }
-	                    return false;
-	                };
-	                $assignment_result_local = $try_assign_local(0, array());
-	                if ($assignment_result_local === false) {
-	                    wp_send_json_error(array('message' => __('Sorry, that time slot is no longer available. Please choose another time.', 'yatoon-booking-system')));
-	                }
-	                $assigned_local = $assignment_result_local;
+                unset( $planning_row );
+                $planner_diagnostics = array();
+                $plan = YATOON_Business_Hours::plan_local_visit( $start_at, $planning_rows, $booking_location_id, array(), $planner_diagnostics, $customer_email );
+                if ( false === $plan ) { $booking_error( __( 'That complete appointment is no longer available. Please choose another time.', 'yatoon-booking-system' ), 'visit_unavailable', 'choose_time' ); }
+                $assigned_local = array();
+                foreach ( $plan as $idx => $segment ) {
+                    $assigned_local[ $idx ] = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM $table_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $segment['staff_id'] ) );
+                }
 
                 // ===== Phase 1: Calculate timing + validate ALL slots before saving ===
                 // Track time used per guest_label (guests run in parallel, services within
@@ -322,12 +173,12 @@ trait YATOON_Booking_Local {
                         $svc_price = $option_totals['price'];
                         $svc_dur = $option_totals['duration'];
                     }
-                    $svc_dur = YATOON_Business_Hours::get_staff_service_duration( $svc_id, $stf_row->id, $svc_dur, $svc_opts );
+                    $svc_dur = $plan[ $idx ]['duration'];
 
                     // Timing: services within the same guest run sequentially;
                     // services for different guests run in parallel from the same start time.
                     $guest_label  = isset($svc_data['guest_label']) && $svc_data['guest_label'] !== '' ? $svc_data['guest_label'] : 'Me';
-                    $guest_offset = $guest_time_used_local[ $guest_label ] ?? 0;
+                    $guest_offset = $plan[ $idx ]['offset'];
                     $svc_start    = clone $start_time_obj;
                     if ($guest_offset > 0) { $svc_start->modify("+{$guest_offset} minutes");
                     }
@@ -339,12 +190,8 @@ trait YATOON_Booking_Local {
                         $svc_price = (float) $quote['total'];
                     }
 
-                    if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $stf_row->id, $svc_id, $booking_location_id, $svc_start, $svc_end ) ) {
-                        /* translators: %s: service name. */
-                        wp_send_json_error( array( 'message' => sprintf( __( '%s is not offered by the selected staff member at this location and time.', 'yatoon-booking-system' ), $svc_row->name ) ) );
-                    }
-                    if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $svc_start, $svc_end, $stf_row->id ) ) {
-                        wp_send_json_error( array( 'message' => __( 'That time is busy in Outlook Calendar. Please choose another time.', 'yatoon-booking-system' ) ) );
+                    if (YATOON_Business_Hours::staff_stage_reason($svc_id,$stf_row->id,$svc_start,$svc_end,$booking_location_id)) {
+                        wp_send_json_error(array('message'=>__('The selected employee is not available for this service at that time.','yatoon-booking-system')));
                     }
 
                     // Validate slot: check business hours + existing DB bookings,
@@ -368,26 +215,16 @@ trait YATOON_Booking_Local {
                     }
                     // Check existing DB conflicts for this staff
                     $db_booked  = YATOON_Business_Hours::get_booked_slots_public( $date_for_slot, intval($stf_row->id), $tz_obj_local );
-                    $db_conflict = false;
-                    foreach ($db_booked as $b) {
-                        $booking_tz = $tz_obj_local;
-                        if ( ! empty( $b->booking_timezone ) ) {
-                            try { $booking_tz = new DateTimeZone( (string) $b->booking_timezone ); } catch ( Exception $exception ) { $booking_tz = $tz_obj_local; }
-                        }
-                        $bs = new DateTime($b->start_time, $booking_tz);
-                        $be = new DateTime($b->end_time,   $booking_tz);
-                        if ($svc_start < $be && $svc_end > $bs) { $db_conflict = true;
-break; }
-                    }
-                    // Check in-memory conflicts (other bookings in this same group for the same staff)
-                    $mem_conflict = false;
-                    foreach ($prepared_bookings as $pb_check) {
-                        if (intval($pb_check['stf_row']->id) !== intval($stf_row->id)) { continue;
-                        }
-                        if ($svc_start < $pb_check['svc_end'] && $svc_end > $pb_check['svc_start']) {
-                            $mem_conflict = true;
-break;
-                        }
+                    $stage_rules=YATOON_Business_Hours::get_service_scheduling_rules($svc_id);
+                    $db_conflict=YATOON_Business_Hours::has_conflict($svc_start,$svc_end,$existing_slots,$stage_rules['buffer_before'],$stage_rules['buffer_after'],$svc_id);
+                    $staff_windows=YATOON_Service_Stages::candidate($svc_id,$svc_start,$svc_end,$stage_rules['buffer_before'],$stage_rules['buffer_after']);
+                    $mem_conflict=false;
+                    foreach($prepared_bookings as $pb_check) {
+                        if((int)$pb_check['stf_row']->id !== (int)$stf_row->id) continue;
+                        if($pb_check['guest_label']===$guest_label && $svc_start >= $pb_check['svc_end']) continue;
+                        $previous_rules=YATOON_Business_Hours::get_service_scheduling_rules($pb_check['svc_row']->id);
+                        $previous_windows=YATOON_Service_Stages::candidate($pb_check['svc_row']->id,$pb_check['svc_start'],$pb_check['svc_end'],$previous_rules['buffer_before'],$previous_rules['buffer_after']);
+                        if(YATOON_Service_Stages::overlap($staff_windows,$previous_windows)) { $mem_conflict=true;break; }
                     }
                     if ($db_conflict || $mem_conflict) {
                         wp_send_json_error(array('message' => sprintf(
@@ -405,7 +242,8 @@ break;
                         'design_image_url'     => null,
                         'design_upload_token'  => '',
                     );
-                    $prepared_bookings[] = compact('svc_row', 'stf_row', 'svc_id', 'svc_opts', 'svc_dur', 'svc_price', 'svc_start', 'svc_end', 'design_fields', 'guest_label');
+                    $is_any_staff = empty( $svc_data['staff_id'] );
+                    $prepared_bookings[] = compact('is_any_staff', 'svc_row', 'stf_row', 'svc_id', 'svc_opts', 'svc_dur', 'svc_price', 'svc_start', 'svc_end', 'design_fields', 'guest_label');
                 }
 
                 if (empty($prepared_bookings)) {
@@ -458,7 +296,7 @@ break;
                     $booking_fields_for_row = $consent_booking_fields;
                     if ($service_order_local > 0) {
                         unset($booking_fields_for_row['deposit_paid'], $booking_fields_for_row['deposit_intent_id'], $booking_fields_for_row['deposit_amount']);
-                        $booking_fields_for_row['payment_status'] = 'unpaid';
+                        $booking_fields_for_row['payment_status'] = ( $consent_booking_fields['payment_status'] ?? '' ) === 'paid' ? 'paid' : 'unpaid';
                     }
                     $insert_result = yatoon_db_insert($table_bookings, array_merge(array(
                         'square_booking_id'  => null,
@@ -478,7 +316,7 @@ break;
                         'payment_status'     => 'unpaid',
                         'group_booking_id'   => $group_booking_id_local,
                         'service_order'      => $service_order_local,
-                        'is_any_staff'       => 0,
+                        'is_any_staff'       => ! empty( $pb['is_any_staff'] ) ? 1 : 0,
                         // NOTE: slot_guard is a STORED GENERATED column -- MySQL
                         // derives it from staff_id/start_time/status/square_booking_id
                         // on every write, so it must NOT be assigned here.
@@ -557,6 +395,9 @@ break;
 	                    yatoon_db_query( 'ROLLBACK' );
 	                    $booking_error( __( 'WordPress could not confirm whether the booking was saved. Check Bookings before trying again.', 'yatoon-booking-system' ), 'local_booking_commit_unknown', 'check_booking', array( 'outcome_uncertain' => true ) );
 	                }
+
+                YATOON_Service_Stages::capture(array('booking_id'=>$first_booking_id));
+                YATOON_Checkout_Recovery::booking_created($first_booking_id);
 
 	                if ($coupon_code && class_exists('YATOON_Growth_Modules')) {
                     YATOON_Growth_Modules::mark_coupon_used($coupon_code);
@@ -640,96 +481,19 @@ break;
                 ));
             }
 
-	            // ===== SINGLE-SERVICE LOCAL BOOKING ==============================
-	            // Validate the final service window using the actual selected option/add-on duration.
-	            $local_slot_is_available = function ( $candidate_staff_id, $candidate_end_time ) use ( $start_time, $tz_obj_local, $service_id, $booking_location_id ) {
-	                $candidate_staff_id = intval($candidate_staff_id);
-	                if ($candidate_staff_id <= 0) { return false;
-                    }
-
-	                $slot_date = $start_time->format('Y-m-d');
-	                $day_hours = YATOON_Business_Hours::get_day_hours($slot_date);
-	                if (!$day_hours) { return false;
-                    }
-                    if ( ! YATOON_Business_Hours::window_fits_day_hours( $day_hours, $start_time, $candidate_end_time ) ) { return false;
-                    }
-
-	                // 4.7.0: buffer-aware, and the notice window is enforced on
-	                // the write path rather than only hidden in the picker.
-	                if ( YATOON_Business_Hours::violates_booking_cutoff( $start_time, $service_id, $tz_obj_local )
-	                    || YATOON_Business_Hours::violates_booking_horizon( $start_time, $tz_obj_local ) ) { return false;
-                    }
-	                $conflict = YATOON_Business_Hours::staff_has_buffered_conflict(
-	                    $candidate_staff_id,
-	                    $service_id,
-	                    $start_time,
-	                    $candidate_end_time
-	                );
-	                if ($conflict) { return false;
-                    }
-	                if (class_exists('YATOON_Resources') && !YATOON_Resources::is_available($service_id, $start_time, $candidate_end_time, 0, $booking_location_id)) { return false;
-                    }
-	                if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $candidate_staff_id, $service_id, $booking_location_id, $start_time, $candidate_end_time ) ) { return false;
-                    }
-	                if ( class_exists( 'YATOON_Group_Appointments' ) && YATOON_Group_Appointments::staff_has_session_conflict( $candidate_staff_id, $start_time, $candidate_end_time ) ) { return false;
-	                    }
-	                if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $start_time, $candidate_end_time, $candidate_staff_id ) ) { return false;
-                    }
-
-	                // 4.4.3: the staff member's own external calendar (two-way
-	                // Google sync). Without this the slot would be hidden in the
-	                // picker but still accepted on submit.
-	                if (YATOON_Business_Hours::has_external_busy_conflict($candidate_staff_id, $start_time, $candidate_end_time)) { return false;
-                    }
-
-	                return !YATOON_Business_Hours::has_staff_time_off_conflict($candidate_staff_id, $start_time, $candidate_end_time, $tz_obj_local);
-	            };
-
-	            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-	            if (intval($requested_staff_id) === 0) {
-	                $eligible_for_slot = yatoon_db_get_results($wpdb->prepare(
-	                    "SELECT s.* FROM $table_staff s
-	                     INNER JOIN $table_ss_local ss ON s.id = ss.staff_id
-	                     WHERE ss.service_id = %d AND s.is_active = 1 AND s.is_bookable = 1
-	                     ORDER BY s.sort_order ASC, s.name ASC",
-	                    $service_id
-	                ));
-	            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    if (empty($eligible_for_slot)) {
-                        $eligible_for_slot = yatoon_db_get_results(
-                            "SELECT * FROM $table_staff WHERE is_active = 1 AND is_bookable = 1 ORDER BY sort_order ASC, name ASC"
-                        );
-                    }
-                    if (class_exists('YATOON_Salon_Operations')) {
-                        $eligible_for_slot = YATOON_Salon_Operations::rank_staff((array) $eligible_for_slot, $service_id, $start_at, $customer_email);
-                    }
-
-	                $staff = null;
-	                foreach ((array) $eligible_for_slot as $candidate_staff) {
-	                    $candidate_staff_id = absint( $candidate_staff->id );
-	                    $candidate_duration = YATOON_Business_Hours::get_staff_service_duration(
-	                        $service_id,
-	                        $candidate_staff_id,
-	                        $base_total_duration,
-	                        $selected_options
-	                    );
-	                    $candidate_end_time = ( clone $start_time )->modify( '+' . $candidate_duration . ' minutes' );
-	                    if ( $local_slot_is_available( $candidate_staff_id, $candidate_end_time ) ) {
-	                        $staff = $candidate_staff;
-	                        $staff_id = $candidate_staff_id;
-	                        $end_time = $candidate_end_time;
-	                        break;
-	                    }
-	                }
-	            }
-
-	            $slot_staff_id = !empty($staff->id) ? intval($staff->id) : $staff_id;
-	            if ( ( 0 === (int) $requested_staff_id && ! $staff ) || ! $local_slot_is_available( $slot_staff_id, $end_time ) ) {
-	                if ($claimed_coupon && class_exists('YATOON_Growth_Modules')) {
-	                    YATOON_Growth_Modules::release_coupon($coupon_code);
-	                }
-	                wp_send_json_error(array('message' => __('Sorry, that time slot is no longer available. Please choose another time.', 'yatoon-booking-system')));
-	            }
+            // Single-service creation uses the same canonical window check.
+            $mapped = ! empty( $_POST['local_staff_map_json'] ) ? json_decode( wp_unslash( $_POST['local_staff_map_json'] ), true ) : array();
+            $planned_staff = absint( $requested_staff_id ) ?: absint( $mapped[0] ?? 0 );
+            $planner_diagnostics = array();
+            $plan = YATOON_Business_Hours::plan_local_visit( $start_at, array( array( 'service_id' => $service_id, 'staff_id' => $planned_staff, 'option_ids' => $selected_options, 'guest_label' => 'Me' ) ), $booking_location_id, array(), $planner_diagnostics, $customer_email );
+            if ( false === $plan ) {
+                if ( $claimed_coupon && class_exists( 'YATOON_Growth_Modules' ) ) { YATOON_Growth_Modules::release_coupon( $coupon_code ); }
+                $booking_error( __( 'That time is no longer available. Please choose another time.', 'yatoon-booking-system' ), 'slot_unavailable', 'choose_time' );
+            }
+            $staff_id = $plan[0]['staff_id'];
+            $staff = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM $table_staff WHERE id=%d AND is_active=1 AND is_bookable=1", $staff_id ) );
+            $start_time = $plan[0]['start'];
+            $end_time = $plan[0]['end'];
 
             $booking_notes   = $notes;
             $booking_benefit = array();
@@ -809,6 +573,8 @@ break;
                 YATOON_Growth_Modules::record_booking_benefit($booking_benefit, $booking_id);
             }
 
+            YATOON_Service_Stages::capture(array('booking_id'=>$booking_id));
+            YATOON_Checkout_Recovery::booking_created($booking_id);
             $manage_token = Yatoon_Manage_Booking::create_token($booking_id);
             $booking_data = array_merge(array(
                 'customer_name'  => $customer_name,

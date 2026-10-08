@@ -2,7 +2,6 @@
 /**
  * Final server-side guard for customer service changes.
  */
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Real-time collision checks must query the plugin's custom scheduling tables; identifiers and ID lists are constructed only from the WordPress prefix and absint values.
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }

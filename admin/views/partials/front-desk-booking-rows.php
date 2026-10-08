@@ -12,7 +12,7 @@ foreach ( (array) ( $today_bookings ?? array() ) as $front_desk_index => $front_
 	$front_desk_status = 'ACCEPTED' === $front_desk_booking->status ? 'confirmed' : $front_desk_booking->status;
 	$front_desk_status = isset( $front_desk_statuses[ $front_desk_status ] ) ? $front_desk_status : 'pending';
 	?>
-	<tr class="yd-front-desk-booking-row" data-row-index="<?php echo esc_attr( $front_desk_row_offset + (int) $front_desk_index ); ?>">
+	<tr class="yd-front-desk-booking-row" data-booking-id="<?php echo esc_attr( $front_desk_booking->id ); ?>" data-row-index="<?php echo esc_attr( $front_desk_row_offset + (int) $front_desk_index ); ?>">
 		<td><strong><?php echo esc_html( yatoon_format_local( 'g:i A', $front_desk_booking->start_time ) ); ?></strong></td>
 		<td>
 			<?php echo esc_html( $front_desk_booking->customer_name ?: __( 'Guest', 'yatoon-booking-system' ) ); ?>
@@ -40,9 +40,8 @@ foreach ( (array) ( $today_bookings ?? array() ) as $front_desk_index => $front_
 			</td>
 		<?php endif; ?>
 		<td>
-			<a class="button button-small" href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-bookings&s=' . rawurlencode( (string) $front_desk_booking->id ) ) ); ?>">
-				<?php esc_html_e( 'View', 'yatoon-booking-system' ); ?>
-			</a>
+			<?php $yatoon_detail_booking = $front_desk_booking; include SBS_PLUGIN_DIR . 'admin/views/partials/booking-detail-button.php'; ?>
+            <?php if (class_exists('YATOON_Booking_Tools') && YATOON_Booking_Tools::can_view_client()): ?><button type="button" class="button button-small yatoon-visit-context" data-booking="<?php echo absint($front_desk_booking->id); ?>">Customer &amp; visit</button><?php endif; ?>
 		</td>
 	</tr>
 <?php endforeach; ?>

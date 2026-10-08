@@ -1,8 +1,4 @@
 <?php
-// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated
-// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.SafeRedirect.wp_redirect_wp_redirect, WordPress.WP.I18n.MissingTranslatorsComment, WordPress.WP.I18n.UnorderedPlaceholdersText, WordPress.DateTime.RestrictedFunctions.date_date, WordPress.WP.AlternativeFunctions.rand_mt_rand, WordPress.PHP.DevelopmentFunctions.error_log_error_log, Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 /**
  * Booking creation entry point, day locks and design-reference uploads.
  *
@@ -215,10 +211,15 @@ trait YATOON_Ajax_Booking {
         require_once ABSPATH . 'wp-admin/includes/media.php';
         require_once ABSPATH . 'wp-admin/includes/image.php';
 
+        $private_directory = YATOON_Private_Designs::directory();
+        if ( is_wp_error( $private_directory ) ) { wp_send_json_error( array( 'message' => $private_directory->get_error_message() ) ); }
+        $file['name'] = wp_generate_uuid4() . '.' . $checked['ext'];
+        add_filter( 'upload_dir', array( 'YATOON_Private_Designs', 'upload_dir' ), 999 );
         $upload = wp_handle_upload($file, array(
             'test_form' => false,
             'mimes'     => $allowed_mimes,
         ));
+        remove_filter( 'upload_dir', array( 'YATOON_Private_Designs', 'upload_dir' ), 999 );
         if (!empty($upload['error'])) {
             wp_send_json_error(array('message' => sprintf(
                 /* translators: %s: Upload error message. */
@@ -240,7 +241,7 @@ trait YATOON_Ajax_Booking {
             'post_mime_type' => $upload['type'],
             'post_title'     => sanitize_file_name(pathinfo($upload['file'], PATHINFO_FILENAME)),
             'post_content'   => '',
-            'post_status'    => 'inherit',
+            'post_status'    => 'private',
         );
         $attachment_id = wp_insert_attachment($attachment, $upload['file']);
         if (is_wp_error($attachment_id) || !$attachment_id) {
@@ -249,20 +250,12 @@ trait YATOON_Ajax_Booking {
         $upload_token = wp_generate_password(32, false, false);
         update_post_meta($attachment_id, '_yatoon_design_upload_token', $upload_token);
         update_post_meta($attachment_id, '_yatoon_design_pending_at', time());
-
-        $design_sizes = static function ( $sizes ) {
-            return array_intersect_key((array) $sizes, array('thumbnail' => true, 'medium' => true));
-        };
-        add_filter('intermediate_image_sizes_advanced', $design_sizes, 999);
-        $metadata = wp_generate_attachment_metadata($attachment_id, $upload['file']);
-        remove_filter('intermediate_image_sizes_advanced', $design_sizes, 999);
-        if (!is_wp_error($metadata) && !empty($metadata)) {
-            wp_update_attachment_metadata($attachment_id, $metadata);
-        }
+        update_post_meta($attachment_id, '_yatoon_design_private', '1');
+        chmod( $upload['file'], 0600 );
 
         return array(
             'design_attachment_id' => absint($attachment_id),
-            'design_image_url'     => esc_url_raw($upload['url']),
+            'design_image_url'     => esc_url_raw( wp_get_attachment_url( $attachment_id ) ),
             'design_upload_token'  => $upload_token,
         );
     }
@@ -364,8 +357,8 @@ trait YATOON_Ajax_Booking {
         // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
         $ids = get_posts(array(
             'post_type' => 'attachment',
-            'post_status' => 'inherit',
-            'posts_per_page' => 50,
+            'post_status' => array( 'inherit', 'private' ),
+            'posts_per_page' => 200,
             'fields' => 'ids',
             'meta_query' => array(array(
                 'key' => '_yatoon_design_pending_at',
@@ -374,6 +367,7 @@ trait YATOON_Ajax_Booking {
                 'type' => 'NUMERIC',
             ),),
         ));
+        if ( count( $ids ) === 200 && ! wp_next_scheduled( 'yatoon_design_cleanup_batch' ) ) { wp_schedule_single_event( time() + 60, 'yatoon_design_cleanup_batch' ); }
         foreach ($ids as $attachment_id) {
             $used = (int) yatoon_db_get_var($wpdb->prepare(
                 "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE design_attachment_id = %d",

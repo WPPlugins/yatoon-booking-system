@@ -4,7 +4,7 @@
  * Caches portal shell for offline "You're offline" graceful message.
  */
 
-const CACHE = 'yatoon-staff-v1';
+const CACHE = 'yatoon-staff-480-workflows-20261004-5';
 const SHELL = []; // populated dynamically via install event
 
 self.addEventListener('install', (e) => {

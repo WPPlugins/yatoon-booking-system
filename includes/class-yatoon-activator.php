@@ -1,7 +1,4 @@
 <?php
-// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
@@ -313,21 +310,23 @@ class YATOON_Activator {
     }
 
     public static function cron_schedules( $schedules ) {
+        // Scheduling can run during plugins_loaded. Translate display labels
+        // only after init; the scheduling keys and intervals stay available.
         $schedules['5min'] = array(
             'interval' => 300,
-            'display'  => __('Every 5 Minutes', 'yatoon-booking-system'),
+            'display'  => ( did_action( 'init' ) ? __( 'Every 5 Minutes', 'yatoon-booking-system' ) : 'Every 5 Minutes' ),
         );
         $schedules['15min'] = array(
             'interval' => 900,
-            'display'  => __('Every 15 Minutes', 'yatoon-booking-system'),
+            'display'  => ( did_action( 'init' ) ? __( 'Every 15 Minutes', 'yatoon-booking-system' ) : 'Every 15 Minutes' ),
         );
         $schedules['weekly'] = array(
             'interval' => 604800,
-            'display'  => __('Once a Week', 'yatoon-booking-system'),
+            'display'  => ( did_action( 'init' ) ? __( 'Once a Week', 'yatoon-booking-system' ) : 'Once a Week' ),
         );
         $schedules['monthly'] = array(
             'interval' => 2592000,
-            'display'  => __('Once a Month', 'yatoon-booking-system'),
+            'display'  => ( did_action( 'init' ) ? __( 'Once a Month', 'yatoon-booking-system' ) : 'Once a Month' ),
         );
         return $schedules;
     }
@@ -1338,16 +1337,13 @@ function yatoon_booking_performance_indexes() {
  * older every step fails harmlessly and the plugin runs on the day lock alone.
  */
 function yatoon_booking_slot_guard_migration() {
-    if ( get_option( 'yatoon_booking_slot_guard_schema', '' ) === '4.4.3' ) {
-        return;
-    }
-
     global $wpdb;
+    if ( get_option( 'yatoon_booking_slot_guard_schema', '' ) === '4.4.3' && $wpdb->get_var( "SHOW INDEX FROM {$wpdb->prefix}yatoon_bookings WHERE Key_name='slot_guard' AND Non_unique=0" ) ) { return true; }
     $table = $wpdb->prefix . 'yatoon_bookings';
 
     // Table may not exist yet on a brand-new install; the activator creates it.
     if ( ! yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
-        return;
+        return false;
     }
 
     $free_statuses = yatoon_non_occupying_statuses();
@@ -1377,7 +1373,7 @@ function yatoon_booking_slot_guard_migration() {
                 $collisions
             ) );
         }
-        return; // retried on a later request
+        return false; // retried on a later request
     }
     delete_option( 'yatoon_booking_slot_guard_conflicts' );
 
@@ -1410,7 +1406,7 @@ function yatoon_booking_slot_guard_migration() {
             if ( function_exists( 'yatoon_safe_log' ) ) {
                 yatoon_safe_log( 'Yatoon 4.4.3: could not add the slot_guard generated column (MySQL 5.7+/MariaDB 10.2+ required): ' . $wpdb->last_error );
             }
-            return;
+            return false;
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
     }
@@ -1424,11 +1420,12 @@ function yatoon_booking_slot_guard_migration() {
             if ( function_exists( 'yatoon_safe_log' ) ) {
                 yatoon_safe_log( 'Yatoon 4.4.3: could not create the slot_guard unique index: ' . $wpdb->last_error );
             }
-            return;
+            return false;
         }
     }
 
     update_option( 'yatoon_booking_slot_guard_schema', '4.4.3', false );
+    return true;
 }
 
 /**
@@ -1458,13 +1455,11 @@ function yatoon_booking_slot_guard_migration() {
 function yatoon_payment_reference_unique_migration() {
 
     global $wpdb;
-    if ( get_option( 'yatoon_payment_reference_schema', '' ) === '4.4.3' ) {
-        return;
-    }
+    if ( get_option( 'yatoon_payment_reference_schema', '' ) === '4.4.3' && $wpdb->get_var( "SHOW INDEX FROM {$wpdb->prefix}yatoon_bookings WHERE Key_name='deposit_intent_id' AND Non_unique=0" ) ) { return true; }
 
     $table = $wpdb->prefix . 'yatoon_bookings';
     if ( ! yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
-        return;
+        return false;
     // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
     }
 
@@ -1477,7 +1472,7 @@ function yatoon_payment_reference_unique_migration() {
                 yatoon_safe_log( 'Yatoon 4.4.3: could not add deposit_intent_id column: ' . $wpdb->last_error );
     // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             }
-            return;
+            return false;
         }
     }
 
@@ -1497,7 +1492,7 @@ function yatoon_payment_reference_unique_migration() {
     );
     if ( $duplicate ) {
         update_option( 'yatoon_payment_reference_conflict', (string) $duplicate, false );
-        return;
+        return false;
     }
     delete_option( 'yatoon_payment_reference_conflict' );
 
@@ -1511,11 +1506,12 @@ function yatoon_payment_reference_unique_migration() {
             if ( function_exists( 'yatoon_safe_log' ) ) {
                 yatoon_safe_log( 'Yatoon 4.4.3: could not create the deposit_intent_id unique index: ' . $wpdb->last_error );
             }
-            return;
+            return false;
         }
     }
 
     update_option( 'yatoon_payment_reference_schema', '4.4.3', false );
+    return true;
 }
 
 /**
@@ -2546,6 +2542,10 @@ function yatoon_schema_repair_markers() {
 }
 
 function yatoon_run_versioned_schema_migrations( $force = false ) {
+    if ( class_exists( 'YATOON_Reliability' ) && YATOON_Reliability::maintenance_busy() ) { return false; }
+    $backup_state = (array) get_option( 'yatoon_migration_status_v1', array() );
+    if ( 'backup_failed' === ( $backup_state['status'] ?? '' ) ) { return false; }
+
 
     global $wpdb;
 $marker_option = 'yatoon_versioned_schema_manifest';
@@ -2560,6 +2560,7 @@ $marker_option = 'yatoon_versioned_schema_manifest';
 // 4.7.1: the revision now lives on the manifest class, so adding a column
 // there and forgetting to bump the number here is no longer possible.
 $manifest_revision = YATOON_Schema_Manifest::REVISION;
+$migration_target = YATOON_DB_VERSION . ':' . $manifest_revision;
 if ( ! $force && YATOON_DB_VERSION === (string) get_option( $marker_option, '' ) && $manifest_revision === (string) get_option( 'yatoon_schema_manifest_revision', '' ) ) {
         return true;
 }
@@ -2582,7 +2583,7 @@ if ( ! $force && YATOON_DB_VERSION === (string) get_option( $marker_option, '' )
     $max_failures           = 5;
 
     $failures = (int) get_option( $failure_option, 0 );
-    if ( YATOON_DB_VERSION !== (string) get_option( $failure_version_option, '' ) ) {
+    if ( $migration_target !== (string) get_option( $failure_version_option, '' ) ) {
         // A new schema target gets a fresh budget - the previous failures were
         // about a different manifest.
         $failures = 0;
@@ -2591,19 +2592,10 @@ if ( ! $force && YATOON_DB_VERSION === (string) get_option( $marker_option, '' )
         return false;
     }
 
+    $migration_lock = YATOON_Reliability::lock( 'schema-migration' );
+    if ( is_wp_error( $migration_lock ) ) { return false; }
     $lock_option = 'yatoon_schema_migration_lock';
-$now         = time();
-$lock_time   = (int) get_option( $lock_option, 0 );
-if ( $lock_time && ( $now - $lock_time ) < 10 * MINUTE_IN_SECONDS ) {
-        return false;
-}
-    if ( $lock_time ) {
-        delete_option( $lock_option );
-}
-    if ( ! add_option( $lock_option, (string) $now, '', false ) ) {
-        return false;
-}
-
+    update_option( $lock_option, (string) time(), false );
     // 4.7.1: clear the one-shot repair markers so every step below really
     // runs. See yatoon_schema_repair_markers() for why.
     foreach ( yatoon_schema_repair_markers() as $repair_marker ) {
@@ -2710,11 +2702,11 @@ foreach ( $failed_steps as $failed_step ) {
         // 4.6.2: record the failure so the retry budget can run out.
         ++$failures;
         update_option( $failure_option, $failures, false );
-        update_option( $failure_version_option, YATOON_DB_VERSION, false );
+        update_option( $failure_version_option, $migration_target, false );
         // 4.7.1: keep the evidence so the notice can name what is wrong.
         update_option( 'yatoon_schema_migration_missing', array_slice( array_values( array_unique( $missing ) ), 0, 40 ), false );
         if ( $failures >= $max_failures ) {
-            update_option( 'yatoon_schema_migration_blocked', YATOON_DB_VERSION, false );
+            update_option( 'yatoon_schema_migration_blocked', $migration_target, false );
         }
         if ( function_exists( 'yatoon_safe_log' ) ) {
             yatoon_safe_log( sprintf(
@@ -2729,6 +2721,7 @@ foreach ( $failed_steps as $failed_step ) {
 }
 
     delete_option( $lock_option );
+    YATOON_Reliability::unlock( $migration_lock );
 return $complete;
 }
 

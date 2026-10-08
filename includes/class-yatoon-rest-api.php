@@ -173,7 +173,7 @@ class YATOON_REST_API {
 
         global $wpdb;
         $service = yatoon_db_get_row( $wpdb->prepare(
-            "SELECT id, name, duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d",
+            "SELECT id, name, duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d AND is_active=1",
             $service_id
         ) );
         if ( ! $service ) {
@@ -181,7 +181,9 @@ class YATOON_REST_API {
         }
 
         try {
+            if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/D', $date ) ) { throw new InvalidArgumentException( 'Invalid date' ); }
             $cursor = new DateTimeImmutable( $date . ' 00:00:00', $location_tz );
+            if ( $cursor->format( 'Y-m-d' ) !== $date ) { throw new InvalidArgumentException( 'Invalid date' ); }
         } catch ( Exception $exception ) {
             return new WP_Error( 'yatoon_bad_date', __( 'date must be a calendar date in Y-m-d form.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
         }
@@ -209,7 +211,7 @@ class YATOON_REST_API {
             'service'  => array(
                 'id'       => (int) $service->id,
                 'name'     => (string) $service->name,
-                'duration' => $duration ?: (int) $service->duration_minutes,
+                'duration' => $duration ?: ( $staff_id ? YATOON_Business_Hours::get_staff_service_duration( $service_id, $staff_id, $service->duration_minutes ) : (int) $service->duration_minutes ),
             ),
             'staff_id' => $staff_id,
             // The slot times above are computed in yatoon_timezone(), which is
@@ -374,9 +376,21 @@ class YATOON_REST_API {
         if ( is_wp_error( $start ) ) {
             return $start;
         }
-        $duration = max( 1, absint( $request->get_param( 'duration_minutes' ) ?: $service->duration_minutes ) );
+        // An authenticated manager may supply an exact occupied duration.
+        // Otherwise use the same employee override as the booking form.
+        $duration = $request->get_param( 'duration_minutes' );
+        if ( null === $duration ) {
+            $duration = YATOON_Business_Hours::get_staff_service_duration( $service_id, $staff_id, $service->duration_minutes );
+        }
+        if ( ! is_numeric( $duration ) || (float) $duration != (int) $duration || $duration < 1 || $duration > 366 * DAY_IN_SECONDS / MINUTE_IN_SECONDS ) {
+            return new WP_Error( 'yatoon_invalid_duration', __( 'Duration must be a positive whole number of minutes within one year.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
+        }
+        $duration = (int) $duration;
         $end = clone $start;
         $end->modify( '+' . $duration . ' minutes' );
+        if ( class_exists( 'YATOON_Business_Hours' ) && ! YATOON_Business_Hours::staff_can_perform_service( $service_id, $staff_id, $start, $end, $location_id ) ) {
+            return new WP_Error( 'yatoon_invalid_assignment', __( 'The selected staff member cannot perform this service.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
+        }
         if ( class_exists( 'YATOON_Business_Hours' )
             && ( YATOON_Business_Hours::violates_booking_cutoff( $start, $service_id, $start->getTimezone() )
                 || YATOON_Business_Hours::violates_booking_horizon( $start, $start->getTimezone() ) ) ) {
@@ -530,13 +544,20 @@ class YATOON_REST_API {
             $service_changed = $service_id !== (int) $existing->service_id;
             $duration = $request->get_param( 'duration_minutes' );
             if ( null === $duration ) {
-                $duration = $service_changed ? $service->duration_minutes : yatoon_effective_booking_duration_minutes( $existing, $service );
+                // Keep the agreed occupied time when moving an existing service;
+                // a replacement service starts from the new employee's default.
+                $duration = $service_changed
+                    ? YATOON_Business_Hours::get_staff_service_duration( $service_id, $staff_id, $service->duration_minutes )
+                    : yatoon_effective_booking_duration_minutes( $existing, $service );
             }
             if ( ! is_numeric( $duration ) || (float) $duration != (int) $duration || $duration < 1 || $duration > 366 * DAY_IN_SECONDS / MINUTE_IN_SECONDS ) {
                 return new WP_Error( 'yatoon_invalid_duration', __( 'Duration must be a positive whole number of minutes within one year.', 'yatoon-booking-system' ), array( 'status' => 400 ) );
             }
             $end = clone $start;
             $end->modify( '+' . (int) $duration . ' minutes' );
+            if ( class_exists( 'YATOON_Business_Hours' ) && ! YATOON_Business_Hours::staff_can_perform_service( $service_id, $staff_id, $start, $end, $location_id ) ) {
+                return new WP_Error( 'yatoon_invalid_assignment', __( 'The selected staff member cannot perform this service.', 'yatoon-booking-system' ), array( 'status' => 409 ) );
+            }
             $booking_locks = YATOON_Booking_Lock::acquire( $start, $end );
             if ( false === $booking_locks ) {
                 return YATOON_Booking_Lock::failure_wp_error();
@@ -625,11 +646,23 @@ class YATOON_REST_API {
     private static function parse_datetime( $value, $location_id = 0 ) {
         try {
             $timezone = function_exists( 'yatoon_timezone' ) ? yatoon_timezone( $location_id ) : wp_timezone();
-            $value = sanitize_text_field( (string) $value );
-            if ( '' === trim( $value ) ) { throw new InvalidArgumentException( 'Missing date/time' ); }
+            $value = trim( sanitize_text_field( (string) $value ) );
+            if ( ! preg_match( '/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?(Z|[+-]\d{2}:\d{2})?$/D', $value, $parts ) ) {
+                throw new InvalidArgumentException( 'Invalid date/time format' );
+            }
+            $wall = $parts[1] . ' ' . $parts[2] . ( ! empty( $parts[3] ) ? $parts[3] : ':00' );
+            $offset = $parts[4] ?? '';
+            if ( '' !== $offset && 'Z' !== $offset && ( (int) substr( $offset, 1, 2 ) > 23 || (int) substr( $offset, 4, 2 ) > 59 ) ) {
+                throw new InvalidArgumentException( 'Invalid UTC offset' );
+            }
+            if ( '' === $offset && class_exists( 'YATOON_Business_Hours' )
+                && ! YATOON_Business_Hours::parse_strict_local_datetime( substr( $wall, 0, 17 ) . '00', $timezone ) ) {
+                throw new InvalidArgumentException( 'Nonexistent or ambiguous local date/time' );
+            }
             $date = new DateTime( $value, $timezone );
             $errors = DateTime::getLastErrors();
             if ( $errors && ( $errors['warning_count'] || $errors['error_count'] ) ) { throw new InvalidArgumentException( 'Invalid date/time' ); }
+            if ( $date->format( 'Y-m-d H:i:s' ) !== $wall ) { throw new InvalidArgumentException( 'Invalid local date/time' ); }
             $date->setTimezone( $timezone );
             return $date;
         } catch ( Exception $e ) {
@@ -763,6 +796,14 @@ $data['price'] = max( 0, (float) ( $data['price'] ?? 0 ) ); }
         $id = absint( $request['id'] );
 $config = self::entity_config( $entity );
         if ( ! $config ) { return new WP_Error( 'yatoon_invalid_entity', __( 'Resource type is invalid.', 'yatoon-booking-system' ), array( 'status' => 404 ) );
+        }
+        if ( 'services' === $entity ) {
+            // Match the admin archive policy. A booking can have validated this
+            // service before this request, so even unused rows must be retained.
+            if ( false === yatoon_db_update( $wpdb->prefix . $config['table'], array( 'is_active' => 0 ), array( 'id' => $id ), array( '%d' ), array( '%d' ) ) ) {
+                return new WP_Error( 'yatoon_delete_failed', __( 'Service could not be archived.', 'yatoon-booking-system' ), array( 'status' => 500 ) );
+            }
+            return new WP_REST_Response( null, 204 );
         }
         if ( 'customers' !== $entity ) {
             $column = 'services' === $entity ? 'service_id' : ( 'staff' === $entity ? 'staff_id' : 'location_id' );
