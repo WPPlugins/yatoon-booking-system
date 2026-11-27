@@ -173,6 +173,8 @@
             });
             var services = document.getElementById('sbs-services-table');
             if (services) labelTable(services);
+            var bookingsTable = document.getElementById('sbs-bookings-table');
+            if (bookingsTable) labelTable(bookingsTable);
             document.querySelectorAll('.wrap table:not(.form-table)').forEach(function (table) {
                 if (!table.tHead || table.id === 'sbs-services-table') return;
                 var parent = table.parentElement;

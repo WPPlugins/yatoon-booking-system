@@ -73,17 +73,6 @@ class YATOON_Editor_Integrations {
                     'cols'     => array( 'type' => 'number', 'default' => 3, 'label' => __( 'Columns', 'yatoon-booking-system' ) ),
                 ),
             ),
-            'reviews' => array(
-                'title'       => __( 'Yatoon Reviews', 'yatoon-booking-system' ),
-                'description' => __( 'Customer reviews collected through Yatoon. Requires Yatoon Pro.', 'yatoon-booking-system' ),
-                'shortcode'   => 'yatoon_reviews',
-                'dashicon'    => 'star-filled',
-                'eicon'       => 'eicon-testimonial',
-                'atts'        => array(
-                    'limit'      => array( 'type' => 'number', 'default' => 10, 'label' => __( 'Max reviews', 'yatoon-booking-system' ) ),
-                    'min_rating' => array( 'type' => 'number', 'default' => 4, 'label' => __( 'Minimum star rating', 'yatoon-booking-system' ) ),
-                ),
-            ),
             'staff-portal' => array(
                 'title'       => __( 'Yatoon Staff Portal', 'yatoon-booking-system' ),
                 'description' => __( 'The staff sign-in and schedule portal. Intended for one dedicated page.', 'yatoon-booking-system' ),
@@ -100,19 +89,6 @@ class YATOON_Editor_Integrations {
                 'eicon'       => 'eicon-lock-user',
                 'atts'        => array(
                     'class' => array( 'type' => 'text', 'default' => '', 'label' => __( 'Extra CSS class (optional)', 'yatoon-booking-system' ) ),
-                ),
-            ),
-            'growth-storefront' => array(
-                'title'       => __( 'Yatoon Package Storefront', 'yatoon-booking-system' ),
-                'description' => __( 'Displays packages and memberships customers can purchase.', 'yatoon-booking-system' ),
-                'shortcode'   => 'yatoon_growth_storefront',
-                'dashicon'    => 'store',
-                'eicon'       => 'eicon-products',
-                'atts'        => array(
-                    'show'          => array( 'type' => 'select', 'default' => 'both', 'label' => __( 'Products to show', 'yatoon-booking-system' ), 'options' => array( 'both' => __( 'Packages and memberships', 'yatoon-booking-system' ), 'packages' => __( 'Packages only', 'yatoon-booking-system' ), 'memberships' => __( 'Memberships only', 'yatoon-booking-system' ) ) ),
-                    'package_id'    => array( 'type' => 'text', 'default' => '', 'label' => __( 'Specific package (optional)', 'yatoon-booking-system' ) ),
-                    'membership_id' => array( 'type' => 'text', 'default' => '', 'label' => __( 'Specific membership (optional)', 'yatoon-booking-system' ) ),
-                    'title'         => array( 'type' => 'text', 'default' => '', 'label' => __( 'Heading (optional)', 'yatoon-booking-system' ) ),
                 ),
             ),
             'manage-booking' => array(
@@ -140,7 +116,6 @@ class YATOON_Editor_Integrations {
         $has_pro_features = ( ! function_exists( 'yatoon_is_pro' ) || yatoon_is_pro() )
             && is_dir( YATOON_PLUGIN_DIR . 'includes/pro' );
         if ( ! $has_pro_features ) {
-            unset( $surfaces['reviews'], $surfaces['growth-storefront'] );
         }
         return $surfaces;
     }
@@ -187,20 +162,6 @@ class YATOON_Editor_Integrations {
             }
             $surface['atts']['category']['type']    = 'select';
             $surface['atts']['category']['options'] = $options;
-        }
-        if ( $slug === 'growth-storefront' ) {
-            $package_options = array( '' => __( 'All packages', 'yatoon-booking-system' ) );
-            foreach ( (array) yatoon_db_get_results( "SELECT id, name FROM {$wpdb->prefix}yatoon_packages WHERE is_active=1 ORDER BY name ASC" ) as $package ) {
-                $package_options[ (string) absint( $package->id ) ] = (string) $package->name;
-            }
-            $membership_options = array( '' => __( 'All memberships', 'yatoon-booking-system' ) );
-            foreach ( (array) yatoon_db_get_results( "SELECT id, name FROM {$wpdb->prefix}yatoon_memberships WHERE is_active=1 ORDER BY name ASC" ) as $membership ) {
-                $membership_options[ (string) absint( $membership->id ) ] = (string) $membership->name;
-            }
-            $surface['atts']['package_id']['type']          = 'select';
-            $surface['atts']['package_id']['options']       = $package_options;
-            $surface['atts']['membership_id']['type']       = 'select';
-            $surface['atts']['membership_id']['options']    = $membership_options;
         }
         return $surface;
     }
@@ -539,43 +500,53 @@ function yatoon_define_elementor_widget_classes() {
     // phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound -- tiny named subclasses, one per surface; all real logic lives in the base class above.
     class YATOON_Elementor_Widget_booking extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'booking' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'booking' );
+        }
     }
     class YATOON_Elementor_Widget_service_menu extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'service-menu' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'service-menu' );
+        }
     }
     class YATOON_Elementor_Widget_gallery extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'gallery' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'gallery' );
+        }
     }
     class YATOON_Elementor_Widget_catalog extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'catalog' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'catalog' );
+        }
     }
     class YATOON_Elementor_Widget_reviews extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'reviews' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'reviews' );
+        }
     }
     class YATOON_Elementor_Widget_staff_portal extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'staff-portal' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'staff-portal' );
+        }
     }
     class YATOON_Elementor_Widget_customer_portal extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'customer-portal' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'customer-portal' );
+        }
     }
     class YATOON_Elementor_Widget_growth_storefront extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'growth-storefront' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'growth-storefront' );
+        }
     }
     class YATOON_Elementor_Widget_manage_booking extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'manage-booking' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'manage-booking' );
+        }
     }
     class YATOON_Elementor_Widget_booking_popup extends YATOON_Elementor_Widget_Base {
         protected function surface() {
- return YATOON_Editor_Integrations::surfaces_by_slug( 'booking-popup' ); }
+            return YATOON_Editor_Integrations::surfaces_by_slug( 'booking-popup' );
+        }
     }
     // phpcs:enable
 }

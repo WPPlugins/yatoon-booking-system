@@ -24,6 +24,14 @@ class YATOON_Cron {
         add_action('yatoon_send_review_requests',        array($this, 'send_review_requests'));
         add_action('template_redirect',                  array($this, 'handle_waitlist_claim'));
         add_action( 'yatoon_booking_created', array( $this, 'complete_waitlist_visit' ), 30 );
+        // 4.9.0: a cancelled or moved appointment frees a slot now, so check
+        // the waitlist within a minute instead of waiting for the 15-minute run.
+        add_action( 'yatoon_waitlist_check_soon', array( $this, 'check_waitlist_availability' ) );
+        add_action( 'yatoon_booking_cancelled', array( $this, 'queue_waitlist_check' ), 90 );
+        add_action( 'yatoon_booking_cancelled_by_customer', array( $this, 'queue_waitlist_check' ), 90 );
+        add_action( 'yatoon_booking_rescheduled', array( $this, 'queue_waitlist_check' ), 90 );
+        add_action( 'yatoon_booking_rescheduled_by_customer', array( $this, 'queue_waitlist_check' ), 90 );
+        add_action( 'yatoon_booking_status_changed', array( $this, 'queue_waitlist_check_for_status' ), 90, 2 );
 
         // Waitlist cron
         if (!wp_next_scheduled('yatoon_check_waitlist_availability')) {
@@ -87,6 +95,32 @@ class YATOON_Cron {
         wp_schedule_event( time() + 60, $interval, 'yatoon_sync_square_bookings_only' );
     }
 
+    /** Schedule a near-immediate waitlist check after a slot opens up. */
+    public function queue_waitlist_check() {
+        if ( '1' !== (string) get_option( 'yatoon_waitlist_enabled', '1' ) || '1' !== (string) get_option( 'yatoon_waitlist_auto_notify', '1' ) ) {
+            return;
+        }
+        if ( wp_next_scheduled( 'yatoon_waitlist_check_soon' ) ) {
+            return;
+        }
+        wp_schedule_single_event( time() + 30, 'yatoon_waitlist_check_soon' );
+    }
+
+    public function queue_waitlist_check_for_status( $booking_id, $new_status = '' ) {
+        $status = strtolower( (string) $new_status );
+        if ( 0 === strpos( $status, 'cancel' ) || 'declined' === $status ) {
+            $this->queue_waitlist_check();
+        }
+    }
+
+    /** True when an opening offer may also go out by text message. */
+    private function waitlist_sms_available( $item ) {
+        return '1' === (string) get_option( 'yatoon_waitlist_sms', '1' )
+            && ! empty( $item->customer_phone )
+            && class_exists( 'YATOON_Twilio' )
+            && YATOON_Twilio::is_enabled();
+    }
+
     /**
      * Check active waitlist requests and send one expiring offer per opening.
      * Final availability is always revalidated by the normal booking checkout.
@@ -102,7 +136,7 @@ class YATOON_Cron {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_waitlist';
         $lock_name = 'yatoon_waitlist_' . substr( hash( 'sha256', $wpdb->dbname . '|' . $table ), 0, 40 );
-        if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock_name ) ) ) {
+        if ( true !== YATOON_Booking_Lock::get_lock( $lock_name, 0 ) ) {
             return array( 'checked' => 0, 'notified' => 0, 'skipped' => 'busy' );
         }
         try {
@@ -177,7 +211,7 @@ class YATOON_Cron {
 
         return array('checked' => $checked, 'notified' => $notified);
         } finally {
-            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+            YATOON_Booking_Lock::release_lock( $lock_name );
         }
     }
 
@@ -195,8 +229,8 @@ class YATOON_Cron {
         $booked_options = array();
         $option_sql = "SELECT b.service_id,bo.option_id FROM {$wpdb->prefix}yatoon_booking_options bo JOIN {$wpdb->prefix}yatoon_bookings b ON b.id=bo.booking_id WHERE ";
         $option_query = ! empty( $booking->group_booking_id )
-            ? $wpdb->prepare( $option_sql . "b.group_booking_id=%s AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show')", $booking->group_booking_id )
-            : $wpdb->prepare( $option_sql . 'b.id=%d', $booking_id );
+            ? $wpdb->prepare( $option_sql . "b.group_booking_id=%s AND b.status NOT IN ('cancelled','cancelled_by_customer','no_show')", $booking->group_booking_id ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
+            : $wpdb->prepare( $option_sql . 'b.id=%d', $booking_id ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
         foreach ( (array) yatoon_db_get_results( $option_query ) as $option ) { $booked_options[ absint( $option->service_id ) ][] = absint( $option->option_id ); }
         $items = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_waitlist WHERE customer_email=%s AND location_id=%d AND status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at>UTC_TIMESTAMP()", $booking->customer_email, absint( $booking->location_id ?? 0 ) ) );
         try { $start = new DateTimeImmutable( $booking->start_time, yatoon_timezone( absint( $booking->location_id ?? 0 ) ?: null ) ); }
@@ -335,7 +369,7 @@ class YATOON_Cron {
 
         $subject = sprintf('Opening available for %s - %s', $service_label, $business_name);
         $message = sprintf(
-            "Hi %s,\n\nGood news - we found an opening for your waitlist request.\n\nService: %s\n%sDate: %s\nTime: %s\n\nYour private booking link is active for %d minutes. This link does not hold the time. We confirm availability again when you finish booking.\n\nClaim this opening: %s\n\n%s",
+            "Hi %s,\n\nGood news - we found an opening for your waitlist request.\n\nService: %s\n%sDate: %s\nTime: %s\n\nThis opening is not reserved, and another customer may book it before you do. Your private booking link is active for %d minutes. Please book as soon as possible. We will check availability again when you complete your booking.\n\nClaim this opening: %s\n\n%s",
             $item->customer_name,
             $service_label,
             !empty($item->location_name) ? 'Location: ' . $item->location_name . "\n" : '',
@@ -347,7 +381,22 @@ class YATOON_Cron {
         );
 
         $headers = array('Content-Type: text/plain; charset=UTF-8');
-        $sent_customer = wp_mail($item->customer_email, $subject, $message, $headers);
+        $sent_customer = ! empty( $item->customer_email ) && wp_mail($item->customer_email, $subject, $message, $headers);
+        if ( $this->waitlist_sms_available( $item ) ) {
+            $sms = sprintf(
+                /* translators: 1: business name, 2: service name, 3: date, 4: time, 5: minutes the link stays active, 6: claim link. */
+                __( '%1$s: good news, an opening for %2$s on %3$s at %4$s. It is not held for you, so book soon. Your link works for %5$d minutes: %6$s', 'yatoon-booking-system' ),
+                $business_name,
+                $service_label,
+                yatoon_format_local( 'D, M j', $match['date'] ),
+                $match['time'],
+                $claim_minutes,
+                $booking_url
+            );
+            if ( YATOON_Twilio::send( $item->customer_phone, $sms ) ) {
+                $sent_customer = true;
+            }
+        }
         if ( ! $sent_customer ) {
             if ( class_exists( 'YATOON_Insights' ) ) {
                 YATOON_Insights::audit( 'waitlist_notice_failed', 'Waitlist email could not be sent; the request remains eligible for retry.', 'waitlist', absint( $item->id ) );
@@ -447,6 +496,12 @@ class YATOON_Cron {
             yatoon_safe_log('SBS Sync: starting sync_services');
             $services_result = $this->sync_services();
             $log_entry['details']['services'] = $services_result;
+            if ( ! empty( $services_result['modifier_sync_error'] ) ) {
+                $log_entry['warnings'][] = $services_result['modifier_sync_error'];
+            }
+            if ( ! empty( $services_result['modifiers_unverified'] ) ) {
+                $log_entry['warnings'][] = __( 'Some add-ons could not be verified and are unavailable. Check their price, duration and online visibility in Square, then sync again.', 'yatoon-booking-system' );
+            }
             if ( 0 === (int) ( $services_result['services'] ?? 0 ) ) {
                 $log_entry['warnings'][] = __( 'Square returned no appointment services. Add a bookable service variation in this Square environment, then sync again; local WordPress services do not create Square appointments.', 'yatoon-booking-system' );
             }
@@ -669,11 +724,11 @@ class YATOON_Cron {
         $table_options   = $wpdb->prefix . 'yatoon_service_options';
 
         // Use include_related_objects=true to ensure item_variation_data.service_duration is returned
-        $response = $this->square_api->get_catalog_items_with_related('ITEM,ITEM_VARIATION,IMAGE,CATEGORY');
+        $response = $this->square_api->get_catalog_items_with_related('ITEM,ITEM_VARIATION,IMAGE,CATEGORY,MODIFIER_LIST,MODIFIER');
 
         if (is_wp_error($response)) {
             // Fallback to standard catalog list
-            $response = $this->square_api->get_catalog_items('ITEM,ITEM_VARIATION,IMAGE,CATEGORY');
+            $response = $this->square_api->get_catalog_items('ITEM,ITEM_VARIATION,IMAGE,CATEGORY,MODIFIER_LIST,MODIFIER');
             if (is_wp_error($response)) {
                 throw new Exception('Failed to fetch catalog items: ' . esc_html( $response->get_error_message() ));
             }
@@ -686,6 +741,8 @@ class YATOON_Cron {
             isset( $response['objects'] ) && is_array( $response['objects'] ) ? $response['objects'] : array(),
             isset( $response['related_objects'] ) && is_array( $response['related_objects'] ) ? $response['related_objects'] : array()
         );
+        $modifier_summary = class_exists( 'YATOON_Square_Modifiers' )
+            ? YATOON_Square_Modifiers::inspect_catalog( $catalog_objects ) : array();
 
         // ① Build category_id => name map
         $category_map = array();
@@ -712,6 +769,8 @@ class YATOON_Cron {
 
         $services_count = 0;
         $options_count  = 0;
+        // Square variation id => 'variable' ("Variable price", set at checkout) or 'fixed'.
+        $square_pricing = array();
 
         if (isset($response['objects']) && is_array($response['objects'])) {
             // 4.6.2: pre-pass over the payload to collect every id the loop
@@ -851,6 +910,7 @@ class YATOON_Cron {
                 if (isset($item_data['variations']) && is_array($item_data['variations'])) {
                     foreach ($item_data['variations'] as $variation) {
                         $vd = $variation['item_variation_data'];
+                        $square_pricing[ (string) $variation['id'] ] = 'VARIABLE_PRICING' === ( $vd['pricing_type'] ?? '' ) ? 'variable' : 'fixed';
 
                         // Parse duration - service_duration is in milliseconds
                         $var_duration = 0;
@@ -924,8 +984,17 @@ class YATOON_Cron {
             }
         }
 
+        if ( $square_pricing && class_exists( 'YATOON_Service_Pricing' ) ) {
+            YATOON_Service_Pricing::store_square_pricing( $square_pricing );
+        }
         $mapping_result = $this->repair_price_only_addon_mappings( $catalog_objects );
-        return array_merge( array('services' => $services_count, 'options' => $options_count), $mapping_result );
+        if ( class_exists( 'YATOON_Square_Modifiers' ) ) {
+            $modifier_summary = array_merge( $modifier_summary, YATOON_Square_Modifiers::sync_addons( $catalog_objects, $this->square_api ) );
+        } elseif ( class_exists( 'YATOON_Square_Modifiers' ) && method_exists( 'YATOON_Square_Modifiers', 'refresh_catalog' ) ) {
+            // Read-only: lets Square-made appointments show which add-ons their extra time matches.
+            YATOON_Square_Modifiers::refresh_catalog( $this->square_api );
+        }
+        return array_merge( array('services' => $services_count, 'options' => $options_count), $mapping_result, $modifier_summary );
     }
 
     /**
@@ -972,6 +1041,7 @@ class YATOON_Cron {
             }
         }
         foreach ( $targets as $option ) {
+            if ( yatoon_square_modifier_binding( $option ) ) { continue; }
             $key = strtolower( trim( (string) $option->name ) ) . '|' . (int) round( (float) $option->price_modifier * 100 );
             $matches = $candidates[ $key ] ?? array();
             if ( 1 !== count( $matches ) ) { ++$result['addon_mappings_unresolved']; continue; }
@@ -1170,7 +1240,9 @@ class YATOON_Cron {
 
     /**
      * Lightweight bookings-only sync - triggered by the frequent cron.
-     * Only syncs today + next 7 days to minimize API calls.
+     * Syncs the next 30 days so edits and cancellations to later appointments
+     * do not remain stale in the local calendar for a week or longer. Square's
+     * list-bookings window supports this range.
      */
     /** Reconcile the event's appointment even outside the regular pull window. */
     public function sync_square_booking( $booking_id ) {
@@ -1184,6 +1256,7 @@ class YATOON_Cron {
         if ( ! $rows ) { return $this->sync_bookings_only(); }
         $map = $this->square_api->resolve_missing_bookings( array(), $rows );
         if ( is_wp_error( $map ) ) { return $map; }
+        if ( empty( $map[ $booking_id ] ) || ! is_array( $map[ $booking_id ] ) ) { return $this->sync_bookings_only(); }
         $booking = $map[$booking_id];
         $statuses = array( 'ACCEPTED'=>'confirmed', 'PENDING'=>'pending', 'CANCELLED_BY_CUSTOMER'=>'cancelled', 'CANCELLED_BY_SELLER'=>'cancelled', 'DECLINED'=>'cancelled', 'NO_SHOW'=>'no_show' );
         $status = $statuses[$booking['status'] ?? ''] ?? null;
@@ -1198,10 +1271,44 @@ class YATOON_Cron {
             if ( 'cancelled' === $status ) { ++$cancelled; }
             do_action( 'yatoon_booking_status_changed', $row->id, $status );
         }
+        if ( ( $updated || $cancelled ) && function_exists( 'yatoon_bump_availability_generation' ) ) {
+            yatoon_bump_availability_generation();
+        }
         return array( 'updated'=>$updated, 'inserted'=>0, 'cancelled'=>$cancelled );
     }
 
-    public function sync_bookings_only() {
+    /**
+     * Keep team member names, e-mail and phone in step with Square (at most once an hour),
+     * so a rename in Square reaches the staff app without a full sync.
+     */
+    private function refresh_staff_names() {
+        if ( get_transient( 'yatoon_staff_names_refreshed' ) ) {
+            return;
+        }
+        set_transient( 'yatoon_staff_names_refreshed', 1, HOUR_IN_SECONDS );
+        try {
+            $response = $this->square_api->get_team_members();
+            if ( is_wp_error( $response ) || empty( $response['team_members'] ) || ! is_array( $response['team_members'] ) ) {
+                return;
+            }
+            global $wpdb;
+            $table = $wpdb->prefix . 'yatoon_staff';
+            foreach ( $response['team_members'] as $member ) {
+                if ( empty( $member['id'] ) || empty( $member['given_name'] ) ) {
+                    continue;
+                }
+                $name = trim( $member['given_name'] . ' ' . ( $member['family_name'] ?? '' ) );
+                $row  = yatoon_db_get_row( $wpdb->prepare( "SELECT id, name FROM $table WHERE square_id = %s", $member['id'] ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                if ( $row && $row->name !== $name ) {
+                    yatoon_db_update( $table, array( 'name' => $name ), array( 'id' => (int) $row->id ), array( '%s' ), array( '%d' ) );
+                }
+            }
+        } catch ( Throwable $exception ) {
+            yatoon_safe_log( 'SBS staff name refresh failed: ' . $exception->getMessage() );
+        }
+    }
+
+    public function sync_bookings_only( $from = 'today', $to = '+30 days' ) {
         if ( get_option( 'yatoon_booking_sync_enabled', '1' ) !== '1' ) {
             $health = array( 'status' => 'disabled', 'checked_at' => current_time( 'mysql' ) );
             update_option( 'yatoon_square_sync_health', $health, false );
@@ -1211,8 +1318,9 @@ class YATOON_Cron {
         }
         $started = microtime( true );
         update_option( 'yatoon_square_sync_health', array( 'status' => 'running', 'started_at' => current_time( 'mysql' ) ), false );
+        $this->refresh_staff_names();
         try {
-            $result = $this->do_sync_bookings( 'today', '+7 days' );
+            $result = $this->do_sync_bookings( is_string( $from ) && '' !== $from ? $from : 'today', is_string( $to ) && '' !== $to ? $to : '+30 days' );
         } catch ( Throwable $exception ) {
             $result = new WP_Error( 'square_sync_exception', $exception->getMessage() );
         }
@@ -1260,6 +1368,10 @@ class YATOON_Cron {
 
         $square_bookings = $this->square_api->list_all_bookings( $start_at, $end_at );
         if ( is_wp_error( $square_bookings ) ) { return $square_bookings; }
+        if ( ! is_array( $square_bookings ) ) {
+            // Square sync is not part of this package: change nothing.
+            return array( 'updated' => 0, 'inserted' => 0, 'cancelled' => 0 );
+        }
 
         $status_map = array(
             'ACCEPTED'   => 'confirmed',
@@ -1378,7 +1490,18 @@ class YATOON_Cron {
 
             $sq_status    = $sb['status'] ?? '';
             $local_status = $status_map[ $sq_status ] ?? 'confirmed';
-            if ( $local_status === 'cancelled' ) { continue;
+            if ( $local_status === 'cancelled' ) {
+                // 4.9.0: a local copy dated outside this window (the appointment was moved
+                // in Square) must still be cancelled, or it keeps blocking that time here.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name built from $wpdb->prefix.
+                $moved_ids = yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE square_booking_id = %s AND LOWER(COALESCE(status,'')) NOT IN ('cancelled','canceled','no_show')", $sb['id'] ) );
+                foreach ( (array) $moved_ids as $moved_id ) {
+                    if ( false !== yatoon_db_update( $table, array( 'status' => 'cancelled', 'updated_at' => current_time( 'mysql' ) ), array( 'id' => (int) $moved_id ) ) ) {
+                        ++$updated; ++$cancelled;
+                        do_action( 'yatoon_booking_status_changed', (int) $moved_id, 'cancelled' );
+                    }
+                }
+                continue;
             }
 
             $start_at_sq = $sb['start_at'] ?? '';
@@ -1448,6 +1571,26 @@ class YATOON_Cron {
                 ? trim(( $sq_customer['given_name'] ?? '' ) . ' ' . ( $sq_customer['family_name'] ?? '' ))
                 : '';
 
+            // 4.9.0: an online booking creates the Square appointment first and saves
+            // the local rows a moment later, holding this lock the whole time. A webhook
+            // or cron sync arriving in that gap used to import the same appointment a
+            // second time (duplicate rows and a second confirmation email). Wait for the
+            // online save, then look the appointment up by its Square ID across all dates
+            // (it may have been moved here from outside the sync window).
+            $create_lock = 'yatoon_sq_create_' . md5( home_url() . '|' . (string) ( $sb['location_id'] ?? '' ) );
+            $create_lock_state = class_exists( 'YATOON_Booking_Lock' ) ? YATOON_Booking_Lock::get_lock( $create_lock, 10 ) : null;
+            if ( false === $create_lock_state ) { continue; } // Still being saved online; the next sync will see it.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name built from $wpdb->prefix.
+            $existing_local_id = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE square_booking_id = %s LIMIT 1", $sb['id'] ) );
+            if ( $existing_local_id ) {
+                try {
+                    $updated += (int) yatoon_reconcile_square_booking_segments( $sb, true );
+                } finally {
+                    if ( true === $create_lock_state ) { YATOON_Booking_Lock::release_lock( $create_lock ); }
+                }
+                continue;
+            }
+
             $group_booking_id = wp_generate_uuid4();
             $cursor = clone $start_dt;
             $first_new_booking_id = 0;
@@ -1485,7 +1628,7 @@ class YATOON_Cron {
                     'total_price'       => 0,
                     'group_booking_id'  => $group_booking_id,
                     'service_order'     => $group_index,
-                ) );
+                ) + YATOON_Service_Pricing::square_import_fields() );
                 $new_booking_id = $wpdb->insert_id;
                 if ( ! $new_booking_id ) { continue;
                 }
@@ -1512,6 +1655,7 @@ class YATOON_Cron {
 
                 ++$inserted;
             }
+            if ( true === $create_lock_state ) { YATOON_Booking_Lock::release_lock( $create_lock ); }
 
             if ( $first_new_booking_id && class_exists( 'YATOON_Notifications' ) ) {
                 YATOON_Notifications::sync_square_client_profile( array(
@@ -1596,6 +1740,18 @@ class YATOON_Cron {
         $warnings = method_exists( $this->square_api, 'get_customer_lookup_warnings' )
             ? $this->square_api->get_customer_lookup_warnings()
             : array();
+        if ( ( $updated || $inserted || $cancelled ) && function_exists( 'yatoon_bump_availability_generation' ) ) {
+            yatoon_bump_availability_generation();
+        }
+        // Square-made appointments: record add-ons from their paid Square order (read-only).
+        if ( class_exists( 'YATOON_Square_Modifiers' ) && method_exists( 'YATOON_Square_Modifiers', 'match_orders' ) ) {
+            try {
+                if ( method_exists( 'YATOON_Square_Modifiers', 'remember_made' ) ) { YATOON_Square_Modifiers::remember_made( $square_bookings ); }
+                YATOON_Square_Modifiers::match_orders( $this->square_api, $square_bookings );
+            } catch ( Throwable $exception ) {
+                yatoon_safe_log( 'SBS Square checkout add-on match failed: ' . $exception->getMessage() );
+            }
+        }
         return array( 'updated' => $updated, 'inserted' => $inserted, 'cancelled' => $cancelled, 'warnings' => $warnings );
     }
 
@@ -1692,8 +1848,35 @@ class YATOON_Cron {
      * Send appointment reminders (email + SMS) for upcoming bookings.
      * Runs every 30 minutes via cron.
      */
+    /**
+     * True when the booking already existed when its reminder became due.
+     *
+     * A visit booked inside the reminder period has just received its
+     * confirmation, so a second "see you soon" message would be noise.
+     * Compared as absolute instants: created_at_gmt is UTC, start_time is the
+     * salon's wall-clock time in the booking's own time zone.
+     *
+     * @since 4.9.1
+     */
+    private static function reminder_was_due_after_booking( $booking, $hours, DateTimeZone $default_tz ) {
+        try {
+            $zone  = ! empty( $booking->booking_timezone ) ? new DateTimeZone( (string) $booking->booking_timezone ) : $default_tz;
+            $start = new DateTimeImmutable( (string) $booking->start_time, $zone );
+            if ( ! empty( $booking->created_at_gmt ) && '0000-00-00 00:00:00' !== (string) $booking->created_at_gmt ) {
+                $created = new DateTimeImmutable( (string) $booking->created_at_gmt, new DateTimeZone( 'UTC' ) );
+            } elseif ( ! empty( $booking->created_at ) ) {
+                $created = new DateTimeImmutable( (string) $booking->created_at, wp_timezone() );
+            } else {
+                return true;
+            }
+        } catch ( Exception $exception ) {
+            return true;
+        }
+        return $created->getTimestamp() <= $start->getTimestamp() - ( max( 1, (int) $hours ) * HOUR_IN_SECONDS );
+    }
+
     public function send_appointment_reminders() {
-        if ( get_option( 'yatoon_reminder_enabled', '0' ) !== '1' ) { return;
+        if ( get_option( 'yatoon_reminder_enabled', '1' ) !== '1' ) { return;
         }
 
         global $wpdb;
@@ -1701,50 +1884,152 @@ class YATOON_Cron {
         $tz       = yatoon_timezone();
         $hours    = max( 1, intval( get_option( 'yatoon_reminder_hours_before', 24 ) ) );
         $now      = new DateTime( 'now', $tz );
-        $window_s = ( clone $now )->modify( "+{$hours} hours -30 minutes" )->format( 'Y-m-d H:i:s' );
+        // 4.9.1: catch up instead of a one-hour window. WP-Cron only runs when
+        // the site gets a visit, and small salon sites are quiet overnight, so
+        // the old "start time within +/-30 minutes of now + N hours" window
+        // silently skipped every appointment whose window passed without a
+        // visitor. Now any upcoming visit inside the reminder period that has
+        // not been reminded yet is sent, late rather than never.
+        $window_s = ( clone $now )->format( 'Y-m-d H:i:s' );
         $window_e = ( clone $now )->modify( "+{$hours} hours +30 minutes" )->format( 'Y-m-d H:i:s' );
 
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-        $bookings = yatoon_db_get_results( $wpdb->prepare(
-            "SELECT b.*, s.name AS service_name, s.duration_minutes,
-                    st.name AS staff_name
-             FROM {$table} b
-             LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = b.service_id
-             LEFT JOIN {$wpdb->prefix}yatoon_staff    st ON st.id = b.staff_id
-             WHERE b.start_time BETWEEN %s AND %s
-               AND b.status NOT IN ('cancelled','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','no_show')
+        $ids = yatoon_db_get_col( $wpdb->prepare(
+            "SELECT b.id FROM {$table} b
+             WHERE b.start_time > %s AND b.start_time <= %s
                AND b.reminder_sent = 0
-               AND (b.customer_email != '' OR b.customer_phone != '')",
+               AND LOWER(COALESCE(b.status,'')) NOT IN ('cancelled','canceled','cancelled_by_customer','cancelled_by_seller','canceled_by_customer','canceled_by_seller','declined','no_show','completed')
+               AND (b.customer_email != '' OR b.customer_phone != '')
+             ORDER BY b.start_time ASC, b.service_order ASC, b.id ASC
+             LIMIT 200",
             $window_s, $window_e
         ) );
         // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
-        foreach ( (array) $bookings as $booking ) {
-            $sent = false;
-
-            // Email reminder
-            if ( class_exists( 'YATOON_Notifications' ) ) {
-                $notifier = new YATOON_Notifications();
-                if ( method_exists( $notifier, 'send_reminder_email' ) ) {
-                    $sent = $notifier->send_reminder_email( (array) $booking );
-                }
+        // One-time hand-over from 4.9.0: the per-booking event already emailed
+        // visits that are inside their reminder period right now, but never
+        // recorded it. Mark those as reminded once so the new catch-up scan
+        // does not send them a second reminder on the day of the update.
+        if ( '4.9.1' !== (string) get_option( 'yatoon_reminder_catchup_ready', '' ) ) {
+            update_option( 'yatoon_reminder_catchup_ready', '4.9.1', false );
+            // Only visits whose old event time has already passed.
+            $ids = yatoon_db_get_col( $wpdb->prepare(
+                "SELECT id FROM {$table} WHERE start_time > %s AND start_time <= %s AND reminder_sent = 0", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name.
+                $window_s,
+                ( clone $now )->modify( "+{$hours} hours" )->format( 'Y-m-d H:i:s' )
+            ) );
+            $ids = array_values( array_filter( array_map( 'absint', (array) $ids ) ) );
+            if ( $ids ) {
+                $placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+                yatoon_db_query( $wpdb->prepare( "UPDATE {$table} SET reminder_sent = 1 WHERE id IN ({$placeholders})", ...$ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name and placeholder list.
             }
+            return;
+        }
 
-            // SMS reminder
-            if ( class_exists( 'YATOON_Twilio' ) && get_option( 'yatoon_twilio_reminder_sms', '0' ) === '1' ) {
-                $sent = YATOON_Twilio::send_reminder( (array) $booking ) || $sent;
-}
+        foreach ( (array) $ids as $booking_id ) {
+            self::send_reminder_for_booking( absint( $booking_id ) );
+        }
+    }
 
-            // WhatsApp reminder via an approved Meta template.
-            if ( class_exists( 'YATOON_WhatsApp' ) && get_option( 'yatoon_whatsapp_reminder_enabled', '0' ) === '1' ) {
-                $sent = YATOON_WhatsApp::send_reminder( (array) $booking ) || $sent;
+    /**
+     * Send the reminder for one visit exactly once (email + optional SMS /
+     * WhatsApp), then mark every row of that visit as reminded.
+     *
+     * 4.9.1: one entry point for both reminder triggers. The per-booking
+     * single event scheduled at booking time and the 30-minute catch-up scan
+     * both land here, so a visit is reminded once even when both fire, a
+     * multi-service or group visit sends one message instead of one per
+     * service row, a cancelled visit is never reminded, and an event left at
+     * the old time by a reschedule does nothing (the scan picks the new time).
+     * Before this, the scan passed an array where an id was expected and
+     * never sent an email, while the single event ignored cancellations
+     * stored as "cancelled" and reschedules.
+     *
+     * @param int $booking_id Any row of the visit.
+     * @return bool True when something was sent.
+     */
+    public static function send_reminder_for_booking( $booking_id ) {
+        global $wpdb;
+        if ( get_option( 'yatoon_reminder_enabled', '1' ) !== '1' ) {
+            return false;
+        }
+        $table      = $wpdb->prefix . 'yatoon_bookings';
+        $booking_id = absint( $booking_id );
+        if ( ! $booking_id ) {
+            return false;
+        }
+        $booking = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d LIMIT 1", $booking_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name.
+        if ( ! $booking ) {
+            return false;
+        }
+        $rows = array( $booking );
+        if ( ! empty( $booking->group_booking_id ) ) {
+            $rows = (array) yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE group_booking_id = %s ORDER BY start_time ASC, service_order ASC, id ASC", (string) $booking->group_booking_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name.
+        }
+        $cancelled = array( 'cancelled', 'canceled', 'cancelled_by_customer', 'cancelled_by_seller', 'canceled_by_customer', 'canceled_by_seller', 'declined', 'no_show', 'completed' );
+        $active    = array();
+        foreach ( $rows as $row ) {
+            if ( ! empty( $row->reminder_sent ) ) {
+                return false;
             }
-            if ( $sent ) {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-                yatoon_db_update( $table, array( 'reminder_sent' => 1 ), array( 'id' => $booking->id ), array( '%d' ), array( '%d' ) );
-                yatoon_safe_log( "Yatoon Reminder: sent for booking #{$booking->id}" );
+            if ( ! in_array( strtolower( (string) $row->status ), $cancelled, true ) ) {
+                $active[] = $row;
             }
         }
+        if ( ! $active ) {
+            return false;
+        }
+        $first = $active[0];
+        if ( '' === (string) $first->customer_email && '' === (string) $first->customer_phone ) {
+            return false;
+        }
+        $hours = max( 1, intval( get_option( 'yatoon_reminder_hours_before', 24 ) ) );
+        $tz    = yatoon_timezone();
+        try {
+            $zone  = ! empty( $first->booking_timezone ) ? new DateTimeZone( (string) $first->booking_timezone ) : $tz;
+            $start = new DateTimeImmutable( (string) $first->start_time, $zone );
+        } catch ( Exception $exception ) {
+            return false;
+        }
+        $until = $start->getTimestamp() - time();
+        if ( $until <= 0 || $until > ( $hours * HOUR_IN_SECONDS ) + 30 * MINUTE_IN_SECONDS ) {
+            return false;
+        }
+        if ( ! self::reminder_was_due_after_booking( $first, $hours, $tz ) ) {
+            return false;
+        }
+
+        // Claim the visit before sending so an overlapping cron run cannot
+        // send it a second time.
+        $group_ids = array_map( 'absint', wp_list_pluck( $rows, 'id' ) );
+        $placeholders = implode( ',', array_fill( 0, count( $group_ids ), '%d' ) );
+        $claimed = yatoon_db_query( $wpdb->prepare( "UPDATE {$table} SET reminder_sent = 1 WHERE reminder_sent = 0 AND id IN ({$placeholders})", ...$group_ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name and placeholder list.
+        if ( ! $claimed ) {
+            return false;
+        }
+
+        $sent = false;
+        $notifier_booking = (array) $first;
+        if ( class_exists( 'YATOON_Notifications' ) && '' !== (string) $first->customer_email ) {
+            $notifier = new YATOON_Notifications();
+            if ( method_exists( $notifier, 'send_reminder_email' ) ) {
+                $sent = (bool) $notifier->send_reminder_email( (int) $first->id );
+            }
+        }
+        if ( class_exists( 'YATOON_Twilio' ) && get_option( 'yatoon_twilio_reminder_sms', '0' ) === '1' ) {
+            $sent = YATOON_Twilio::send_reminder( $notifier_booking ) || $sent;
+        }
+        if ( class_exists( 'YATOON_WhatsApp' ) && get_option( 'yatoon_whatsapp_reminder_enabled', '0' ) === '1' ) {
+            $sent = YATOON_WhatsApp::send_reminder( $notifier_booking ) || $sent;
+        }
+        if ( ! $sent ) {
+            // Nothing went out (mail failure or no channel): release the claim
+            // so the next run can try again.
+            yatoon_db_query( $wpdb->prepare( "UPDATE {$table} SET reminder_sent = 0 WHERE id IN ({$placeholders})", ...$group_ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name and placeholder list.
+            return false;
+        }
+        yatoon_safe_log( "Yatoon Reminder: sent for booking #{$first->id}" );
+        return true;
     }
 
     /**

@@ -37,7 +37,8 @@ trait YATOON_Portal_Assistant {
         }
 
         $customer = $this->get_customer_session();
-        if (!$customer) { wp_send_json_error(array('code' => 'not_logged_in'));
+        if (!$customer) {
+            wp_send_json_error(array('code' => 'not_logged_in'));
         }
 
         if ( get_option( 'yatoon_ai_reschedule_assistant_enabled', '0' ) !== '1' ) {

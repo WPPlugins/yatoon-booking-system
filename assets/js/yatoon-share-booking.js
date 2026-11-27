@@ -5,6 +5,12 @@
 
     const config = window.yatoonShareData;
     const strings = config.strings || {};
+    function sharePageLabel() {
+        const configured = strings.sharePage || 'Share booking page';
+        if (configured !== 'Share booking page') return configured;
+        return window.wp && window.wp.i18n && typeof window.wp.i18n.__ === 'function'
+            ? window.wp.i18n.__( 'Share booking page', 'yatoon-booking-system' ) : configured;
+    }
     const params = new URLSearchParams(window.location.search || '');
     const incomingToken = cleanToken(params.get('yatoon_share'));
     const incomingChannel = cleanChannel(params.get('ys_source'));
@@ -205,7 +211,7 @@
 
     function selectionShareLabel(items) {
         return (items || []).length === 1
-            ? (strings.shareService || 'Share this service')
+            ? ((strings.shareService && strings.shareService !== 'Share this service') ? strings.shareService : (window.wp && window.wp.i18n ? window.wp.i18n.__( 'Share this service', 'yatoon-booking-system' ) : 'Share this service'))
             : (strings.shareServices || 'Share these services');
     }
 
@@ -227,7 +233,7 @@
         openModal({
             token: '',
             url: plainBookingPageUrl(),
-            title: strings.sharePage || 'Share booking page',
+            title: sharePageLabel(),
             help: strings.pageShareHelp || 'Share this booking page so someone can choose their own services, professional, and time.'
         }, trigger);
     }
@@ -447,7 +453,7 @@
         if (!step || step.querySelector('.yatoon-share-page-actions')) return;
         const actions = document.createElement('div');
         actions.className = 'yatoon-share-page-actions';
-        actions.innerHTML = '<button type="button" class="yatoon-share-pill" data-yatoon-share-page>' + shareIcon + '<span>' + escapeHtml(strings.sharePage || 'Share booking page') + '</span></button>';
+        actions.innerHTML = '<button type="button" class="yatoon-share-pill" data-yatoon-share-page>' + shareIcon + '<span>' + escapeHtml(sharePageLabel()) + '</span></button>';
         const heading = step.querySelector('.sbs-step-section-title');
         if (heading) heading.insertAdjacentElement('afterend', actions);
         else step.insertBefore(actions, step.firstChild);

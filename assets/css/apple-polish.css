@@ -344,3 +344,5 @@ textarea:focus,
     gap: 12px !important;
   }
 }
+
+#yatoon-svc-wrap .ysm-feat-name,#yatoon-svc-wrap .ysm-feat-price{text-align:center!important}

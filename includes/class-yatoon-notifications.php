@@ -1,5 +1,7 @@
 <?php
-if ( ! defined( 'ABSPATH' ) ) { exit; }
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
 
 /**
  * YATOON_Notifications
@@ -24,7 +26,12 @@ class YATOON_Notifications {
     public function __construct() {
         self::maybe_create_delivery_log_table();
         // Register the two custom cron hooks
-        add_action( 'yatoon_send_reminder',       array( $this, 'send_reminder_email' ),      10, 1 );
+        add_action( 'yatoon_send_reminder',       array( $this, 'handle_scheduled_reminder' ), 10, 1 );
+        // 4.9.1: a moved visit needs a reminder for its new time.
+        add_action( 'yatoon_booking_rescheduled',             array( __CLASS__, 'reset_reminder_after_reschedule' ), 5, 1 );
+        add_action( 'yatoon_booking_rescheduled_by_customer', array( __CLASS__, 'reset_reminder_after_reschedule' ), 5, 1 );
+        add_action( 'yatoon_booking_rescheduled', array( $this, 'reschedule_for_booking' ), 10, 1 );
+        add_action( 'yatoon_booking_rescheduled_by_customer', array( $this, 'reschedule_for_booking' ), 10, 1 );
         add_action( 'yatoon_send_review_request', array( $this, 'send_review_request_email' ), 10, 1 );
         add_action( 'yatoon_send_no_show_followup', array( $this, 'send_no_show_followup_email' ), 10, 1 );
         add_action( 'yatoon_booking_marked_no_show', array( $this, 'schedule_no_show_followup' ), 10, 1 );
@@ -602,13 +609,26 @@ class YATOON_Notifications {
      * $booking_data must contain: booking_id, customer_email, customer_name, start_time, end_time,
      *                              service_name, staff_name, total_price, notes
      */
+    public function reschedule_for_booking( $booking ) {
+        $data = (array) $booking;
+        $id = absint( $data['id'] ?? ( $data['booking_id'] ?? 0 ) );
+        if ( ! $id ) { return; }
+        $current = self::get_booking( $id );
+        if ( ! $current ) { return; }
+        wp_clear_scheduled_hook( 'yatoon_send_reminder', array( $id ) );
+        wp_clear_scheduled_hook( 'yatoon_send_review_request', array( $id ) );
+        if ( ! yatoon_status_occupies_slot( $current->status ) || in_array( strtolower( (string) $current->status ), array( 'completed', 'no_show' ), true ) ) { return; }
+        $this->schedule_for_booking( array_merge( (array) $current, array( 'booking_id' => $id ) ) );
+    }
+
     public function schedule_for_booking( $booking ) {
         if ( empty( $booking['customer_email'] ) || empty( $booking['start_time'] ) ) {
             return;
         }
 
         $booking_id = $booking['booking_id'] ?? '';
-        if ( empty( $booking_id ) ) { return;
+        if ( empty( $booking_id ) ) {
+            return;
         }
 
         // -- 1. Reminder -------------------------------------------------------
@@ -616,7 +636,8 @@ class YATOON_Notifications {
             $hours_before = intval( get_option( 'yatoon_reminder_hours_before', 24 ) );
             if ( $hours_before > 0 ) {
                 $start_ts      = yatoon_local_datetime_timestamp( $booking['start_time'] );
-if ( false === $start_ts ) { return;
+                if ( false === $start_ts ) {
+                    return;
                 }
                 $reminder_ts   = $start_ts - ( $hours_before * HOUR_IN_SECONDS );
                 if ( $reminder_ts > time() ) {
@@ -633,7 +654,8 @@ if ( false === $start_ts ) { return;
             $hours_after = intval( get_option( 'yatoon_review_hours_after', 2 ) );
             if ( $hours_after >= 0 ) {
                 $end_ts    = yatoon_local_datetime_timestamp( $booking['end_time'] );
-if ( false === $end_ts ) { return;
+                if ( false === $end_ts ) {
+                    return;
                 }
                 $review_ts = $end_ts + ( $hours_after * HOUR_IN_SECONDS );
                 if ( $review_ts > time() ) {
@@ -690,6 +712,39 @@ if ( false === $end_ts ) { return;
     // Shared: replace template variables
     // -------------------------------------------------------------------------
 
+    /**
+     * 4.11.0: the cancellation / no-show policy as plain text for emails.
+     * Empty when the policy is switched off, so no email changes unless the
+     * owner turned the policy on.
+     */
+    public static function policy_block() {
+        if ( '1' !== (string) get_option( 'yatoon_policy_enabled', '0' ) ) {
+            return '';
+        }
+        $text = trim( wp_strip_all_tags( (string) get_option( 'yatoon_policy_text', 'Please let us know as soon as possible if you need to cancel or reschedule. This helps us offer the time to another customer. At this time, we do not charge cancellation or no-show fees.' ) ) );
+        if ( '' === $text ) {
+            return '';
+        }
+        $title = trim( wp_strip_all_tags( (string) get_option( 'yatoon_policy_title', 'Cancellation & No-Show Policy' ) ) );
+        return ( '' !== $title ? $title . "\n" : '' ) . $text;
+    }
+
+    /**
+     * Put the policy into a confirmation or reminder email. A template with
+     * {policy} places it itself; an older saved template without it gets the
+     * policy added at the end, so turning the policy on is enough.
+     */
+    private static function apply_policy( $template, $body ) {
+        $policy = self::policy_block();
+        if ( '' === $policy ) {
+            return false !== strpos( (string) $template, '{policy}' ) ? preg_replace( "/\n{3,}/", "\n\n", (string) $body ) : $body;
+        }
+        if ( false !== strpos( (string) $template, '{policy}' ) ) {
+            return $body;
+        }
+        return rtrim( (string) $body ) . "\n\n" . $policy;
+    }
+
     public static function replace_vars( $text, $booking ) {
         // Database queries return stdClass while some callers pass arrays. Normalize
         // once so optional fields do not attempt array access on an object.
@@ -717,11 +772,15 @@ if ( false === $end_ts ) { return;
             '{total_price}'         => number_format( (float) ( $booking_data['total_price'] ?? 0 ), 2 )
                                        . ( function_exists( 'yatoon_price_varies_suffix' ) ? yatoon_price_varies_suffix( $booking ) : '' ),
             '{notes}'               => $booking_data['notes'] ?? '-',
+            '{policy}'              => self::policy_block(),
             '{business_name}'       => get_option( 'yatoon_business_name', get_bloginfo( 'name' ) ),
             '{business_phone}'      => get_option( 'yatoon_business_phone', get_option( 'yatoon_contact_phone', '' ) ) ?: '-',
             '{business_email}'      => get_option( 'yatoon_contact_email', get_option( 'admin_email' ) ),
             '{review_link}'         => get_option( 'yatoon_review_google_link', '' ),
             '{manage_link}'         => self::get_manage_link_for_booking( $booking ),
+            '{booking_link}'        => class_exists( 'YATOON_Email_Layout' ) ? YATOON_Email_Layout::booking_url( absint( $booking_data['service_id'] ?? 0 ) ) : home_url( '/' ),
+            '{rebook_link}'         => class_exists( 'YATOON_Intake' ) ? YATOON_Intake::rebook_url( $booking_data ) : home_url( '/' ),
+            '{intake_link}'         => class_exists( 'YATOON_Intake' ) ? YATOON_Intake::email_url( (string) ( $booking_data['manage_token'] ?? '' ) ) : '',
         );
 
         return str_replace( array_keys( $vars ), array_values( $vars ), $text );
@@ -741,6 +800,17 @@ if ( false === $end_ts ) { return;
     // Send reminder email
     // -------------------------------------------------------------------------
 
+    /** Render customer notifications with the configured email style and brand. */
+    private function render_notification_email( $body, $heading, $force_branded = false ) {
+        $style = get_option( 'yatoon_email_template_style', 'modern' );
+        if ( $force_branded && 'plain' === $style ) {
+            $style = 'modern';
+        }
+        $business_name = get_option( 'yatoon_business_name', get_bloginfo( 'name' ) );
+        $primary_color = get_option( 'yatoon_primary_color', '#ec4899' );
+        return YATOON_Email_Layout::render( $body, $style, $primary_color, $business_name, $heading );
+    }
+
     /**
      * Send confirmation email from booking data array.
      * Used by Cron sync when a Square-originated booking is detected.
@@ -754,16 +824,18 @@ if ( false === $end_ts ) { return;
      */
     public function send_customer_confirmation_from_data( $booking_data, $service, $staff ) {
         $to = $booking_data['customer_email'] ?? '';
-        if ( empty( $to ) ) { return;
+        if ( empty( $to ) ) {
+            return;
         }
 
-        if ( get_option( 'yatoon_send_confirmation_email', '1' ) !== '1' ) { return;
+        if ( get_option( 'yatoon_send_confirmation_email', '1' ) !== '1' ) {
+            return;
         }
 
         $subject = get_option( 'yatoon_email_subject', 'Your appointment at {business_name} is confirmed' );
-if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
+        if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
             $subject = preg_replace( '/\sconfirmed\s+Yes$/i', ' is confirmed', $subject );
-}
+        }
         $template = get_option( 'yatoon_email_template', $this->default_confirmation_template() );
 
         $start = new DateTime( $booking_data['start_time'] ?? 'now' );
@@ -778,7 +850,9 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
         $biz_phone  = get_option( 'yatoon_business_phone', get_option( 'yatoon_contact_phone', '' ) ) ?: '';
         $biz_address = get_option( 'yatoon_business_address', get_option( 'sbs_business_address', '' ) );
         $biz_website = get_option( 'yatoon_business_website', get_option( 'sbs_business_website', home_url( '/' ) ) );
-        if ( empty( $biz_website ) ) { $biz_website = home_url( '/' ); }
+        if ( empty( $biz_website ) ) {
+            $biz_website = home_url( '/' );
+        }
         $primary    = get_option( 'yatoon_primary_color', '#ec4899' );
 
         // Manage link
@@ -800,6 +874,8 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
             && class_exists( 'YATOON_Invoice' ) && YATOON_Invoice::is_enabled() ) {
             $invoice_link = YATOON_Invoice::get_download_url( $booking_data['booking_id'], $booking_data['manage_token'] );
         }
+
+        $intake_link = class_exists( 'YATOON_Intake' ) ? YATOON_Intake::email_url( (string) ( $booking_data['manage_token'] ?? '' ) ) : '';
 
         // Tax summary line, e.g. "Includes VAT (20%): 4.17".
         $tax_summary = '';
@@ -828,6 +904,7 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
             '{total_price}'         => number_format( (float) ( $booking_data['total_price'] ?? 0 ), 2 )
                                        . ( function_exists( 'yatoon_price_varies_suffix' ) ? yatoon_price_varies_suffix( $booking_data ) : '' ),
             '{notes}'               => $booking_data['notes'] ?? '',
+            '{policy}'              => self::policy_block(),
             '{business_name}'       => $biz_name,
             '{business_phone}'      => $biz_phone,
             '{business_address}'    => $biz_address,
@@ -837,10 +914,13 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
             '{calendar_link}'       => $calendar_link,
             '{invoice_link}'        => $invoice_link,
             '{tax_summary}'         => $tax_summary,
+            '{intake_link}'         => $intake_link,
+            '{rebook_link}'         => class_exists( 'YATOON_Intake' ) ? YATOON_Intake::rebook_url( array( 'service_id' => $service ? $service->id : ( $booking_data['service_id'] ?? 0 ), 'staff_id' => $staff ? $staff->id : ( $booking_data['staff_id'] ?? 0 ), 'is_any_staff' => $booking_data['is_any_staff'] ?? 0 ) ) : '',
         );
 
         $subject = str_replace( array_keys( $vars ), array_values( $vars ), $subject );
         $body    = str_replace( array_keys( $vars ), array_values( $vars ), $template );
+        $body    = self::apply_policy( $template, $body );
 
         // Keep required salon details and self-service links visible for sites
         // that still have an older custom confirmation template saved.
@@ -859,6 +939,9 @@ if ( preg_match( '/\sconfirmed\s+Yes$/i', $subject ) ) {
         }
         if ( $calendar_link && strpos( $template, '{calendar_link}' ) === false ) {
             $supplemental[] = 'Add to calendar: ' . $calendar_link;
+        }
+        if ( $intake_link && strpos( $template, '{intake_link}' ) === false ) {
+            $supplemental[] = 'Complete your pre-visit form: ' . $intake_link;
         }
         if ( $supplemental ) {
             $body .= "\n\nSalon and appointment links:\n" . implode( "\n", $supplemental );
@@ -903,6 +986,8 @@ Cancel or reschedule here: {manage_link}
 
 Add to your calendar: {calendar_link}
 
+{policy}
+
 We look forward to seeing you!
 {business_name}
 {business_address}
@@ -910,24 +995,70 @@ We look forward to seeing you!
 {business_website}';
     }
 
+    /**
+     * Single event scheduled when the booking was created.
+     *
+     * 4.9.1: routed through the shared reminder sender so it cannot double up
+     * with the catch-up scan, skips cancelled visits, and does nothing when a
+     * reschedule moved the visit away from the time this event was set for.
+     */
+    public function handle_scheduled_reminder( $booking_id ) {
+        if ( class_exists( 'YATOON_Cron' ) && method_exists( 'YATOON_Cron', 'send_reminder_for_booking' ) ) {
+            YATOON_Cron::send_reminder_for_booking( absint( $booking_id ) );
+            return;
+        }
+        $this->send_reminder_email( $booking_id );
+    }
+
+    /** Clear the "reminded" flag of a visit that moved, so its new time is reminded. */
+    public static function reset_reminder_after_reschedule( $booking ) {
+        global $wpdb;
+        $booking_id = 0;
+        if ( is_object( $booking ) ) {
+            $booking_id = absint( $booking->id ?? ( $booking->booking_id ?? 0 ) );
+        } elseif ( is_array( $booking ) ) {
+            $booking_id = absint( $booking['id'] ?? ( $booking['booking_id'] ?? 0 ) );
+        } else {
+            $booking_id = absint( $booking );
+        }
+        if ( ! $booking_id ) {
+            return;
+        }
+        $table = $wpdb->prefix . 'yatoon_bookings';
+        $group = (string) yatoon_db_get_var( $wpdb->prepare( "SELECT group_booking_id FROM {$table} WHERE id = %d", $booking_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name.
+        if ( '' !== $group ) {
+            yatoon_db_query( $wpdb->prepare( "UPDATE {$table} SET reminder_sent = 0 WHERE group_booking_id = %s", $group ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name.
+            return;
+        }
+        yatoon_db_update( $table, array( 'reminder_sent' => 0 ), array( 'id' => $booking_id ), array( '%d' ), array( '%d' ) );
+    }
+
     public function send_reminder_email( $booking_id ) {
-        if ( get_option( 'yatoon_reminder_enabled', '1' ) !== '1' ) { return;
+        if ( get_option( 'yatoon_reminder_enabled', '1' ) !== '1' ) {
+            return false;
         }
 
+        if ( is_array( $booking_id ) || is_object( $booking_id ) ) {
+            $booking_id = absint( ( (array) $booking_id )['id'] ?? 0 );
+        }
         $booking = $this->get_booking( $booking_id );
-        if ( ! $booking || empty( $booking->customer_email ) ) { return;
+        if ( ! $booking || empty( $booking->customer_email ) ) {
+            return false;
         }
 
-        // Skip if already cancelled
-        if ( in_array( $booking->status ?? '', array( 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SELLER', 'DECLINED' ), true ) ) { return;
+        // Skip if already cancelled (any spelling the plugin or Square writes).
+        if ( in_array( strtolower( (string) ( $booking->status ?? '' ) ), array( 'cancelled', 'canceled', 'cancelled_by_customer', 'cancelled_by_seller', 'canceled_by_customer', 'canceled_by_seller', 'declined', 'no_show', 'completed' ), true ) ) {
+            return false;
         }
 
-        $subject  = $this->replace_vars( get_option( 'yatoon_reminder_subject', 'Reminder: Your appointment at {business_name} is tomorrow' ), $booking );
+        $subject  = $this->replace_vars( get_option( 'yatoon_reminder_subject', 'Reminder: Your appointment at {business_name} on {date} at {time}' ), $booking );
         $template = get_option( 'yatoon_reminder_template', $this->default_reminder_template() );
         $body     = $this->replace_vars( $template, $booking );
+        $body     = self::apply_policy( $template, $body );
+        $body     = $this->render_notification_email( $body, __( 'Appointment reminder', 'yatoon-booking-system' ) );
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
 
-        self::send_tracked_mail( $booking->customer_email, $subject, nl2br( esc_html( $body ) ), $headers );
+        return self::send_tracked_mail( $booking->customer_email, $subject, $body, $headers );
     }
 
     // -------------------------------------------------------------------------
@@ -935,11 +1066,49 @@ We look forward to seeing you!
     // -------------------------------------------------------------------------
 
     public function send_review_request_email( $booking_id, $manual = false ) {
-        if ( ! $manual && get_option( 'yatoon_review_enabled', '1' ) !== '1' ) { return false;
+        if ( ! $manual && get_option( 'yatoon_review_enabled', '1' ) !== '1' ) {
+            return false;
         }
 
         $booking = $this->get_booking( $booking_id );
-        if ( ! $booking || empty( $booking->customer_email ) ) { return false;
+        if ( ! $booking || empty( $booking->customer_email ) ) {
+            return false;
+        }
+
+        // 4.9.1: the scheduled event and the hourly scan both trigger this, and
+        // neither checked what happened to the visit. A customer who cancelled,
+        // or did not show up, was thanked for visiting and asked for a review,
+        // and multi-service or group visits got one request per service row.
+        global $wpdb;
+        $review_rows = array( $booking );
+        if ( ! empty( $booking->group_booking_id ) ) {
+            $review_rows = (array) yatoon_db_get_results( $wpdb->prepare( "SELECT id, status, review_requested FROM {$wpdb->prefix}yatoon_bookings WHERE group_booking_id = %s", (string) $booking->group_booking_id ) );
+        }
+        if ( ! $manual ) {
+            $skip_statuses = array( 'cancelled', 'canceled', 'cancelled_by_customer', 'cancelled_by_seller', 'canceled_by_customer', 'canceled_by_seller', 'declined', 'no_show' );
+            if ( in_array( strtolower( (string) ( $booking->status ?? '' ) ), $skip_statuses, true ) ) {
+                return false;
+            }
+            foreach ( $review_rows as $review_row ) {
+                if ( ! empty( $review_row->review_requested ) ) {
+                    return false;
+                }
+            }
+            // An event queued for the original time of a visit that was later
+            // moved must not ask "how was it?" before the visit happens.
+            try {
+                $review_zone = ! empty( $booking->booking_timezone ) ? new DateTimeZone( (string) $booking->booking_timezone ) : yatoon_timezone();
+                if ( ! empty( $booking->end_time ) && ( new DateTimeImmutable( (string) $booking->end_time, $review_zone ) )->getTimestamp() > time() ) {
+                    return false;
+                }
+            } catch ( Exception $exception ) {
+                unset( $exception );
+            }
+        }
+        $review_ids = array_values( array_filter( array_map( 'absint', wp_list_pluck( $review_rows, 'id' ) ) ) );
+        if ( $review_ids ) {
+            $review_placeholders = implode( ',', array_fill( 0, count( $review_ids ), '%d' ) );
+            yatoon_db_query( $wpdb->prepare( "UPDATE {$wpdb->prefix}yatoon_bookings SET review_requested = 1 WHERE id IN ({$review_placeholders})", ...$review_ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name and placeholder list.
         }
 
         $payload = $this->review_email_payload( $booking );
@@ -1011,7 +1180,7 @@ We look forward to seeing you!
             wp_send_json_error( array( 'message' => __( 'Email address saved, but the review invitation could not be sent. Check Delivery activity for details.', 'yatoon-booking-system' ) ) );
         }
 
-        wp_send_json_success( array( 'message' => sprintf( __( 'Review invitation sent to %s.', 'yatoon-booking-system' ), $email ) ) );
+        wp_send_json_success( array( 'message' => sprintf( /* translators: %s: email. */ __( 'Review invitation sent to %s.', 'yatoon-booking-system' ), $email ) ) );
     }
 
     /**
@@ -1052,18 +1221,23 @@ We look forward to seeing you!
         }
 
         $review_link = get_option( 'yatoon_review_google_link', '' );
-        $btn_html    = '';
-        if ( $review_link ) {
-            $btn_color = get_option( 'yatoon_primary_color', '#ec4899' );
-            $btn_html  = '<p style="text-align:center;margin:28px 0;"><a href="' . esc_url( $review_link ) . '" target="_blank" rel="noopener noreferrer" style="background:' . esc_attr( $btn_color ) . ';color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:15px;display:inline-block;">' . esc_html__( 'Share your feedback on Google', 'yatoon-booking-system' ) . '</a></p>';
-        } else {
+        if ( $review_link && false === strpos( $template, '{review_link}' ) ) {
+            $body .= "\n\nShare your feedback on Google: {$review_link}";
+        } elseif ( ! $review_link ) {
             $warnings[] = __( 'No Google review link is configured, so the email has no feedback button.', 'yatoon-booking-system' );
+        }
+        if ( false === strpos( $template, '{booking_link}' ) && false === strpos( $template, '{rebook_link}' ) ) {
+            // 4.9.0: the same service with the same professional, ready to book.
+            $booking_link = class_exists( 'YATOON_Intake' ) ? YATOON_Intake::rebook_url( $booking_data ) : YATOON_Email_Layout::booking_url( absint( $booking_data['service_id'] ?? 0 ) );
+            if ( $booking_link && false === strpos( $body, $booking_link ) ) {
+                $body .= "\n\nBook your next visit: {$booking_link}";
+            }
         }
 
         return array(
             'subject'  => $subject,
             'body'     => $body,
-            'html'     => '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#333;">' . nl2br( esc_html( $body ) ) . $btn_html . '</div>',
+            'html'     => $this->render_notification_email( $body, __( 'How was your visit?', 'yatoon-booking-system' ), true ),
             'warnings' => $warnings,
             'missing_variables' => array_values( array_unique( $missing_variables ) ),
         );
@@ -1110,7 +1284,7 @@ We look forward to seeing you!
                 "SELECT b.id AS booking_id, b.customer_name, b.customer_email, b.customer_phone,
                         b.start_time
                  FROM {$wpdb->prefix}yatoon_bookings b
-                 WHERE LOWER(b.status) NOT LIKE 'cancel%'
+                 WHERE LEFT(LOWER(b.status),6) <> 'cancel'
                    AND (b.customer_name LIKE %s OR b.customer_email LIKE %s OR b.customer_phone LIKE %s)
                  ORDER BY b.start_time DESC, b.id DESC
                  LIMIT %d OFFSET %d",
@@ -1167,7 +1341,9 @@ Time:     {time}
 Need to reschedule or cancel? Please contact us at least 24 hours in advance:
 📞 {business_phone}
 ✉️  {business_email}
-{manage_link}
+Manage appointment: {manage_link}
+
+{policy}
 
 We look forward to seeing you!
 
@@ -1221,7 +1397,8 @@ Thank you so much!
 
     public function ajax_save_settings() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
 
         $fields = array(
@@ -1237,6 +1414,7 @@ Thank you so much!
             'yatoon_rating_enabled'        => 'sanitize_text_field',
             'yatoon_rating_hours_after'    => 'absint',
             'yatoon_rating_auto_approve'   => 'sanitize_text_field',
+            'yatoon_rating_alert'          => 'sanitize_text_field',
             'yatoon_rating_subject'        => 'sanitize_text_field',
             'yatoon_cancel_subject'        => 'sanitize_text_field',
             'yatoon_cancel_template'       => 'sanitize_textarea_field',
@@ -1253,7 +1431,7 @@ Thank you so much!
                 update_option( $key, $fn( wp_unslash( $_POST[ $key ] ) ) );
             } else {
                 // Unchecked checkboxes won't be in POST
-                if ( in_array( $key, array( 'yatoon_reminder_enabled', 'yatoon_review_enabled', 'yatoon_rating_enabled', 'yatoon_rating_auto_approve', 'yatoon_no_show_followup_enabled' ), true ) ) {
+                if ( in_array( $key, array( 'yatoon_reminder_enabled', 'yatoon_review_enabled', 'yatoon_rating_enabled', 'yatoon_rating_auto_approve', 'yatoon_rating_alert', 'yatoon_no_show_followup_enabled' ), true ) ) {
                     update_option( $key, '0' );
                 }
             }
@@ -1268,17 +1446,20 @@ Thank you so much!
 
     public function ajax_test_reminder() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
 
         $fake = $this->fake_booking();
-        $subject  = $this->replace_vars( get_option( 'yatoon_reminder_subject', 'Reminder: Your appointment at {business_name} is tomorrow' ), $fake );
+        $subject  = $this->replace_vars( get_option( 'yatoon_reminder_subject', 'Reminder: Your appointment at {business_name} on {date} at {time}' ), $fake );
         $template = get_option( 'yatoon_reminder_template', $this->default_reminder_template() );
         $body     = $this->replace_vars( $template, $fake );
+        $body     = self::apply_policy( $template, $body );
+        $body     = $this->render_notification_email( $body, __( 'Appointment reminder', 'yatoon-booking-system' ) );
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
         $to       = get_option( 'admin_email' );
 
-        $sent = self::send_tracked_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), $headers );
+        $sent = self::send_tracked_mail( $to, '[TEST] ' . $subject, $body, $headers );
         if ( $sent ) {
             wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test reminder sent to %s', 'yatoon-booking-system' ), $to ) ) );
         } else {
@@ -1288,7 +1469,8 @@ Thank you so much!
 
     public function ajax_test_review() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
 
         $fake = $this->fake_booking();
@@ -1355,42 +1537,80 @@ Thank you so much!
         global $wpdb;
         $booking = (array) $booking;
         $phone = YATOON_Phone::match_key( $booking['customer_phone'] ?? '', $country_code );
-        if ( ! $phone ) { return 'review'; }
+        if ( ! $phone ) {
+            return 'review';
+        }
         $email = strtolower( sanitize_email( $booking['customer_email'] ?? '' ) );
         $name = sanitize_text_field( $booking['customer_name'] ?? '' );
         $privacy_lock = YATOON_Reliability::lock( 'backup-privacy' );
-        if ( is_wp_error( $privacy_lock ) ) { return $privacy_lock; }
+        if ( is_wp_error( $privacy_lock ) ) {
+            return $privacy_lock;
+        }
         $lock = YATOON_Reliability::lock( 'loyalty-balances' );
-        if ( is_wp_error( $lock ) ) { YATOON_Reliability::unlock( $privacy_lock ); return $lock; }
+        if ( is_wp_error( $lock ) ) {
+            YATOON_Reliability::unlock( $privacy_lock );
+            return $lock;
+        }
         try {
             $customer_id = (string) ( $booking['square_customer_id'] ?? '' );
             $erased = (array) get_option( 'yatoon_loyalty_erased_customers', array() );
-            if ( $customer_id && isset( $erased[ hash_hmac( 'sha256', $customer_id, wp_salt( 'auth' ) ) ] ) ) { return 'review'; }
-            $table = $wpdb->prefix . 'yatoon_clients';
-            $clients = (array) $wpdb->get_results( "SELECT id,customer_name,customer_email,customer_phone FROM {$table}", ARRAY_A );
-            if ( $wpdb->last_error ) { return new WP_Error( 'client_read', __( 'Customer profiles could not be checked.', 'yatoon-booking-system' ) ); }
-            $phones = array(); $emails = array();
-            foreach ( $clients as $client ) {
-                if ( YATOON_Phone::match_key( $client['customer_phone'], $country_code ) === $phone ) { $phones[] = $client; }
-                if ( $email && strtolower( trim( (string) $client['customer_email'] ) ) === $email ) { $emails[] = $client; }
+            if ( $customer_id && isset( $erased[ hash_hmac( 'sha256', $customer_id, wp_salt( 'auth' ) ) ] ) ) {
+                return 'review';
             }
-            if ( count( $phones ) > 1 || count( $emails ) > 1 || ( $phones && $emails && (int) $phones[0]['id'] !== (int) $emails[0]['id'] ) ) { return 'review'; }
+            $table = $wpdb->prefix . 'yatoon_clients';
+            $clients = YATOON_Client_Merge::find_clients( array( 'customer_name', 'customer_email', 'customer_phone' ), static function () { return true; }, 0, 1000,
+                array( 'phones' => array( $phone ), 'emails' => array( $email ), 'country' => $country_code ) );
+            if ( null === $clients ) {
+                return new WP_Error( 'client_read', __( 'Customer profiles could not be checked.', 'yatoon-booking-system' ) );
+            }
+            $phones = array();
+            $emails = array();
+            foreach ( $clients as $client ) {
+                if ( YATOON_Phone::match_key( $client['customer_phone'], $country_code ) === $phone ) {
+                    $phones[] = $client;
+                }
+                if ( $email && strtolower( trim( (string) $client['customer_email'] ) ) === $email ) {
+                    $emails[] = $client;
+                }
+            }
+            if ( count( $phones ) > 1 || count( $emails ) > 1 || ( $phones && $emails && (int) $phones[0]['id'] !== (int) $emails[0]['id'] ) ) {
+                return 'review';
+            }
             $existing = $phones[0] ?? ( $emails[0] ?? null );
             if ( $existing ) {
                 // A unique email may fill a missing phone, but cannot reassign another phone.
-                if ( ! $phones && trim( (string) $existing['customer_phone'] ) !== '' ) { return 'review'; }
-                if ( $email && trim( (string) $existing['customer_email'] ) !== '' && strtolower( trim( (string) $existing['customer_email'] ) ) !== $email ) { return 'review'; }
+                if ( ! $phones && trim( (string) $existing['customer_phone'] ) !== '' ) {
+                    return 'review';
+                }
+                if ( $email && trim( (string) $existing['customer_email'] ) !== '' && strtolower( trim( (string) $existing['customer_email'] ) ) !== $email ) {
+                    return 'review';
+                }
                 $data = array();
-                if ( '' === trim( (string) $existing['customer_phone'] ) ) { $data['customer_phone'] = $phone; }
-                if ( $name && '' === trim( (string) $existing['customer_name'] ) ) { $data['customer_name'] = $name; }
-                if ( $email && '' === trim( (string) $existing['customer_email'] ) ) { $data['customer_email'] = $email; }
-                if ( ! $data ) { return 'unchanged'; }
-                if ( false === yatoon_db_update( $table, $data, array( 'id' => (int) $existing['id'] ) ) ) { return new WP_Error( 'client_update', __( 'A customer profile could not be updated.', 'yatoon-booking-system' ) ); }
+                if ( '' === trim( (string) $existing['customer_phone'] ) ) {
+                    $data['customer_phone'] = $phone;
+                }
+                if ( $name && '' === trim( (string) $existing['customer_name'] ) ) {
+                    $data['customer_name'] = $name;
+                }
+                if ( $email && '' === trim( (string) $existing['customer_email'] ) ) {
+                    $data['customer_email'] = $email;
+                }
+                if ( ! $data ) {
+                    return 'unchanged';
+                }
+                if ( false === yatoon_db_update( $table, $data, array( 'id' => (int) $existing['id'] ) ) ) {
+                    return new WP_Error( 'client_update', __( 'A customer profile could not be updated.', 'yatoon-booking-system' ) );
+                }
                 return 'updated';
             }
-            if ( ! yatoon_db_insert( $table, array( 'customer_name' => $name ?: __( 'Square customer', 'yatoon-booking-system' ), 'customer_email' => $email, 'customer_phone' => $phone ) ) ) { return new WP_Error( 'client_insert', __( 'A customer profile could not be restored.', 'yatoon-booking-system' ) ); }
+            if ( ! yatoon_db_insert( $table, array( 'customer_name' => $name ?: __( 'Square customer', 'yatoon-booking-system' ), 'customer_email' => $email, 'customer_phone' => $phone ) ) ) {
+                return new WP_Error( 'client_insert', __( 'A customer profile could not be restored.', 'yatoon-booking-system' ) );
+            }
             return 'created';
-        } finally { YATOON_Reliability::unlock( $lock ); YATOON_Reliability::unlock( $privacy_lock ); }
+        } finally {
+            YATOON_Reliability::unlock( $lock );
+            YATOON_Reliability::unlock( $privacy_lock );
+        }
     }
 
     public function upsert_client( $booking ) {
@@ -1400,7 +1620,8 @@ Thank you so much!
         $email = is_object($booking) ? ( $booking->customer_email ?? '' ) : ( $booking['customer_email'] ?? '' );
         $name  = is_object($booking) ? ( $booking->customer_name  ?? '' ) : ( $booking['customer_name']  ?? '' );
 
-        if ( empty($phone) && empty($email) ) { return;
+        if ( empty($phone) && empty($email) ) {
+            return;
         }
 
         $table = $wpdb->prefix . 'yatoon_clients';
@@ -1409,11 +1630,14 @@ Thank you so much!
         $existing = $existing_id ? yatoon_db_get_row( $wpdb->prepare( "SELECT id,customer_name,customer_phone,customer_email FROM {$table} WHERE id=%d", $existing_id ) ) : null;
         if ( $existing ) {
             $update = array();
-            if ( $name  && empty($existing->customer_name) ) { $update['customer_name']  = $name;
+            if ( $name  && empty($existing->customer_name) ) {
+                $update['customer_name']  = $name;
             }
-            if ( $phone && empty($existing->customer_phone) ) { $update['customer_phone'] = $phone;
+            if ( $phone && empty($existing->customer_phone) ) {
+                $update['customer_phone'] = $phone;
             }
-            if ( $email && empty($existing->customer_email) ) { $update['customer_email'] = $email;
+            if ( $email && empty($existing->customer_email) ) {
+                $update['customer_email'] = $email;
             }
             if ( $update ) {
                 yatoon_db_update( $table, $update, array('id' => $existing->id) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -1433,14 +1657,21 @@ Thank you so much!
 
     public function send_cancel_email( $booking ) {
         $email = is_object($booking) ? ( $booking->customer_email ?? '' ) : ( $booking['customer_email'] ?? '' );
-        if ( empty( $email ) ) { return false;
+        if ( empty( $email ) ) {
+            return false;
         }
 
         $subject  = $this->replace_vars( get_option( 'yatoon_cancel_subject', 'Your appointment at {business_name} has been cancelled' ), $booking );
         $template = get_option( 'yatoon_cancel_template', $this->default_cancel_template() );
         $body     = $this->replace_vars( $template, $booking );
+        if ( false === strpos( $template, '{booking_link}' ) ) {
+            $booking_data = is_object( $booking ) ? get_object_vars( $booking ) : (array) $booking;
+            $booking_url = YATOON_Email_Layout::booking_url( absint( $booking_data['service_id'] ?? 0 ) );
+            $body .= "\n\nBook an appointment: {$booking_url}";
+        }
+        $body = $this->render_notification_email( $body, __( 'Your appointment has been cancelled', 'yatoon-booking-system' ) );
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
-        return self::send_tracked_mail( $email, $subject, nl2br( esc_html( $body ) ), $headers );
+        return self::send_tracked_mail( $email, $subject, $body, $headers );
     }
 
     // -------------------------------------------------------------------------
@@ -1449,14 +1680,16 @@ Thank you so much!
 
     public function send_reschedule_email( $booking ) {
         $email = is_object($booking) ? ( $booking->customer_email ?? '' ) : ( $booking['customer_email'] ?? '' );
-        if ( empty( $email ) ) { return false;
+        if ( empty( $email ) ) {
+            return false;
         }
 
         $subject  = $this->replace_vars( get_option( 'yatoon_reschedule_subject', 'Your appointment at {business_name} has been rescheduled' ), $booking );
         $template = get_option( 'yatoon_reschedule_template', $this->default_reschedule_template() );
         $body     = $this->replace_vars( $template, $booking );
+        $body = $this->render_notification_email( $body, __( 'Your appointment has been rescheduled', 'yatoon-booking-system' ) );
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
-        return self::send_tracked_mail( $email, $subject, nl2br( esc_html( $body ) ), $headers );
+        return self::send_tracked_mail( $email, $subject, $body, $headers );
     }
 
     // -------------------------------------------------------------------------
@@ -1475,7 +1708,10 @@ Date:     {date}
 Time:     {time}
 ------------------------
 
-If you have any questions or would like to rebook, please contact us:
+Would you like to book another visit?
+{booking_link}
+
+If you have any questions, please contact us:
 📞 {business_phone}
 ✉️  {business_email}
 
@@ -1506,7 +1742,8 @@ We look forward to seeing you!
     }
 
     public function schedule_no_show_followup( $booking_id ) {
-        if ( get_option( 'yatoon_no_show_followup_enabled', '1' ) !== '1' ) { return;
+        if ( get_option( 'yatoon_no_show_followup_enabled', '1' ) !== '1' ) {
+            return;
         }
 
         $hours_after = max( 0, intval( get_option( 'yatoon_no_show_followup_hours_after', 1 ) ) );
@@ -1518,20 +1755,24 @@ We look forward to seeing you!
     }
 
     public function send_no_show_followup_email( $booking_id ) {
-        if ( get_option( 'yatoon_no_show_followup_enabled', '1' ) !== '1' ) { return false;
+        if ( get_option( 'yatoon_no_show_followup_enabled', '1' ) !== '1' ) {
+            return false;
         }
 
         $booking = $this->get_booking( $booking_id );
-        if ( ! $booking || empty( $booking->customer_email ) ) { return false;
+        if ( ! $booking || empty( $booking->customer_email ) ) {
+            return false;
         }
-        if ( ! in_array( $booking->status ?? '', array( 'no_show', 'NO_SHOW' ), true ) ) { return false;
+        if ( ! in_array( $booking->status ?? '', array( 'no_show', 'NO_SHOW' ), true ) ) {
+            return false;
         }
 
         $subject  = $this->replace_vars( get_option( 'yatoon_no_show_followup_subject', 'We missed you at {business_name}' ), $booking );
         $template = get_option( 'yatoon_no_show_followup_template', $this->default_no_show_followup_template() );
         $body     = $this->replace_vars( $template, $booking );
+        $body = $this->render_notification_email( $body, __( 'We missed you', 'yatoon-booking-system' ) );
         $headers  = array( 'Content-Type: text/html; charset=UTF-8' );
-        return self::send_tracked_mail( $booking->customer_email, $subject, nl2br( esc_html( $body ) ), $headers );
+        return self::send_tracked_mail( $booking->customer_email, $subject, $body, $headers );
     }
 
     public function default_no_show_followup_template() {
@@ -1560,41 +1801,51 @@ If your appointment required a deposit or had a cancellation policy, our team ca
 
     public function ajax_test_cancel_email() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
         $fake = $this->fake_booking();
         $sent = $this->send_cancel_email( $fake );
         $to   = get_option( 'admin_email' );
-        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test cancel email sent to %s', 'yatoon-booking-system' ), $to ) ) );
-        } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
+        if ( $sent ) {
+            wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test cancel email sent to %s', 'yatoon-booking-system' ), $to ) ) );
+        } else {
+            wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
     }
 
     public function ajax_test_reschedule_email() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
         $fake = $this->fake_booking();
         $sent = $this->send_reschedule_email( $fake );
         $to   = get_option( 'admin_email' );
-        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test reschedule email sent to %s', 'yatoon-booking-system' ), $to ) ) );
-        } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
+        if ( $sent ) {
+            wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test reschedule email sent to %s', 'yatoon-booking-system' ), $to ) ) );
+        } else {
+            wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
     }
 
     public function ajax_test_no_show_email() {
         check_ajax_referer( 'yatoon_notifications_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
         $fake = $this->fake_booking();
         $fake->status = 'no_show';
         $subject  = $this->replace_vars( get_option( 'yatoon_no_show_followup_subject', 'We missed you at {business_name}' ), $fake );
         $template = get_option( 'yatoon_no_show_followup_template', $this->default_no_show_followup_template() );
         $body     = $this->replace_vars( $template, $fake );
+        $body     = $this->render_notification_email( $body, __( 'We missed you', 'yatoon-booking-system' ) );
         $to       = get_option( 'admin_email' );
-        $sent     = self::send_tracked_mail( $to, '[TEST] ' . $subject, nl2br( esc_html( $body ) ), array( 'Content-Type: text/html; charset=UTF-8' ) );
-        if ( $sent ) { wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test no-show follow-up sent to %s', 'yatoon-booking-system' ), $to ) ) );
-        } else {         wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
+        $sent     = self::send_tracked_mail( $to, '[TEST] ' . $subject, $body, array( 'Content-Type: text/html; charset=UTF-8' ) );
+        if ( $sent ) {
+            wp_send_json_success( array( 'message' => sprintf( /* translators: %s is the recipient email address. */ __( 'Test no-show follow-up sent to %s', 'yatoon-booking-system' ), $to ) ) );
+        } else {
+            wp_send_json_error(   array( 'message' => __( 'Failed to send. Check WordPress mail settings.', 'yatoon-booking-system' ) ) );
         }
     }
 }

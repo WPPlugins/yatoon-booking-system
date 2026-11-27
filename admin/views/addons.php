@@ -38,28 +38,10 @@ $pro_addons = array(
 		'page'  => 'yatoon-deposit-pro',
 	),
 	array(
-		'title' => __( 'No-show Tracking', 'yatoon-booking-system' ),
-		'desc'  => __( 'Flag repeat no-shows automatically and see them on the client profile.', 'yatoon-booking-system' ),
-		'icon'  => 'dashicons-warning',
-		'page'  => 'yatoon-noshow-pro',
-	),
-	array(
-		'title' => __( 'Waitlist Auto-notify', 'yatoon-booking-system' ),
-		'desc'  => __( 'Automatically text/email waitlisted clients the moment a slot opens up.', 'yatoon-booking-system' ),
-		'icon'  => 'dashicons-megaphone',
-		'page'  => 'yatoon-waitlist-pro',
-	),
-	array(
 		'title' => __( 'Service Packages', 'yatoon-booking-system' ),
 		'desc'  => __( 'Sell prepaid bundles clients can redeem across visits.', 'yatoon-booking-system' ),
 		'icon'  => 'dashicons-archive',
 		'page'  => 'yatoon-packages',
-	),
-	array(
-		'title' => __( 'Brand & Colors', 'yatoon-booking-system' ),
-		'desc'  => __( 'Full control of fonts, colors, and button styling on the booking widget.', 'yatoon-booking-system' ),
-		'icon'  => 'dashicons-admin-customizer',
-		'page'  => 'sbs-brand',
 	),
 );
 
@@ -69,12 +51,6 @@ $toggle_addons = array(
 		'desc'   => __( 'Let staff add the Staff Portal to their phone home screen like a native app.', 'yatoon-booking-system' ),
 		'icon'   => 'dashicons-smartphone',
 		'option' => 'yatoon_pwa_enabled',
-	),
-	array(
-		'title'  => __( 'AI Reply Drafts', 'yatoon-booking-system' ),
-		'desc'   => __( 'Draft suggested replies to client messages and reviews for staff to review and send.', 'yatoon-booking-system' ),
-		'icon'   => 'dashicons-superhero-alt',
-		'option' => 'yatoon_ai_reply_drafts_enabled',
 	),
 );
 ?>

@@ -51,6 +51,19 @@ final class YATOON_Access {
 		return current_user_can( 'manage_options' ) || current_user_can( $capability ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- Yatoon owns and provisions these custom capabilities.
 	}
 
+	/** Held by a business owner who has no WordPress administrator rights (for example on a hosted site). Administrators have it too. */
+	const OWNER_CAP = 'yatoon_booking_owner';
+
+	/**
+	 * Administrator, or a business owner without administrator rights. Use it for the business-owner tools that
+	 * used to require manage_options; backups, restores and diagnostics keep requiring an administrator.
+	 *
+	 * @return bool
+	 */
+	public static function owner() {
+		return current_user_can( 'manage_options' ) || current_user_can( self::OWNER_CAP ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- Yatoon owns and provisions this custom capability.
+	}
+
 	/**
 	 * Whether a user should receive the Front Desk workspace.
 	 *
@@ -125,17 +138,16 @@ final class YATOON_Access {
             'yatoon-tools' => 'yatoon_access_admin',
             'yatoon-website' => 'yatoon_access_admin',
             'yatoon-settings' => 'yatoon_manage_settings',
-			'yatoon-checkout-recovery'      => 'manage_options',
+			'yatoon-checkout-recovery'      => 'yatoon_booking_owner',
+			'yatoon-purchase-recovery'      => 'yatoon_manage_commerce',
 			'yatoon-availability-diagnosis' => 'manage_options',
-			'yatoon-service-stages'         => 'manage_options',
+			'yatoon-service-stages'         => 'yatoon_booking_owner',
 			'yatoon-dashboard'        => 'yatoon_manage_bookings',
 			'sbs-bookings'            => 'yatoon_manage_bookings',
 			'yatoon-calendar'         => 'yatoon_manage_bookings',
 			'sbs-waitlist'            => 'yatoon_manage_bookings',
 			'yatoon-recurring'        => 'yatoon_manage_bookings',
 			'yatoon-closed-dates'     => 'yatoon_manage_bookings',
-			'yatoon-noshow-pro'       => 'yatoon_manage_bookings',
-			'yatoon-waitlist-pro'     => 'yatoon_manage_bookings',
 			'yatoon-operations'       => 'yatoon_manage_bookings',
 			'yatoon-group-sessions'   => 'yatoon_manage_bookings',
 			'yatoon-clients'          => 'yatoon_manage_clients',
@@ -146,21 +158,21 @@ final class YATOON_Access {
 			'sbs-services'            => 'yatoon_manage_services',
 			'yatoon-resources'        => 'yatoon_manage_services',
 			'yatoon-catalog-settings' => 'yatoon_manage_services',
+			'yatoon-gallery'          => 'yatoon_manage_services',
 			'yatoon-service-menu'     => 'yatoon_manage_services',
-			'yatoon-gift-cards'       => 'yatoon_manage_commerce',
-			'yatoon-packages'         => 'yatoon_manage_commerce',
+			'yatoon-walkins'          => 'yatoon_manage_bookings',
+			'yatoon-daily-close'      => 'yatoon_manage_commerce',
+			'yatoon-attendance'       => 'yatoon_manage_staff',
 			'yatoon-orders'           => 'yatoon_manage_commerce',
 			'yatoon-deposit-pro'      => 'yatoon_manage_settings',
 			'yatoon-cancellation-fees'=> 'yatoon_manage_commerce',
 			'yatoon-dynamic-pricing'  => 'yatoon_manage_settings',
-			'yatoon-growth-modules'   => 'yatoon_manage_marketing',
 			'yatoon-reviews'          => 'yatoon_manage_marketing',
 			'yatoon-loyalty'          => 'yatoon_manage_marketing',
 			'yatoon-automations'      => 'yatoon_manage_marketing',
 			'yatoon-broadcasts'       => 'yatoon_manage_marketing',
 			'yatoon-reports'          => 'yatoon_view_reports',
 			'yatoon-insights'         => 'yatoon_view_reports',
-			'yatoon-salon-operations' => 'yatoon_view_reports',
 		);
 
 		return isset( $map[ $page_slug ] ) ? $map[ $page_slug ] : 'yatoon_manage_settings';

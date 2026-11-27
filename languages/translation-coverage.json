@@ -1,66 +1,162 @@
 {
-  "version": "4.8.0",
-  "generated_at": "2026-10-08T19:29:22Z",
-  "distribution": "focused-maintained-locales",
-  "source_language": "en_US",
-  "native_review_note": "Existing translations retained; new messages can fall back to English. Counts exclude fuzzy entries. No native-speaker certification.",
-  "locales": {
-    "es_ES": {
-      "total": 5725,
-      "translated": 3258,
-      "fuzzy": 0,
-      "untranslated": 2467,
-      "technical_percent": 56.9,
-      "review_status": "Existing translations retained; new strings pending language review"
-    },
-    "es_MX": {
-      "total": 5725,
-      "translated": 3258,
-      "fuzzy": 0,
-      "untranslated": 2467,
-      "technical_percent": 56.9,
-      "review_status": "Existing translations retained; new strings pending language review"
-    },
-    "vi": {
-      "total": 5725,
-      "translated": 3258,
-      "fuzzy": 0,
-      "untranslated": 2467,
-      "technical_percent": 56.9,
-      "review_status": "Existing translations retained; new strings pending language review"
-    },
-    "zh_CN": {
-      "total": 5725,
-      "translated": 3258,
-      "fuzzy": 0,
-      "untranslated": 2467,
-      "technical_percent": 56.9,
-      "review_status": "Existing translations retained; new strings pending language review"
-    },
-    "zh_HK": {
-      "total": 5725,
-      "translated": 3258,
-      "fuzzy": 0,
-      "untranslated": 2467,
-      "technical_percent": 56.9,
-      "review_status": "Existing translations retained; new strings pending language review"
-    },
-    "zh_SG": {
-      "total": 5725,
-      "translated": 3258,
-      "fuzzy": 0,
-      "untranslated": 2467,
-      "technical_percent": 56.9,
-      "review_status": "Existing translations retained; new strings pending language review"
-    },
-    "zh_TW": {
-      "total": 5725,
-      "translated": 3258,
-      "fuzzy": 0,
-      "untranslated": 2467,
-      "technical_percent": 56.9,
-      "review_status": "Existing translations retained; new strings pending language review"
+  "version": "4.13.0",
+  "generated_at": "2026-11-09",
+  "previous_baseline": {
+    "version": "4.9.1",
+    "generated_at": "2026-10-25T03:32:47.000Z",
+    "distribution": "focused-maintained-locales",
+    "source_language": "en_US",
+    "source_catalog_entries": 7145,
+    "coverage_note": "Counts cover the PHP source catalog plus literal JavaScript messages in this tier; vendor, tests and minified files are excluded. Untranslated or unreviewed fuzzy entries fall back to English. Coverage is technical, not native-speaker quality assurance.",
+    "translation_note": "All strings added in 4.9.0 were translated into every shipped locale (machine translation, format-checked). Plugin header fields (name, description, URLs) are not translated. Other locales have not received a complete native-speaker review.",
+    "locales": {
+      "es_ES": {
+        "total": 7145,
+        "translated": 7141,
+        "fuzzy": 0,
+        "untranslated": 4,
+        "technical_percent": 99.94,
+        "review_status": "Existing translations retained; complete native-speaker review not performed."
+      },
+      "es_MX": {
+        "total": 7145,
+        "translated": 7141,
+        "fuzzy": 0,
+        "untranslated": 4,
+        "technical_percent": 99.94,
+        "review_status": "Existing translations retained; complete native-speaker review not performed."
+      },
+      "vi": {
+        "total": 7145,
+        "translated": 7141,
+        "fuzzy": 0,
+        "untranslated": 4,
+        "technical_percent": 99.94,
+        "review_status": "Existing translations retained; complete native-speaker review not performed."
+      },
+      "zh_CN": {
+        "total": 7145,
+        "translated": 7141,
+        "fuzzy": 0,
+        "untranslated": 4,
+        "technical_percent": 99.94,
+        "review_status": "Critical 4.9.0 customer copy reviewed; complete catalog not independently native-reviewed."
+      },
+      "zh_HK": {
+        "total": 7145,
+        "translated": 7141,
+        "fuzzy": 0,
+        "untranslated": 4,
+        "technical_percent": 99.94,
+        "review_status": "Existing translations retained; complete native-speaker review not performed."
+      },
+      "zh_SG": {
+        "total": 7145,
+        "translated": 7141,
+        "fuzzy": 0,
+        "untranslated": 4,
+        "technical_percent": 99.94,
+        "review_status": "Existing translations retained; complete native-speaker review not performed."
+      },
+      "zh_TW": {
+        "total": 7145,
+        "translated": 7141,
+        "fuzzy": 0,
+        "untranslated": 4,
+        "technical_percent": 99.94,
+        "review_status": "Existing translations retained; complete native-speaker review not performed."
+      }
     }
   },
-  "count_method": "GNU msgfmt --statistics on bundled PO catalogs; fuzzy messages excluded from translated count."
+  "coverage_note": "Prior release counts are retained below; 4.13.0 adds German and French (France, Canada). Catalog coverage is not a complete interface or native-speaker audit.",
+  "maintenance_update": {
+    "entries": 8453,
+    "locales": 3,
+    "note": "New in 4.13.0: German (de_DE) and French (fr_FR, fr_CA) catalogs covering the full source catalog (customer-facing and admin), plus the JavaScript bundles and staff-app strings. Machine-assisted translation, placeholder-checked; native-speaker review not performed."
+  },
+  "prior_release_scope": {
+    "version": "4.11.0",
+    "locales": {
+      "zh_CN": {
+        "new_po_entries": 230,
+        "source_strings": 7385,
+        "source_strings_translated": 7385,
+        "note": "Every source string in this release now has a translation (machine translation, placeholder-checked); not native-speaker reviewed."
+      },
+      "zh_SG": {
+        "new_po_entries": 256,
+        "source_strings": 7385,
+        "source_strings_translated": 7385,
+        "note": "Every source string in this release now has a translation (machine translation, placeholder-checked); not native-speaker reviewed."
+      },
+      "zh_TW": {
+        "new_po_entries": 256,
+        "source_strings": 7385,
+        "source_strings_translated": 7385,
+        "note": "Every source string in this release now has a translation (machine translation, placeholder-checked); not native-speaker reviewed."
+      },
+      "zh_HK": {
+        "new_po_entries": 256,
+        "source_strings": 7385,
+        "source_strings_translated": 7385,
+        "note": "Every source string in this release now has a translation (machine translation, placeholder-checked); not native-speaker reviewed."
+      },
+      "es_ES": {
+        "new_po_entries": 377,
+        "source_strings": 7385,
+        "source_strings_translated": 7385,
+        "note": "Every source string in this release now has a translation (machine translation, placeholder-checked); not native-speaker reviewed."
+      },
+      "es_MX": {
+        "new_po_entries": 377,
+        "source_strings": 7385,
+        "source_strings_translated": 7385,
+        "note": "Every source string in this release now has a translation (machine translation, placeholder-checked); not native-speaker reviewed."
+      },
+      "vi": {
+        "new_po_entries": 377,
+        "source_strings": 7385,
+        "source_strings_translated": 7385,
+        "note": "Every source string in this release now has a translation (machine translation, placeholder-checked); not native-speaker reviewed."
+      }
+    }
+  },
+  "new_locales_4_13_0": {
+    "de_DE": {
+      "language": "German",
+      "catalog_entries": 8453,
+      "translated": 8453,
+      "review_status": "Machine-assisted; placeholder-checked; native-speaker review not performed."
+    },
+    "fr_FR": {
+      "language": "French (France)",
+      "catalog_entries": 8453,
+      "translated": 8453,
+      "review_status": "Machine-assisted; placeholder-checked; native-speaker review not performed."
+    },
+    "fr_CA": {
+      "language": "French (Canada)",
+      "catalog_entries": 8453,
+      "translated": 8453,
+      "review_status": "Machine-assisted; placeholder-checked; native-speaker review not performed."
+    }
+  },
+  "backend_translation_update": {
+    "version": "4.13.1",
+    "internal_build": "r140",
+    "backend_messages_per_locale": 18,
+    "locales": [
+      "de_DE",
+      "es_ES",
+      "es_MX",
+      "fr_FR",
+      "fr_CA",
+      "vi",
+      "zh_CN",
+      "zh_SG",
+      "zh_HK",
+      "zh_TW"
+    ],
+    "format": "GNU MO, revision 0; WordPress 5.8 POMO-compatible directory offsets"
+  }
 }

@@ -1,3 +1,272 @@
+= 4.13.2 =
+* The Text Us button now follows the booking theme colours by default, with readable text; colours chosen in Settings still win.
+* New sites start without the floating "Text us" corner button; the "No availability" card still offers it, and Settings has a separate switch. Existing sites keep their current setting.
+* Fixed: on the "No availability" card, button labels could turn white on hover, and "Text us" did nothing when the corner Text Us button was not on the page. The button now shows only when it can open.
+* Custom themes: Free saves one named custom theme (Pro saves up to five). Themes you saved before are kept; only the first one is shown and can be used.
+* Business hours: new one-time Special opening hours (Closed Dates page) open a normally closed day or change one date's hours. The booking header status and walk-in screen follow them.
+* Booking page speed: service thumbnails load a smaller image size, and Google Fonts / Bunny Fonts stylesheets added by the theme no longer block the first paint on booking and customer pages.
+* Page cache: pages that only show the AI Chat widget can be cached again. The widget renews its request tokens when a cached page is older than they last.
+* Bookings: a customer's reference photo can be deleted on its own from the Bookings list; the booking is kept.
+* Admin: the encryption-keys warning can now be dismissed.
+* Multisite: network activation sets up every site, new sites are set up automatically, and portal sessions, scheduling caches and reference-photo files are kept per site. Existing Multisite portal sessions need a new sign-in.
+* Removed code that loaded Pro-only files, which are not part of the Free package.
+* Booking page scripts and styles are rebuilt from the included source, so the minified files match it.
+* A notice now appears when two editions of Yatoon Booking are active at once; the second copy is turned off.
+* Fixed an error when erasing personal data for purchase history kept from Pro.
+* Free plan: up to 2 active staff members. Staff who are already active keep working; adding or reactivating more needs Pro. Pro stays unlimited.
+
+= 4.13.1 =
+* Booking page: on narrow phones, service descriptions that are cut short now always show their Read more link.
+* Daily close: preserve legacy payment statuses and include every outstanding visit in totals, with paginated details.
+* Attendance: measure elapsed time using UTC and let managers resolve ambiguous legacy clock times.
+
+= 4.13.0 =
+* Walk-ins: staff can assign a waiting customer to their suggested team member while the time remains protected from online booking.
+* The tablet welcome screen now displays today’s business hours and whether the business is open, closed, or on a break, separately from check-in availability.
+* Walk-in check-in: the language menu aligns to the right on tablets, and missing service selections are highlighted beside the service list.
+* Walk-in check-in: phone and tablet previews simulate check-ins without affecting the waiting list, and the tablet returns to the default language after each customer.
+* Walk-in check-in: a compact language selector is available on the phone and tablet, with completed Chinese, Spanish and Vietnamese check-in translations.
+* Walk-ins: choosing a team member under "Hold for" now also points the walk-in's Assign button at that person (if they are free), instead of the next in turn.
+* Translations: the newer Walk-ins, Website pages, Gallery, daily close, earnings recalculation and payment recovery screens, plus the admin menu and search labels, are now translated into Simplified and Traditional Chinese (including Hong Kong and Singapore), Spanish (Spain and Mexico) and Vietnamese. Machine-assisted; native-speaker review is welcome.
+* Walk-in check-in: self check-in is off by default. Once enabled, the default access mode accepts submissions only from paired front-desk tablets. Pair the tablet once (Walk-ins > Self check-in > Pair a tablet: scan the one-time code or open its link, valid for 10 minutes); the tablet then keeps its own key and can submit check-ins in tablet-only mode. Paired tablets are listed there and can be removed at any time. The Self check-in menu in that same card (Off, tablet only, or tablet and customers' phones) now switches it on; the phones choice also allows customers' own phones, with extra protection: a smaller share of the list, one place per phone number, an hourly limit and a minimum fill-in time. On a phone, the check-in page now points customers to the front desk.
+* Walk-in check-in: business hours are now one slim line of small text under the title (stronger only when closed or on a break), on the tablet and the phone page. When the hours say closed, the tablet hides the check-in button and the server refuses check-ins, even if someone is clocked in.
+* Translations: the new check-in access texts are translated in all bundled languages.
+* Walk-in check-in: the phone box now follows the country set in the booking system. It shows the country code and dial code in front of the number (for example US +1), and US numbers must be a real 10-digit number including the area code, shaped as the customer types. Made-up numbers such as 1234567890 or 5555555555 are turned away, and other countries use their own number length. Required fields are marked with a red star, optional ones say "optional", and the note under the box explains that the number is also used to call or text the customer about the visit.
+* Walk-in check-in: the front-desk tablet now stays on its welcome screen while the business is closed, even if a customer's old check-in disappears (for example, when the desk removes it) while the tablet is showing it. The check-in texts also say "We will let you know when it is your turn", since customers may be reached by text as well as by call.
+* Translations: the new phone box texts are translated in all bundled languages.
+
+* New languages: German and French (France and Canada) for the booking page, My Appointments, emails, the dashboard and the staff app. Machine-assisted translations that have not had a native-speaker review; please report anything that reads oddly. German and French visitors now see 24-hour appointment times.
+* Fixed: the "next opening" label on service cards could show another visitor's language for a few minutes.
+* Phone numbers follow the business country: the new Business country setting (detected from your site by default) decides the phone format and dial code on the booking form, so a United States business keeps 10-digit numbers with +1 and a business in the United Kingdom, Germany, France or another listed country accepts national numbers and adds its own dial code. This is independent of the display language. The first-run currency also follows the country.
+* Walk-in self check-in on a tablet: the kiosk view now opens full screen without the theme, and can be added to an iPad or Android home screen to run like an app. A phone number is asked for by default; it links the visit to the customer profile with the same number (a profile is created for new customers), and the walk-in board shows visits, allergies, preferences and the preferred team member. Customers choose their services by default so the wait can be worked out, and a visit that cannot be finished before closing time is not accepted. On the tablet, an unfinished form clears itself after 90 seconds and the screen stays on where the browser allows it. Phone numbers follow the business country.
+* Walk-ins: the tablet welcome screen can now show a language selector (the languages turned on for customers; it returns to your main language after each customer) and a "Scan to book online" QR code that opens your booking page on the customer's own phone. Both can be turned off under Walk-ins settings.
+* Walk-ins: the tablet welcome screen now stays centered under the logo (it only drifts up and down a few pixels, not sideways), and the logo and business name are stacked on two centered lines.
+* Walk-ins: with more than one location, a check-in link or QR code that has no location in it now opens the main location (the one the Walk-ins page starts on), so check-ins and team clock-ins always meet. Before, such a link could say walk-ins were not being taken even though the team was clocked in.
+* Walk-ins: the tablet welcome screen now shows "Welcome!" and "Join our waiting list" on two centered lines.
+* Walk-ins: choose which services are hidden from the walk-in lists (check-in page, tablet and front-desk Add form), for example extras that are only added to a main service. The front-desk Add form now also asks for a service when a service is required, and the "minutes without a service" setting only shows when services may be skipped.
+* Walk-ins: the tablet welcome screen no longer invites customers to start while nobody is clocked in (they would only be turned away after filling in the form), and the Walk-ins page now says so when nobody is clocked in.
+* Walk-ins: choose what the tablet shows across the top (business logo, business name; both on by default) and how many seconds without a touch before it clears the form and returns to the welcome screen (default 90).
+* Walk-ins: the tablet check-in app can now rest on a welcome screen ("Walk-in waitlist") showing whether anyone is waiting; customers tap it to start checking in, and it returns after a customer finishes or walks away. Turn it off under Walk-ins settings. No names or wait times are shown on it.
+* Walk-ins: the check-in page and tablet app now follow your booking theme (template colors, button and card roundness, font) instead of only the primary color.
+* Walk-ins: a service whose length depends on its options now shows the shortest time with a plus (for example "45+ min") until the choices are made, so customers do not take the base length as the whole visit.
+* Walk-ins: each waiting customer now shows which team member the line is holding time for and when (for example Anna, 12:30 – 1:00 pm), and the desk can change it from the waiting list. In the staff app the held time appears on that team member's schedule as a faint "Holding for a walk-in" block. If the customer leaves the line, the time is free to book online again.
+* Walk-ins: time the waiting line is expected to use is now held back from online booking, so someone who was told "about 30 minutes" cannot lose that slot to an online booking made while they wait (Walk-ins & turns > Settings; on by default).
+* Walk-ins: services that have options (length, style, add-ons) now show them on the check-in page and the front-desk Add form. Pick a service and its choices open underneath, the length updates as you choose, and the waiting list shows the full name, for example Gel Manicure (Long, Nail art). The service list is a cleaner, tidier layout on phones and tablets.
+* Walk-ins: the tablet check-in app now uses your business logo as its home-screen icon, and walk-in emails (check-in, you are next, your turn) use a branded template with your logo, phone number and address. Every email has an Unsubscribe link that stops emails about that visit.
+* Gallery: the photos on your gallery page now have their own Gallery page (Themes & appearance > Service display). Add several photos at once, drag them into order, add a caption, choose how many photos the site shows, and optionally link a photo to a service so its Book button opens that service. Photos you added under a service before appear there too, and saving a service no longer touches them.
+* Website pages: one list of every page Yatoon can add to your site (booking, Manage Booking, My Appointments, service menu, catalog, gallery, group sessions, walk-in check-in, staff app and more) with a Create page button on each, plus one click for the three recommended pages. Pages you already have are found, never duplicated. It is on Settings and on Booking Channels. German and French included.
+* Fixed: saving Turn rules on the walk-in board switched off email updates and the contact requirement for self check-in.
+* German and French now also cover self check-in, the daily close, recalculating past earnings and payment recovery messages.
+* Brand & Colors: a live preview of the booking header shows what each option does before you save.
+* Admin menu: settings are now grouped in three levels (area, section, page), with related settings linked from each page so nothing has to be searched for. Themes & appearance sits in the main menu.
+* Search: finds individual settings by name or keyword and opens the page at that setting, in all supported languages.
+* Free no longer limits the number of active staff.
+* Passkeys: customers can sign in to My Appointments with Face ID, Touch ID, Windows Hello or a phone screen lock after adding a passkey from their account. On by default; turn it off under Login Page Text.
+* Walk-ins & turns: a waiting list, staff clock-in and a turn list that suggests who is next, with an estimated wait for each customer.
+* Walk-in self check-in: customers scan a QR code or use a tablet at the desk to join the waiting list and see their place in line and wait. They can add an email to be told when they are next and when their technician is ready. You can require an email or a phone number.
+* Daily close: payments by method, tips and sales per team member, and a cash drawer count with over/short.
+* Attendance: clock in and out at the front desk or in the staff app, hours per team member, and CSV export.
+* Staff app: My earnings shows each employee their own sales and tips.
+* Staff app: clearer Add to Home Screen steps for iPhone (Safari, other browsers and in-app browsers), an Install button in your brand color, and dark mode text that is easier to read.
+* Privacy: walk-in details are included in personal data erasure and in the suggested privacy policy text.
+* Dashboard language for each team member.
+* Orders: manual refunds now reduce the order's paid amount.
+
+= 4.12.0 =
+* Change Services online (Manage Booking and My Appointments): customers can keep, add or remove add-ons, and the current time stays available when the new service fits. Add-on groups fold like on the booking page, and the price shows the total of all services.
+* "Price varies" services wait for staff to enter the agreed price before checkout. Price to confirm applies only to upcoming and recent appointments, and invoices follow service changes.
+* The phone number check runs before an online payment.
+* Option groups: a library to create a group once and apply it to many services.
+* Reference photos: private storage, file names based on the appointment, and files deleted with their record. Privacy tools are under Tools > Yatoon — Reference photo privacy.
+* Staff app: idle lock now signs out, and clearer error messages.
+* Booking page: a required choice with one option is preselected.
+* Translations for all booking, account and staff app messages.
+* Fixes and interface improvements.
+
+= 4.11.0 =
+* Staff app: redesigned appointment, customer and add-appointment screens; calendar settings with employee colors and display order; customers can be sorted (last visit, A-Z with a letter index, most visits, newest); the installed app now updates itself.
+* Staff calendar: new "All appointments" list; managers can open on the whole team.
+* Fixes and interface improvements throughout.
+
+= 4.10.3 =
+* Performance: pages without Yatoon content stay cacheable again; pages that load Yatoon assets, and visitors who chose a non-default booking language, are served uncached.
+* Translations: on a new install the site's own language is the booking default when it is bundled; other site languages keep WordPress translations.
+* Privacy: erasure also removes the client's look history.
+* Code quality: Plugin Check findings resolved (translator comments, prepared SQL, output escaping, translatable labels).
+
+= 4.10.2 (r20) =
+* Storefront: currency-correct package and membership amounts, including zero-decimal currencies and manual checkout.
+* Payments (Pro): durable purchase references, immutable Stripe idempotency keys, verified payment linking, refresh/redirect recovery, processing/refund checks, queued receipts and administrator reconciliation.
+* Privacy: erase signatures, custom form answers, guest labels, private links and directly linked contact copies; repair partial legacy erasures and retain retryable merged-customer identities until completion.
+* Retention: daily batches with continuation, phone-only coverage and checked erasure failures.
+* Security (Pro): validate web-push provider endpoints, public destinations and device ownership; use safe HTTP with redirects disabled.
+* Availability: return the selected location timezone, including DST; Google Calendar failures pause affected times by default with explicit cached/local alternatives.
+* UI: compact booking introduction, accessible storefront modal, recoverable network errors and clear one-time membership terms.
+* Translations: new critical purchase/recovery/privacy/calendar messages in Simplified and Traditional Chinese; existing other locales retained with English fallback for new messages.
+
+= 4.10.2 =
+* Payments: prevent duplicate ledger entries and repair interrupted bank-payment recording.
+* Cancellations: apply the saved refund policy when a pending bank payment clears.
+* PayPal: reconcile pending refund results.
+* Refunds: update only the paid appointment, preserving other cart items.
+* Square: refresh automatic Any Staff service notes when services change; preserve merchant notes and restore notes on rollback.
+* Square: allow changing cards after a confirmed decline while keeping uncertain payment retries safe.
+* Manage booking: restore the compact language menu on desktop and mobile.
+* Stripe: the hourly bank-payment check always handles processing payments first; older bookings from before the order ledger are no longer re-checked every hour.
+* Manage booking: changing one service keeps the other "Any staff" services flexible.
+* Manage booking: when a customer changes services, the order, invoice and balance now follow the new services and prices (they used to keep the old total).
+* Manage booking: when a customer cancels one appointment item, the order balance no longer includes the cancelled item.
+* Translations: the compiled .mo catalogs used a header WordPress rejects, so customer-facing text such as "Sign In", "New to …?", "Create Account" and the chat button stayed in English in every non-English language. The catalogs now load, and the new payment, cancellation, pre-visit form and sign-up messages are translated into every shipped language.
+* Booking: an invalid appointment time no longer causes a server error.
+* Booking: the upcoming-visit limit counts visits, not individual services.
+* Manage booking: the page no longer crashes on sites whose timezone is set as a UTC offset (for example UTC-4).
+* Security check: with Strict mode off, a Turnstile check that cannot load (for example behind an ad blocker) no longer blocks a real customer; Strict mode on still blocks.
+* Checkout: a refusal before any payment (security check, booking limit) now shows a message and keeps the form editable instead of switching to the booking-status panel.
+* Stripe checkout: a payment Stripe refuses (no payment method chosen, card declined, failed verification) now shows the reason and keeps the payment form open so the customer can pay again; it no longer ends the checkout in the booking-status panel.
+* Orders: a cancelled appointment no longer counts toward the balance due. When every appointment on an order is cancelled the order shows as Cancelled with nothing owed; any deposit kept or refunded stays in the payment history.
+* Stripe checkout: in a cart with two paid appointments, the second payment form now starts with a working Pay button. Before, it kept the first payment's "Processing..." state and the customer could not pay for the second appointment.
+* Bookings list: a cart with appointments on different days shows the date range, and each expanded row shows its own day, instead of one long block on the first day.
+* Checkout recovery: a paid checkout that needs attention now has a Mark as handled button, for after you refunded the payment or booked the customer another way. Handled checkouts leave the list and the admin notice, and are removed after 30 days.
+* Square: a payment that was refunded, or that was taken for a different checkout, can no longer be used to confirm a new booking.
+* Manage booking: date and time follow the appointments that are still booked after a partial cancel; carts on different days show each day.
+
+= 4.10.1 =
+* Admin navigation: add clickable menu paths across Yatoon screens, including nested settings and Brand & Colors.
+* Database compatibility: use standard column metadata checks for upgrade backups and automation schema verification.
+* Upgrade protection: identify the affected table when backup column inspection fails.
+* Booking: update the Any technician card copy for No preference, Female only and Male only.
+* Staff: move the customer gender-filter switch beside staff settings; keep its note customization with booking-page branding text.
+* Booking summary: prevent the service count suffix from wrapping onto a separate line.
+* Booking: add an optional customer technician gender preference, with strict staff and availability filtering and no cross-gender fallback.
+* Staff: add employee gender settings; leave unspecified employees available under No preference only.
+* Brand Settings: add an Any Professional Note field.
+
+= 4.10.0 =
+* Admin UI: keep WordPress notices compact and prevent notice action buttons from stretching across the mobile screen.
+* Admin navigation: group registered and permitted pages in an expandable sidebar; show related pages together in a scrollable context bar.
+* Today dashboard: make clear that Expected today sums saved booking totals; highlight active visits whose saved total is $0 and link to bookings for review.
+* Today timeline: reserve width for the status and time columns so status labels remain on one line at common desktop widths.
+* Admin layout: compact appointment and staff rows to fit standard desktop widths; trim repeated staff permission text and redundant service guidance.
+* Reports: combine the duplicate staff utilization table, include booking totals in the capacity table, and add sticky section shortcuts for long reports.
+* Marketing: clarify the separate prepaid service package and coupon/membership workflows.
+* Admin navigation: separate Daily work, Manage and Workspace; keep low-frequency utilities in the quick-actions menu with a failed-notification badge.
+* Today: show the existing appointment and revenue metrics first, followed by the next customer, daily timeline and attention queue. Move no-show analysis into Performance & trends.
+* Settings: group the directory into seven categories, add frequent shortcuts and stable category links, and preserve category filtering across navigation.
+* Bookings: keep image/location filters in More filters, automatically expanded when either filter is active.
+* UI: refine spacing, forms, tables, dark mode and mobile timeline cards; remove legacy dashboard decoration and the mobile WordPress toolbar gap.
+* Localization: complete Simplified Chinese labels for the updated screens and localize dashboard status and summary text.
+
+
+* Admin redesign: every Yatoon admin screen now shares one calm layout. Settings fields are label-and-control rows in neutral cards, Staff and Bookings lists no longer need sideways scrolling (one two-line row per person or appointment), plus slimmer headers, flat tabs, a sticky Save bar, a light Today banner and readable column widths. Layout only; nothing about your data or settings changes.
+* Admin: added a "WordPress dashboard" text link at the bottom of the Yatoon sidebar (the top-bar icon stays).
+* Staff app (Square): the background refresh now pulls only the dates being viewed instead of the next 30 days, and runs less often while the Square webhook is active.
+* Staff app: the week strip now fits any phone width (Today and Next no longer scroll off-screen) and its Next/Today arrows point the right way.
+* Staff app: preserve confirmed prices on simple edits; validate selected options and calculate staff, variation and add-on prices for new or changed services.
+* Staff app: authorize and lock every service before cancelling a visit; save confirmed Square cancellations and report partial results safely.
+* Staff bookings now trigger the shared booking lifecycle after commit, including reminder rescheduling, calendar hooks and availability invalidation.
+* Fix calendar month navigation in positive UTC offsets and reload the correct range when returning to Today.
+* Initialize Google handoff and email/SMS sign-in before staff log in.
+* Correct Last visit to exclude future, cancelled and no-show appointments; invalidate cached histories after booking edits and customer merges.
+* Keep the full-screen staff layout, lean page, background Square sync, theme colors and first-name-only setting. Staff names refresh when that setting changes.
+* Staff PWA entry-page discovery also recognizes configured, previously rendered builder and block pages.
+* A cancelled or finished appointment can no longer be dragged back onto the calendar, and a drag that races a cancellation no longer undoes it.
+* Admin, staff app, REST and customer changes to the same visit now wait for each other instead of overwriting each other.
+* Staff app (Local mode): new and edited appointments are checked against the staff member's services, opening hours, working hours, time off, connected calendars and shared resources.
+* Cancelling several services at once now cancels all of them or none.
+* New staff permission "Book outside hours" (on for Manager and Owner): after a warning, a manager can still book outside opening hours, working hours or time off, or for a service the team member is not set up for. Double bookings and busy shared resources are never allowed.
+* Bookings list: moving a service up or down in a multi-service visit now really swaps them, keeps the visit at its time (before, it could move hours earlier), leaves other guests untouched, and checks the new times first.
+* Fix the admin "New Booking" button opening the Manage Booking page ("No booking token provided") instead of the booking page.
+* Staff app: full-screen layout, cleaner iOS-style look, compact Today view, simpler calendar toolbar and bottom tab bar.
+* Square: a team member renamed in Square now updates in the staff app and booking page within the hour, without a full sync.
+* Staff app (Square mode): opens straight away instead of waiting about 10 seconds for Square; the sync now runs in the background and the schedule refreshes when it finishes. Admin Bookings and Calendar pages no longer wait for it either.
+* Staff app page loads faster: it opens without the site header, footer and other plugins' scripts (setting "Fast staff app page", on by default).
+* Staff app schedule loads much faster on salons with many bookings (client visit history is now looked up once per client and cached).
+* Staff app page built with Brizy or another page builder is now recognized, so the fast page applies there too.
+* Staff app colors follow the booking page theme (setting "Staff app colors", on by default).
+* New switch on the Staff page, "Show staff last names in the staff app": turn off to show first names only, like the booking page.
+* Admin: Bookings and Staff lists open with sensible column widths (Status, Payment and Actions visible without sideways scrolling); the calendar opens on today instead of an old day; page titles and the Today summary read correctly.
+* Admin: calmer calendar column headers (no overlapping "Unavailable" and "No bookings"); Settings page loses a layer of navigation and the "Settings > Settings" breadcrumb.
+* Booking page: service photos use the 1024px size instead of the full original, so they load faster on phones.
+* New setting "Convert service photos to WebP" (on by default): saving a service makes a smaller 1024px WebP copy of its PNG/JPEG photo. The original upload is never changed.
+
+= 4.9.1 =
+* Fix the booking page heading, tagline and highlight chips being almost invisible (white text on a white banner) with the default look on desktop.
+* New sites now open the setup wizard right after activation, instead of the Settings page.
+* Setup wizard: the text fields now match the other fields, and pressing Continue again on the Services step no longer creates the same service twice.
+* The activation screen now shows the Yatoon icon.
+* The booking page banner says "1 service" instead of "1 services".
+* Owner alerts (new bookings, cancellations, reschedules, Text us messages and waitlist requests) now go to the WordPress admin email when no contact email is set. Before, a new site sent these alerts to nobody.
+* New sites get a Manage Booking page, so the "Reschedule or cancel" link in confirmations works. Before, it opened the home page.
+* Group appointments are offered only when there are enough team members for everyone to start together, and Settings explains why. The guest window now says "Add 1 guest" and stays in the site language.
+* The Manage Staff button in Settings opens the staff list.
+* Support diagnostic panels on the Bookings page no longer appear just because WP_DEBUG is on.
+* Fix PHP 8.1+ deprecation notices on Yatoon admin pages.
+* "Reschedule or cancel" links in emails now work until the appointment is over. Before, they stopped working 7 days after the email was sent, so customers who booked weeks ahead could not use them.
+* Appointment reminders: each visit gets exactly one reminder, also when nobody visited the site at the reminder time. Cancelled visits no longer get one, multi-service and group visits get one instead of one per service, and a rescheduled visit is reminded for its new time. The default subject now shows the date and time instead of "is tomorrow".
+* Review and rating requests are no longer sent for cancelled or no-show visits, before a rescheduled visit has happened, or more than once per visit.
+* Setup wizard: asks for your time zone (detected from your browser). Yatoon pages show a reminder while the site still uses the WordPress default (UTC).
+* Setup wizard: the days and hours you give for a team member are added to the salon's opening hours, so customers can book them (for example Sundays or evenings).
+* After setup, the Today page and the last wizard step show your booking page link with a Copy button until the first real booking arrives.
+* "Max upcoming bookings per phone" no longer marks other customers' upcoming appointments as completed, and counts correctly in every time zone.
+* The "Popular picks" row is hidden on small menus unless you choose featured services, so a new booking page no longer lists the same service twice.
+* Confirmation emails no longer show empty "Option: -", "Notes: -" or "Phone: -" rows.
+* The encryption-key warning appears only on Yatoon pages, and only after a payment or messaging credential is saved.
+* The Today page says "No open time left today" instead of "Fully booked" when no times remain.
+* Internal reliability improvements to availability searching.
+
+= 4.9.0 =
+* Improve booking channels, pre-visit forms and quick rebooking.
+* Improve verified sign-in and remembered browsers.
+* Refresh language flags, the account icon and mobile cart layout.
+* Fix dark-mode readability (service prices, category bar, selected tab), generic Regular labels, and make the Closed Today badge and group-appointment hint follow the theme.
+* Group sessions: saving and cancelling now share the booking calendar lock and recheck staff conflicts and capacity inside it; failed database writes are reported instead of shown as success.
+* Chat booking: correcting an email or phone number by typing it in the chat now updates the booking (previously the old, misspelled address was kept), the summary card has an "Edit contact details" link and "Change something" now offers Contact details, and a suggested fix such as "Did you mean name@gmail.com?" is pre-filled in the contact form and can be accepted by replying "yes".
+* Fix the chat booking form showing "enter a valid phone number" while a valid number was being typed (and never clearing it).
+* Remove a sample phone number from the chat booking form so no real number is shown as a placeholder.
+* The Chat button and chat window now follow the booking theme colour (including seasonal themes) on pages that show the booking form, with a setting to keep a fixed colour instead.
+* Group sessions: cancelling a session now cancels its reservations and emails each attendee, and moving a session emails attendees the new time with a cancel link. Confirmation emails show the formatted date and time.
+* Improve booking availability, rescheduling and staff selection.
+* Strengthen customer identity checks and update reliability.
+* Harden self-service appointment links.
+
+= 4.8.5 =
+* Fix Settings > General options that did not save: waitlist private-link time and phone country detection.
+* The booking page loads 5 stylesheet files instead of 10 with no visual change, and on-demand booking files update reliably on sites that strip version numbers from URLs.
+* The customer app installs on sites that use plain permalinks.
+* Faster booking page: less JavaScript and CSS to download before the service list appears; later steps load in the background.
+* Fix booking steps that could fail to load on a page left open while the plugin was updated.
+
+= 4.8.3 =
+* Popular and recommended services open in one click, even when a search filter hides them.
+* Policy and consent checkboxes are more compact; optional comments are collapsible.
+* Required-field errors stay visible and entered details are kept while correcting.
+* Mobile cart drawer stays attached to the bottom bar; "Pick a time" now scrolls to the time choices; messages no longer cover the cart bar.
+* New Booking Form Display settings (Portal tab): show, hide or rename the page title, and set the layout, card size and text size of Appointment type. Spacing around the category tabs is now even.
+* Settings: the "More" menu is no longer hidden behind the Save bar, seasonal effect toggles appear once, and stale-link and payment setup shortcuts work.
+* Fix empty font choices on the Brand page and a staff-limit notice that counted inactive staff.
+* Update the bundled Freemius SDK to 2.13.5.
+
+= 4.8.2 =
+* Booking locks now work on hosts without MySQL named locks (a built-in lock table is used automatically; Site Health shows the active mode), making simultaneous bookings safer.
+* Marketing consent: promotional emails carry an unsubscribe link and List-Unsubscribe headers; promotional SMS (broadcasts and automations) honours opt-in and STOP / START replies; optional "offers" checkboxes on the booking form; consent choices included in personal-data export.
+* Broadcasts skip opted-out clients, send in background batches, and never resend a delivery whose outcome is uncertain.
+* Automations: timed triggers no longer miss bookings when WP-Cron runs late, and the Test button only messages the signed-in administrator.
+* Prices follow the shop currency everywhere (new yatoon_format_money filter).
+* Large client lists: phone and email lookups and the Square loyalty tools no longer load the whole client table.
+* Staff PIN checks reject repeated patterns; uninstall also removes the lock table.
+* Plugin Check clean-up: translator comments, ordered placeholders, SQL preparation and output escaping.
+* Smaller booking-form CSS with unchanged appearance, updated Spanish, Vietnamese and Chinese translations, and new regression tests.
+
+= 4.8.1 =
+* Make the lifetime-spend VIP threshold configurable and let owners set individual clients to automatic, VIP, or not VIP.
+* Keep customer booking-history status labels compact and prevent narrow history columns from stretching rows.
+* Fix saving employee weekly schedules and date-specific overrides in the Free edition.
+* Allow authorized customer email and phone edits while preserving linked booking history.
+* Add Gemini 3.8 Flash and Claude Haiku 5.5 as the latest model options and defaults.
+* Translate AI model option descriptions into the bundled locales while keeping model names in English.
+* Complete the bundled Spanish, Vietnamese, Simplified Chinese, and Traditional Chinese translations.
+* Correct JavaScript percent formatting for membership discounts.
+
 = 4.8.0 =
 * Summarize visits once on the owner Today page while retaining individual service details and actions.
 * Present local and legacy Square multi-service appointments as complete units, label add-ons, fold cancelled items, and exclude cancelled visits from the default list without removing their history.
@@ -106,3 +375,4 @@
 * Added the customer-facing AI Chat to Free and Pro as an opt-in feature. Customers can describe what they want, review real services and availability, and continue through the existing booking flow.
 * Hardened AI chat input, consent handling, sensitive-data screening, bounded requests, multilingual responses, and provider rate limits.
 * Improved customer self-service, responsive booking layouts, availability checks, notifications, and local booking reliability.
+

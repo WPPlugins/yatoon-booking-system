@@ -70,7 +70,9 @@ trait YATOON_Portal_Session {
         $this->clear_customer_auth();
         $this->clear_pending_login();
         $this->clear_portal_session_id();
-        $this->customer_cache = null;
+        unset( $this->customer_cache[ get_current_blog_id() ] );
+        // Every caller is a sign-in; the session saved next may be offered a passkey.
+        $this->passkey_fresh_login = true;
     }
 
     /**
@@ -78,12 +80,13 @@ trait YATOON_Portal_Session {
      * presents none and $create is false, so read paths never set a cookie.
      */
     private function portal_session_id( $create = false ) {
-        $raw = isset( $_COOKIE[ self::SID_COOKIE ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ self::SID_COOKIE ] ) ) : '';
+        $name = self::portal_cookie_name( self::SID_COOKIE );
+        $raw = isset( $_COOKIE[ $name ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ $name ] ) ) : '';
         if ( $raw && 1 === substr_count( $raw, '.' ) ) {
             list( $sid, $signature ) = explode( '.', $raw, 2 );
             if ( preg_match( '/^[A-Za-z0-9]{32}$/', $sid )
                 && preg_match( '/^[a-f0-9]{64}$/', $signature )
-                && hash_equals( hash_hmac( 'sha256', $sid, wp_salt( 'auth' ) ), $signature ) ) {
+                && hash_equals( self::portal_cookie_signature( $sid ), $signature ) ) {
                 return $sid;
             }
         }
@@ -92,29 +95,51 @@ trait YATOON_Portal_Session {
 
     private function issue_portal_session_id() {
         $sid   = wp_generate_password( 32, false, false );
-        $value = $sid . '.' . hash_hmac( 'sha256', $sid, wp_salt( 'auth' ) );
+        $value = $sid . '.' . self::portal_cookie_signature( $sid );
         $this->set_portal_cookie( self::SID_COOKIE, $value, time() + self::PENDING_TTL );
         // Visible to the rest of this same request, exactly as the auth cookie is.
-        $_COOKIE[ self::SID_COOKIE ] = $value;
+        $_COOKIE[ self::portal_cookie_name( self::SID_COOKIE ) ] = $value;
         return $sid;
     }
 
     private function clear_portal_session_id() {
         $this->set_portal_cookie( self::SID_COOKIE, '', time() - HOUR_IN_SECONDS );
-        unset( $_COOKIE[ self::SID_COOKIE ] );
+        unset( $_COOKIE[ self::portal_cookie_name( self::SID_COOKIE ) ] );
+    }
+
+    private static function portal_cookie_name( $name ) {
+        return is_multisite() ? $name . '_' . get_current_blog_id() : $name;
+    }
+
+    private static function portal_cookie_signature( $token ) {
+        $value = is_multisite() ? get_current_blog_id() . ':' . $token : $token;
+        return hash_hmac( 'sha256', $value, wp_salt( 'auth' ) );
+    }
+
+    private static function portal_cookie_path() {
+        if ( ! is_multisite() ) {
+            return '/';
+        }
+        $home = trailingslashit( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ) );
+        $site = trailingslashit( (string) wp_parse_url( site_url( '/' ), PHP_URL_PATH ) );
+        while ( 0 !== strpos( $site, $home ) ) {
+            $home = trailingslashit( dirname( untrailingslashit( $home ) ) );
+        }
+        return $home;
     }
 
     /** One place for the cookie flags both portal cookies share. */
     private function set_portal_cookie( $name, $value, $expires ) {
-        if ( headers_sent() ) { return; }
+        if ( headers_sent() ) {
+            return;
+        }
         setcookie(
-            $name,
+            self::portal_cookie_name( $name ),
             $value,
             array(
                 'expires'  => $expires,
-                // Customers move between /account/, booking pages and OAuth callbacks.
-                'path'     => '/',
-                'domain'   => defined( 'COOKIE_DOMAIN' ) && COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
+                'path'     => self::portal_cookie_path(),
+                'domain'   => ! is_multisite() && defined( 'COOKIE_DOMAIN' ) && COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
                 'secure'   => is_ssl(),
                 'httponly' => true,
                 'samesite' => 'Lax',
@@ -129,7 +154,9 @@ trait YATOON_Portal_Session {
      */
     private function pending_login_state() {
         $sid = $this->portal_session_id();
-        if ( ! $sid ) { return array(); }
+        if ( ! $sid ) {
+            return array();
+        }
         $state = get_transient( self::PENDING_PREFIX . hash( 'sha256', $sid ) );
         return is_array( $state ) ? $state : array();
     }
@@ -138,7 +165,10 @@ trait YATOON_Portal_Session {
     private function update_pending_login( array $changes ) {
         $state = $this->pending_login_state();
         foreach ( $changes as $key => $value ) {
-            if ( null === $value ) { unset( $state[ $key ] ); continue; }
+            if ( null === $value ) {
+                unset( $state[ $key ] );
+                continue;
+            }
             $state[ $key ] = $value;
         }
         $sid = $this->portal_session_id( true );
@@ -196,16 +226,25 @@ trait YATOON_Portal_Session {
         // 4.6.2: the session copy became a plain property. The signed cookie
         // plus transient written by persist_customer_auth() was already what
         // carried the login between requests, so nobody is signed out by this.
-        $this->customer_cache = $customer;
+        if ( $this->passkey_fresh_login ) {
+            $this->passkey_fresh_login = false;
+            if ( self::passkeys_enabled() ) {
+                $customer['passkey_offer'] = 1;
+            }
+        }
+        $this->customer_cache[ get_current_blog_id() ] = $customer;
         $this->persist_customer_auth( $customer );
+        $this->passkey_session_saved( $customer );
     }
 
     private function get_customer_session() {
         // 4.6.2: request-scoped cache in place of $_SESSION[ SESSION_KEY ].
         // Same purpose it always served -- this method is called a dozen times
         // per request and must not re-read the transient every time.
-        if ( is_array( $this->customer_cache ) && ! empty( $this->customer_cache ) ) {
-            return $this->customer_cache;
+        $site_id = get_current_blog_id();
+        $cached = $this->customer_cache[ $site_id ] ?? null;
+        if ( is_array( $cached ) && 2 === (int) ( $cached['auth_version'] ?? 0 ) ) {
+            return $cached;
         }
 
         $token = $this->validated_customer_auth_token();
@@ -217,16 +256,22 @@ trait YATOON_Portal_Session {
             $this->clear_customer_auth();
             return null;
         }
+        // Old sessions did not distinguish proved contacts from form details.
+        if ( 2 !== (int) ( $customer['auth_version'] ?? 0 ) ) {
+            $this->clear_customer_auth();
+            return null;
+        }
 
         // 4.6.2: hold it for the rest of this request while keeping the
         // signed, opaque cookie as the cross-request source of truth.
-        $this->customer_cache = $customer;
+        $this->customer_cache[ get_current_blog_id() ] = $customer;
         return $customer;
     }
 
     /** Return a valid opaque customer token from the signed browser cookie. */
     private function validated_customer_auth_token() {
-        $raw = isset( $_COOKIE[ self::AUTH_COOKIE ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ self::AUTH_COOKIE ] ) ) : '';
+        $name = self::portal_cookie_name( self::AUTH_COOKIE );
+        $raw = isset( $_COOKIE[ $name ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ $name ] ) ) : '';
         if ( ! $raw || 1 !== substr_count( $raw, '.' ) ) {
             return '';
         }
@@ -234,7 +279,7 @@ trait YATOON_Portal_Session {
         if ( ! preg_match( '/^[A-Za-z0-9]{48}$/', $token ) || ! preg_match( '/^[a-f0-9]{64}$/', $signature ) ) {
             return '';
         }
-        $expected = hash_hmac( 'sha256', $token, wp_salt( 'auth' ) );
+        $expected = self::portal_cookie_signature( $token );
         return hash_equals( $expected, $signature ) ? $token : '';
     }
 
@@ -244,25 +289,12 @@ trait YATOON_Portal_Session {
         if ( ! $token ) {
             $token = wp_generate_password( 48, false, false );
         }
-        $signature = hash_hmac( 'sha256', $token, wp_salt( 'auth' ) );
+        $signature = self::portal_cookie_signature( $token );
         $value = $token . '.' . $signature;
         set_transient( self::AUTH_PREFIX . hash( 'sha256', $token ), $customer, self::AUTH_TTL );
-        if ( ! headers_sent() ) {
-            setcookie(
-                self::AUTH_COOKIE,
-                $value,
-                array(
-                    'expires'  => time() + self::AUTH_TTL,
-                    'path'     => '/',
-                    'domain'   => defined( 'COOKIE_DOMAIN' ) && COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
-                    'secure'   => is_ssl(),
-                    'httponly' => true,
-                    'samesite' => 'Lax',
-                )
-            );
-        }
+        $this->set_portal_cookie( self::AUTH_COOKIE, $value, time() + self::AUTH_TTL );
         // The OAuth callback and any same-request rendering can see it too.
-        $_COOKIE[ self::AUTH_COOKIE ] = $value;
+        $_COOKIE[ self::portal_cookie_name( self::AUTH_COOKIE ) ] = $value;
     }
 
     /** Revoke the durable customer token and expire it on every customer page. */
@@ -271,21 +303,8 @@ trait YATOON_Portal_Session {
         if ( $token ) {
             delete_transient( self::AUTH_PREFIX . hash( 'sha256', $token ) );
         }
-        if ( ! headers_sent() ) {
-            setcookie(
-                self::AUTH_COOKIE,
-                '',
-                array(
-                    'expires'  => time() - HOUR_IN_SECONDS,
-                    'path'     => '/',
-                    'domain'   => defined( 'COOKIE_DOMAIN' ) && COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
-                    'secure'   => is_ssl(),
-                    'httponly' => true,
-                    'samesite' => 'Lax',
-                )
-            );
-        }
-        unset( $_COOKIE[ self::AUTH_COOKIE ] );
+        $this->set_portal_cookie( self::AUTH_COOKIE, '', time() - HOUR_IN_SECONDS );
+        unset( $_COOKIE[ self::portal_cookie_name( self::AUTH_COOKIE ) ] );
     }
 
     /** Return the verified portal identity for booking-form prefill. */
@@ -308,7 +327,7 @@ trait YATOON_Portal_Session {
         $this->clear_customer_auth();
         $this->clear_pending_login();
         $this->clear_portal_session_id();
-        $this->customer_cache = null;
+        unset( $this->customer_cache[ get_current_blog_id() ] );
     }
 
     private function get_request_ip() {

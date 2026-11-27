@@ -300,7 +300,7 @@ class YATOON_Asset_Fingerprint {
      * this method left copies on disk that nothing would ever remove again.
      * The directory is exclusively ours, so its contents are the truth.
      */
-    public static function flush() {
+    public static function flush( $keep_recent = false ) {
         global $wp_filesystem;
 
         $directory = self::base_dir();
@@ -319,6 +319,15 @@ class YATOON_Asset_Fingerprint {
                     // Only ever remove what this class publishes, so a file that
                     // somehow ended up here by other means is left for a human.
                     if ( preg_match( '/\.(css|js|tmp)$/i', (string) $name ) ) {
+                        // After an update, pages that are already open (or still
+                        // in a page cache) keep requesting the previous copies,
+                        // including files they load on demand. Keep those for a
+                        // week so the open page keeps working; hashed names
+                        // never collide with the new build's copies.
+                        $modified = isset( $details['lastmodunix'] ) ? (int) $details['lastmodunix'] : 0;
+                        if ( $keep_recent && $modified && $modified > time() - WEEK_IN_SECONDS ) {
+                            continue;
+                        }
                         $wp_filesystem->delete( $directory . '/' . $name );
                     }
                 }

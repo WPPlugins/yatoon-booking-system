@@ -3,7 +3,66 @@
 'use strict';
 const __=window.wp?.i18n?.__ ? t=>window.wp.i18n.__(t,'yatoon-booking-system') : t=>t;
 const {ysSiteNow,ysSiteOffsetMin,ysFormatMoney,ysPriceVaries,ysMoneyFrom,ysCalcDeposit,validateBookingPhone,validateUSPhone,showFieldError,showPhoneError,validateCustomerName,validateCustomerEmail,ysFocusTrap}=window.YatoonBookingHelpers;
+const _n=window.wp?.i18n?._n ? (one,many,n)=>window.wp.i18n._n(one,many,n,'yatoon-booking-system') : (one,many,n)=>Number(n)===1 ? one : many;
+const sprintf=window.wp?.i18n?.sprintf || ((format,...args)=>{let i=0;return format.replace(/%[ds]/g,()=>String(args[i++]));});
 class CheckoutMethods {
+        _bookingFailureSummary(confirmed, failed) {
+            return sprintf(_n('%d booking confirmed.', '%d bookings confirmed.', confirmed), confirmed)
+                + ' ' + sprintf(_n('%d appointment could not be confirmed. Please review the details below.', '%d appointments could not be confirmed. Please review the details below.', failed), failed);
+        }
+
+        // 4.10.2: paid-but-unconfirmed checkouts in this tab. The recovery chunk
+        // stores one entry per attempt reference; an entry with a payment and no
+        // confirmed appointment means money was taken for that attempt.
+        _paidCheckoutKey(reference) {
+            return 'yatoon-checkout:' + location.pathname + ':' + reference;
+        }
+
+        _forgetPaidCheckout(reference) {
+            if (!reference) return;
+            try { sessionStorage.removeItem(this._paidCheckoutKey(reference)); } catch (e) {}
+        }
+
+        _unresolvedPaidCheckout(currentReference) {
+            const prefix = this._paidCheckoutKey('');
+            try {
+                for (let i = 0; i < sessionStorage.length; i++) {
+                    const key = sessionStorage.key(i);
+                    if (!key || key.indexOf(prefix) !== 0) continue;
+                    const reference = key.slice(prefix.length);
+                    if (!reference || reference === currentReference) continue;
+                    const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+                    if (!saved || saved.resolved || saved.refundState === 'resolved') continue;
+                    if (saved.payment?.id || saved.refundState === 'refund_pending' || saved.refundState === 'refund_failed') return reference;
+                }
+            } catch (e) {}
+            return '';
+        }
+
+        _showPaidRecoveryNotice(reference, allowOverride) {
+            const self = this;
+            const $panel = $('#sbs-booking-recovery');
+            if (!$panel.length) return;
+            $panel.addClass('sbs-booking-recovery-paid');
+            $panel.find('h3').first().text(__('Payment received, appointment not confirmed yet'));
+            $panel.find('.sbs-booking-recovery-guidance').text(__('Your payment went through, but this appointment could not be confirmed. Please do not pay again. Use "Check payment and appointment status" to finish it, or contact the salon with the reference below so they can confirm another time or refund you.'));
+            if (allowOverride && !$panel.find('.sbs-paid-recovery-resolved').length) {
+                $('<button/>', {
+                    type: 'button',
+                    class: 'sbs-paid-recovery-resolved',
+                    text: __('The salon has resolved this payment')
+                }).appendTo($panel.find('.sbs-booking-recovery-actions')).on('click', function() {
+                    try {
+                        const key = self._paidCheckoutKey(reference);
+                        const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+                        if (saved) { saved.resolved = true; sessionStorage.setItem(key, JSON.stringify(saved)); }
+                    } catch (e) {}
+                    self._clearBookingRecovery();
+                    self._saveSession();
+                });
+            }
+        }
+
         submitBooking() {
             const self = this;
             if (this._handleBookingRecoveryAttempt()) return;
@@ -47,7 +106,6 @@ class CheckoutMethods {
                     self._turnstileTokenFetched = false;
                     self._turnstileTokenExpires = 0;
                     self._showToast(__('Verification could not finish. Please try again.'), 'error');
-                    self.restoreSubmitButtons();
                 });
                 return;
             }
@@ -74,10 +132,64 @@ class CheckoutMethods {
                     otpSection.dataset.verified = '';
                     otpSection.dataset.verifiedKey = '';
                 }
-                if (!alreadyVerified) {
+                // A signed-in customer whose account has already proved this exact
+                // phone (or email) is not asked again. The server checks its own
+                // session for the same thing, so this only saves the extra step.
+                const phoneDigits = function (value) {
+                    const digits = String(value || '').replace(/\D/g, '');
+                    return digits.length === 11 && digits.charAt(0) === '1' ? digits.slice(1) : digits;
+                };
+                const accountVerified = verifySms
+                    ? (phoneDigits(otpSection.dataset.verifiedPhone) !== '' && phoneDigits(phone) === phoneDigits(otpSection.dataset.verifiedPhone))
+                    : (!!otpSection.dataset.verifiedEmail && email.trim().toLowerCase() === otpSection.dataset.verifiedEmail.toLowerCase());
+                const deviceVerified = otpSection.dataset.deviceVerified === contactKey;
+                if (!alreadyVerified && !accountVerified && !deviceVerified) {
+                    // Check the format first so no code goes to an address or number that cannot be real.
+                    const emailFormatErr = validateCustomerEmail(email);
+                    if (emailFormatErr) {
+                        showFieldError('sbs-customer-email', emailFormatErr);
+                        const emailField = document.getElementById('sbs-customer-email');
+                        if (emailField) emailField.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        return;
+                    }
+                    if (verifySms) {
+                        const phoneFormatErr = validateBookingPhone(phone);
+                        if (phoneFormatErr) {
+                            showPhoneError(phoneFormatErr);
+                            const phoneField = document.getElementById('sbs-phone-display') || document.getElementById('sbs-customer-phone');
+                            if (phoneField) phoneField.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            return;
+                        }
+                    }
+                    // Has this browser already passed a code check for this contact? Ask the server once per contact.
+                    if (otpSection.dataset.deviceChecked !== contactKey) {
+                        jQuery.post(yatoonData.ajaxUrl, {
+                            action: 'yatoon_otp_device_check', nonce: yatoonData.nonce, email, phone
+                        }, function(resp) {
+                            otpSection.dataset.deviceChecked = contactKey;
+                            if (resp && resp.success && resp.data && resp.data.verified) { otpSection.dataset.deviceVerified = contactKey; }
+                            self.submitBooking();
+                        }).fail(function() {
+                            otpSection.dataset.deviceChecked = contactKey;
+                            self.submitBooking();
+                        });
+                        return;
+                    }
                     const name   = (document.getElementById('sbs-customer-name')  || {}).value || '';
                     const channel = verifySms ? 'sms' : 'email';
                     otpSection.style.display = 'block';
+                    // "Remember this browser" in Automatic mode: a visitor whose device timezone is in Europe
+                    // (EU/EEA, UK, Switzerland, Iceland) starts unticked, whatever the page cache served. Never re-ticks.
+                    const rememberBox = document.getElementById('sbs-otp-remember');
+                    if (rememberBox && rememberBox.dataset.regionAuto === '1' && !rememberBox.dataset.regionChecked) {
+                        rememberBox.dataset.regionChecked = '1';
+                        let deviceZone = '';
+                        try { deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { deviceZone = ''; }
+                        const notOptIn = /^Europe\/(Moscow|Minsk|Kaliningrad|Samara|Volgograd|Kirov|Astrakhan|Saratov|Ulyanovsk|Simferopol|Istanbul|Kiev|Kyiv|Uzhgorod|Zaporozhye|Chisinau|Tirane|Skopje|Sarajevo|Belgrade|Podgorica)$/;
+                        if ((/^Europe\//.test(deviceZone) && !notOptIn.test(deviceZone)) || /^Atlantic\/(Reykjavik|Madeira|Azores|Canary)$/.test(deviceZone)) {
+                            rememberBox.checked = false;
+                        }
+                    }
                     document.getElementById('sbs-otp-prompt').textContent =
                         channel === 'sms'
                         ? __('We are sending a verification code to your phone. Please enter it below.')
@@ -144,11 +256,13 @@ class CheckoutMethods {
                             }
                             jQuery.post(yatoonData.ajaxUrl, {
                                 action:'yatoon_verify_otp', nonce: yatoonData.nonce,
-                                channel, email: currentEmail, phone: currentPhone, code
+                                channel, email: currentEmail, phone: currentPhone, code,
+                                remember: (document.getElementById('sbs-otp-remember') && document.getElementById('sbs-otp-remember').checked) ? 1 : 0
                             }, function(resp) {
                                 if(resp.success) {
                                     otpSection.dataset.verified = '1';
                                     otpSection.dataset.verifiedKey = resp.data && resp.data.verified_key ? resp.data.verified_key : '';
+                                    self._dynamicQuoteKey = '';
                                     otpSection.dataset.verifiedContact = currentContactKey;
                                     otpSection.style.display = 'none';
                                     self.submitBooking(); // re-trigger now verified
@@ -214,9 +328,13 @@ class CheckoutMethods {
                 this._applyConfirmBtn();
                 this._updateMobileCartBar();
             };
-            submitBtn.prop('disabled', true).text(__('Confirming your booking...'));
-            cartNextBtn.prop('disabled', true).addClass('sbs-submitting').text('CONFIRMING...');
-            sidebarNextBtn.prop('disabled', true).addClass('sbs-submitting').text('CONFIRMING...');
+            // 4.11.0: with online payment on, this step only checks the time and
+            // prepares the payment; the booking is confirmed after the customer pays.
+            const paymentFlow = !!(window.yatoonData && (yatoonData.stripeSdkUrl || yatoonData.paypalPaymentsEnabled || yatoonData.squarePaymentsEnabled));
+            const busyLabel = paymentFlow ? __('Checking your time...') : __('Confirming...');
+            submitBtn.prop('disabled', true).text(paymentFlow ? busyLabel : __('Confirming your booking...'));
+            cartNextBtn.prop('disabled', true).addClass('sbs-submitting').text(busyLabel);
+            sidebarNextBtn.prop('disabled', true).addClass('sbs-submitting').text(busyLabel);
             this._updateLegalBoxes();
 
             const customerInfo = {
@@ -226,11 +344,12 @@ class CheckoutMethods {
                   client_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
                   notes:          $('#sbs-customer-notes').val(),
                   coupon_code:    $('#sbs-coupon-code').length ? $('#sbs-coupon-code').val() : '',
+                  marketing_email_optin: $('#sbs-marketing-email-optin').is(':checked') ? 1 : 0,
+                  marketing_sms_optin:   $('#sbs-marketing-sms-optin').is(':checked') ? 1 : 0,
                   consent_accepted: $('#sbs-consent-accepted').length ? ($('#sbs-consent-accepted').is(':checked') ? 1 : 0) : 0,
                 consent_signature: $('#sbs-consent-signature').length ? $('#sbs-consent-signature').val() : '',
                 policy_acknowledged: $('#sbs-policy-acknowledged').length ? ($('#sbs-policy-acknowledged').is(':checked') ? 1 : 0) : 0,
                 tip_amount: parseFloat($('#sbs-tip-amount').val()) || 0,
-                gift_card_code: $('#sbs-gift-card-code-confirmed').val() || '',
                 custom_fields: (function() {
                     const cf = {};
                     $('[name^="cf["]').each(function() {
@@ -243,6 +362,14 @@ class CheckoutMethods {
                 })()
             };
             const guestContacts = this._collectGuestContacts();
+            // -- Email validation on submit (same basic-format rule as the phone) --
+            const emailSubmitErr = validateCustomerEmail(customerInfo.customer_email);
+            if (emailSubmitErr) {
+                restoreSubmitButtons();
+                showFieldError('sbs-customer-email', emailSubmitErr);
+                document.getElementById('sbs-customer-email') && document.getElementById('sbs-customer-email').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
             // -- Phone validation on submit ---------------------------------
             const phoneMode = (typeof yatoonData !== 'undefined' && yatoonData.phoneMode) ? yatoonData.phoneMode : 'us_only';
             if (customerInfo.customer_phone) {
@@ -312,6 +439,133 @@ class CheckoutMethods {
             let uploadedDesignAttachmentId = this.designUploadAttachmentId || 0;
             let uploadedDesignToken = this.designUploadToken || '';
 
+            // 4.10.2: one request payload per cart appointment. Shared by the
+            // up-front cart check and the submission itself.
+            const buildItemPayload = (idx) => {
+                const item     = cartItems[idx];
+                const services = item.services || [{ service: item.service, options: item.options, staff: item.staff }];
+                const staffMapRaw = item.dateTime && item.dateTime.staff_map ? item.dateTime.staff_map : null;
+                const staffMap = (typeof staffMapRaw === 'string') ? (function() {
+                    try { return JSON.parse(staffMapRaw); } catch(e) { return null; }
+                })() : staffMapRaw;
+                const remappedStaffMap = {};
+                const remappedLocalStaffMap = {};
+                services.forEach(function(s, newIdx) {
+                    const originalIdx = (typeof s._originalIndex !== 'undefined') ? s._originalIndex : newIdx;
+                    if (item.dateTime.local_staff_map && Number(item.dateTime.local_staff_map[originalIdx]) > 0) remappedLocalStaffMap[newIdx] = Number(item.dateTime.local_staff_map[originalIdx]);
+                    if (staffMap && typeof staffMap[originalIdx] !== 'undefined') {
+                        remappedStaffMap[newIdx] = staffMap[originalIdx];
+                    }
+                });
+                const staffMapJson = Object.keys(remappedStaffMap).length
+                    ? JSON.stringify(remappedStaffMap)
+                    : (staffMapRaw ? (typeof staffMapRaw === 'string' ? staffMapRaw : JSON.stringify(staffMapRaw)) : '');
+                const itemGuestLabel = item.guestLabel || (services[0] && services[0].guestLabel) || 'Me';
+                const guestContact = guestContacts[itemGuestLabel] || {};
+                let itemNotes = customerInfo.notes || '';
+                if (itemGuestLabel !== 'Me') {
+                    const guestBits = [`Guest: ${itemGuestLabel}`];
+                    if (guestContact.name) guestBits.push(`Name: ${guestContact.name}`);
+                    if (guestContact.phone) guestBits.push(`Phone: ${guestContact.phone}`);
+                    itemNotes = `${itemNotes}${itemNotes ? '\n\n' : ''}${guestBits.join(' - ')}`;
+                }
+
+                // Each guest's services are sequential, while different guests
+                // may run in parallel. Carry the actual segment start into the
+                // server quote so time-window pricing matches the saved booking.
+                const paymentGuestOffsets = {};
+                const paymentStartMs = new Date(item.dateTime.start_at).getTime();
+                const paymentServices = services.map(s => {
+                    const guestLabel = s.guestLabel || item.guestLabel || 'Me';
+                    const offset = paymentGuestOffsets[guestLabel] || 0;
+                    const serviceStart = Number.isFinite(paymentStartMs)
+                        ? new Date(paymentStartMs + offset * 60000).toISOString()
+                        : item.dateTime.start_at;
+                    paymentGuestOffsets[guestLabel] = offset + self._serviceDuration(s);
+                    return {
+                        service_id: s.service.id,
+                        staff_id: s.staff ? s.staff.id : 0,
+                        gender_preference: self._genderPreferenceFor(s),
+                        option_ids: s.options.map(o => o.id),
+                        guest_label: guestLabel,
+                        start_at: serviceStart,
+                        design_attachment_id: parseInt(s.designAttachmentId || 0, 10) || 0,
+                        design_upload_token: String(s.designUploadToken || '')
+                    };
+                });
+
+                const payload = {
+                    action:          'yatoon_create_booking',
+                    nonce:           yatoonData.nonce,
+                    client_reference: `${bookingReference}-${idx + 1}`,
+                    start_at:        item.dateTime.start_at,
+                    // staff_map: Square real-time staff assignment captured at Step 4.
+                    // Key = service position index (0,1,2...), value = Square team_member_id.
+                    // A preference only: PHP live-checks the complete assignment.
+                    local_staff_map_json: JSON.stringify(remappedLocalStaffMap),
+                    staff_map_json:  staffMapJson,
+                    services_json:   JSON.stringify(paymentServices),
+                    // Legacy single-service fields (fallback for PHP)
+                    service_id:       services[0].service.id,
+                    staff_id:         services[0].staff ? services[0].staff.id : 0,
+                    gender_preference: self._genderPreferenceFor(services[0]),
+                    selected_options: services[0].options.map(o => o.id),
+                    notes:            itemNotes,
+                    guest_label:      itemGuestLabel,
+                    guest_name:       guestContact.name || '',
+                    guest_phone:      guestContact.phone || '',
+                    booking_group_id: submissionGroupId,
+                    coupon_code:      customerInfo.coupon_code,
+                    // Tip/custom fields belong to the complete checkout,
+                    // not to every cart request. Apply monetary adjustments
+                    // once so grouped services and guest carts cannot double
+                    // charge them.
+                    tip_amount:       idx === 0 ? customerInfo.tip_amount : 0,
+                    custom_fields:    customerInfo.custom_fields,
+                    customer_name:    customerInfo.customer_name,
+                    customer_email:   customerInfo.customer_email,
+                    customer_phone:   customerInfo.customer_phone,
+                    otp_channel:      ((typeof yatoonData !== 'undefined') && yatoonData.verifySmsOtp === '1') ? 'sms' : 'email',
+                    otp_verified_key: (document.getElementById('sbs-otp-section') && document.getElementById('sbs-otp-section').dataset.verifiedKey) ? document.getElementById('sbs-otp-section').dataset.verifiedKey : '',
+                    cof_receipt:      (document.getElementById('yatoon-cof-receipt') && document.getElementById('yatoon-cof-receipt').value) ? document.getElementById('yatoon-cof-receipt').value : '',
+                    marketing_email_optin: customerInfo.marketing_email_optin,
+                    marketing_sms_optin:   customerInfo.marketing_sms_optin,
+                    consent_accepted: customerInfo.consent_accepted,
+                    consent_signature: customerInfo.consent_signature,
+                    policy_acknowledged: customerInfo.policy_acknowledged,
+                    client_timezone:  customerInfo.client_timezone,
+                    design_attachment_id: uploadedDesignAttachmentId || '',
+                    design_upload_token: uploadedDesignToken || '',
+                    website:          $('#sbs-website').val() || '',
+                    form_rendered_at: $('#sbs-form-rendered-at').val() || '',
+                    cf_turnstile_response: (typeof window.yatoonTurnstileToken !== 'undefined') ? window.yatoonTurnstileToken : '',
+                    yatoon_test_booking: $('.sbs-booking-container').hasClass('yatoon-test-mode') ? '1' : ''
+                };
+                return payload;
+            };
+
+            // 4.10.2: with online payment, check and reserve EVERY appointment in
+            // the cart before charging for the first one. Otherwise a later
+            // appointment could fail after earlier ones were already paid.
+            const startSubmission = () => {
+                if (cartItems.length < 2 || !self._paymentsConfigured()) { submitNext(0); return; }
+                self._loadFeatureChunk('recovery').then(async () => {
+                    for (let i = 0; i < cartItems.length; i++) {
+                        try { await self._prepareCheckout(buildItemPayload(i)); }
+                        catch (error) { error.cartIndex = i; throw error; }
+                    }
+                }).then(() => submitNext(0)).catch(error => {
+                    const failedAt = error && typeof error.cartIndex === 'number' ? error.cartIndex : 0;
+                    if (error && error.data && error.data.preflight) {
+                        self._showToast(error.message, 'error');
+                        restoreSubmitButtons();
+                        return;
+                    }
+                    self._showBookingRecovery({ reference: `${bookingReference}-${failedAt + 1}`, failedIndex: failedAt, confirmedCount: 0, message: (error && error.message) || __('This appointment is no longer available. Please choose another time.'), uncertain: !!error?.data?.refundBlocked, refundState: error?.data?.refundState });
+                    restoreSubmitButtons();
+                });
+            };
+
             const submitNext = (idx) => {
                 if (idx >= cartItems.length) {
                     // All done
@@ -332,8 +586,6 @@ class CheckoutMethods {
                         $('#sbs-success-count').text(cartItems.length);
                         const _isPlural = cartItems.length !== 1;
                         $('#sbs-success-booking-word').text(_isPlural ? __('Bookings') : __('Booking'));
-                        $('#sbs-success-email-word').text(_isPlural ? 'emails' : 'email');
-                        $('#sbs-success-have-word').text(_isPlural ? 'have' : 'has');
                         const confirmedItems = this._confirmedBookingItems(cartItems, responses);
                         this._renderSuccessBookingSummary(confirmedItems);
                         const manageResponses = responses.filter(r => r && r.success && r.data && r.data.manage_url && String(r.data.manage_url).length);
@@ -457,58 +709,12 @@ class CheckoutMethods {
                             setTimeout(function() { $('#sbs-rebooking-nudge').fadeIn(400); }, 1200);
                         }
 
-                        // Recurring setup - show if Pro and first booking has token
-                        const firstBookingData = responses.find(r => r && r.success && r.data && r.data.booking_id);
-                        if (firstBookingData && firstBookingData.data.manage_token && $('#sbs-recurring-setup').length) {
-                            const recurringBookingId = firstBookingData.data.booking_id;
-                            const recurringToken     = firstBookingData.data.manage_token;
-                            let selectedWeeks = 2;
-
-                            setTimeout(function() { $('#sbs-recurring-setup').fadeIn(400); }, 2000);
-
-                            // Frequency buttons
-                            $(document).on('click', '.sbs-freq-btn', function() {
-                                $('.sbs-freq-btn').removeClass('active');
-                                $(this).addClass('active');
-                                selectedWeeks = parseInt($(this).data('weeks'));
-                            });
-
-                            // Confirm button
-                            $(document).on('click', '#sbs-recurring-confirm', function() {
-                                const $btn = $(this).prop('disabled', true).text(__('Setting up...'));
-                                const count = parseInt($('#sbs-recurring-count').val()) || 6;
-                                $.post(ajaxurl, {
-                                    action:          'yatoon_setup_recurring',
-                                    nonce:           yatoonData.nonce,
-                    yatoon_location_id: parseInt(yatoonData.locationId || 0,10),
-                                    booking_id:      recurringBookingId,
-                                    manage_token:    recurringToken,
-                                    frequency_weeks: selectedWeeks,
-                                    total_count:     count,
-                                }, function(resp) {
-                                    const $result = $('#sbs-recurring-result');
-                                    if (resp.success) {
-                                        $btn.text('Done');
-                                        $result.removeClass('error').text(resp.data.message).show();
-                                    } else {
-                                        $btn.prop('disabled', false).text(__('Try again'));
-                                        $result.addClass('error').text((resp.data && resp.data.message) || __('Could not set up recurring.')).show();
-                                    }
-                                }).fail(function() {
-                                    $btn.prop('disabled', false).text(__('Try again'));
-                                    $('#sbs-recurring-result').addClass('error').text(__('Network error. Please try again.')).show();
-                                });
-                            });
-                        }
                         self.bookingCart     = [];
                         self.pendingServices = [];
                         self._clearSession();
                         self._clearBookingRecovery();
                         self._bookingAttemptReference = '';
                         self._bookingAttemptFingerprint = '';
-                        self._giftCode = '';
-                        self._giftSubmissionQuote = null;
-                        $('#sbs-gift-card-code-confirmed').val('');
                         // Hide the mobile cart bar - booking is complete
                         self._hideMobileCartBar();
                         self._closeDrawer();
@@ -519,9 +725,9 @@ class CheckoutMethods {
                     } else {
                         const failed  = responses.filter(r => !r || !r.success);
                         const errMsg  = failed.map(r => r && r.data && r.data.message ? r.data.message : '').filter(Boolean).join(' ');
-                        const hint    = errMsg ? `\n\nDetails: ${errMsg}` : '';
+                        const hint    = errMsg ? `\n\n${__('Details:')} ${errMsg}` : '';
                         const okCount = responses.length - failed.length;
-                        self._showToast(`${okCount} booking(s) confirmed, but ${failed.length} failed. Please contact us.${hint}`, 'error');
+                        self._showToast(self._bookingFailureSummary(okCount, failed.length) + hint, 'error');
                         const firstFailure = failed[0] && failed[0].data ? failed[0].data : {};
                         self._showBookingRecovery({
                             reference: firstFailure.reference || bookingReference,
@@ -535,102 +741,7 @@ class CheckoutMethods {
                     return;
                 }
 
-                const item     = cartItems[idx];
-                const services = item.services || [{ service: item.service, options: item.options, staff: item.staff }];
-                const staffMapRaw = item.dateTime && item.dateTime.staff_map ? item.dateTime.staff_map : null;
-                const staffMap = (typeof staffMapRaw === 'string') ? (function() {
-                    try { return JSON.parse(staffMapRaw); } catch(e) { return null; }
-                })() : staffMapRaw;
-                const remappedStaffMap = {};
-                const remappedLocalStaffMap = {};
-                services.forEach(function(s, newIdx) {
-                    const originalIdx = (typeof s._originalIndex !== 'undefined') ? s._originalIndex : newIdx;
-                    if (item.dateTime.local_staff_map && Number(item.dateTime.local_staff_map[originalIdx]) > 0) remappedLocalStaffMap[newIdx] = Number(item.dateTime.local_staff_map[originalIdx]);
-                    if (staffMap && typeof staffMap[originalIdx] !== 'undefined') {
-                        remappedStaffMap[newIdx] = staffMap[originalIdx];
-                    }
-                });
-                const staffMapJson = Object.keys(remappedStaffMap).length
-                    ? JSON.stringify(remappedStaffMap)
-                    : (staffMapRaw ? (typeof staffMapRaw === 'string' ? staffMapRaw : JSON.stringify(staffMapRaw)) : '');
-                const itemGuestLabel = item.guestLabel || (services[0] && services[0].guestLabel) || 'Me';
-                const guestContact = guestContacts[itemGuestLabel] || {};
-                let itemNotes = customerInfo.notes || '';
-                if (itemGuestLabel !== 'Me') {
-                    const guestBits = [`Guest: ${itemGuestLabel}`];
-                    if (guestContact.name) guestBits.push(`Name: ${guestContact.name}`);
-                    if (guestContact.phone) guestBits.push(`Phone: ${guestContact.phone}`);
-                    itemNotes = `${itemNotes}${itemNotes ? '\n\n' : ''}${guestBits.join(' - ')}`;
-                }
-
-                // Each guest's services are sequential, while different guests
-                // may run in parallel. Carry the actual segment start into the
-                // server quote so time-window pricing matches the saved booking.
-                const paymentGuestOffsets = {};
-                const paymentStartMs = new Date(item.dateTime.start_at).getTime();
-                const paymentServices = services.map(s => {
-                    const guestLabel = s.guestLabel || item.guestLabel || 'Me';
-                    const offset = paymentGuestOffsets[guestLabel] || 0;
-                    const serviceStart = Number.isFinite(paymentStartMs)
-                        ? new Date(paymentStartMs + offset * 60000).toISOString()
-                        : item.dateTime.start_at;
-                    paymentGuestOffsets[guestLabel] = offset + self._serviceDuration(s);
-                    return {
-                        service_id: s.service.id,
-                        staff_id: s.staff ? s.staff.id : 0,
-                        option_ids: s.options.map(o => o.id),
-                        guest_label: guestLabel,
-                        start_at: serviceStart,
-                        design_attachment_id: parseInt(s.designAttachmentId || 0, 10) || 0,
-                        design_upload_token: String(s.designUploadToken || '')
-                    };
-                });
-
-                const payload = {
-                    action:          'yatoon_create_booking',
-                    nonce:           yatoonData.nonce,
-                    client_reference: `${bookingReference}-${idx + 1}`,
-                    start_at:        item.dateTime.start_at,
-                    // staff_map: Square real-time staff assignment captured at Step 4.
-                    // Key = service position index (0,1,2...), value = Square team_member_id.
-                    // A preference only: PHP live-checks the complete assignment.
-                    local_staff_map_json: JSON.stringify(remappedLocalStaffMap),
-                    staff_map_json:  staffMapJson,
-                    services_json:   JSON.stringify(paymentServices),
-                    // Legacy single-service fields (fallback for PHP)
-                    service_id:       services[0].service.id,
-                    staff_id:         services[0].staff ? services[0].staff.id : 0,
-                    selected_options: services[0].options.map(o => o.id),
-                    notes:            itemNotes,
-                    guest_label:      itemGuestLabel,
-                    guest_name:       guestContact.name || '',
-                    guest_phone:      guestContact.phone || '',
-                    booking_group_id: submissionGroupId,
-                    coupon_code:      customerInfo.coupon_code,
-                    // Tip/gift/custom fields belong to the complete checkout,
-                    // not to every cart request. Apply monetary adjustments
-                    // once so grouped services and guest carts cannot double
-                    // charge them.
-                    tip_amount:       idx === 0 ? customerInfo.tip_amount : 0,
-                    gift_card_code:   self._giftSubmissionQuote?.cart[idx]?.gift_card_amount > 0 ? (customerInfo.gift_card_code || self._giftCode) : '',
-                    gift_card_amount: self._giftSubmissionQuote?.cart[idx]?.gift_card_amount || 0,
-                    custom_fields:    customerInfo.custom_fields,
-                    customer_name:    customerInfo.customer_name,
-                    customer_email:   customerInfo.customer_email,
-                    customer_phone:   customerInfo.customer_phone,
-                    otp_channel:      ((typeof yatoonData !== 'undefined') && yatoonData.verifySmsOtp === '1') ? 'sms' : 'email',
-                    otp_verified_key: (document.getElementById('sbs-otp-section') && document.getElementById('sbs-otp-section').dataset.verifiedKey) ? document.getElementById('sbs-otp-section').dataset.verifiedKey : '',
-                    consent_accepted: customerInfo.consent_accepted,
-                    consent_signature: customerInfo.consent_signature,
-                    policy_acknowledged: customerInfo.policy_acknowledged,
-                    client_timezone:  customerInfo.client_timezone,
-                    design_attachment_id: uploadedDesignAttachmentId || '',
-                    design_upload_token: uploadedDesignToken || '',
-                    website:          $('#sbs-website').val() || '',
-                    form_rendered_at: $('#sbs-form-rendered-at').val() || '',
-                    cf_turnstile_response: (typeof window.yatoonTurnstileToken !== 'undefined') ? window.yatoonTurnstileToken : '',
-                    yatoon_test_booking: $('.sbs-booking-container').hasClass('yatoon-test-mode') ? '1' : ''
-                };
+                const payload = buildItemPayload(idx);
                 const designInput = document.getElementById('sbs-design-reference');
                 const designFile = designInput && designInput.files && designInput.files[0] ? designInput.files[0] : null;
                 let ajaxData = payload;
@@ -653,6 +764,15 @@ class CheckoutMethods {
                     ajaxContentType = false;
                 }
 
+                const sentPaymentId = function() {
+                    const fields = ['deposit_intent_id', 'paypal_order_id', 'square_payment_id'];
+                    for (let i = 0; i < fields.length; i++) {
+                        const value = ajaxData instanceof FormData ? ajaxData.get(fields[i]) : ajaxData[fields[i]];
+                        if (value) return String(value);
+                    }
+                    return '';
+                };
+
                 const sendBookingRequest = function() {
                 $.ajax({
                     url:  ajaxUrl,
@@ -673,21 +793,28 @@ class CheckoutMethods {
                             if (!resp || !resp.success) {
                                 // Stop on first failure - don't submit remaining appointments
                                 const errMsg = resp && resp.data && resp.data.message ? resp.data.message : '';
-                                const hint   = errMsg ? `\n\nDetails: ${errMsg}` : '';
+                                const hint   = errMsg ? `\n\n${__('Details:')} ${errMsg}` : '';
                                 const okCount = responses.length - 1;
-                                self._showToast(`${okCount} booking(s) confirmed, but appointment ${idx + 1} failed. Please contact us.${hint}`, 'error');
+                                self._showToast(self._bookingFailureSummary(okCount, 1) + hint, 'error');
                                 const failureData = resp && resp.data ? resp.data : {};
+                                // 4.10.2: a payment already went through for this
+                                // appointment. Never offer "Review appointment" here:
+                                // changing the time starts a new checkout and a
+                                // second charge. Keep the paid reference instead.
+                                const paymentReceived = !!sentPaymentId();
                                 self._showBookingRecovery({
-                                    reference: failureData.reference || `${bookingReference}-${idx + 1}`,
+                                    reference: payload.client_reference || failureData.reference || `${bookingReference}-${idx + 1}`,
                                     failedIndex: idx,
                                     confirmedCount: okCount,
                                     message: errMsg || __('The appointment was not confirmed.'),
-                                    safeToRetry: failureData.retry_safe === true,
-                                    uncertain: failureData.outcome_uncertain === true
+                                    safeToRetry: failureData.retry_safe === true && !paymentReceived,
+                                    uncertain: failureData.outcome_uncertain === true || paymentReceived
                                 });
+                                if (paymentReceived) self._showPaidRecoveryNotice(payload.client_reference);
                                 restoreSubmitButtons();
                                 return;
                             }
+                            self._forgetPaidCheckout(payload.client_reference);
                             if (resp.data && resp.data.design_attachment_id) {
                                 uploadedDesignAttachmentId = parseInt(resp.data.design_attachment_id, 10) || uploadedDesignAttachmentId;
                                 self.designUploadAttachmentId = uploadedDesignAttachmentId;
@@ -723,9 +850,9 @@ class CheckoutMethods {
                         responses.push({ success: false });
                         const okCount = responses.length - 1;
                         const reason = status === 'timeout'
-                            ? 'the request timed out'
-                            : 'a network error';
-                        self._showToast(`${okCount} booking(s) confirmed, but appointment ${idx + 1} failed due to ${reason}. Please contact us.`, 'error');
+                            ? __('the request timed out')
+                            : __('a network error');
+                        self._showToast(self._bookingFailureSummary(okCount, 1) + '\n\n' + __('Details:') + ' ' + reason, 'error');
                         self._showBookingRecovery({
                             reference: `${bookingReference}-${idx + 1}`,
                             failedIndex: idx,
@@ -739,24 +866,27 @@ class CheckoutMethods {
                 };
 
                 const startPayment = function() {
-                const rememberGiftPayment = (field, id) => {
+                const rememberPayment = (field, id) => {
                     if (self._rememberCheckoutPayment) self._rememberCheckoutPayment(payload.client_reference,field,id);
-                    if (!self._giftSubmissionQuote) return;
-                    self._giftSubmissionQuote.payments = self._giftSubmissionQuote.payments || {};
-                    self._giftSubmissionQuote.payments[idx] = {field, id};
-                    self._saveSession();
                 };
-                const savedGiftPayment = self._checkoutSavedPayment || self._giftSubmissionQuote?.payments?.[idx];
+                const savedPayment = self._checkoutSavedPayment;
                 self._checkoutSavedPayment=null;
-                if (savedGiftPayment) {
-                    if (ajaxData instanceof FormData) ajaxData.set(savedGiftPayment.field, savedGiftPayment.id);
-                    else ajaxData[savedGiftPayment.field] = savedGiftPayment.id;
-                    sendBookingRequest();
-                } else if (payload.gift_card_code && self._giftSubmissionQuote?.cart[idx]?.amount_due === 0) {
-                    // The server re-verifies the total and credit before saving.
+                // 4.10.2: another checkout in this tab was paid but its appointment
+                // was not confirmed. Do not start a second payment until the
+                // customer has checked it (or says the salon resolved it).
+                const unresolvedPaid = savedPayment ? '' : self._unresolvedPaidCheckout(payload.client_reference);
+                if (unresolvedPaid) {
+                    self._showBookingRecovery({ reference: unresolvedPaid, failedIndex: idx, confirmedCount: idx, message: __('A payment for an earlier attempt was received, but that appointment is not confirmed yet.'), uncertain: true });
+                    self._showPaidRecoveryNotice(unresolvedPaid, true);
+                    restoreSubmitButtons();
+                    return;
+                }
+                if (savedPayment) {
+                    if (ajaxData instanceof FormData) ajaxData.set(savedPayment.field, savedPayment.id);
+                    else ajaxData[savedPayment.field] = savedPayment.id;
                     sendBookingRequest();
                 } else if (self._squarePreparedPaymentId && self._squarePreparedPaymentReference === payload.client_reference) {
-                    rememberGiftPayment('square_payment_id', self._squarePreparedPaymentId);
+                    rememberPayment('square_payment_id', self._squarePreparedPaymentId);
                     if (ajaxData instanceof FormData) {
                         ajaxData.set('square_payment_id', self._squarePreparedPaymentId);
                     } else {
@@ -769,7 +899,8 @@ class CheckoutMethods {
                     self._ensurePaymentSdk('square')
                         .then(function() { return self._createSquarePaymentForPayload(payload); })
                         .then(function(paymentId) {
-                            rememberGiftPayment('square_payment_id', paymentId);
+                            if (!paymentId) { sendBookingRequest(); return; } // nothing was due online
+                            rememberPayment('square_payment_id', paymentId);
                             if (ajaxData instanceof FormData) {
                                 ajaxData.set('square_payment_id', paymentId);
                             } else {
@@ -778,7 +909,8 @@ class CheckoutMethods {
                             sendBookingRequest();
                         })
                         .catch(function(error) {
-                            self._showBookingRecovery({reference:payload.client_reference,failedIndex:idx,message:error.message,uncertain:true});
+                            const safeRetry = !!(error && error.data && error.data.retry_safe && error.data.preflight);
+                            if (!safeRetry) self._showBookingRecovery({reference:payload.client_reference,failedIndex:idx,message:error.message,uncertain:true});
                             self._showToast(error && error.message ? error.message : __('Square payment could not be started.'), 'error');
                             restoreSubmitButtons();
                         });
@@ -786,7 +918,8 @@ class CheckoutMethods {
                     self._ensurePaymentSdk('paypal')
                         .then(function() { return self._createPayPalPaymentForPayload(payload); })
                         .then(function(orderId) {
-                            rememberGiftPayment('paypal_order_id', orderId);
+                            if (!orderId) { sendBookingRequest(); return; } // nothing was due online
+                            rememberPayment('paypal_order_id', orderId);
                             if (ajaxData instanceof FormData) {
                                 ajaxData.set('paypal_order_id', orderId);
                             } else {
@@ -803,7 +936,8 @@ class CheckoutMethods {
                     self._ensurePaymentSdk('stripe')
                         .then(function() { return self._createStripePaymentForPayload(payload); })
                         .then(function(intentId) {
-                            rememberGiftPayment('deposit_intent_id', intentId);
+                            if (!intentId) { sendBookingRequest(); return; } // nothing was due online
+                            rememberPayment('deposit_intent_id', intentId);
                             if (ajaxData instanceof FormData) {
                                 ajaxData.set('deposit_intent_id', intentId);
                             } else {
@@ -812,6 +946,13 @@ class CheckoutMethods {
                             sendBookingRequest();
                         })
                         .catch(function(error) {
+                            // 4.10.2: the Stripe form could not open, so nothing was charged.
+                            // On the first appointment, let the customer simply try again.
+                            if (idx === 0 && error && error.data && error.data.preflight) {
+                                self._showToast(error.message || __('Stripe payment could not be started.'), 'error');
+                                restoreSubmitButtons();
+                                return;
+                            }
                             self._showBookingRecovery({reference:payload.client_reference,failedIndex:idx,message:error.message,uncertain:true});
                             self._showToast(error && error.message ? error.message : __('Stripe payment could not be started.'), 'error');
                             restoreSubmitButtons();
@@ -827,28 +968,24 @@ class CheckoutMethods {
                         self._checkoutSavedPayment=saved.payment || null;
                         startPayment();
                     }).catch(error=>{
-                        self._showBookingRecovery({reference:payload.client_reference,failedIndex:idx,message:error.message,uncertain:true});
+                        // 4.10.2: a rule the form can fix (contact, code, policy,
+                        // coupon...) was refused before any payment started.
+                        const fixable = !!(error && error.data && error.data.preflight);
+                        if (fixable && idx === 0) {
+                            // Nothing was booked or paid: let the customer correct
+                            // the form and press Confirm again.
+                            self._showToast(error.message, 'error');
+                            restoreSubmitButtons();
+                            return;
+                        }
+                        self._showBookingRecovery({reference:payload.client_reference,failedIndex:idx,confirmedCount:idx,message:error.message,uncertain:!fixable,refundState:error?.data?.refundState});
                         restoreSubmitButtons();
                     });
                 } else startPayment();
             };
 
             try {
-                if (customerInfo.gift_card_code || self._giftCode) {
-                    const ready = self._giftSubmissionQuote
-                        ? Promise.resolve(self._giftSubmissionQuote)
-                        : self._fetchGiftQuote(parseFloat(customerInfo.tip_amount) || 0);
-                    ready.then(quote => {
-                        self._giftSubmissionQuote = quote;
-                        self._saveSession();
-                        self._renderGiftQuote(quote);
-                        submitNext(0);
-                    }).catch(error => {
-                        self._showToast(error.message, 'error');
-                        self._isSubmitting = false;
-                        restoreSubmitButtons();
-                    });
-                } else { submitNext(0); }
+                startSubmission();
             } catch (err) {
                 console.error(__('Yatoon booking submit error:'), err);
                 this._showToast(__('Something went wrong before the booking could be sent. Please refresh and try again.'), 'error');

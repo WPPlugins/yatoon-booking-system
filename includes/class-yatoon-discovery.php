@@ -63,7 +63,7 @@ class YATOON_Discovery {
 
     private function recent_rebook() {
         if ( ! class_exists( 'YATOON_Customer_Portal' ) || ! YATOON_Customer_Portal::get_instance() ) { return null; }
-        $customer = (array) YATOON_Customer_Portal::get_instance()->current_customer();
+        $customer = (array) YATOON_Customer_Portal::get_instance()->current_verified_identity();
         $email = sanitize_email( $customer['email'] ?? '' );
         if ( ! $email ) { return null; }
         global $wpdb;
@@ -73,8 +73,8 @@ class YATOON_Discovery {
     /** Stable, privacy-safe key for a verified portal identity. */
     private function customer_key() {
         if ( ! class_exists( 'YATOON_Customer_Portal' ) || ! YATOON_Customer_Portal::get_instance() ) { return ''; }
-        $customer = (array) YATOON_Customer_Portal::get_instance()->current_customer();
-        $identity = strtolower( trim( (string) ( $customer['email'] ?? $customer['phone'] ?? '' ) ) );
+        $customer = (array) YATOON_Customer_Portal::get_instance()->current_verified_identity();
+        $identity = strtolower( trim( (string) ( $customer['email'] ?: ( $customer['phone'] ?? '' ) ) ) );
         return $identity ? hash_hmac( 'sha256', $identity, wp_salt( 'auth' ) ) : '';
     }
 

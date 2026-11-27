@@ -59,6 +59,7 @@ trait YATOON_Ajax_Operations {
         $table_staff    = $wpdb->prefix . 'yatoon_staff';
         $table_services = $wpdb->prefix . 'yatoon_services';
         $table_opts     = $wpdb->prefix . 'yatoon_service_options';
+        $table_booking_options = $wpdb->prefix . 'yatoon_booking_options';
         $timezone       = yatoon_timezone_string();
         $tz_obj         = new DateTimeZone($timezone);
 
@@ -77,7 +78,8 @@ trait YATOON_Ajax_Operations {
         // Build a map: square_booking_id => Square booking object
         $sq_map = array();
         foreach ($square_bookings as $sb) {
-            if (!empty($sb['id'])) { $sq_map[ $sb['id'] ] = $sb;
+            if (!empty($sb['id'])) {
+                $sq_map[ $sb['id'] ] = $sb;
             }
         }
 
@@ -115,17 +117,21 @@ trait YATOON_Ajax_Operations {
         $reconciled_square_ids = array();
         foreach ($local_rows as $reconcile_local) {
             $reconcile_id = (string) $reconcile_local->square_booking_id;
-            if (isset($reconciled_square_ids[ $reconcile_id ]) || !isset($sq_map[ $reconcile_id ])) { continue;
+            if (isset($reconciled_square_ids[ $reconcile_id ]) || !isset($sq_map[ $reconcile_id ])) {
+                continue;
             }
             $reconciled_square_ids[ $reconcile_id ] = true;
             $updated += yatoon_reconcile_square_booking_segments($sq_map[ $reconcile_id ]);
         }
         foreach ($local_rows as $local) {
-            if (empty($local->square_booking_id)) { continue;
+            if (empty($local->square_booking_id)) {
+                continue;
             }
             $local_sq_ids[] = $local->square_booking_id;
 
-            if (!isset($sq_map[ $local->square_booking_id ])) { continue; }
+            if (!isset($sq_map[ $local->square_booking_id ])) {
+                continue;
+            }
 
             $sq_booking  = $sq_map[ $local->square_booking_id ];
             $sq_status   = isset($sq_booking['status']) ? $sq_booking['status'] : '';
@@ -144,11 +150,14 @@ trait YATOON_Ajax_Operations {
                 $sq_customer = $customer_cache[ $sq_customer_id ];
                 if ($sq_customer) {
                     $real_name = trim(( $sq_customer['given_name'] ?? '' ) . ' ' . ( $sq_customer['family_name'] ?? '' ));
-                    if ($real_name) { $update_fields['customer_name'] = $real_name;
+                    if ($real_name) {
+                        $update_fields['customer_name'] = $real_name;
                     }
-                    if (!empty($sq_customer['email_address'])) { $update_fields['customer_email'] = $sq_customer['email_address'];
+                    if (!empty($sq_customer['email_address'])) {
+                        $update_fields['customer_email'] = $sq_customer['email_address'];
                     }
-                    if (!empty($sq_customer['phone_number'])) { $update_fields['customer_phone'] = $sq_customer['phone_number'];
+                    if (!empty($sq_customer['phone_number'])) {
+                        $update_fields['customer_phone'] = $sq_customer['phone_number'];
                     }
                 }
             }
@@ -161,7 +170,9 @@ trait YATOON_Ajax_Operations {
                 }
                 ++$updated;
                 if ( isset( $update_fields['status'] ) ) {
-                    if ( 'cancelled' === $update_fields['status'] ) { ++$cancelled; }
+                    if ( 'cancelled' === $update_fields['status'] ) {
+                        ++$cancelled;
+                    }
                     do_action( 'yatoon_booking_status_changed', $local->id, $update_fields['status'] );
                 }
             }
@@ -169,37 +180,44 @@ trait YATOON_Ajax_Operations {
 
         // Also check for Square bookings NOT in local DB at all -> insert them
         foreach ($square_bookings as $sb) {
-            if (empty($sb['id'])) { continue;
+            if (empty($sb['id'])) {
+                continue;
             }
-            if (in_array($sb['id'], $local_sq_ids)) { continue; // already handled above
+            if (in_array($sb['id'], $local_sq_ids)) {
+                continue; // already handled above
             }
 
             // Skip cancelled bookings - no point inserting them
             $sq_status  = $sb['status'] ?? '';
             $local_status = isset($status_map[ $sq_status ]) ? $status_map[ $sq_status ] : 'confirmed';
-            if ($local_status === 'cancelled') { continue;
+            if ($local_status === 'cancelled') {
+                continue;
             }
 
             // Try to map Square booking fields to local DB
-            if (empty($sb['appointment_segments'])) { continue;
+            if (empty($sb['appointment_segments'])) {
+                continue;
             }
             $seg       = $sb['appointment_segments'][0];
             $var_id    = $seg['service_variation_id'] ?? '';
             $sq_staff  = $seg['team_member_id'] ?? '';
             $start_at_sq = $sb['start_at'] ?? '';
-            if (!$var_id || !$start_at_sq) { continue;
+            if (!$var_id || !$start_at_sq) {
+                continue;
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             }
 
             // Look up local IDs
             $opt = yatoon_db_get_row($wpdb->prepare("SELECT id, service_id, duration_minutes FROM $table_opts WHERE square_id=%s LIMIT 1", $var_id));
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            if (!$opt) { continue;
+            if (!$opt) {
+                continue;
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
             }
             $staff = yatoon_db_get_row($wpdb->prepare("SELECT id FROM $table_staff WHERE square_id=%s LIMIT 1", $sq_staff));
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            if (!$staff) { continue;
+            if (!$staff) {
+                continue;
             }
 
             $start_dt = new DateTime($start_at_sq);
@@ -223,14 +241,16 @@ trait YATOON_Ajax_Operations {
                                 "SELECT duration_minutes FROM $table_opts WHERE square_id=%s LIMIT 1", $seg_var
                             ));
                         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                            if ($seg_opt) { $total_dur_min += intval($seg_opt);
+                            if ($seg_opt) {
+                                $total_dur_min += intval($seg_opt);
                             }
                         }
                     }
                 }
             }
             // Final fallback: use the first segment's local option duration
-            if ($total_dur_min <= 0) { $total_dur_min = max(intval($opt->duration_minutes), 30);
+            if ($total_dur_min <= 0) {
+                $total_dur_min = max(intval($opt->duration_minutes), 30);
             }
             $end_dt->modify("+{$total_dur_min} minutes");
 
@@ -263,26 +283,29 @@ trait YATOON_Ajax_Operations {
                 'location_id'       => yatoon_location_id_for_external( $sb['location_id'] ?? '' ) ?: null,
                 'booking_timezone'  => $start_dt->getTimezone()->getName(),
                 'total_price'       => 0,
-            ));
+            ) + YATOON_Service_Pricing::square_import_fields() );
             $new_bk_id = $wpdb->insert_id;
             // Insert booking_options for each segment so service names show correctly
             if ( $new_bk_id && !empty($sb['appointment_segments']) ) {
                 foreach ($sb['appointment_segments'] as $seg_item2) {
                     $sv2 = $seg_item2['service_variation_id'] ?? '';
-                    if (!$sv2) { continue;
+                    if (!$sv2) {
+                        continue;
                     // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
                     }
                     $so2 = yatoon_db_get_row($wpdb->prepare("SELECT id FROM $table_opts WHERE square_id=%s LIMIT 1", $sv2)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
                     // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    if ($so2) { yatoon_db_insert($table_booking_options, array('booking_id'=>$new_bk_id,'option_id'=>$so2->id)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-                    }                }
+                    if ($so2) {
+                        yatoon_db_insert($table_booking_options, array('booking_id'=>$new_bk_id,'option_id'=>$so2->id)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+                    }
+                }
             }
             ++$inserted;
         }
 
         wp_send_json_success(array(
             'message'   => sprintf(
-            __( 'Sync complete: %d status(es) updated, %d new booking(s) inserted, %d removed-from-Square marked cancelled.', 'yatoon-booking-system' ),
+            /* translators: 1: updated, 2: inserted, 3: cancelled */ __( 'Sync complete: %1$d status(es) updated, %2$d new booking(s) inserted, %3$d removed-from-Square marked cancelled.', 'yatoon-booking-system' ),
                 $updated, $inserted, $cancelled
             ),
             'updated'   => $updated,
@@ -322,6 +345,40 @@ trait YATOON_Ajax_Operations {
         ),));
     }
 
+    /**
+     * Cancel one Square booking and confirm the result.
+     *
+     * Returns true only when Square accepted the cancellation or, after an
+     * error or timeout, Square reports the booking as already cancelled.
+     *
+     * @param string $square_id Square booking id.
+     * @return true|WP_Error
+     */
+    private function cancel_square_booking_confirmed( $square_id ) {
+        $cancelled_states = array( 'CANCELLED_BY_SELLER', 'CANCELLED_BY_CUSTOMER', 'DECLINED' );
+        $current = $this->square_api->get_booking( $square_id );
+        if ( ! is_wp_error( $current ) && in_array( strtoupper( (string) ( $current['booking']['status'] ?? '' ) ), $cancelled_states, true ) ) {
+            return true;
+        }
+        $version = ( ! is_wp_error( $current ) && isset( $current['booking']['version'] ) ) ? intval( $current['booking']['version'] ) : null;
+        $response = $this->square_api->cancel_booking( $square_id, $version );
+        if ( ! is_wp_error( $response ) && empty( $response['errors'] ) ) {
+            return true;
+        }
+        $error = is_wp_error( $response )
+            ? $response
+            : new WP_Error( 'square_cancel_failed', implode( ' ', array_filter( array_map( 'strval', wp_list_pluck( (array) $response['errors'], 'detail' ) ) ) ) );
+        if ( ! empty( ( (array) $error->get_error_data() )['is_pro_gate'] ) ) {
+            return $error;
+        }
+        // The answer may have been lost (timeout). Ask Square what happened.
+        $check = $this->square_api->get_booking( $square_id );
+        if ( ! is_wp_error( $check ) && in_array( strtoupper( (string) ( $check['booking']['status'] ?? '' ) ), $cancelled_states, true ) ) {
+            return true;
+        }
+        return $error;
+    }
+
     public function cancel_booking_admin() {
         if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
             wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
@@ -336,6 +393,13 @@ trait YATOON_Ajax_Operations {
 
         $table = $wpdb->prefix . 'yatoon_bookings';
 
+        // One visit lock shared with every other writer; read only after it is held.
+        $row_locks = YATOON_Booking_Lock::acquire_booking( $id );
+        if ( false === $row_locks ) {
+            wp_send_json_error( YATOON_Booking_Lock::failure_details() );
+        }
+        register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $row_locks );
+
         // Get the booking (and all siblings in same group)
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         $booking = yatoon_db_get_row($wpdb->prepare("SELECT * FROM $table WHERE id = %d", $id));
@@ -344,43 +408,104 @@ trait YATOON_Ajax_Operations {
             wp_send_json_error(array('message' => __( 'Booking not found', 'yatoon-booking-system' )));
         }
 
-        // Collect all IDs to cancel (solo or entire group)
+        // Collect all IDs to cancel (solo or entire group). Rows that are
+        // already cancelled or no-show keep their status.
         $ids_to_cancel = array();
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if (!empty($booking->group_booking_id)) {
             $group_rows = yatoon_db_get_results($wpdb->prepare(
-                "SELECT id, square_booking_id FROM $table WHERE group_booking_id = %s",
+                "SELECT id, square_booking_id, status FROM $table WHERE group_booking_id = %s ORDER BY id ASC",
                 $booking->group_booking_id
             ));
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            foreach ($group_rows as $g) { $ids_to_cancel[] = $g;
+            foreach ((array) $group_rows as $g) {
+                if ( yatoon_status_occupies_slot( $g->status ) ) {
+                    $ids_to_cancel[] = $g;
+                }
             }
-        } else {
+        } elseif ( yatoon_status_occupies_slot( $booking->status ) ) {
             $ids_to_cancel[] = $booking;
         }
+        if ( empty( $ids_to_cancel ) ) {
+            wp_send_json_success( array(
+                'message'   => __( 'This booking is already cancelled.', 'yatoon-booking-system' ),
+                'cancelled' => 0,
+            ) );
+        }
 
-        $sq_errors = array();
-        foreach ($ids_to_cancel as $bk) {
-            // Cancel in Square if synced
-            if (!empty($bk->square_booking_id)) {
-                // Get current version from Square
-                $sq_resp = $this->square_api->get_booking($bk->square_booking_id);
-                $version = null;
-                if (!is_wp_error($sq_resp) && isset($sq_resp['booking']['version'])) {
-                    $version = intval($sq_resp['booking']['version']);
-                }
-                $cancel_resp = $this->square_api->cancel_booking($bk->square_booking_id, $version);
-                if (is_wp_error($cancel_resp)) {
-                    $sq_errors[] = $cancel_resp->get_error_message();
-                }
+        // Square first. In Square mode a booking is released here only after
+        // Square has confirmed it is cancelled, so the two calendars agree.
+        $strict_square = 'square' === get_option( 'yatoon_active_platform', 'local' );
+        $sq_errors     = array();
+        $square_done   = array(); // Square id => true once Square confirms the cancellation.
+        $square_failed = '';
+        foreach ( $ids_to_cancel as $bk ) {
+            $square_id = (string) ( $bk->square_booking_id ?? '' );
+            if ( '' === $square_id || isset( $square_done[ $square_id ] ) ) {
+                continue;
             }
-            // Update local DB status to cancelled
-            yatoon_db_update($table, array('status' => 'cancelled'), array('id' => intval($bk->id)));
+            $result = $this->cancel_square_booking_confirmed( $square_id );
+            if ( true === $result ) {
+                $square_done[ $square_id ] = true;
+                continue;
+            }
+            $is_pro_gate = is_wp_error( $result ) && ! empty( ( (array) $result->get_error_data() )['is_pro_gate'] );
+            if ( $strict_square && ! $is_pro_gate ) {
+                $square_failed = is_wp_error( $result ) ? $result->get_error_message() : __( 'Square did not confirm the cancellation.', 'yatoon-booking-system' );
+                break;
+            }
+            // Not in Square mode (old synced rows): keep the previous best-effort behaviour.
+            $sq_errors[] = is_wp_error( $result ) ? $result->get_error_message() : __( 'Square did not confirm the cancellation.', 'yatoon-booking-system' );
+        }
+
+        // Release locally only what may be released: everything, or after a
+        // Square failure only the rows whose Square booking is already cancelled.
+        $release_rows = array();
+        foreach ( $ids_to_cancel as $bk ) {
+            $square_id = (string) ( $bk->square_booking_id ?? '' );
+            if ( '' === $square_failed || ( '' !== $square_id && isset( $square_done[ $square_id ] ) ) ) {
+                $release_rows[] = $bk;
+            }
+        }
+        if ( $release_rows ) {
+            $release_ids  = array_map( 'intval', wp_list_pluck( $release_rows, 'id' ) );
+            $placeholders = implode( ',', array_fill( 0, count( $release_ids ), '%d' ) );
+            $free_list    = "'" . implode( "','", array_map( 'esc_sql', array_map( 'strtolower', yatoon_non_occupying_statuses() ) ) ) . "'";
+            // One statement, so the group is released together or not at all.
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name, %d placeholders and fixed status literals only.
+            $updated = yatoon_db_query( $wpdb->prepare(
+                "UPDATE $table SET status = 'cancelled' WHERE id IN ($placeholders) AND LOWER(COALESCE(status,'')) NOT IN ($free_list)",
+                $release_ids
+            ) );
+            $still_active = false === $updated ? count( $release_ids ) : (int) yatoon_db_get_var( $wpdb->prepare(
+                "SELECT COUNT(*) FROM $table WHERE id IN ($placeholders) AND LOWER(COALESCE(status,'')) NOT IN ($free_list)",
+                $release_ids
+            ) );
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            if ( false === $updated || $still_active > 0 ) {
+                yatoon_safe_log( 'Admin cancel: local status update failed for booking ' . $id . ': ' . $wpdb->last_error );
+                wp_send_json_error( array(
+                    'message' => $square_done
+                        ? __( 'Square cancelled this appointment, but the booking could not be updated here. Reload the page and cancel it again to finish.', 'yatoon-booking-system' )
+                        : __( 'The booking could not be cancelled. Nothing was changed. Please try again.', 'yatoon-booking-system' ),
+                ) );
+            }
+        }
+
+        if ( '' !== $square_failed ) {
+            yatoon_safe_log( 'Admin cancel: Square refused booking ' . $id . ': ' . $square_failed );
+            wp_send_json_error( array(
+                'message' => $release_rows
+                    ? sprintf( /* translators: 1: number cancelled, 2: total, 3: Square error. */ __( 'Only %1$d of %2$d services were cancelled. Square could not cancel the rest, so they are still booked in Square and here: %3$s', 'yatoon-booking-system' ), count( $release_rows ), count( $ids_to_cancel ), $square_failed )
+                    : sprintf( /* translators: %s: Square error. */ __( 'Square could not cancel this appointment, so it is still booked. Nothing was changed. %s', 'yatoon-booking-system' ), $square_failed ),
+                'cancelled' => count( $release_rows ),
+                'partial'   => ! empty( $release_rows ),
+            ) );
         }
 
         if (!empty($sq_errors)) {
             wp_send_json_success(array(
-                'message'   => sprintf( __( 'Booking cancelled locally. Square warning: %s', 'yatoon-booking-system' ), implode('; ', $sq_errors) ),
+                'message'   => sprintf( /* translators: %s: Square error messages. */ __( 'Booking cancelled locally. Square warning: %s', 'yatoon-booking-system' ), implode('; ', $sq_errors) ),
                 'cancelled' => count($ids_to_cancel),
             ));
         } else {

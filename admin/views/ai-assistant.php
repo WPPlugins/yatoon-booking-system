@@ -5,7 +5,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 $ai_available = class_exists( 'YATOON_AI' ) && YATOON_AI::is_text_available();
 $ai_status    = class_exists( 'YATOON_AI' ) ? YATOON_AI::status_message() : __( 'AI requires WordPress 7.0 or newer.', 'yatoon-booking-system' );
-$is_pro       = function_exists( 'yatoon_is_pro' ) && yatoon_is_pro();
 $connector_url = admin_url( 'options-connectors.php' );
 $frontend_title_value = trim( (string) get_option( 'yatoon_ai_frontend_title', __( 'Not sure what to book?', 'yatoon-booking-system' ) ) );
 // Exact historical option values: keep untranslated so previously saved English defaults can be upgraded safely.
@@ -33,45 +32,9 @@ foreach ( array_keys( $provider_labels ) as $provider_key ) {
         $provider_order[] = $provider_key;
     }
 }
-$model_choices = array(
-    'google' => array(
-        'gemini-3.7-flash'      => 'Gemini 3.7 Flash — recommended, latest stable',
-        'gemini-3.6-flash'      => 'Gemini 3.6 Flash — stable',
-        'gemini-3.5-flash'      => 'Gemini 3.5 Flash — stable',
-        'gemini-3.5-flash-lite' => 'Gemini 3.5 Flash-Lite — lowest cost',
-        'gemini-2.5-flash'      => 'Gemini 2.5 Flash — compatibility, proven stable',
-        'gemini-2.5-flash-lite' => 'Gemini 2.5 Flash-Lite — compatibility, low cost',
-        'gemini-2.0-flash'      => 'Gemini 2.0 Flash — original compatibility',
-        'gemini-2.0-flash-lite' => 'Gemini 2.0 Flash-Lite — original compatibility',
-        'gemini-1.5-flash'      => 'Gemini 1.5 Flash — legacy fallback',
-        'gemini-1.5-flash-8b'   => 'Gemini 1.5 Flash-8B — legacy fallback',
-    ),
-    'openai' => array(
-        'gpt-5.6-luna'  => 'GPT-5.6 Luna — recommended, lowest cost',
-        'gpt-5.6-terra' => 'GPT-5.6 Terra — balanced',
-        'gpt-5.6-sol'   => 'GPT-5.6 Sol — highest quality',
-        'gpt-5-mini'    => 'GPT-5 Mini — compatibility, balanced',
-        'gpt-4.1-mini'  => 'GPT-4.1 Mini — compatibility, fast',
-        'gpt-4o-mini'   => 'GPT-4o Mini — legacy compatibility',
-        'gpt-4.1-nano'  => 'GPT-4.1 Nano — legacy compatibility',
-        'gpt-5-nano'    => 'GPT-5 Nano — compatibility',
-    ),
-    'anthropic' => array(
-        'claude-haiku-4-5' => 'Claude Haiku 4.5 — fastest, lowest cost',
-        'claude-sonnet-5'  => 'Claude Sonnet 5 — recommended balance',
-        'claude-opus-5'    => 'Claude Opus 5 — premium',
-        'claude-fable-5'   => 'Claude Fable 5 — highest capability',
-        'claude-3-5-haiku-20241022'  => 'Claude 3.5 Haiku — legacy compatibility',
-        'claude-3-7-sonnet-20250219' => 'Claude 3.7 Sonnet — legacy compatibility',
-        'claude-3-5-sonnet-20241022' => 'Claude 3.5 Sonnet — legacy fallback',
-        'claude-3-haiku-20240307'    => 'Claude 3 Haiku — legacy fallback',
-    ),
-);
-$model_defaults = array(
-    'google'    => 'gemini-3.7-flash',
-    'openai'    => 'gpt-5.6-luna',
-    'anthropic' => 'claude-haiku-4-5',
-);
+$model_catalog = YATOON_AI::model_catalog();
+$model_roles = YATOON_AI::model_roles();
+$model_defaults = YATOON_AI::model_defaults();
 $concierge_display_scope = sanitize_key( (string) get_option( 'yatoon_concierge_display_scope', 'sitewide' ) );
 $concierge_display_pages = get_option( 'yatoon_concierge_display_pages', array() );
 if ( ! is_array( $concierge_display_pages ) ) {
@@ -275,7 +238,7 @@ $concierge_pages = get_pages( array(
                     <tr>
                         <th scope="row"><?php esc_html_e( 'AI Providers & Models', 'yatoon-booking-system' ); ?></th>
                         <td>
-                            <p class="description" style="margin-top:0;"><?php esc_html_e( 'Choose the provider fallback order and model for each provider. Yatoon tries row 1 first, then row 2, then row 3 when available through WordPress Connectors. Catalog verified against provider documentation on August 21, 2026.', 'yatoon-booking-system' ); ?></p>
+                            <p class="description" style="margin-top:0;"><?php esc_html_e( 'Choose one model per provider and set the order above. Yatoon tries your selected models in that order, then inexpensive compatibility models if needed. Availability depends on your connected account and provider plugin.', 'yatoon-booking-system' ); ?></p>
                             <p class="notice notice-warning inline" style="padding:10px 12px;"><?php esc_html_e( 'Data flow: after the customer checks the consent box, their AI-helper text and a limited service/availability snapshot may be sent to the first available configured provider. Yatoon does not send customer contact details and does not store the raw request; providers may retain data under their own terms. Do not enable this feature until your privacy notice identifies the providers and applicable retention terms.', 'yatoon-booking-system' ); ?></p>
                             <?php for ( $i = 0; $i < 3; $i++ ) : ?>
                                 <?php $current_provider = $provider_order[ $i ] ?? array_keys( $provider_labels )[ $i ]; ?>
@@ -297,17 +260,30 @@ $concierge_pages = get_pages( array(
                                     <select name="yatoon_ai_model_<?php echo esc_attr( $provider_key ); ?>">
                                         <?php
                                         $selected_model = get_option( 'yatoon_ai_model_' . $provider_key, $model_defaults[ $provider_key ] );
-                                        if ( ! isset( $model_choices[ $provider_key ][ $selected_model ] ) ) {
+                                        if ( ! isset( $model_catalog[ $provider_key ][ $selected_model ] ) ) {
                                             $selected_model = $model_defaults[ $provider_key ];
                                         }
-                                        foreach ( $model_choices[ $provider_key ] as $model_key => $model_label ) :
+                                        $model_groups = array();
+                                        foreach ( $model_catalog[ $provider_key ] as $model_key => $model_meta ) {
+                                            $group = 'compatibility' === $model_meta[1] ? 'compatibility' : 'current';
+                                            $model_groups[ $group ][ $model_key ] = $model_meta;
+                                        }
+                                        foreach ( $model_groups as $model_group => $group_models ) :
                                         ?>
-                                            <option value="<?php echo esc_attr( $model_key ); ?>" <?php selected( $selected_model, $model_key ); ?>><?php echo esc_html( $model_label . ' (' . $model_key . ')' ); ?></option>
+                                            <optgroup label="<?php echo esc_attr( 'current' === $model_group ? __( 'Current models', 'yatoon-booking-system' ) : __( 'Previous generation / compatibility', 'yatoon-booking-system' ) ); ?>">
+                                            <?php foreach ( $group_models as $model_key => $model_meta ) : ?>
+                                                <option value="<?php echo esc_attr( $model_key ); ?>" <?php selected( $selected_model, $model_key ); ?>><?php echo esc_html( $model_meta[0] . ' — ' . $model_roles[ $model_meta[1] ] ); ?></option>
+                                            <?php endforeach; ?>
+                                            </optgroup>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
                             <?php endforeach; ?>
-                            <p class="description"><?php esc_html_e( 'For the lowest practical cost, put Google Gemini first and keep Gemini 2.0 Flash if it is the model proven to work with your Connector. Flash-Lite can be faster and cheaper when your connected account supports it. A provider-wide rate limit now moves directly to the next provider instead of retrying several models on the same exhausted quota.', 'yatoon-booking-system' ); ?></p>
+                            <?php $last_route = (array) get_option( 'yatoon_ai_last_route', array() ); ?>
+                            <p class="description"><?php echo esc_html( ! empty( $last_route['model'] ) ? sprintf( /* translators: 1: provider, 2: model, 3: attempts, 4: completed at */ __( 'Last successful AI request: %1$s / %2$s · attempts: %3$d · %4$s', 'yatoon-booking-system' ), $last_route['provider'] ?? '', $last_route['model'], (int) ( $last_route['attempts'] ?? 0 ), ! empty( $last_route['completed_at'] ) ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $last_route['completed_at'] ) ) : '' ) : __( 'No successful model call has been recorded by this build yet.', 'yatoon-booking-system' ) ); ?></p>
+                            <p class="description"><strong><?php esc_html_e( 'Everyday-value options:', 'yatoon-booking-system' ); ?></strong> GPT-6 Luna · Gemini 3.5 Flash-Lite · Claude Haiku 5.5</p>
+                            <p class="description"><a href="<?php echo esc_url( $connector_url ); ?>"><?php esc_html_e( 'Open AI connections', 'yatoon-booking-system' ); ?></a></p>
+                            <p class="description"><?php esc_html_e( 'Start with the everyday-value option for routine salon tasks. Choose a mainstream or high-capability model for harder requests. Higher-capability models may cost more. Unavailable models are skipped, and a provider-wide rate limit moves to the next provider.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -406,15 +382,19 @@ $concierge_pages = get_pages( array(
                     <tr>
                         <th scope="row"><?php esc_html_e( 'Chat: Button Label', 'yatoon-booking-system' ); ?></th>
                         <td>
-                            <input type="text" class="regular-text" name="yatoon_concierge_title" value="<?php echo esc_attr( get_option( 'yatoon_concierge_title', '' ) ); ?>" placeholder="<?php esc_attr_e( 'Book with us', 'yatoon-booking-system' ); ?>">
+                            <input type="text" class="regular-text" name="yatoon_concierge_title" value="<?php echo esc_attr( get_option( 'yatoon_concierge_title', '' ) ); ?>" placeholder="<?php esc_attr_e( 'AI Assistant', 'yatoon-booking-system' ); ?>">
                             <p class="description"><?php esc_html_e( 'Shown on the floating button and under your business name in the chat header.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>
                         <th scope="row"><?php esc_html_e( 'Chat: Accent Colour', 'yatoon-booking-system' ); ?></th>
                         <td>
+                            <label style="display:block;margin-bottom:8px;">
+                                <input type="checkbox" name="yatoon_concierge_accent_follow" value="1" <?php checked( '1', (string) get_option( 'yatoon_concierge_accent_follow', '1' ) ); ?>>
+                                <?php esc_html_e( 'Follow the booking theme colour', 'yatoon-booking-system' ); ?>
+                            </label>
                             <input type="color" name="yatoon_concierge_accent_color" value="<?php echo esc_attr( get_option( 'yatoon_concierge_accent_color', '#111827' ) ); ?>">
-                            <p class="description"><?php esc_html_e( 'Used for the button, the customer bubbles and the Confirm action.', 'yatoon-booking-system' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'Used for the button, the customer bubbles and the Confirm action. With the box ticked, pages that show the booking form use its live theme colour (including seasonal themes); this colour is used on other pages.', 'yatoon-booking-system' ); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -428,16 +408,6 @@ $concierge_pages = get_pages( array(
                         <td>
                             <textarea name="yatoon_concierge_facts" rows="7" class="large-text" placeholder="<?php echo esc_attr__( "Parking is free behind the building.\nAcrylic Gel suits guests who want added length and durability.\nGel Manicure suits natural nails and a lighter, shorter-wear result.\nWe take walk-ins until 4pm.", 'yatoon-booking-system' ); ?>"><?php echo esc_textarea( get_option( 'yatoon_concierge_facts', '' ) ); ?></textarea>
                             <p class="description"><?php esc_html_e( 'One verified fact per line. Include practical service guidance such as the look, length, durability, maintenance, budget or occasion each service suits, plus policies or details not already on the website. The assistant asks the team to follow up when an answer is not covered rather than guessing.', 'yatoon-booking-system' ); ?></p>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><?php esc_html_e( 'Text Us Reply Drafts', 'yatoon-booking-system' ); ?></th>
-                        <td>
-                            <label>
-                                <input type="checkbox" name="yatoon_ai_reply_drafts_enabled" value="1" <?php checked( get_option( 'yatoon_ai_reply_drafts_enabled', '0' ), '1' ); ?> <?php disabled( ! $is_pro ); ?>>
-                                <?php esc_html_e( 'Generate AI reply drafts for customer messages.', 'yatoon-booking-system' ); ?>
-                            </label>
-                            <p class="description"><?php echo esc_html( $is_pro ? __( 'Drafts are shown to staff for review before sending.', 'yatoon-booking-system' ) : __( 'Requires an active Pro license. Customer service helper stays available.', 'yatoon-booking-system' ) ); ?></p>
                         </td>
                     </tr>
                 </table>

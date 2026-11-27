@@ -951,3 +951,9 @@ dialog.sbs-portal-cancel-modal{max-width:400px}
 .sbs-portal-wrap [data-action="change-service"]:hover { background:#1e40af!important; }
 .sbs-portal-wrap [data-action="cancel"]:hover,.sbs-portal-modal .sbs-portal-cancel:hover { background:#991b1b!important; }
 
+
+/* Two-column member engagement stats; lifetime spend is not displayed. */
+.sbs-portal-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); }
+.sbs-change-service-addons{display:grid;gap:8px;margin:0 0 12px}.sbs-change-service-addons[hidden]{display:none}.sbs-change-addon-group{margin:0;padding:8px 12px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;min-width:0}.sbs-change-addon-group legend{padding:0 4px;color:#4b5563;font-size:12px;font-weight:700}.sbs-change-addon{display:flex;align-items:center;gap:8px;min-height:36px;color:#111827;font-size:14px;cursor:pointer}.sbs-change-addon input{flex:0 0 auto;width:18px;height:18px;margin:0;accent-color:var(--portal-primary)}.sbs-change-addon span{flex:1 1 auto;min-width:0}.sbs-change-addon small{flex:0 0 auto;color:#5b6474;font-size:12px;white-space:nowrap}
+
+.sbs-change-square-note{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;font-size:13px;line-height:1.5}.sbs-change-square-note[hidden]{display:none}

@@ -736,3 +736,86 @@
  .yatoon-manage-wrap .yatoon-manage-rebook { padding-inline:18px; }
  .yatoon-manage-wrap .yatoon-rebook-btn { width:100%; }
 }
+
+/* Customer appointment management language menu. */
+.yatoon-manage-wrap .sbs-header-language{margin:0;position:relative;font-family:inherit}
+.yatoon-manage-wrap .sbs-language-picker{position:relative;margin:0;padding:0;border:0}
+.yatoon-manage-wrap .sbs-language-trigger{display:flex;align-items:center;gap:6px;min-height:40px;padding:7px 9px;border:0;border-radius:999px;background:transparent;color:#111827;font-family:inherit;font-size:13px;font-weight:600;line-height:1.4;cursor:pointer;list-style:none}
+.yatoon-manage-wrap .sbs-language-trigger::-webkit-details-marker{display:none}.yatoon-manage-wrap .sbs-language-trigger::marker{content:''}.yatoon-manage-wrap .sbs-language-trigger::before,.yatoon-manage-wrap .sbs-language-trigger::after{content:none!important}
+.yatoon-manage-wrap .sbs-language-flag{display:inline-flex!important;flex:0 0 21px;width:21px!important;height:21px!important;overflow:hidden;border-radius:50%;border:1px solid rgba(128,128,128,.22);box-sizing:border-box}
+.yatoon-manage-wrap .sbs-language-flag svg{display:block;width:100%!important;height:100%!important;max-width:none!important}
+.yatoon-manage-wrap .sbs-language-chevron{width:12px;height:12px;flex:0 0 12px}.yatoon-manage-wrap .sbs-language-picker[open] .sbs-language-chevron{transform:rotate(180deg)}
+.yatoon-manage-wrap .sbs-language-panel{position:absolute;z-index:10004;inset-inline-end:0;top:calc(100% + 5px);box-sizing:border-box;width:min(220px,calc(100vw - 40px));max-height:65vh;overflow:auto;padding:5px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;box-shadow:0 8px 28px rgba(0,0,0,.16)}
+.yatoon-manage-wrap .sbs-language-picker:not([open]) .sbs-language-panel{display:none!important}
+.yatoon-manage-wrap .sbs-language-choice{display:flex!important;align-items:center;gap:9px;width:100%;min-height:42px;margin:0;padding:9px;border:0!important;border-radius:8px;background:transparent!important;color:#111827!important;box-shadow:none!important;font-family:inherit;font-size:13px;font-weight:500;line-height:1.4;text-align:start;text-transform:none;cursor:pointer}
+.yatoon-manage-wrap .sbs-language-choice:hover,.yatoon-manage-wrap .sbs-language-choice[aria-current=true],.yatoon-manage-wrap .sbs-language-trigger:hover{background:#f3f4f6!important}.yatoon-manage-wrap .sbs-language-check{margin-inline-start:auto}.yatoon-manage-wrap .sbs-language-trigger:focus-visible,.yatoon-manage-wrap .sbs-language-choice:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+/* Add-ons chosen while changing services */
+.yatoon-service-change-addons {
+    grid-column: 2;
+    display: grid;
+    gap: 8px;
+}
+.yatoon-service-change-row .yatoon-addon-group {
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--yatoon-border);
+    border-radius: 10px;
+    background: #fff;
+    min-width: 0;
+}
+.yatoon-service-change-row .yatoon-addon-group legend {
+    padding: 0 4px;
+    color: var(--yatoon-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+.yatoon-service-change-row .yatoon-addon-choice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    color: var(--yatoon-text);
+    font-size: 14px;
+    font-weight: 400;
+    cursor: pointer;
+}
+.yatoon-service-change-row .yatoon-addon-choice input {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--yatoon-primary);
+}
+.yatoon-addon-name { flex: 1 1 auto; min-width: 0; }
+.yatoon-addon-meta { flex: 0 0 auto; color: var(--yatoon-muted); font-size: 12px; white-space: nowrap; }
+@media (max-width: 480px) {
+    .yatoon-service-change-addons { grid-column: 1; }
+}
+/* Add-on groups that fold, following each group's display setting */
+.yatoon-service-change-row .yatoon-addon-group.is-collapsible { padding: 0; }
+.yatoon-addon-group-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--yatoon-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: start;
+    cursor: pointer;
+}
+.yatoon-addon-group-toggle:focus-visible { outline: 2px solid var(--yatoon-primary); outline-offset: -2px; }
+.yatoon-addon-group-title { flex: 0 1 auto; min-width: 0; }
+.yatoon-addon-group-selected { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--yatoon-text); font-weight: 600; }
+.yatoon-addon-group-selected:not(.has-selection) { display: none; }
+.yatoon-addon-group-chevron { flex: 0 0 auto; margin-inline-start: auto; font-size: 16px; line-height: 1; transition: transform .15s ease; }
+.yatoon-addon-group-toggle[aria-expanded="true"] .yatoon-addon-group-chevron { transform: rotate(180deg); }
+.yatoon-service-change-row .yatoon-addon-group-body { padding: 0 12px 8px; }
+.yatoon-service-change-row .yatoon-addon-group-body[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .yatoon-addon-group-chevron { transition: none; } }

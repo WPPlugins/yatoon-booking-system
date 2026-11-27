@@ -7,7 +7,6 @@ if (!defined('ABSPATH')) { exit; }
  * Handles:
  *  1. Creating a review record (with unique token) when a booking is confirmed
  *  2. Sending the star-rating email X hours after appointment ends
- *  3. Public shortcode [yatoon_reviews] to display approved reviews (Pro)
  *  4. Admin management page
  *  5. AJAX: submit rating + text, approve/reject, feature
  */
@@ -23,11 +22,102 @@ class YATOON_Reviews {
         // Public: handle rating submission (tokenised URL)
         add_action('init', array($this, 'handle_rating_submission'));
 
-        // Public shortcode (Pro only for display)
-        add_shortcode('yatoon_reviews', array($this, 'reviews_shortcode'));
 
         // AJAX: admin actions
         add_action('wp_ajax_yatoon_review_action', array($this, 'ajax_review_action'));
+        add_action( 'admin_post_yatoon_rating_followed_up', array( $this, 'handle_rating_followed_up' ) );
+    }
+
+    /** Labels under the five stars (shared by the email and the rating page). */
+    public static function star_labels() {
+        return array(
+            1 => __( 'Poor', 'yatoon-booking-system' ),
+            2 => __( 'Fair', 'yatoon-booking-system' ),
+            3 => __( 'Good', 'yatoon-booking-system' ),
+            4 => __( 'Great', 'yatoon-booking-system' ),
+            5 => __( 'Amazing!', 'yatoon-booking-system' ),
+        );
+    }
+
+    /** Ratings at or below this number alert the team. 0 turns the alert off. */
+    public static function alert_threshold() {
+        return '1' === (string) get_option( 'yatoon_rating_alert', '1' ) ? 3 : 0;
+    }
+
+    /**
+     * Low ratings from the last week that nobody has marked as followed up.
+     *
+     * @return array<object>
+     */
+    public static function low_ratings_to_follow_up( $limit = 5 ) {
+        $threshold = self::alert_threshold();
+        if ( ! $threshold ) {
+            return array();
+        }
+        global $wpdb;
+        $table = $wpdb->prefix . 'yatoon_reviews';
+        if ( ! yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
+            return array();
+        }
+        $done = array_map( 'absint', (array) get_option( 'yatoon_low_rating_followed_up', array() ) );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table name.
+        $rows = yatoon_db_get_results( $wpdb->prepare(
+            "SELECT id, booking_id, customer_name, customer_email, service_name, staff_name, rating, review_text, submitted_at
+             FROM {$table}
+             WHERE rating > 0 AND rating <= %d AND status IN ('submitted','approved') AND submitted_at >= %s
+             ORDER BY submitted_at DESC LIMIT 25",
+            $threshold,
+            wp_date( 'Y-m-d H:i:s', time() - 7 * DAY_IN_SECONDS )
+        ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $rows = array_values( array_filter( (array) $rows, static function ( $row ) use ( $done ) {
+            return ! in_array( absint( $row->id ), $done, true );
+        } ) );
+        return array_slice( $rows, 0, max( 1, (int) $limit ) );
+    }
+
+    public function handle_rating_followed_up() {
+        check_admin_referer( 'yatoon_rating_followed_up' );
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_die( esc_html__( 'Forbidden', 'yatoon-booking-system' ) );
+        }
+        $done   = array_map( 'absint', (array) get_option( 'yatoon_low_rating_followed_up', array() ) );
+        $done[] = absint( $_POST['review_id'] ?? 0 );
+        update_option( 'yatoon_low_rating_followed_up', array_slice( array_values( array_unique( array_filter( $done ) ) ), -300 ), false );
+        wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url( 'admin.php?page=yatoon-dashboard' ) );
+        exit;
+    }
+
+    /** Tell the team right away so they can reach out while the visit is fresh. */
+    private function alert_low_rating( $review ) {
+        $to = (string) get_option( 'yatoon_contact_email', '' );
+        if ( ! is_email( $to ) ) {
+            $to = (string) get_option( 'yatoon_business_email', get_option( 'admin_email' ) );
+        }
+        $name    = $review->customer_name ? $review->customer_name : __( 'A customer', 'yatoon-booking-system' );
+        /* translators: 1: customer name, 2: star rating. */
+        $subject = sprintf( __( '%1$s left a %2$d-star rating', 'yatoon-booking-system' ), $name, (int) $review->rating );
+        $lines   = array(
+            /* translators: %s: service and staff names. */
+            sprintf( __( 'Visit: %s', 'yatoon-booking-system' ), trim( $review->service_name . ( $review->staff_name ? ' · ' . $review->staff_name : '' ) ) ),
+            /* translators: %s: customer email address. */
+            sprintf( __( 'Email: %s', 'yatoon-booking-system' ), $review->customer_email ),
+            /* translators: %s: comment text. */
+            sprintf( __( 'Comment: %s', 'yatoon-booking-system' ), '' !== trim( (string) $review->review_text ) ? $review->review_text : '—' ),
+            '',
+            __( 'A quick personal reply often turns an unhappy visit around. The customer can still review you anywhere they like; Yatoon never hides the Google review link.', 'yatoon-booking-system' ),
+            '',
+            admin_url( 'admin.php?page=yatoon-reviews' ),
+        );
+        wp_mail( $to, $subject, implode( "\n", $lines ) );
+        if ( class_exists( 'YATOON_Web_Push' ) ) {
+            YATOON_Web_Push::send_to( array( 'all_users' => true ), array(
+                'title' => $subject,
+                'body'  => wp_html_excerpt( (string) $review->review_text, 90, '…' ),
+                'tag'   => 'yatoon-rating-' . absint( $review->id ),
+                'url'   => admin_url( 'admin.php?page=yatoon-reviews' ),
+            ) );
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -118,7 +208,8 @@ if ( false === $end_ts ) { return;
         }
 
         // Skip cancelled bookings
-        if (in_array($booking->status, array('CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','cancelled'), true)) { return;
+        // 4.9.1: case-insensitive, and no "how was your visit?" after a no-show.
+        if (in_array(strtolower((string) $booking->status), array('cancelled','canceled','cancelled_by_customer','cancelled_by_seller','canceled_by_customer','canceled_by_seller','declined','no_show'), true)) { return;
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
 
@@ -135,11 +226,11 @@ if ( false === $end_ts ) { return;
         $rating_subject = get_option('yatoon_rating_subject', __( 'How was your visit to {business_name}?', 'yatoon-booking-system' ));
         $rating_subject = str_replace('{business_name}', $business_name, $rating_subject);
 
-        $first_name = explode(' ', $booking->customer_name, 2)[0] ?: 'there';
+        $first_name = explode(' ', (string) $booking->customer_name, 2)[0] ?: __( 'there', 'yatoon-booking-system' );
 
         // Build 5-star row
         $stars_html = '';
-        $star_labels = array(1=>'Poor', 2=>'Fair', 3=>'Good', 4=>'Great', 5=>'Amazing!');
+        $star_labels = self::star_labels();
         for ($i = 1; $i <= 5; $i++) {
             $url = add_query_arg(array(
                 'yatoon_rate' => '1',
@@ -150,20 +241,21 @@ if ( false === $end_ts ) { return;
                 . '<div style="width:52px;height:52px;border-radius:50%;border:1px solid ' . esc_attr( $primary_color ) . ';color:' . esc_attr( $primary_color ) . ';display:flex;align-items:center;justify-content:center;font-size:22px;line-height:52px;text-align:center;">'
                 . '&#9733;'
                 . '</div>'
-                . '<div style="font-size:10px;text-align:center;color:#6b7280;margin-top:4px;">' . $star_labels[ $i ] . '</div>'
+                . '<div style="font-size:10px;text-align:center;color:#6b7280;margin-top:4px;">' . esc_html( $star_labels[ $i ] ) . '</div>'
                 . '</a>';
         }
 
         $service_line = $booking->service_name ? '<p style="color:#6b7280;font-size:14px;margin:4px 0 0;">' . esc_html($booking->service_name) . ' · ' . esc_html(yatoon_format_local('M j', $booking->start_time)) . '</p>' : '';
         $html = '
 <div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;color:#111827;background:#fff;">
-    <h2 style="font-size:22px;font-weight:700;margin:0 0 6px;">How was your visit?</h2>
-    <p style="font-size:15px;color:#374151;margin:0 0 24px;">Hi ' . esc_html($first_name) . ', thank you for visiting <strong>' . esc_html($business_name) . '</strong>!</p>
+    <h2 style="font-size:22px;font-weight:700;margin:0 0 6px;">' . esc_html__( 'How was your visit?', 'yatoon-booking-system' ) . '</h2>
+    <p style="font-size:15px;color:#374151;margin:0 0 24px;">' . sprintf( /* translators: 1: customer first name, 2: business name. */ esc_html__( 'Hi %1$s, thank you for visiting %2$s!', 'yatoon-booking-system' ), esc_html( $first_name ), '<strong>' . esc_html( $business_name ) . '</strong>' ) . '</p>
     ' . $service_line . '
-    <p style="font-size:14px;color:#6b7280;margin:20px 0 16px;">Choose a star to share your experience:</p>
+    <p style="font-size:14px;color:#6b7280;margin:20px 0 16px;">' . esc_html__( 'Choose a star to share your experience:', 'yatoon-booking-system' ) . '</p>
     <div style="display:flex;justify-content:center;gap:8px;margin:0 0 28px;text-align:center;">' . $stars_html . '</div>
+    ' . ( class_exists( 'YATOON_Intake' ) ? '<p style="text-align:center;margin:0 0 24px;"><a href="' . esc_url( YATOON_Intake::rebook_url( $booking ) ) . '" style="display:inline-block;border:1px solid ' . esc_attr( $primary_color ) . ';border-radius:8px;color:' . esc_attr( $primary_color ) . ';font-size:14px;font-weight:700;padding:11px 18px;text-decoration:none;">' . esc_html__( 'Book your next visit', 'yatoon-booking-system' ) . '</a></p>' : '' ) . '
     <p style="font-size:12px;color:#9ca3af;border-top:1px solid #f3f4f6;padding-top:16px;margin:0;">
-        This rating request was sent by ' . esc_html($business_name) . '. Reply to this email if you have questions.
+        ' . sprintf( /* translators: %s: business name. */ esc_html__( 'This rating request was sent by %s. Reply to this email if you have questions.', 'yatoon-booking-system' ), esc_html( $business_name ) ) . '
     </p>
 </div>';
 
@@ -215,7 +307,8 @@ if ( false === $end_ts ) { return;
         if ( $rating ) { $review->rating = $rating;
         }
         // POST: additional text submitted
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['yatoon_review_nonce'])) {
+        $yatoon_request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : '';
+        if ( 'POST' === $yatoon_request_method && isset($_POST['yatoon_review_nonce'])) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified on the next line.
             if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['yatoon_review_nonce'])), 'yatoon_submit_review_' . $token)) {
                 wp_die(esc_html__('Security check failed.', 'yatoon-booking-system'));
             }
@@ -232,9 +325,14 @@ if ( false === $end_ts ) { return;
                 array('token' => $token),
                 array('%d', '%s', '%s', '%s'), array('%s')
             );
+            $first_submit        = 'pending' === (string) $review->status;
             $review->rating      = $new_rating;
             $review->review_text = $text;
             $review->status      = $auto_approve ? 'approved' : 'submitted';
+            $threshold           = self::alert_threshold();
+            if ( $first_submit && $threshold && $new_rating <= $threshold ) {
+                $this->alert_low_rating( $review );
+            }
             $this->render_thankyou_page($review);
             exit;
         }
@@ -246,7 +344,7 @@ if ( false === $end_ts ) { return;
     private function render_rating_form( $review, $token ) {
         $business_name = get_option('yatoon_business_name', get_bloginfo('name'));
         $primary_color = get_option('yatoon_primary_color', '#C2185B');
-        $stars = array(1=>'😞 Poor', 2=>'😐 Fair', 3=>'🙂 Good', 4=>'😊 Great', 5=>'🤩 Amazing!');
+        $stars = self::star_labels();
         $current = intval($review->rating ?? 5);
         ?>
 <!DOCTYPE html>
@@ -254,7 +352,7 @@ if ( false === $end_ts ) { return;
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Rate your visit - <?php echo esc_html($business_name); ?></title>
+<title><?php /* translators: %s: business name. */ echo esc_html( sprintf( __( 'Rate your visit - %s', 'yatoon-booking-system' ), $business_name ) ); ?></title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f9fafb;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;}
@@ -273,8 +371,8 @@ textarea:focus{outline:none;border-color:<?php echo esc_attr($primary_color); ?>
 </head>
 <body>
 <div class="card">
-    <h2>How was your visit?</h2>
-    <p class="sub">Hi <?php echo esc_html(explode(' ', $review->customer_name, 2)[0] ?: 'there'); ?>, thanks for visiting <?php echo esc_html($business_name); ?>!</p>
+    <h2><?php esc_html_e( 'How was your visit?', 'yatoon-booking-system' ); ?></h2>
+    <p class="sub"><?php /* translators: 1: customer first name, 2: business name. */ echo esc_html( sprintf( __( 'Hi %1$s, thank you for visiting %2$s!', 'yatoon-booking-system' ), explode( ' ', (string) $review->customer_name, 2 )[0] ?: __( 'there', 'yatoon-booking-system' ), $business_name ) ); ?></p>
     <form method="POST">
         <?php wp_nonce_field('yatoon_submit_review_' . $token, 'yatoon_review_nonce'); ?>
         <input type="hidden" name="yatoon_rate" value="1">
@@ -286,12 +384,12 @@ textarea:focus{outline:none;border-color:<?php echo esc_attr($primary_color); ?>
             <?php endfor; ?>
         </div>
         <div class="star-label" id="star-label"><?php echo esc_html($stars[ $current ] ?? ''); ?></div>
-        <textarea name="review_text" placeholder="Tell us more about your experience (optional)..."><?php echo esc_textarea($review->review_text ?? ''); ?></textarea>
-        <button type="submit" class="submit-btn">Submit Review</button>
+        <textarea name="review_text" aria-label="<?php esc_attr_e( 'Your comments', 'yatoon-booking-system' ); ?>" placeholder="<?php esc_attr_e( 'Tell us more about your experience (optional)...', 'yatoon-booking-system' ); ?>"><?php echo esc_textarea($review->review_text ?? ''); ?></textarea>
+        <button type="submit" class="submit-btn"><?php esc_html_e( 'Submit review', 'yatoon-booking-system' ); ?></button>
     </form>
 </div>
 <script>
-const labels = {1:'😞 Poor',2:'😐 Fair',3:'🙂 Good',4:'😊 Great',5:'🤩 Amazing!'};
+const labels = <?php echo wp_json_encode( self::star_labels() ); ?>;
 document.querySelectorAll('.star-btn').forEach(btn => {
     btn.addEventListener('click', () => {
         const val = parseInt(btn.dataset.val);
@@ -319,7 +417,7 @@ document.querySelectorAll('.star-btn').forEach(btn => {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Thank you - <?php echo esc_html($business_name); ?></title>
+<title><?php /* translators: %s: business name. */ echo esc_html( sprintf( __( 'Thank you - %s', 'yatoon-booking-system' ), $business_name ) ); ?></title>
 <style>
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f9fafb;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;}
 .card{background:#fff;border-radius:16px;padding:48px 32px;max-width:420px;width:100%;box-shadow:0 4px 24px rgba(0,0,0,.08);text-align:center;}
@@ -333,10 +431,16 @@ p{color:#6b7280;font-size:15px;line-height:1.6;margin-bottom:24px;}
 <div class="card">
     <div class="icon">🙏</div>
     <h2><?php esc_html_e( 'Thank you for your feedback', 'yatoon-booking-system' ); ?></h2>
-    <p>Your <?php echo esc_html( $rating ); ?>-star rating has been received. We appreciate you taking the time - it helps us improve and helps others find us.</p>
+    <p><?php /* translators: %d: star rating from 1 to 5. */ echo esc_html( sprintf( _n( 'Your %d-star rating has been received. Thank you for taking the time; it helps us improve.', 'Your %d-star rating has been received. Thank you for taking the time; it helps us improve.', $rating, 'yatoon-booking-system' ), $rating ) ); ?></p>
     <?php if ($google_link): ?>
     <p style="font-size:14px;color:#374151;"><?php esc_html_e( 'If you would like to share your experience publicly, you can leave an honest review on Google.', 'yatoon-booking-system' ); ?></p>
-    <a href="<?php echo esc_url($google_link); ?>" target="_blank" class="google-btn">Share your feedback on Google</a>
+    <a href="<?php echo esc_url($google_link); ?>" target="_blank" rel="noopener noreferrer" class="google-btn"><?php esc_html_e( 'Share your feedback on Google', 'yatoon-booking-system' ); ?></a>
+    <?php endif; ?>
+    <?php
+    $yatoon_rebook_booking = yatoon_db_get_row( $GLOBALS['wpdb']->prepare( "SELECT service_id, staff_id, is_any_staff FROM {$GLOBALS['wpdb']->prefix}yatoon_bookings WHERE id = %d", absint( $review->booking_id ?? 0 ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+    if ( $yatoon_rebook_booking && class_exists( 'YATOON_Intake' ) ) :
+        ?>
+    <p style="margin:18px 0 0;"><a href="<?php echo esc_url( YATOON_Intake::rebook_url( $yatoon_rebook_booking ) ); ?>" style="display:inline-block;border:1px solid <?php echo esc_attr( $primary_color ); ?>;color:<?php echo esc_attr( $primary_color ); ?>;padding:11px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;"><?php esc_html_e( 'Book your next visit', 'yatoon-booking-system' ); ?></a></p>
     <?php endif; ?>
 </div>
 </body>
@@ -348,49 +452,6 @@ p{color:#6b7280;font-size:15px;line-height:1.6;margin-bottom:24px;}
     // Shortcode [yatoon_reviews] - Pro only for public display
     // -------------------------------------------------------------------------
 
-    public function reviews_shortcode( $atts ) {
-        $is_pro = class_exists('YATOON_License') && YATOON_License::is_pro();
-        if (!$is_pro) {
-            return '<p style="color:#9ca3af;font-size:13px;border:1px dashed #e5e7eb;padding:12px;border-radius:8px;">
-                <strong>Yatoon Reviews</strong> - upgrade to Pro to display customer reviews on your website.
-            </p>';
-        }
-
-        $atts = shortcode_atts(array('limit' => 10, 'min_rating' => 4), $atts);
-        global $wpdb;
-        $table   = $wpdb->prefix . 'yatoon_reviews';
-        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-        $reviews = yatoon_db_get_results($wpdb->prepare(
-            "SELECT * FROM $table WHERE status = 'approved' AND rating >= %d ORDER BY submitted_at DESC LIMIT %d",
-            intval($atts['min_rating']), intval($atts['limit'])
-        ));
-        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-        if (empty($reviews)) { return '';
-        }
-
-        $primary = get_option('yatoon_primary_color', '#C2185B');
-        $out  = '<div class="yatoon-reviews-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin:24px 0;">';
-        foreach ($reviews as $r) {
-            $rating = max(0, min(5, intval($r->rating)));
-            $stars = str_repeat( '★', $rating ) . str_repeat( '☆', 5 - $rating );
-            $initials = strtoupper(substr($r->customer_name, 0, 1) ?: 'G');
-            $out .= '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px;">';
-            $out .= '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">';
-            $out .= '<div style="width:40px;height:40px;border-radius:50%;background:' . esc_attr($primary) . ';color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;">' . esc_html($initials) . '</div>';
-            $out .= '<div><strong style="font-size:14px;">' . esc_html($r->customer_name ?: 'Guest') . '</strong>';
-            if ($r->service_name) { $out .= '<div style="font-size:12px;color:#9ca3af;">' . esc_html($r->service_name) . '</div>';
-            }
-            $out .= '</div></div>';
-            $out .= '<div style="color:#f59e0b;font-size:18px;margin-bottom:8px;">' . esc_html($stars) . '</div>';
-            if ($r->review_text) { $out .= '<p style="font-size:14px;color:#374151;line-height:1.6;margin:0;">' . esc_html($r->review_text) . '</p>';
-            }
-            $out .= '<span class="yatoon-verified-review" aria-label="' . esc_attr__( 'Verified appointment review', 'yatoon-booking-system' ) . '">&#10003; ' . esc_html__( 'Verified appointment', 'yatoon-booking-system' ) . '</span>';
-            $out .= '</div>';
-        }
-        $out .= '</div>';
-        return $out;
-    }
 
     // -------------------------------------------------------------------------
     // AJAX: admin review actions (approve / reject / feature / delete)

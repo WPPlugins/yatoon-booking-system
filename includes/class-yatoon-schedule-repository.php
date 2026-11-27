@@ -30,7 +30,7 @@ final class YATOON_Schedule_Repository {
 
     private static $table_exists = array();
     // 4.7.2: cache the engine probe; begin()/commit()/rollback() ask on every call.
-    private static $transactional = null;
+    private static $transactional = array();
     private static $booking_cache = array();
 
     public static function table_name() {
@@ -270,15 +270,20 @@ final class YATOON_Schedule_Repository {
         return 'inherit';
     }
 
+    /** Write-time checks must not reuse an earlier schedule snapshot. */
+    public static function clear_staff_booking_cache( $staff_id ) {
+        unset( self::$booking_cache[ get_current_blog_id() ][absint($staff_id)] );
+    }
+
     private static function staff_booking_rows( $staff_id ) {
         $staff_id = absint( $staff_id );
         if ( ! $staff_id || ! self::is_ready() ) { return new WP_Error( 'staff_schedule_storage', __( 'Staff schedule storage is unavailable.', 'yatoon-booking-system' ) ); }
-        if ( ! array_key_exists( $staff_id, self::$booking_cache ) ) {
+        if ( ! isset( self::$booking_cache[ get_current_blog_id() ][ $staff_id ] ) ) {
             global $wpdb;
-            $rows = yatoon_db_get_results( $wpdb->prepare( 'SELECT * FROM ' . self::table_name() . " WHERE owner_type=%s AND owner_id=%d AND schedule_type IN ('weekly','policy','date_override') ORDER BY start_at,day_of_week,sort_order,id", self::OWNER_STAFF, $staff_id ), ARRAY_A );
-            self::$booking_cache[$staff_id] = $wpdb->last_error ? new WP_Error( 'staff_schedule_read', __( 'Staff schedule could not be read. Try again.', 'yatoon-booking-system' ) ) : (array) $rows;
+            $rows = yatoon_db_get_results( $wpdb->prepare( 'SELECT * FROM ' . self::table_name() . " WHERE owner_type=%s AND owner_id=%d AND schedule_type IN ('weekly','policy','date_override') ORDER BY start_at,day_of_week,sort_order,id", self::OWNER_STAFF, $staff_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
+            self::$booking_cache[ get_current_blog_id() ][$staff_id] = $wpdb->last_error ? new WP_Error( 'staff_schedule_read', __( 'Staff schedule could not be read. Try again.', 'yatoon-booking-system' ) ) : (array) $rows;
         }
-        return self::$booking_cache[$staff_id];
+        return self::$booking_cache[ get_current_blog_id() ][$staff_id];
     }
 
     public static function get_staff_date_overrides( $staff_id ) {
@@ -364,9 +369,9 @@ final class YATOON_Schedule_Repository {
                 if(false===yatoon_db_delete($table,array('owner_type'=>self::OWNER_STAFF,'owner_id'=>$staff_id,'schedule_type'=>'date_override'))){throw new RuntimeException('date_delete');}
                 foreach($validated['overrides']as$day){$finish=(new DateTimeImmutable($day['date'],new DateTimeZone('UTC')))->modify('+1 day')->format('Y-m-d');foreach(($day['segments']?:array(array('start'=>null,'end'=>null)))as$order=>$segment){if(false===yatoon_db_insert($table,array('owner_type'=>self::OWNER_STAFF,'owner_id'=>$staff_id,'schedule_type'=>'date_override','start_at'=>$day['date'].' 00:00:00','end_at'=>$finish.' 00:00:00','start_time'=>$segment['start'],'end_time'=>$segment['end'],'is_available'=>$day['open']?1:0,'is_all_day'=>$day['open']?0:1,'label'=>$day['note'],'sort_order'=>$order))){throw new RuntimeException('date');}}}
             }
-            if(false===yatoon_db_query('COMMIT')){throw new RuntimeException('commit');}$transaction=false;unset(self::$booking_cache[$staff_id]);return true;
+            if(false===yatoon_db_query('COMMIT')){throw new RuntimeException('commit');}$transaction=false;unset(self::$booking_cache[ get_current_blog_id() ][$staff_id]);return true;
         }catch(Throwable $error){return new WP_Error('staff_schedule_save',__('The staff hours and one-time changes could not be saved. Previous schedule remains in place. Try again.', 'yatoon-booking-system'));}
-        finally{if($transaction){yatoon_db_query('ROLLBACK');}unset(self::$booking_cache[$staff_id]);YATOON_Reliability::unlock($lock);}
+        finally{if($transaction){yatoon_db_query('ROLLBACK');}unset(self::$booking_cache[ get_current_blog_id() ][$staff_id]);YATOON_Reliability::unlock($lock);}
     }
 
     public static function staff_has_weekly_availability( $staff_id ) {
@@ -375,7 +380,7 @@ final class YATOON_Schedule_Repository {
         }
         global $wpdb;
         return (bool) yatoon_db_get_var( $wpdb->prepare(
-            'SELECT id FROM ' . self::table_name() . ' WHERE owner_type=%s AND owner_id=%d AND schedule_type=%s AND is_available=1 AND start_time IS NOT NULL AND end_time IS NOT NULL LIMIT 1',
+            'SELECT id FROM ' . self::table_name() . ' WHERE owner_type=%s AND owner_id=%d AND schedule_type=%s AND is_available=1 AND start_time IS NOT NULL AND end_time IS NOT NULL LIMIT 1', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
             self::OWNER_STAFF,
             absint( $staff_id ),
             self::TYPE_WEEKLY
@@ -510,7 +515,7 @@ final class YATOON_Schedule_Repository {
             return false;
         }
         global $wpdb;
-        unset( self::$booking_cache[absint($staff_id)] );
+        unset( self::$booking_cache[ get_current_blog_id() ][absint($staff_id)] );
         return false !== yatoon_db_delete( self::table_name(), array( 'owner_type' => self::OWNER_STAFF, 'owner_id' => absint( $staff_id ) ), array( '%s', '%d' ) );
     }
 
@@ -659,8 +664,8 @@ final class YATOON_Schedule_Repository {
      */
     private static function is_transactional() {
         global $wpdb;
-        if ( null !== self::$transactional ) {
-            return self::$transactional;
+        if ( isset( self::$transactional[ get_current_blog_id() ] ) ) {
+            return self::$transactional[ get_current_blog_id() ];
         }
         $status = yatoon_db_get_row( $wpdb->prepare( 'SHOW TABLE STATUS WHERE Name = %s', self::table_name() ), ARRAY_A );
         $innodb = is_array( $status ) && isset( $status['Engine'] ) && 'INNODB' === strtoupper( (string) $status['Engine'] );
@@ -672,7 +677,7 @@ final class YATOON_Schedule_Repository {
                 yatoon_safe_log( 'Yatoon: ' . self::table_name() . ' is not InnoDB; schedule writes run without a transaction.' );
             }
         }
-        self::$transactional = $innodb;
+        self::$transactional[ get_current_blog_id() ] = $innodb;
         return $innodb;
     }
 

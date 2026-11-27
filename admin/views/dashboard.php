@@ -65,6 +65,71 @@ $yd_launch_items   = array(
         'url'   => $yd_preview_ready ? $yd_preview_url : admin_url( 'admin.php?page=yatoon-setup-wizard' ),
     ),
 );
+// 4.9.0: health check - settings that are not required to take a booking
+// but that busy salons rely on. Each links straight to where it is set.
+$yd_settings_url = static function ( $tab ) { return admin_url( 'admin.php?page=yatoon-booking-system&tab=' . $tab ); };
+$yd_is_pro_build = class_exists( 'YATOON_Stripe' );
+$yd_portal_page  = absint( get_option( 'yatoon_staff_portal_page_id', 0 ) );
+$yd_pin_staff    = (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$yd_staff_table} WHERE is_active = 1 AND portal_pin <> ''" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$yd_health_items = array(
+    array(
+        'ok'    => '' !== trim( (string) get_option( 'yatoon_business_phone', '' ) ) && '' !== trim( (string) get_option( 'yatoon_business_address', '' ) ),
+        'title' => __( 'Phone and address', 'yatoon-booking-system' ),
+        'meta'  => __( 'Shown in emails, the booking page and Google results', 'yatoon-booking-system' ),
+        'url'   => $yd_settings_url( 'general' ),
+    ),
+    array(
+        'ok'    => '' !== trim( (string) get_option( 'yatoon_business_logo', '' ) ),
+        'title' => __( 'Logo', 'yatoon-booking-system' ),
+        'meta'  => __( 'Makes the booking page and emails look like your salon', 'yatoon-booking-system' ),
+        'url'   => $yd_settings_url( 'colors' ),
+    ),
+    array(
+        'ok'    => '1' === (string) get_option( 'yatoon_policy_enabled', '0' ),
+        'title' => __( 'Cancellation policy', 'yatoon-booking-system' ),
+        'meta'  => __( 'Customers see and accept it before they book', 'yatoon-booking-system' ),
+        'url'   => $yd_settings_url( 'general' ),
+    ),
+    array(
+        'ok'    => '1' === (string) get_option( 'yatoon_reminder_enabled', '1' ),
+        'title' => __( 'Appointment reminders', 'yatoon-booking-system' ),
+        'meta'  => __( 'Reminders are the simplest way to cut no-shows', 'yatoon-booking-system' ),
+        'url'   => admin_url( 'admin.php?page=sbs-notifications' ),
+    ),
+    array(
+        'ok'    => '' !== trim( (string) get_option( 'yatoon_review_google_link', '' ) ),
+        'title' => __( 'Google review link', 'yatoon-booking-system' ),
+        'meta'  => __( 'Happy customers can review you in one tap', 'yatoon-booking-system' ),
+        'url'   => admin_url( 'admin.php?page=sbs-notifications' ),
+    ),
+    array(
+        'ok'    => $yd_portal_page && 'publish' === get_post_status( $yd_portal_page ) && $yd_pin_staff > 0,
+        'title' => __( 'Staff app', 'yatoon-booking-system' ),
+        'meta'  => $yd_pin_staff > 0 ? sprintf( /* translators: %d: number of staff with a PIN. */ _n( '%d team member can sign in', '%d team members can sign in', $yd_pin_staff, 'yatoon-booking-system' ), $yd_pin_staff ) : __( 'Create the staff page and give each person a PIN', 'yatoon-booking-system' ),
+        'url'   => admin_url( 'admin.php?page=sbs-staff' ),
+    ),
+);
+if ( $yd_is_pro_build ) {
+    $yd_health_items[] = array(
+        'ok'    => class_exists( 'YATOON_Twilio' ) && YATOON_Twilio::is_enabled(),
+        'title' => __( 'Text messages', 'yatoon-booking-system' ),
+        'meta'  => __( 'Text confirmations, reminders and the booking assistant', 'yatoon-booking-system' ),
+        'url'   => $yd_settings_url( 'sms' ),
+    );
+    $yd_health_items[] = array(
+        'ok'    => '1' === (string) get_option( 'yatoon_square_payments_enabled', '0' ) || YATOON_Stripe::is_configured() || '1' === (string) get_option( 'yatoon_deposit_enabled', '0' ),
+        'title' => __( 'Online payments', 'yatoon-booking-system' ),
+        'meta'  => __( 'Take deposits or full payment when customers book', 'yatoon-booking-system' ),
+        'url'   => $yd_settings_url( 'general' ),
+    );
+    $yd_health_items[] = array(
+        'ok'    => ( class_exists( 'YATOON_Today' ) && YATOON_Today::no_show_fee_configured() ) || '1' === (string) get_option( 'yatoon_deposit_enabled', '0' ),
+        'title' => __( 'No-show protection', 'yatoon-booking-system' ),
+        'meta'  => __( 'A deposit or a card on file with a no-show fee', 'yatoon-booking-system' ),
+        'url'   => admin_url( 'admin.php?page=yatoon-cancellation-fees' ),
+    );
+}
+$yd_health_ok = count( array_filter( wp_list_pluck( $yd_health_items, 'ok' ) ) );
 $yd_ready_count = 0;
 foreach ( $yd_launch_items as $yd_launch_item ) {
     if ( ! empty( $yd_launch_item['ok'] ) ) {
@@ -73,27 +138,21 @@ foreach ( $yd_launch_items as $yd_launch_item ) {
 }
 ?>
 <div class="wrap yatoon-admin-page" id="yatoon-dashboard-wrap">
-<h1><?php esc_html_e('Today', 'yatoon-booking-system'); ?></h1>
-    <?php if ( YATOON_Access::can( 'yatoon_manage_settings' ) ) : ?><p class="yat-help-entry"><a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-help' ) ); ?>"><?php esc_html_e( 'Help & demo', 'yatoon-booking-system' ); ?></a></p><?php endif; ?>
-<p class="yatoon-admin-subtitle"><?php esc_html_e("Your next customer, today's appointments, and what needs attention.", 'yatoon-booking-system'); ?></p>
+<header class="yat-page-header">
+    <div><p class="yat-page-eyebrow"><?php echo esc_html( wp_date( get_option( 'date_format' ) ) ); ?></p><h1><?php esc_html_e( 'Today', 'yatoon-booking-system' ); ?></h1><p class="yatoon-admin-subtitle"><?php esc_html_e( "Your next customer, today's appointments, and what needs attention.", 'yatoon-booking-system' ); ?></p></div>
+    <div class="yat-page-actions"><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-calendar' ) ); ?>"><span class="dashicons dashicons-calendar" aria-hidden="true"></span><?php esc_html_e( 'Calendar', 'yatoon-booking-system' ); ?></a>
+    <?php if ( YATOON_Access::can( 'yatoon_manage_settings' ) ) : ?><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-help' ) ); ?>"><?php esc_html_e( 'Help & demo', 'yatoon-booking-system' ); ?></a><?php endif; ?></div>
+</header>
+<?php if ( isset( $_GET['yatoon_intake_sent'] ) ) : ?>
+    <div class="notice <?php echo '1' === sanitize_key( wp_unslash( $_GET['yatoon_intake_sent'] ) ) ? 'notice-success' : 'notice-error'; ?> is-dismissible"><p><?php echo '1' === sanitize_key( wp_unslash( $_GET['yatoon_intake_sent'] ) ) ? esc_html__( 'Form link sent to the customer.', 'yatoon-booking-system' ) : esc_html__( 'The form link could not be sent. Check the customer’s email or phone and your email/SMS settings.', 'yatoon-booking-system' ); ?></p></div>
+<?php endif; ?>
 
-
-<section class="yd-command">
-    <div>
-        <div class="yd-command-kicker"><?php esc_html_e( 'Today Command Center', 'yatoon-booking-system' ); ?></div>
-        <h2 class="yd-command-title"><?php echo intval($dashboard_summary->today_active ?? 0); ?> active visits, <?php echo intval($dashboard_summary->today_unpaid ?? 0); ?> unpaid</h2>
-        <div class="yd-command-sub"><?php esc_html_e( 'Open the page you need, handle the day, and get back to the salon floor.', 'yatoon-booking-system' ); ?></div>
-    </div>
-    <div class="yd-command-actions">
-        <a class="button button-primary" href="<?php echo esc_url(admin_url('admin.php?page=sbs-bookings')); ?>"><?php esc_html_e( 'Bookings', 'yatoon-booking-system' ); ?></a>
-        <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=yatoon-calendar')); ?>"><?php esc_html_e( 'Calendar', 'yatoon-booking-system' ); ?></a>
-        <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=yatoon-clients')); ?>"><?php esc_html_e( 'Clients', 'yatoon-booking-system' ); ?></a>
-        <?php if (!empty($booking_preview_url)) : ?>
-            <a class="button" href="<?php echo esc_url($booking_preview_url); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Preview', 'yatoon-booking-system' ); ?></a>
-        <?php endif; ?>
-    </div>
-</section>
-
+<?php
+if ( YATOON_Access::can( 'yatoon_manage_settings' ) && $yd_preview_ready && empty( $onboarding_milestones['first_real_booking'] ) ) {
+    $yatoon_share_url = $yd_preview_url;
+    include SBS_PLUGIN_DIR . 'admin/views/partials/share-booking-link.php';
+}
+?>
 <?php
 $yd_next_booking = null;
 foreach ( (array) ( $today_booking_components ?? $today_bookings ) as $yd_candidate ) {
@@ -106,9 +165,63 @@ foreach ( (array) ( $today_booking_components ?? $today_bookings ) as $yd_candid
 }
 $yd_sync_health = (array) get_option( 'yatoon_square_sync_health', array() );
 $yd_sync_failed = YATOON_Access::can( 'yatoon_manage_settings' ) && 'square' === get_option( 'yatoon_active_platform', 'local' ) && in_array( $yd_sync_health['status'] ?? '', array( 'failed', 'error' ), true );
-$yd_attention_count = ( YATOON_Access::can( 'yatoon_manage_commerce' ) ? count( (array) $todo_unpaid ) : 0 ) + count( (array) $todo_recall ) + absint( $failed_notification_count ) + ( $yd_sync_failed ? 1 : 0 );
+$yd_can_bookings  = YATOON_Access::can( 'yatoon_manage_bookings' );
+$yd_handoffs      = $yd_can_bookings && class_exists( 'YATOON_SMS_Receptionist' ) ? YATOON_SMS_Receptionist::pending_handoffs() : array();
+$yd_low_ratings   = $yd_can_bookings && class_exists( 'YATOON_Reviews' ) ? YATOON_Reviews::low_ratings_to_follow_up( 5 ) : array();
+$yd_no_shows      = $yd_can_bookings && class_exists( 'YATOON_Today' ) ? YATOON_Today::no_shows_to_handle( 6 ) : array();
+$yd_unsigned      = $yd_can_bookings && class_exists( 'YATOON_Today' ) ? YATOON_Today::unsigned_consents( 8 ) : array();
+$yd_open_time     = class_exists( 'YATOON_Today' ) ? YATOON_Today::open_time() : array( 'rows' => array(), 'minutes' => 0, 'known' => false );
+$yd_attention_count = ( YATOON_Access::can( 'yatoon_manage_commerce' ) ? count( (array) $todo_unpaid ) : 0 ) + count( (array) $todo_recall ) + absint( $failed_notification_count ) + ( $yd_sync_failed ? 1 : 0 )
+    + count( $yd_handoffs ) + count( $yd_low_ratings ) + count( $yd_no_shows ) + count( $yd_unsigned );
 $yd_money = static function ( $amount ) { return class_exists( 'YATOON_Tax' ) ? YATOON_Tax::format_money( $amount ) : strtoupper( sanitize_key( get_option( 'yatoon_currency', 'USD' ) ) ) . ' ' . number_format_i18n( $amount, 2 ); };
 ?>
+<!-- KPI cards -->
+<div class="yd-kpi-grid">
+    <div class="yd-kpi">
+        <div class="yd-kpi-label"><?php esc_html_e( 'Today\'s Appointments', 'yatoon-booking-system' ); ?></div>
+        <div class="yd-kpi-value"><?php echo intval($dashboard_summary->today_bookings ?? 0); ?></div>
+        <div class="yd-kpi-sub"><?php echo esc_html( sprintf( /* translators: 1: number of active appointments, 2: number of unpaid appointments. */ __( '%1$d active · %2$d unpaid', 'yatoon-booking-system' ), intval( $dashboard_summary->today_active ?? 0 ), intval( $dashboard_summary->today_unpaid ?? 0 ) ) ); ?></div>
+    </div>
+    <div class="yd-kpi">
+        <div class="yd-kpi-label"><?php esc_html_e( 'Expected today', 'yatoon-booking-system' ); ?></div>
+        <div class="yd-kpi-value"><?php echo esc_html( $yd_money( floatval( $dashboard_summary->today_revenue ?? 0 ) ) ); ?></div>
+        <div class="yd-kpi-sub"><?php esc_html_e( 'Saved booking totals · cancelled visits excluded', 'yatoon-booking-system' ); ?></div>
+        <?php if ( ! empty( $dashboard_summary->today_zero_amount_count ) ) : ?>
+            <div class="yd-kpi-warning">
+                <?php
+                $yd_zero_count = (int) $dashboard_summary->today_zero_amount_count;
+                printf(
+                    esc_html( /* translators: %d: number of active visits. */ _n( '%d active visit has a $0 saved total.', '%d active visits have a $0 saved total.', $yd_zero_count, 'yatoon-booking-system' ) ),
+                    absint( $yd_zero_count )
+                );
+                ?>
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-bookings' ) ); ?>"><?php esc_html_e( 'Review bookings', 'yatoon-booking-system' ); ?></a>
+            </div>
+        <?php endif; ?>
+    </div>
+    <div class="yd-kpi">
+        <div class="yd-kpi-label"><?php esc_html_e( 'Expected month to date', 'yatoon-booking-system' ); ?></div>
+        <div class="yd-kpi-value"><?php echo esc_html( $yd_money( $mtd_revenue ) ); ?></div>
+        <div class="yd-kpi-sub">
+            <?php if ($rev_diff > 0) : ?>
+                <span class="yd-trend-up"><?php echo esc_html( sprintf( /* translators: %s: percentage change compared with last month, with a plus sign. */ __( '%s%% vs last month', 'yatoon-booking-system' ), '+' . $rev_diff ) ); ?></span>
+            <?php elseif ($rev_diff < 0) : ?>
+                <span class="yd-trend-down"><?php echo esc_html( sprintf( /* translators: %s: percentage change compared with last month. */ __( '%s%% vs last month', 'yatoon-booking-system' ), $rev_diff ) ); ?></span>
+            <?php else : ?>
+                <span class="yd-trend-flat"><?php echo esc_html( sprintf( /* translators: %s: last month's revenue. */ __( 'Last month: %s', 'yatoon-booking-system' ), $yd_money( $last_rev ) ) ); ?></span>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php if ( YATOON_Access::can( 'yatoon_manage_commerce' ) ) : ?>
+    <div class="yd-kpi"><div class="yd-kpi-label"><?php esc_html_e( 'Recorded receipts today', 'yatoon-booking-system' ); ?></div>
+        <?php if ( ! $recorded_receipts_available ) : ?><div class="yd-kpi-value">—</div>
+        <?php elseif ( empty( $recorded_receipts ) ) : ?><div class="yd-kpi-value"><?php echo esc_html( $yd_money( 0 ) ); ?></div>
+        <?php else : foreach ( $recorded_receipts as $yd_receipt ) : ?><div class="yd-kpi-value"><?php echo esc_html( strtoupper( sanitize_key( $yd_receipt->currency ) ) . ' ' . number_format_i18n( $yd_receipt->collected, 2 ) ); ?></div><?php endforeach; endif; ?>
+        <div class="yd-kpi-sub"><?php echo esc_html( $recorded_receipts_available ? __( 'Payment records minus completed refunds', 'yatoon-booking-system' ) : __( 'Payment ledger is not available yet', 'yatoon-booking-system' ) ); ?></div>
+    </div>
+    <?php endif; ?>
+</div>
+
 <section class="yd-next-visit">
     <div><span class="yd-next-label"><?php esc_html_e( 'Next customer', 'yatoon-booking-system' ); ?></span>
     <?php if ( $yd_next_booking ) : ?>
@@ -125,7 +238,7 @@ $yd_money = static function ( $amount ) { return class_exists( 'YATOON_Tax' ) ? 
             <h2><?php esc_html_e( 'Today\'s Timeline', 'yatoon-booking-system' ); ?></h2>
             <a href="<?php echo esc_url(admin_url('admin.php?page=sbs-bookings')); ?>"><?php esc_html_e( 'All bookings &rarr;', 'yatoon-booking-system' ); ?></a>
         </div>
-        <table>
+        <div class="yd-table-scroll"><table>
             <thead><tr><th><?php esc_html_e( 'Time', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Client', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Service / Staff', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Action', 'yatoon-booking-system' ); ?></th></tr></thead>
             <tbody>
                 <?php if (empty($today_bookings)) : ?>
@@ -142,7 +255,7 @@ $yd_money = static function ( $amount ) { return class_exists( 'YATOON_Tax' ) ? 
                                 <?php echo esc_html($row->service_name ?: 'Service'); ?>
                                 <div class="yd-sub"><?php echo esc_html($row->staff_name ?: 'Any'); ?></div>
                             </td>
-                            <td class="yd-status-<?php echo esc_attr($row->status); ?>"><?php echo esc_html( 'mixed' === $row->status ? __( 'Mixed statuses', 'yatoon-booking-system' ) : ucfirst(str_replace('_', ' ', $row->status))); ?></td>
+                            <td class="yd-status-<?php echo esc_attr($row->status); ?>"><?php echo esc_html( 'mixed' === $row->status ? __( 'Mixed statuses', 'yatoon-booking-system' ) : YATOON_Admin_Navigation::translate_dynamic( ucfirst( str_replace( '_', ' ', $row->status ) ) )); ?></td>
                             <td><?php if ( count( $row->_appointment_rows ?? array() ) > 1 ) : ?>
                                 <details class="yat-daily-services"><summary><?php esc_html_e( 'Manage services', 'yatoon-booking-system' ); ?></summary>
                                     <?php foreach ( $row->_appointment_rows as $yatoon_daily_item ) : ?>
@@ -161,24 +274,75 @@ $yd_money = static function ( $amount ) { return class_exists( 'YATOON_Tax' ) ? 
                     <?php endforeach; ?>
                 <?php endif; ?>
             </tbody>
-        </table>
+        </table></div>
     </section>
 
     <!-- Needs attention -->
     <section class="yd-panel">
         <div class="yd-panel-head"><h2><?php esc_html_e( 'Needs Attention', 'yatoon-booking-system' ); ?> <span class="yd-attention-count"><?php echo esc_html( $yd_attention_count . ( count( (array) $todo_unpaid ) >= 8 || count( (array) $todo_recall ) >= 8 ? '+' : '' ) ); ?></span></h2></div>
-        <table>
+        <div class="yd-table-scroll"><table>
             <thead><tr><th><?php esc_html_e( 'Type', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Client', 'yatoon-booking-system' ); ?></th><th><?php esc_html_e( 'Action', 'yatoon-booking-system' ); ?></th></tr></thead>
             <tbody>
-                <?php if (empty($todo_unpaid) && empty($todo_recall) && empty($failed_notification_count) && ! $yd_sync_failed) : ?>
+                <?php if ( 0 === $yd_attention_count ) : ?>
                     <tr><td colspan="3" class="yd-sub yd-table-empty"><?php esc_html_e('All clear! Nothing urgent right now.', 'yatoon-booking-system'); ?></td></tr>
                 <?php endif; ?>
+                <?php foreach ( $yd_handoffs as $yd_key => $yd_handoff ) : ?>
+                    <tr class="yd-attention-text">
+                        <td><strong class="yd-attention-unpaid"><?php esc_html_e( 'Text', 'yatoon-booking-system' ); ?></strong><div class="yd-sub"><?php echo esc_html( human_time_diff( (int) $yd_handoff['t'] ) ); ?></div></td>
+                        <td><?php echo esc_html( $yd_handoff['n'] ? $yd_handoff['n'] : $yd_handoff['p'] ); ?><div class="yd-sub"><?php echo esc_html( $yd_handoff['m'] ); ?></div></td>
+                        <td class="yd-attention-actions">
+                            <a class="button button-small button-primary" href="<?php echo esc_url( 'sms:' . preg_replace( '/[^0-9+]/', '', $yd_handoff['p'] ) ); ?>"><?php esc_html_e( 'Reply', 'yatoon-booking-system' ); ?></a>
+                            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+                                <?php wp_nonce_field( 'yatoon_sms_handoff_done' ); ?>
+                                <input type="hidden" name="action" value="yatoon_sms_handoff_done">
+                                <input type="hidden" name="phone" value="<?php echo esc_attr( $yd_key ); ?>">
+                                <button type="submit" class="button button-small" name="resume" value="1"><?php esc_html_e( 'Done', 'yatoon-booking-system' ); ?></button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                <?php foreach ( $yd_low_ratings as $yd_rating ) : ?>
+                    <tr>
+                        <td><strong class="yd-attention-unpaid"><?php /* translators: %d: star rating. */ echo esc_html( sprintf( __( '%d stars', 'yatoon-booking-system' ), (int) $yd_rating->rating ) ); ?></strong><div class="yd-sub"><?php echo esc_html( yatoon_format_local( 'M j', $yd_rating->submitted_at ) ); ?></div></td>
+                        <td><?php echo esc_html( $yd_rating->customer_name ?: __( 'Client', 'yatoon-booking-system' ) ); ?><div class="yd-sub"><?php echo esc_html( '' !== trim( (string) $yd_rating->review_text ) ? wp_html_excerpt( $yd_rating->review_text, 90, '…' ) : $yd_rating->service_name ); ?></div></td>
+                        <td class="yd-attention-actions">
+                            <?php if ( is_email( $yd_rating->customer_email ) ) : ?><a class="button button-small button-primary" href="<?php echo esc_url( 'mailto:' . $yd_rating->customer_email ); ?>"><?php esc_html_e( 'Reach out', 'yatoon-booking-system' ); ?></a><?php endif; ?>
+                            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+                                <?php wp_nonce_field( 'yatoon_rating_followed_up' ); ?>
+                                <input type="hidden" name="action" value="yatoon_rating_followed_up">
+                                <input type="hidden" name="review_id" value="<?php echo esc_attr( $yd_rating->id ); ?>">
+                                <button type="submit" class="button button-small"><?php esc_html_e( 'Followed up', 'yatoon-booking-system' ); ?></button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                <?php foreach ( $yd_no_shows as $yd_no_show ) : ?>
+                    <tr>
+                        <td><strong class="yd-attention-unpaid"><?php esc_html_e( 'No-show', 'yatoon-booking-system' ); ?></strong><div class="yd-sub"><?php echo esc_html( yatoon_format_local( 'M j g:i A', $yd_no_show->start_time ) ); ?></div></td>
+                        <td><?php echo esc_html( $yd_no_show->customer_name ?: __( 'Guest', 'yatoon-booking-system' ) ); ?><div class="yd-sub"><?php esc_html_e( 'Charge the fee or waive it', 'yatoon-booking-system' ); ?></div></td>
+                        <td><?php $yatoon_detail_booking = $yd_no_show; include SBS_PLUGIN_DIR . 'admin/views/partials/booking-detail-button.php'; ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                <?php foreach ( $yd_unsigned as $yd_unsigned_row ) : ?>
+                    <tr>
+                        <td><strong class="yd-attention-recall"><?php esc_html_e( 'Consent', 'yatoon-booking-system' ); ?></strong><div class="yd-sub"><?php echo esc_html( yatoon_format_local( 'g:i A', $yd_unsigned_row->start_time ) ); ?></div></td>
+                        <td><?php echo esc_html( $yd_unsigned_row->customer_name ?: __( 'Guest', 'yatoon-booking-system' ) ); ?><div class="yd-sub"><?php esc_html_e( 'Consent form not signed yet', 'yatoon-booking-system' ); ?></div></td>
+                        <td class="yd-attention-actions">
+                            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+                                <?php wp_nonce_field( 'yatoon_send_intake_link' ); ?>
+                                <input type="hidden" name="action" value="yatoon_send_intake_link">
+                                <input type="hidden" name="booking_id" value="<?php echo esc_attr( $yd_unsigned_row->id ); ?>">
+                                <button type="submit" class="button button-small"><?php esc_html_e( 'Send form', 'yatoon-booking-system' ); ?></button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
                 <?php if ( $yd_sync_failed ) : ?>
                     <tr><td><strong><?php esc_html_e( 'Sync', 'yatoon-booking-system' ); ?></strong></td><td><?php esc_html_e( 'The latest Square sync needs review.', 'yatoon-booking-system' ); ?></td><td><a class="button button-small" href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-sync-log' ) ); ?>"><?php esc_html_e( 'Review sync', 'yatoon-booking-system' ); ?></a></td></tr>
                 <?php endif; ?>
                 <?php if ( ! empty( $failed_notification_count ) ) : ?>
                     <tr>
-                        <td><strong class="yd-attention-unpaid"><?php esc_html_e( 'Notifications', 'yatoon-booking-system' ); ?></strong><div class="yd-sub"><?php printf( esc_html( _n( '%d failed email', '%d failed emails', $failed_notification_count, 'yatoon-booking-system' ) ), absint( $failed_notification_count ) ); ?></div></td>
+                        <td><strong class="yd-attention-unpaid"><?php esc_html_e( 'Notifications', 'yatoon-booking-system' ); ?></strong><div class="yd-sub"><?php printf( esc_html( /* translators: %d: failed notification count. */ _n( '%d failed email', '%d failed emails', $failed_notification_count, 'yatoon-booking-system' ) ), absint( $failed_notification_count ) ); ?></div></td>
                         <td><?php esc_html_e( 'Delivery activity needs review.', 'yatoon-booking-system' ); ?></td>
                         <td><a class="button button-small" href="<?php echo esc_url( add_query_arg( 'delivery_status', 'failed', admin_url( 'admin.php?page=sbs-notifications' ) ) ); ?>"><?php esc_html_e( 'Review failures', 'yatoon-booking-system' ); ?></a></td>
                     </tr>
@@ -198,55 +362,38 @@ $yd_money = static function ( $amount ) { return class_exists( 'YATOON_Tax' ) ? 
                     </tr>
                 <?php endforeach; ?>
             </tbody>
-        </table>
+        </table></div>
     </section>
 </div>
+
+<?php if ( ! empty( $yd_open_time['known'] ) ) : ?>
+<section class="yd-panel yd-open-time" aria-label="<?php esc_attr_e( 'Open time today', 'yatoon-booking-system' ); ?>">
+    <div class="yd-panel-head">
+        <h2><?php esc_html_e( 'Open time today', 'yatoon-booking-system' ); ?>
+            <?php if ( $yd_open_time['minutes'] > 0 ) : ?><span class="yd-attention-count"><?php /* translators: 1: hours, 2: minutes. */ echo esc_html( sprintf( __( '%1$dh %2$dm', 'yatoon-booking-system' ), intdiv( (int) $yd_open_time['minutes'], 60 ), (int) $yd_open_time['minutes'] % 60 ) ); ?></span><?php endif; ?>
+        </h2>
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sbs-waitlist' ) ); ?>"><?php esc_html_e( 'Waitlist &rarr;', 'yatoon-booking-system' ); ?></a>
+    </div>
+    <?php if ( empty( $yd_open_time['rows'] ) ) : ?>
+        <p class="yd-sub yd-open-empty"><?php esc_html_e( 'No open time left today.', 'yatoon-booking-system' ); ?></p>
+    <?php else : ?>
+        <ul class="yd-open-list">
+            <?php foreach ( $yd_open_time['rows'] as $yd_open_row ) : ?>
+                <li><strong><?php echo esc_html( $yd_open_row['staff'] ); ?></strong>
+                    <span><?php foreach ( $yd_open_row['gaps'] as $yd_gap ) : ?><em><?php echo esc_html( $yd_gap['start'] . ' – ' . $yd_gap['end'] ); ?></em><?php endforeach; ?></span>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+        <p class="yd-sub yd-open-note"><?php esc_html_e( 'Openings of 30 minutes or more from saved staff hours. Waitlist offers go out automatically when a slot frees up.', 'yatoon-booking-system' ); ?></p>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
 
 <p class="yd-diagnostics-links">
 <?php if ( current_user_can( 'manage_options' ) && class_exists( 'YATOON_Booking_Tools' ) ) : ?>
 <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-availability-diagnosis' ) ); ?>"><?php esc_html_e( 'No available times? Check availability', 'yatoon-booking-system' ); ?></a>
 <?php endif; ?>
 </p>
-
-<!-- KPI cards -->
-<div class="yd-kpi-grid">
-    <div class="yd-kpi">
-        <div class="yd-kpi-label"><?php esc_html_e( 'Today\'s Appointments', 'yatoon-booking-system' ); ?></div>
-        <div class="yd-kpi-value"><?php echo intval($dashboard_summary->today_bookings ?? 0); ?></div>
-        <div class="yd-kpi-sub"><?php echo intval($dashboard_summary->today_active ?? 0); ?> active &middot; <?php echo intval($dashboard_summary->today_unpaid ?? 0); ?> unpaid</div>
-    </div>
-    <div class="yd-kpi">
-        <div class="yd-kpi-label"><?php esc_html_e( 'Expected today', 'yatoon-booking-system' ); ?></div>
-        <div class="yd-kpi-value"><?php echo esc_html( $yd_money( floatval( $dashboard_summary->today_revenue ?? 0 ) ) ); ?></div>
-        <div class="yd-kpi-sub"><?php esc_html_e( 'Scheduled', 'yatoon-booking-system' ); ?></div>
-    </div>
-    <div class="yd-kpi">
-        <div class="yd-kpi-label"><?php esc_html_e( 'Expected month to date', 'yatoon-booking-system' ); ?></div>
-        <div class="yd-kpi-value"><?php echo esc_html( $yd_money( $mtd_revenue ) ); ?></div>
-        <div class="yd-kpi-sub">
-            <?php if ($rev_diff > 0) : ?>
-                <span class="yd-trend-up">+<?php echo esc_html( $rev_diff ); ?>% vs last month</span>
-            <?php elseif ($rev_diff < 0) : ?>
-                <span class="yd-trend-down"><?php echo esc_html( $rev_diff ); ?>% vs last month</span>
-            <?php else : ?>
-                <span class="yd-trend-flat">vs last month <?php echo esc_html( $yd_money( $last_rev ) ); ?></span>
-            <?php endif; ?>
-        </div>
-    </div>
-    <?php if ( YATOON_Access::can( 'yatoon_manage_commerce' ) ) : ?>
-    <div class="yd-kpi"><div class="yd-kpi-label"><?php esc_html_e( 'Recorded receipts today', 'yatoon-booking-system' ); ?></div>
-        <?php if ( ! $recorded_receipts_available ) : ?><div class="yd-kpi-value">—</div>
-        <?php elseif ( empty( $recorded_receipts ) ) : ?><div class="yd-kpi-value"><?php echo esc_html( $yd_money( 0 ) ); ?></div>
-        <?php else : foreach ( $recorded_receipts as $yd_receipt ) : ?><div class="yd-kpi-value"><?php echo esc_html( strtoupper( sanitize_key( $yd_receipt->currency ) ) . ' ' . number_format_i18n( $yd_receipt->collected, 2 ) ); ?></div><?php endforeach; endif; ?>
-        <div class="yd-kpi-sub"><?php echo esc_html( $recorded_receipts_available ? __( 'Payment records minus completed refunds', 'yatoon-booking-system' ) : __( 'Payment ledger is not available yet', 'yatoon-booking-system' ) ); ?></div>
-    </div>
-    <?php endif; ?>
-    <div class="yd-kpi">
-        <div class="yd-kpi-label"><?php esc_html_e( 'No-show Rate', 'yatoon-booking-system' ); ?></div>
-        <div class="yd-kpi-value <?php echo esc_attr($noshow_rate >= 15 ? 'yd-risk-high' : ( $noshow_rate >= 8 ? 'yd-risk-mid' : 'yd-risk-low' )); ?>"><?php echo esc_html( $noshow_rate ); ?>%</div>
-        <div class="yd-kpi-sub"><?php echo esc_html( $noshow_count ); ?> of <?php echo esc_html( $noshow_total ); ?> this month</div>
-    </div>
-</div>
 
 <?php if ($noshow_rate >= 15 && !$is_pro) : ?>
 <div class="yd-noshow-warn">
@@ -256,6 +403,12 @@ $yd_money = static function ( $amount ) { return class_exists( 'YATOON_Tax' ) ? 
 <?php endif; ?>
 
 <details class="yd-secondary"><summary><?php esc_html_e( 'Performance & trends', 'yatoon-booking-system' ); ?></summary>
+    <div class="yd-kpi">
+        <div class="yd-kpi-label"><?php esc_html_e( 'No-show Rate', 'yatoon-booking-system' ); ?></div>
+        <div class="yd-kpi-value <?php echo esc_attr($noshow_rate >= 15 ? 'yd-risk-high' : ( $noshow_rate >= 8 ? 'yd-risk-mid' : 'yd-risk-low' )); ?>"><?php echo esc_html( $noshow_rate ); ?>%</div>
+        <div class="yd-kpi-sub"><?php echo esc_html( sprintf( /* translators: 1: number of no-shows, 2: total appointments this month. */ __( '%1$d of %2$d this month', 'yatoon-booking-system' ), $noshow_count, $noshow_total ) ); ?></div>
+    </div>
+
 <!-- 7-day trend chart -->
 <div class="yd-panel yd-panel-spaced">
     <div class="yd-panel-head">
@@ -299,7 +452,7 @@ $yd_money = static function ( $amount ) { return class_exists( 'YATOON_Tax' ) ? 
 </details>
 <?php if ( YATOON_Access::can( 'yatoon_manage_settings' ) ) : ?>
 <details class="yd-secondary yd-setup" <?php echo empty( $onboarding_milestones['wizard_completed'] ) && $yd_ready_count < count( $yd_launch_items ) ? 'open' : ''; ?>>
-<summary><?php esc_html_e( 'Setup checklist', 'yatoon-booking-system' ); ?> <span><?php echo esc_html( $yd_ready_count . ' / ' . count( $yd_launch_items ) ); ?></span></summary>
+<summary><?php esc_html_e( 'Setup checklist', 'yatoon-booking-system' ); ?> <span><?php echo esc_html( $yd_ready_count . ' / ' . count( $yd_launch_items ) ); ?></span> <span class="yd-health-chip"><?php /* translators: 1: completed items, 2: total items. */ echo esc_html( sprintf( __( 'Health check %1$d / %2$d', 'yatoon-booking-system' ), $yd_health_ok, count( $yd_health_items ) ) ); ?></span></summary>
 <section class="yd-funnel" aria-label="<?php esc_attr_e( 'Activation funnel', 'yatoon-booking-system' ); ?>">
     <div class="yd-funnel-head"><h2><?php esc_html_e( 'Activation funnel', 'yatoon-booking-system' ); ?></h2><span><?php esc_html_e( 'Stored locally; no customer data is included.', 'yatoon-booking-system' ); ?></span></div>
     <div class="yd-funnel-steps">
@@ -331,6 +484,24 @@ $yd_money = static function ( $amount ) { return class_exists( 'YATOON_Tax' ) ? 
     </div>
 </section>
 
+<section class="yd-readiness yd-health" aria-label="<?php esc_attr_e( 'Health check', 'yatoon-booking-system' ); ?>">
+    <div class="yd-readiness-head">
+        <h2><?php esc_html_e( 'Health check', 'yatoon-booking-system' ); ?></h2>
+        <span class="yd-readiness-score"><?php echo esc_html( $yd_health_ok . ' / ' . count( $yd_health_items ) ); ?></span>
+    </div>
+    <p class="yd-sub yd-health-intro"><?php esc_html_e( 'Not needed to take bookings, but each one saves time or prevents lost appointments.', 'yatoon-booking-system' ); ?></p>
+    <div class="yd-check-grid">
+        <?php foreach ( $yd_health_items as $yd_health_item ) : ?>
+            <a class="yd-check <?php echo ! empty( $yd_health_item['ok'] ) ? 'is-ok' : ''; ?>" href="<?php echo esc_url( $yd_health_item['url'] ); ?>">
+                <span class="yd-check-mark"><?php echo ! empty( $yd_health_item['ok'] ) ? '&#10003;' : '+'; ?></span>
+                <span>
+                    <span class="yd-check-title"><?php echo esc_html( $yd_health_item['title'] ); ?></span>
+                    <span class="yd-check-meta"><?php echo esc_html( $yd_health_item['meta'] ); ?></span>
+                </span>
+            </a>
+        <?php endforeach; ?>
+    </div>
+</section>
 
 </details>
 <?php endif; ?>

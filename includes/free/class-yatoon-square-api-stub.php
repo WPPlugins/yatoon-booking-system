@@ -8,20 +8,25 @@
  *
  * [FREE]
  */
-if ( ! defined( 'ABSPATH' ) ) { exit;
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
 }
 
 class YATOON_Square_API {
 
     private $location_id = '';
     public function __construct( $location_id = '' ) {
- $this->location_id = (string) $location_id; }
+        $this->location_id = (string) $location_id;
+    }
     public static function get_square_location_id_for( $location_id ) {
- return ''; }
+        return '';
+    }
     public function get_location_id() {
- return $this->location_id; }
+        return $this->location_id;
+    }
     public function get_location_timezone() {
- return $this->_pro_required( 'get_location_timezone' ); }
+        return $this->_pro_required( 'get_location_timezone' );
+    }
 
     /**
      * Pro upgrade message helper.
@@ -71,9 +76,12 @@ class YATOON_Square_API {
     }
 
     public function is_configured() {
- return false; }
+        return false;
+    }
     public static function is_enabled() {
- return false; }
+        return false;
+    }
     public function is_location_closed_on( $date, $timezone = '' ) {
- return null; }
+        return null;
+    }
 }

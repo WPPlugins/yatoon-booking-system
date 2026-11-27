@@ -190,7 +190,10 @@ trait YATOON_Admin_Onboarding {
         );
         $next = 6;
         foreach ( $complete as $step => $done ) {
-            if ( ! $done ) { $next = $step; break; }
+            if ( ! $done ) {
+                $next = $step;
+                break;
+            }
         }
         return array( 'complete' => $complete, 'count' => count( array_filter( $complete ) ), 'next' => $next );
     }
@@ -208,8 +211,12 @@ trait YATOON_Admin_Onboarding {
             $test['confirmed_at'] = time();
             update_option( 'yatoon_onboarding_notification_test', $test, false );
         } elseif ( ! $confirm && is_email( $user->user_email ) ) {
-            if ( ! class_exists( 'YATOON_Notifications' ) && class_exists( 'YATOON_Feature_Modules' ) ) { YATOON_Feature_Modules::ensure_loaded( 'notifications' ); }
-            if ( ! class_exists( 'YATOON_Notifications' ) ) { wp_die( esc_html__( 'Enable notifications before sending a test.', 'yatoon-booking-system' ) ); }
+            if ( ! class_exists( 'YATOON_Notifications' ) && class_exists( 'YATOON_Feature_Modules' ) ) {
+                YATOON_Feature_Modules::ensure_loaded( 'notifications' );
+            }
+            if ( ! class_exists( 'YATOON_Notifications' ) ) {
+                wp_die( esc_html__( 'Enable notifications before sending a test.', 'yatoon-booking-system' ) );
+            }
             $subject = __( 'Yatoon booking notification test', 'yatoon-booking-system' );
             $body = '<p>' . esc_html__( 'Your booking notification test has arrived. Return to Yatoon setup and confirm receipt before sharing your booking page.', 'yatoon-booking-system' ) . '</p>';
             $sent = YATOON_Notifications::send_tracked_mail( $user->user_email, $subject, $body, array( 'Content-Type: text/html; charset=UTF-8' ), array(), '', array( 'template_type' => 'onboarding_test' ) );
@@ -228,12 +235,18 @@ trait YATOON_Admin_Onboarding {
             return;
         }
 
+        // 4.9.1: an effective UTC clock is almost never a salon's real time
+        // zone; it is the WordPress default nobody changed.
+        if ( current_user_can( 'manage_options' ) && 'yatoon-setup-wizard' !== sanitize_key( (string) wp_unslash( $_GET['page'] ?? '' ) ) && function_exists( 'yatoon_timezone' ) && in_array( yatoon_timezone()->getName(), array( 'UTC', '+00:00' ), true ) && '' === (string) get_option( 'timezone_string', '' ) ) {
+            echo '<div class="notice notice-warning yatoon-keep-notice"><p><strong>' . esc_html__( 'Set your time zone', 'yatoon-booking-system' ) . '</strong> ' . esc_html__( 'This site is using UTC. Choose your city so customers see the right times today, and reminders and calendar invites arrive at the right hour.', 'yatoon-booking-system' ) . '</p><p><a class="button button-primary" href="' . esc_url( admin_url( 'options-general.php#timezone_string' ) ) . '">' . esc_html__( 'Choose time zone', 'yatoon-booking-system' ) . '</a></p></div>';
+        }
+
         $state = $this->get_onboarding_state();
         if ( '1' === get_option( 'yatoon_wizard_done', '0' ) || $state['ready'] ) {
             return;
         }
 
-        echo '<div class="notice notice-info"><p><strong>' . esc_html__( 'Complete your booking setup', 'yatoon-booking-system' ) . '</strong> ' . esc_html__( 'Finish the essentials customers need to book a real appointment.', 'yatoon-booking-system' ) . '</p><p><a class="button button-primary" href="' . esc_url( admin_url( 'admin.php?page=yatoon-setup-wizard' ) ) . '">' . esc_html__( 'Continue setup', 'yatoon-booking-system' ) . '</a></p></div>';
+        echo '<div class="notice notice-info yatoon-keep-notice"><p><strong>' . esc_html__( 'Complete your booking setup', 'yatoon-booking-system' ) . '</strong> ' . esc_html__( 'Finish the essentials customers need to book a real appointment.', 'yatoon-booking-system' ) . '</p><p><a class="button button-primary" href="' . esc_url( admin_url( 'admin.php?page=yatoon-setup-wizard' ) ) . '">' . esc_html__( 'Continue setup', 'yatoon-booking-system' ) . '</a></p></div>';
     }
 
     /**
@@ -251,7 +264,6 @@ trait YATOON_Admin_Onboarding {
         $allowed = array(
             'yatoon_auto_sync_enabled',
             'yatoon_pwa_enabled',
-            'yatoon_ai_reply_drafts_enabled',
         );
 
         $option = isset($_POST['option']) ? sanitize_key( wp_unslash( $_POST['option'] ) ) : '';
@@ -319,16 +331,21 @@ trait YATOON_Admin_Onboarding {
     }
 
     public function show_wizard_notice() {
-        if ( '1' === get_option( 'yatoon_wizard_dismissed', '0' ) || '1' === get_option( 'yatoon_wizard_done', '0' ) ) { return;
+        if ( '1' === get_option( 'yatoon_wizard_dismissed', '0' ) || '1' === get_option( 'yatoon_wizard_done', '0' ) ) {
+            return;
         }
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { return;
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            return;
         }
-        if ( $this->get_onboarding_state()['ready'] ) { return;
+        if ( $this->get_onboarding_state()['ready'] ) {
+            return;
         }
-        if ( class_exists( 'YATOON_App_Shell' ) && YATOON_App_Shell::is_booking_admin_page() ) { return;
+        if ( class_exists( 'YATOON_App_Shell' ) && YATOON_App_Shell::is_booking_admin_page() ) {
+            return;
         }
         $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-        if ( ! $screen || ! in_array( (string) $screen->id, array( 'dashboard', 'plugins', 'plugins-network' ), true ) ) { return;
+        if ( ! $screen || ! in_array( (string) $screen->id, array( 'dashboard', 'plugins', 'plugins-network' ), true ) ) {
+            return;
         }
         echo '<div class="notice notice-info" style="border-left-color:#7c3aed;padding:12px 16px;display:flex;align-items:center;gap:14px;">';
         echo '<div><strong>' . esc_html__( 'Welcome to Yatoon Booking', 'yatoon-booking-system' ) . '</strong><br><span>' . esc_html__( 'Let’s get your online booking ready in just a few steps.', 'yatoon-booking-system' ) . '</span></div>';
@@ -338,8 +355,12 @@ trait YATOON_Admin_Onboarding {
 
     private function wizard_url( $step, $staff_id = 0, $error = '' ) {
         $args = array( 'page' => 'yatoon-setup-wizard', 'wizard_step' => max( 1, min( 6, absint( $step ) ) ) );
-        if ( $staff_id ) { $args['wizard_staff'] = absint( $staff_id ); }
-        if ( $error ) { $args['setup_error'] = sanitize_key( $error ); }
+        if ( $staff_id ) {
+            $args['wizard_staff'] = absint( $staff_id );
+        }
+        if ( $error ) {
+            $args['setup_error'] = sanitize_key( $error );
+        }
         return add_query_arg( $args, admin_url( 'admin.php' ) );
     }
 
@@ -350,12 +371,14 @@ trait YATOON_Admin_Onboarding {
         $durations = isset( $_POST['yatoon_service_duration'] ) && is_array( $_POST['yatoon_service_duration'] ) ? wp_unslash( $_POST['yatoon_service_duration'] ) : array();
         $rows      = array();
         foreach ( array_slice( $names, 0, 3, true ) as $index => $raw_name ) {
-            if ( ! is_scalar( $raw_name ) ) { continue;
+            if ( ! is_scalar( $raw_name ) ) {
+                continue;
             }
             $raw_duration = isset( $durations[ $index ] ) && is_scalar( $durations[ $index ] ) ? $durations[ $index ] : 45;
             $raw_price    = isset( $prices[ $index ] ) && is_scalar( $prices[ $index ] ) ? $prices[ $index ] : '0';
             $name = sanitize_text_field( (string) $raw_name );
-            if ( '' === $name ) { continue;
+            if ( '' === $name ) {
+                continue;
             }
             $duration = max( 5, min( 480, absint( $raw_duration ) ) );
             $price    = max( 0, min( 99999999.99, (float) str_replace( ',', '.', sanitize_text_field( (string) $raw_price ) ) ) );
@@ -368,7 +391,23 @@ trait YATOON_Admin_Onboarding {
         $table       = $wpdb->prefix . 'yatoon_services';
         $max_order   = (int) yatoon_db_get_var( "SELECT MAX(sort_order) FROM {$table}" );
         $service_ids = array();
+        $created_ids = array();
         foreach ( $rows as $offset => $row ) {
+            // 4.9.1: going Back and pressing Continue again, or double-clicking,
+            // used to create the same service twice. Reuse an active service that
+            // already has this name, length and price.
+            $same = (int) yatoon_db_get_var( $wpdb->prepare(
+                "SELECT id FROM {$table} WHERE is_active=1 AND LOWER(name)=LOWER(%s) AND duration_minutes=%d AND price=%f ORDER BY id ASC LIMIT 1",
+                $row['name'],
+                $row['duration'],
+                $row['price']
+            ) );
+            if ( $same ) {
+                if ( ! in_array( $same, $service_ids, true ) ) {
+                    $service_ids[] = $same;
+                }
+                continue;
+            }
             $inserted = yatoon_db_insert(
                 $table,
                 array(
@@ -387,12 +426,13 @@ trait YATOON_Admin_Onboarding {
                 array( '%s', '%s', '%s', '%d', '%f', '%s', '%d', '%d', '%d', '%s', '%s' )
             );
             if ( false === $inserted ) {
-                foreach ( $service_ids as $service_id ) {
+                foreach ( $created_ids as $service_id ) {
                     yatoon_db_delete( $table, array( 'id' => $service_id ), array( '%d' ) );
                 }
                 return new WP_Error( 'service_save_failed' );
             }
             $service_ids[] = (int) $wpdb->insert_id;
+            $created_ids[] = (int) $wpdb->insert_id;
         }
         return $service_ids;
     }
@@ -412,7 +452,8 @@ trait YATOON_Admin_Onboarding {
     }
 
     public function handle_wizard_save() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_die( esc_html__( 'You are not allowed to manage booking settings.', 'yatoon-booking-system' ) );
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_die( esc_html__( 'You are not allowed to manage booking settings.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_wizard_save', 'yatoon_wizard_nonce' );
         $raw_step = isset( $_POST['wizard_step'] ) && is_scalar( $_POST['wizard_step'] ) ? wp_unslash( $_POST['wizard_step'] ) : 1;
@@ -435,10 +476,30 @@ trait YATOON_Admin_Onboarding {
                 exit;
             }
             $platform = sanitize_key( (string) wp_unslash( $_POST['yatoon_active_platform'] ?? 'local' ) );
-            if ( ! in_array( $platform, array( 'local', 'square', 'vagaro' ), true ) ) { $platform = 'local'; }
+            if ( ! in_array( $platform, array( 'local', 'square', 'vagaro' ), true ) ) {
+                $platform = 'local';
+            }
             if ( 'local' !== $platform && ( ! function_exists( 'yatoon_is_pro' ) || ! yatoon_is_pro() ) ) {
                 wp_safe_redirect( $this->wizard_url( 1, 0, 'platform_pro' ) );
                 exit;
+            }
+            if ( YATOON_Access::owner() && isset( $_POST['yatoon_site_timezone'] ) && is_scalar( $_POST['yatoon_site_timezone'] ) ) {
+                // 4.9.1: WordPress installs default to UTC and the wizard never
+                // asked, so a salon in Chicago offered "today" by London's clock
+                // and calendar invites landed hours off. Same rules as
+                // Settings > General.
+                $site_timezone = sanitize_text_field( (string) wp_unslash( $_POST['yatoon_site_timezone'] ) );
+                if ( in_array( $site_timezone, timezone_identifiers_list(), true ) ) {
+                    // Like Settings > General: a city leaves gmt_offset alone;
+                    // WordPress derives the offset from the city.
+                    update_option( 'timezone_string', $site_timezone );
+                } elseif ( preg_match( '/^UTC([+-]\d{1,2}(?:\.\d+)?)?$/', $site_timezone, $offset_match ) ) {
+                    update_option( 'timezone_string', '' );
+                    update_option( 'gmt_offset', isset( $offset_match[1] ) ? (float) $offset_match[1] : 0 );
+                }
+            }
+            if ( class_exists( 'YATOON_Admin_Language' ) && isset( $_POST['yatoon_admin_locale'] ) && is_scalar( $_POST['yatoon_admin_locale'] ) ) {
+                YATOON_Admin_Language::set_for_user( get_current_user_id(), sanitize_text_field( (string) wp_unslash( $_POST['yatoon_admin_locale'] ) ) );
             }
             $previous_platform = sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) );
             update_option( 'yatoon_business_name', $business_name );
@@ -483,13 +544,18 @@ trait YATOON_Admin_Onboarding {
             if ( ! $staff_id ) {
                 $mode = sanitize_key( (string) wp_unslash( $_POST['team_choice'] ?? 'just_me' ) );
                 $name = 'just_me' === $mode ? sanitize_text_field( wp_get_current_user()->display_name ) : sanitize_text_field( (string) wp_unslash( $_POST['staff_name'] ?? '' ) );
-                if ( '' === $name ) { $name = sanitize_text_field( (string) get_option( 'yatoon_business_name', get_bloginfo( 'name' ) ) ); }
+                if ( '' === $name ) {
+                    $name = sanitize_text_field( (string) get_option( 'yatoon_business_name', get_bloginfo( 'name' ) ) );
+                }
                 $created = yatoon_db_insert( $wpdb->prefix . 'yatoon_staff', array(
                     'square_id' => 'local-onboarding-' . str_replace( '-', '', wp_generate_uuid4() ),
                     'name' => $name, 'email' => sanitize_email( get_option( 'admin_email', '' ) ), 'calendar_color' => '#7c3aed',
                     'is_bookable' => 1, 'is_active' => 1, 'sort_order' => 1,
                 ), array( '%s', '%s', '%s', '%s', '%d', '%d', '%d' ) );
-                if ( false === $created ) { wp_safe_redirect( $this->wizard_url( 2, 0, 'team_save' ) ); exit; }
+                if ( false === $created ) {
+                    wp_safe_redirect( $this->wizard_url( 2, 0, 'team_save' ) );
+                    exit;
+                }
                 $staff_id = (int) $wpdb->insert_id;
             }
             $this->record_onboarding_milestone_step( 'team_saved' );
@@ -498,11 +564,16 @@ trait YATOON_Admin_Onboarding {
         }
 
         if ( 3 === $step ) {
-            if ( 'local' !== $platform ) { wp_safe_redirect( $this->wizard_url( 4 ) ); exit; }
+            if ( 'local' !== $platform ) {
+                wp_safe_redirect( $this->wizard_url( 4 ) );
+                exit;
+            }
             $new_service_ids = array();
             $submitted_names = array();
             foreach ( (array) wp_unslash( $_POST['yatoon_service_name'] ?? array() ) as $submitted_name ) {
-                if ( is_scalar( $submitted_name ) && '' !== trim( (string) $submitted_name ) ) { $submitted_names[] = trim( (string) $submitted_name ); }
+                if ( is_scalar( $submitted_name ) && '' !== trim( (string) $submitted_name ) ) {
+                    $submitted_names[] = trim( (string) $submitted_name );
+                }
             }
             if ( $submitted_names ) {
                 $new_service_ids = $this->create_onboarding_services();
@@ -514,7 +585,9 @@ trait YATOON_Admin_Onboarding {
             $active_service_ids = array_map( 'absint', (array) yatoon_db_get_col( "SELECT id FROM {$wpdb->prefix}yatoon_services WHERE is_active=1" ) );
             $selected_service_ids = array();
             foreach ( (array) wp_unslash( $_POST['existing_service_ids'] ?? array() ) as $raw_service_id ) {
-                if ( is_scalar( $raw_service_id ) ) { $selected_service_ids[] = absint( $raw_service_id ); }
+                if ( is_scalar( $raw_service_id ) ) {
+                    $selected_service_ids[] = absint( $raw_service_id );
+                }
             }
             $selected_service_ids = array_values( array_intersect( array_unique( $selected_service_ids ), $active_service_ids ) );
             $service_ids = array_values( array_unique( array_merge( $selected_service_ids, (array) $new_service_ids ) ) );
@@ -541,21 +614,26 @@ trait YATOON_Admin_Onboarding {
             }
             $days  = array();
             foreach ( (array) wp_unslash( $_POST['available_days'] ?? array() ) as $raw_day ) {
-                if ( is_scalar( $raw_day ) ) { $days[] = sanitize_key( (string) $raw_day ); }
+                if ( is_scalar( $raw_day ) ) {
+                    $days[] = sanitize_key( (string) $raw_day );
+                }
             }
             $days = array_values( array_intersect( array_unique( $days ), array( 'mon','tue','wed','thu','fri','sat','sun' ) ) );
             $start = sanitize_text_field( (string) wp_unslash( $_POST['availability_start'] ?? '' ) );
             $end   = sanitize_text_field( (string) wp_unslash( $_POST['availability_end'] ?? '' ) );
             if ( ! $staff_id || ! $days || ! preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/', $start ) || ! preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/', $end ) || $start >= $end ) {
-                wp_safe_redirect( $this->wizard_url( 4, $staff_id, 'availability' ) ); exit;
+                wp_safe_redirect( $this->wizard_url( 4, $staff_id, 'availability' ) );
+                exit;
             }
             $hours = array();
             foreach ( array( 'mon','tue','wed','thu','fri','sat','sun' ) as $day ) {
                 $hours[ $day ] = array( 'open' => in_array( $day, $days, true ), 'start' => $start, 'end' => $end );
             }
             if ( ! YATOON_Business_Hours::save_staff_hours( $staff_id, $hours ) ) {
-                wp_safe_redirect( $this->wizard_url( 4, $staff_id, 'availability_save' ) ); exit;
+                wp_safe_redirect( $this->wizard_url( 4, $staff_id, 'availability_save' ) );
+                exit;
             }
+            $this->widen_business_hours_for_staff( $days, $start, $end );
             $this->record_onboarding_milestone_step( 'availability_saved' );
             wp_safe_redirect( $this->wizard_url( 5, $staff_id ) );
             exit;
@@ -581,12 +659,100 @@ trait YATOON_Admin_Onboarding {
         exit;
     }
 
+    /**
+     * Make sure the salon's opening hours include the hours just given for a
+     * team member in the setup wizard.
+     *
+     * 4.9.1: customers can only book inside BOTH the business hours and the
+     * employee's hours. The wizard only saved the employee side, so an owner
+     * who said "I also work Sundays, until 8 PM" still got no Sunday and no
+     * evening times (the default business hours close Sunday and at 6 PM), with
+     * nothing on screen explaining why. Hours are only ever widened here;
+     * nothing the salon already set is shortened or closed.
+     *
+     * @param string[] $days  Day keys (mon..sun) the employee works.
+     * @param string   $start 'H:i'.
+     * @param string   $end   'H:i'.
+     */
+    private function widen_business_hours_for_staff( array $days, $start, $end ) {
+        $business = YATOON_Business_Hours::get_hours();
+        $changed  = false;
+        foreach ( $days as $day ) {
+            if ( ! isset( $business[ $day ] ) || ! is_array( $business[ $day ] ) ) {
+                continue;
+            }
+            $hours = $business[ $day ];
+            if ( empty( $hours['open'] ) ) {
+                $business[ $day ] = array(
+                    'open'        => true,
+                    'start'       => $start,
+                    'end'         => $end,
+                    'break_start' => '',
+                    'break_end'   => '',
+                    'segments'    => array( array( 'start' => $start, 'end' => $end ) ),
+                );
+                $changed = true;
+                continue;
+            }
+            $segments = ! empty( $hours['segments'] ) && is_array( $hours['segments'] ) ? array_values( $hours['segments'] ) : array();
+            if ( $start < (string) $hours['start'] ) {
+                $hours['start'] = $start;
+                if ( $segments ) { $segments[0]['start'] = $start; }
+                $changed = true;
+            }
+            if ( $end > (string) $hours['end'] ) {
+                $hours['end'] = $end;
+                if ( $segments ) { $segments[ count( $segments ) - 1 ]['end'] = $end; }
+                $changed = true;
+            }
+            if ( $segments ) {
+                $hours['segments'] = $segments;
+            }
+            $business[ $day ] = $hours;
+        }
+        if ( ! $changed ) {
+            return;
+        }
+        if ( YATOON_Schedule_Repository::save_business_hours( $business ) ) {
+            delete_option( 'yatoon_business_hours' );
+            delete_option( YATOON_Schedule_Repository::BUSINESS_FALLBACK_OPTION );
+            return;
+        }
+        YATOON_Business_Hours::save_hours( $business );
+    }
+
     public function handle_wizard_dismiss() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_die( esc_html__( 'You are not allowed to manage booking settings.', 'yatoon-booking-system' ) );
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_die( esc_html__( 'You are not allowed to manage booking settings.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_dismiss_wizard' );
         update_option( 'yatoon_wizard_dismissed', '1' );
         wp_safe_redirect( admin_url( 'admin.php?page=yatoon-dashboard' ) );
+        exit;
+    }
+
+    /** 4.11.0: sync the Square team and services without leaving the setup wizard. */
+    public function handle_wizard_square_sync() {
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_die( esc_html__( 'You are not allowed to sync Square.', 'yatoon-booking-system' ) );
+        }
+        check_admin_referer( 'yatoon_wizard_square_sync' );
+        $outcome = 'failed';
+        if ( 'square' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) ) && class_exists( 'YATOON_Cron' ) && method_exists( 'YATOON_Cron', 'sync_square_data' ) ) {
+            // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.PHP.NoSilencedErrors.Discouraged -- A first catalog sync can be slow; the function may be disabled on some hosts.
+            @set_time_limit( 300 );
+            try {
+                $cron   = new YATOON_Cron();
+                $result = $cron->sync_square_data( true );
+                if ( $result ) {
+                    update_option( 'yatoon_last_sync', time() );
+                    $outcome = 'ok';
+                }
+            } catch ( \Throwable $e ) {
+                $outcome = 'failed';
+            }
+        }
+        wp_safe_redirect( add_query_arg( 'square_sync', $outcome, $this->wizard_url( 2 ) ) );
         exit;
     }
 
@@ -601,11 +767,11 @@ trait YATOON_Admin_Onboarding {
             wp_safe_redirect( $this->wizard_url( 5 ) );
             exit;
         }
-		if ( 'local' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) ) ) {
-			update_option( 'yatoon_test_booking_mode', '1' );
-			$url = add_query_arg( 'yatoon_test_booking', '1', $url );
-		}
-		wp_safe_redirect( $url );
+        if ( 'local' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) ) ) {
+            update_option( 'yatoon_test_booking_mode', '1' );
+            $url = add_query_arg( 'yatoon_test_booking', '1', $url );
+        }
+        wp_safe_redirect( $url );
         exit;
     }
 
@@ -659,7 +825,9 @@ trait YATOON_Admin_Onboarding {
 
     /** Local help remains available even when external documentation is offline. */
     public function display_help_page() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { return; }
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            return;
+        }
         $page_id = absint( get_option( 'yatoon_booking_page_id', 0 ) );
         $booking_url = $page_id && 'publish' === get_post_status( $page_id ) && has_shortcode( (string) get_post_field( 'post_content', $page_id ), 'yatoon_booking' ) ? get_permalink( $page_id ) : '';
         include SBS_PLUGIN_DIR . 'admin/views/help.php';
@@ -668,19 +836,31 @@ trait YATOON_Admin_Onboarding {
     /** One quiet invitation on Today, after real use; no customer-rating gating. */
     public function maybe_render_plugin_review_invitation() {
         $page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only page check.
-        if ( 'yatoon-dashboard' !== $page || ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { return; }
+        if ( 'yatoon-dashboard' !== $page || ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            return;
+        }
         // Keep site-wide opt-outs and snoozes from the retired global notice.
         // Updating must not ask again after a manager already declined.
         $legacy_preference = (array) get_option( 'yatoon_review_prompt_state', array() );
-        if ( ! empty( $legacy_preference['never'] ) || (int) ( $legacy_preference['next_at'] ?? 0 ) > time() ) { return; }
-        $preference = get_user_meta( get_current_user_id(), 'yatoon_plugin_review_preference', true );
-        if ( is_array( $preference ) && ( ! empty( $preference['dismissed'] ) || (int) ( $preference['after'] ?? 0 ) > time() ) ) { return; }
+        if ( ! empty( $legacy_preference['never'] ) || (int) ( $legacy_preference['next_at'] ?? 0 ) > time() ) {
+            return;
+        }
+        $preference = yatoon_get_user_setting( get_current_user_id(), 'yatoon_plugin_review_preference' );
+        if ( is_array( $preference ) && ( ! empty( $preference['dismissed'] ) || (int) ( $preference['after'] ?? 0 ) > time() ) ) {
+            return;
+        }
         $milestones = (array) get_option( 'yatoon_onboarding_milestones', array() );
-        if ( empty( $milestones['first_real_booking'] ) ) { return; }
+        if ( empty( $milestones['first_real_booking'] ) ) {
+            return;
+        }
         try {
             $first_real = new DateTimeImmutable( $milestones['first_real_booking'], new DateTimeZone( yatoon_timezone_string() ) );
-        } catch ( Exception $error ) { return; }
-        if ( $first_real->getTimestamp() > time() - 14 * DAY_IN_SECONDS ) { return; }
+        } catch ( Exception $error ) {
+            return;
+        }
+        if ( $first_real->getTimestamp() > time() - 14 * DAY_IN_SECONDS ) {
+            return;
+        }
         $cache_key = 'yatoon_plugin_review_usage_480';
         $used = get_transient( $cache_key );
         if ( false === $used ) {
@@ -697,7 +877,9 @@ trait YATOON_Admin_Onboarding {
             $used = count( (array) $finished ) >= 5 ? 'yes' : 'no';
             set_transient( $cache_key, $used, DAY_IN_SECONDS );
         }
-        if ( 'yes' !== $used ) { return; }
+        if ( 'yes' !== $used ) {
+            return;
+        }
         ?>
         <div class="notice yat-plugin-feedback">
             <p><strong><?php esc_html_e( 'Share your experience with Yatoon', 'yatoon-booking-system' ); ?></strong></p>
@@ -715,11 +897,13 @@ trait YATOON_Admin_Onboarding {
 
     /** Preferences belong to the signed-in manager, not every site user. */
     public function handle_plugin_review_preference() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_die( esc_html__( 'You do not have permission to change this setting.', 'yatoon-booking-system' ) ); }
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_die( esc_html__( 'You do not have permission to change this setting.', 'yatoon-booking-system' ) );
+        }
         check_admin_referer( 'yatoon_plugin_review_preference' );
         $preference = isset( $_POST['preference'] ) ? sanitize_key( wp_unslash( $_POST['preference'] ) ) : '';
         if ( in_array( $preference, array( 'review', 'later', 'dismiss' ), true ) ) {
-            update_user_meta( get_current_user_id(), 'yatoon_plugin_review_preference', array(
+            yatoon_update_user_setting( get_current_user_id(), 'yatoon_plugin_review_preference', array(
                 'dismissed' => 'later' !== $preference,
                 'after' => 'later' === $preference ? time() + 30 * DAY_IN_SECONDS : 0,
             ) );

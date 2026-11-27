@@ -230,62 +230,80 @@ final class YATOON_Reporting {
 		return (string) yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
 	}
 
-	public static function pdf_response( $metrics ) {
-		$lines = array(
-			'Yatoon Business Report',
-			$metrics['from'] . ' to ' . $metrics['to'],
-			'',
-			'Bookings: ' . $metrics['total_bookings'],
-			'Unique clients: ' . $metrics['unique_clients'],
-			'Repeat client rate: ' . $metrics['repeat_rate'] . '%',
-			'Retention rate: ' . $metrics['retention_rate'] . '%',
-			'Rebooking rate: ' . $metrics['rebook_rate'] . '%',
-			'Cancellation rate: ' . $metrics['cancellation_rate'] . '%',
-			'No-show rate: ' . $metrics['no_show_rate'] . '%',
-			'Completion rate: ' . $metrics['completion_rate'] . '%',
-			'Average ticket: $' . number_format( $metrics['average_ticket'], 2, '.', ',' ),
-			'Revenue per booked hour: $' . number_format( $metrics['revenue_per_booked_hour'], 2, '.', ',' ),
-			'Gross revenue: $' . number_format( $metrics['gross_revenue'], 2, '.', ',' ),
-			'Commission: $' . number_format( $metrics['commission_total'], 2, '.', ',' ),
-			'Estimated supply cost: $' . number_format( $metrics['supply_cost_total'], 2, '.', ',' ),
-			'Estimated contribution: $' . number_format( $metrics['contribution_after_commission'], 2, '.', ',' ),
-			'Future 30-day revenue: $' . number_format( $metrics['future_revenue_30'], 2, '.', ',' ),
-			'',
-			'Top services',
+	/** Report text is shared by the small PDF writer and the Unicode print view. */
+	public static function report_lines( $metrics ) {
+		$lines = array( __( 'Yatoon Business Report', 'yatoon-booking-system' ), sprintf( /* translators: 1: from, 2: to */ __( '%1$s to %2$s', 'yatoon-booking-system' ), mysql2date( get_option( 'date_format' ), $metrics['from'] ), mysql2date( get_option( 'date_format' ), $metrics['to'] ) ), '' );
+		$labels = array(
+			'total_bookings' => __( 'Bookings', 'yatoon-booking-system' ), 'unique_clients' => __( 'Unique clients', 'yatoon-booking-system' ),
+			'repeat_rate' => __( 'Repeat client rate', 'yatoon-booking-system' ), 'retention_rate' => __( 'Retention rate', 'yatoon-booking-system' ),
+			'rebook_rate' => __( 'Rebooking rate', 'yatoon-booking-system' ), 'cancellation_rate' => __( 'Cancellation rate', 'yatoon-booking-system' ),
+			'no_show_rate' => __( 'No-show rate', 'yatoon-booking-system' ), 'completion_rate' => __( 'Completion rate', 'yatoon-booking-system' ),
+			'average_ticket' => __( 'Average ticket', 'yatoon-booking-system' ), 'revenue_per_booked_hour' => __( 'Revenue per booked hour', 'yatoon-booking-system' ),
+			'gross_revenue' => __( 'Gross revenue', 'yatoon-booking-system' ), 'commission_total' => __( 'Commission', 'yatoon-booking-system' ),
+			'supply_cost_total' => __( 'Estimated supply cost', 'yatoon-booking-system' ), 'contribution_after_commission' => __( 'Estimated contribution', 'yatoon-booking-system' ),
+			'future_revenue_30' => __( 'Future 30-day revenue', 'yatoon-booking-system' ),
 		);
-		foreach ( array_slice( (array) $metrics['services'], 0, 15 ) as $row ) {
-			$lines[] = $row->name . ' - ' . (int) $row->bookings . ' bookings - $' . number_format( (float) $row->revenue, 2, '.', ',' ) . ' revenue - $' . number_format( (float) $row->profit_before_commission, 2, '.', ',' ) . ' before commission';
+		$money_keys = array( 'average_ticket','revenue_per_booked_hour','gross_revenue','commission_total','supply_cost_total','contribution_after_commission','future_revenue_30' );
+		foreach ( $labels as $key => $label ) {
+			$value = (float) ( $metrics[ $key ] ?? 0 );
+			$formatted = in_array( $key, $money_keys, true ) ? self::report_money( $value ) : number_format_i18n( $value, false !== strpos( $key, '_rate' ) ? 1 : 0 );
+			$lines[] = $label . ': ' . $formatted . ( false !== strpos( $key, '_rate' ) ? '%' : '' );
 		}
-		$content = "BT\n/F1 11 Tf\n50 760 Td\n14 TL\n";
+		$lines[] = ''; $lines[] = __( 'Top services', 'yatoon-booking-system' );
+		foreach ( array_slice( (array) ( $metrics['services'] ?? array() ), 0, 15 ) as $row ) {
+			$lines[] = sprintf( /* translators: 1: name, 2: bookings, 3: revenue, 4: profit before commission */ __( '%1$s · %2$d bookings · revenue %3$s · before commission %4$s', 'yatoon-booking-system' ), $row->name, (int) $row->bookings, self::report_money( $row->revenue ), self::report_money( $row->profit_before_commission ) );
+		}
+		return $lines;
+	}
+	public static function report_money( $amount ) {
+		$currency = strtoupper( sanitize_key( get_option( 'yatoon_currency', 'USD' ) ) );
+		$decimals = in_array( $currency, array( 'JPY','KRW','VND','CLP' ), true ) ? 0 : 2;
+		return $currency . ' ' . number_format_i18n( (float) $amount, $decimals );
+	}
+	/** Escaped Unicode view; the browser's print engine embeds its own supported fonts. */
+	public static function printable_report( $lines ) {
+		ob_start();
+		?><!doctype html><html lang="<?php echo esc_attr( str_replace( '_', '-', get_locale() ) ); ?>" dir="<?php echo is_rtl() ? 'rtl' : 'ltr'; ?>"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?php echo esc_html( $lines[0] ); ?></title><style>body{font:16px/1.7 system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 20px;color:#17202a}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}button{padding:12px 18px;cursor:pointer}@media print{.report-tools{display:none}body{margin:0;max-width:none;padding:0}pre{font-size:11pt}}@page{size:auto;margin:18mm}</style><body><div class="report-tools"><p><?php esc_html_e( 'This view preserves all languages. Use Print and choose Save as PDF.', 'yatoon-booking-system' ); ?></p><button type="button" onclick="window.print()"><?php esc_html_e( 'Print / save PDF', 'yatoon-booking-system' ); ?></button></div><pre><?php echo esc_html( implode( "\n", $lines ) ); ?></pre></body></html><?php
+		return ob_get_clean();
+	}
+	/** Keep the existing PDF format for text it can represent, with real page breaks. */
+	public static function pdf_document( $lines ) {
+		$encoded = array();
 		foreach ( $lines as $line ) {
-			$converted = function_exists( 'iconv' ) ? iconv( 'UTF-8', 'Windows-1252//TRANSLIT', $line ) : $line;
-			$line = str_replace( array( '\\', '(', ')' ), array( '\\\\', '\\(', '\\)' ), $converted ?: $line );
-			$content .= '(' . $line . ") Tj\nT*\n";
+			$converted = function_exists( 'iconv' ) ? @iconv( 'UTF-8', 'Windows-1252', $line ) : ( preg_match( '/[^\x00-\x7f]/', $line ) ? false : $line );
+			if ( false === $converted ) { return false; }
+			foreach ( explode( "\n", wordwrap( $converted, 48, "\n", true ) ) as $wrapped ) { $encoded[] = $wrapped; }
 		}
-		$content .= 'ET';
-		$objects = array(
-			'<< /Type /Catalog /Pages 2 0 R >>',
-			'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-			'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
-			'<< /Length ' . strlen( $content ) . ">>\nstream\n" . $content . "\nendstream",
-			'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-		);
-		$pdf = "%PDF-1.4\n";
-		$offsets = array( 0 );
-		foreach ( $objects as $i => $object ) {
-			$offsets[] = strlen( $pdf );
-			$pdf .= ( $i + 1 ) . " 0 obj\n{$object}\nendobj\n";
+		$pages = array_chunk( $encoded, 48 );
+		$objects = array( '', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>' );
+		$kids = array();
+		foreach ( $pages as $page ) {
+			$page_id = count( $objects ) + 1; $content_id = $page_id + 1; $kids[] = $page_id . ' 0 R';
+			$content = "BT\n/F1 11 Tf\n50 740 Td\n14 TL\n";
+			foreach ( $page as $line ) { $line = str_replace( array( '\\','(',')' ), array( '\\\\','\\(','\\)' ), $line ); $content .= '(' . $line . ") Tj\nT*\n"; }
+			$content .= 'ET';
+			$objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ' . $content_id . ' 0 R >>';
+			$objects[] = '<< /Length ' . strlen( $content ) . ">>\nstream\n" . $content . "\nendstream";
 		}
-		$xref = strlen( $pdf );
-		$pdf .= "xref\n0 " . ( count( $objects ) + 1 ) . "\n0000000000 65535 f \n";
-		for ( $i = 1; $i <= count( $objects ); $i++ ) {
-			$pdf .= sprintf( "%010d 00000 n \n", $offsets[ $i ] );
+		$objects[0] = '<< /Type /Catalog /Pages 2 0 R >>';
+		$objects[1] = '<< /Type /Pages /Kids [' . implode( ' ', $kids ) . '] /Count ' . count( $pages ) . ' >>';
+		$pdf = "%PDF-1.4\n"; $offsets = array( 0 );
+		foreach ( $objects as $i => $object ) { $offsets[] = strlen( $pdf ); $pdf .= ( $i + 1 ) . " 0 obj\n{$object}\nendobj\n"; }
+		$xref = strlen( $pdf ); $pdf .= "xref\n0 " . ( count( $objects ) + 1 ) . "\n0000000000 65535 f \n";
+		for ( $i = 1; $i <= count( $objects ); $i++ ) { $pdf .= sprintf( "%010d 00000 n \n", $offsets[ $i ] ); }
+		return $pdf . 'trailer << /Size ' . ( count( $objects ) + 1 ) . " /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF";
+	}
+	public static function pdf_response( $metrics ) {
+		$lines = self::report_lines( $metrics ); $pdf = self::pdf_document( $lines );
+		nocache_headers();
+		if ( false === $pdf || ! empty( $_GET['print_report'] ) ) {
+			header( 'Content-Type: text/html; charset=UTF-8' );
+			echo self::printable_report( $lines ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by printable_report.
+		} else {
+			header( 'Content-Type: application/pdf' );
+			header( 'Content-Disposition: attachment; filename=yatoon-report-' . $metrics['from'] . '-to-' . $metrics['to'] . '.pdf' );
+			header( 'Content-Length: ' . strlen( $pdf ) ); echo $pdf; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		}
-		$pdf .= 'trailer << /Size ' . ( count( $objects ) + 1 ) . " /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF";
-		header( 'Content-Type: application/pdf' );
-		header( 'Content-Disposition: attachment; filename=yatoon-report-' . $metrics['from'] . '-to-' . $metrics['to'] . '.pdf' );
-		header( 'Content-Length: ' . strlen( $pdf ) );
-		echo $pdf; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		exit;
 	}
 }

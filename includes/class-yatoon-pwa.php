@@ -10,7 +10,8 @@
  *  - SW proxy endpoint (serves sw-admin.js from /wp-admin/ scope)
  *  - Push notification subscription endpoint (future use)
  */
-if ( ! defined( 'ABSPATH' ) ) { exit;
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
 }
 
 class YATOON_PWA {
@@ -64,6 +65,18 @@ class YATOON_PWA {
         );
     }
 
+    /**
+     * Public URL for a generated PWA file. Sites using plain permalinks have no
+     * rewrite rules, so the pretty path would redirect and browsers refuse to
+     * register a redirected service worker; use the query-var form there.
+     */
+    private static function pwa_file_url( $pretty_path, $file_key ) {
+        if ( '' === (string) get_option( 'permalink_structure', '' ) ) {
+            return add_query_arg( 'yatoon_pwa_file', $file_key, home_url( '/' ) );
+        }
+        return home_url( '/' . $pretty_path );
+    }
+
     public function __construct() {
         // -- Customer booking side --------------------------------------------
         add_action( 'wp_head',                array( $this, 'booking_pwa_meta' ), 1 );
@@ -92,12 +105,13 @@ class YATOON_PWA {
      * Inject PWA <meta> + <link> tags into booking pages only.
      */
     public function booking_pwa_meta() {
-        if ( ! $this->is_booking_page() ) { return;
+        if ( ! $this->is_booking_page() ) {
+            return;
         }
 
         $name        = esc_attr( get_bloginfo( 'name' ) . ' - Customer App' );
         $color       = esc_attr( get_option( 'yatoon_primary_color', '#ec4899' ) );
-        $manifest    = esc_url( home_url( '/yatoon-booking-manifest.json' ) );
+        $manifest    = esc_url( self::pwa_file_url( 'yatoon-booking-manifest.json', 'booking-manifest' ) );
         $icon_192    = esc_url( self::get_app_icon_url( 192 ) );
         ?>
         <!-- Yatoon PWA: Booking Side -->
@@ -115,10 +129,11 @@ class YATOON_PWA {
      * Register and boot the customer-side Service Worker.
      */
     public function booking_register_sw() {
-        if ( ! $this->is_booking_page() ) { return;
+        if ( ! $this->is_booking_page() ) {
+            return;
         }
 
-        $sw_url = esc_url( home_url( '/yatoon-booking-sw.js' ) );
+        $sw_url = esc_url( self::pwa_file_url( 'yatoon-booking-sw.js', 'booking-sw' ) );
         $scope  = esc_url( $this->get_booking_scope() );
         wp_register_script( 'yatoon-customer-pwa', false, array(), SBS_VERSION, true );
         wp_enqueue_script( 'yatoon-customer-pwa' );
@@ -145,7 +160,8 @@ class YATOON_PWA {
      * Inject PWA <meta> + <link> tags into Yatoon admin pages only.
      */
     public function admin_pwa_meta() {
-        if ( ! $this->is_yatoon_admin_page() ) { return;
+        if ( ! $this->is_yatoon_admin_page() ) {
+            return;
         }
 
         $name     = esc_attr( get_bloginfo( 'name' ) . ' - Yatoon Admin' );
@@ -169,33 +185,61 @@ class YATOON_PWA {
      * The SW file must be served from /wp-admin/ to get that scope.
      */
     public function admin_register_sw() {
-        if ( ! $this->is_yatoon_admin_page() ) { return;
+        if ( ! $this->is_yatoon_admin_page() ) {
+            return;
         }
 
         // SW is proxied at /wp-admin/?yatoon_admin_sw=1
         $sw_url    = esc_url( admin_url( '?yatoon_admin_sw=1' ) );
         $admin_url = esc_url( admin_url( 'admin.php?page=yatoon-booking-system' ) );
 
+        // 4.9.0: booking alerts use the site's own VAPID key (Pro). The
+        // browser is only subscribed after the person turns alerts on from
+        // Notifications, or when permission was already granted earlier.
+        $push_key = class_exists( 'YATOON_Web_Push' ) ? YATOON_Web_Push::public_key() : '';
+        $push_cfg = wp_json_encode( array(
+            'key'   => $push_key,
+            'nonce' => wp_create_nonce( 'yatoon_admin_nonce' ),
+            'ajax'  => admin_url( 'admin-ajax.php' ),
+        ) );
+        // Own handle: this hook can run before the admin scripts are
+        // enqueued, and inline code added to a handle that is not yet
+        // registered is silently dropped.
+        wp_register_script( 'yatoon-admin-push', false, array(), YATOON_VERSION, true );
+        wp_enqueue_script( 'yatoon-admin-push' );
         wp_add_inline_script(
-            'sbs-admin-js',
-            "if ('serviceWorker' in navigator) {
+            'yatoon-admin-push',
+            "window.yatoonPushConfig = " . $push_cfg . ";
+            function yatoonB64ToBytes(b) { b = b.replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) { b += '='; } var r = atob(b), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) { a[i] = r.charCodeAt(i); } return a; }
+            window.yatoonEnablePush = function (reg, ask) {
+                var cfg = window.yatoonPushConfig || {};
+                if (!cfg.key || !reg || !('PushManager' in window) || !('Notification' in window)) { return Promise.reject(new Error('unsupported')); }
+                var ready = (Notification.permission === 'granted' || !ask) ? Promise.resolve(Notification.permission) : Notification.requestPermission();
+                return ready.then(function (perm) {
+                    if (perm !== 'granted') { throw new Error('denied'); }
+                    return reg.pushManager.getSubscription();
+                }).then(function (sub) {
+                    var want = yatoonB64ToBytes(cfg.key);
+                    if (sub && sub.options && sub.options.applicationServerKey) {
+                        var have = new Uint8Array(sub.options.applicationServerKey);
+                        if (have.length === want.length && have.every(function (v, i) { return v === want[i]; })) { return sub; }
+                        return sub.unsubscribe().then(function () { return null; });
+                    }
+                    return sub;
+                }).then(function (sub) {
+                    return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: yatoonB64ToBytes(cfg.key) });
+                }).then(function (sub) {
+                    var body = new URLSearchParams({ action: 'yatoon_admin_push_subscribe', nonce: cfg.nonce, subscription: JSON.stringify(sub) });
+                    return fetch(cfg.ajax, { method: 'POST', credentials: 'same-origin', body: body }).then(function (r) { return r.json(); });
+                });
+            };
+            if ('serviceWorker' in navigator) {
                 navigator.serviceWorker.register('" . $sw_url . "', { scope: '/wp-admin/' })
-                    .then(function(reg) {
-                        yatoonRequestPushPermission(reg);
+                    .then(function (reg) {
+                        window.yatoonAdminSwReg = reg;
+                        if ('Notification' in window && Notification.permission === 'granted') { window.yatoonEnablePush(reg, false).catch(function () {}); }
                     })
-                    .catch(function() {});
-            }
-
-            function yatoonRequestPushPermission(reg) {
-                if (!('PushManager' in window) || !('Notification' in window)) return;
-                if (Notification.permission === 'granted') return;
-                if (Notification.permission === 'denied') return;
-                // Only ask after user interaction - attach to first click in admin
-                document.addEventListener('click', function askOnce() {
-                    Notification.requestPermission().then(function(perm) {
-                    });
-                    document.removeEventListener('click', askOnce);
-                }, { once: true });
+                    .catch(function () {});
             }"
         );
     }
@@ -205,9 +249,10 @@ class YATOON_PWA {
      */
     public function serve_admin_sw_proxy() {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        if ( ! isset( $_GET['yatoon_admin_sw'] ) ) { return;
+        if ( ! isset( $_GET['yatoon_admin_sw'] ) ) {
+            return;
         }
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::owner() ) {
             wp_die( esc_html__( 'Forbidden', 'yatoon-booking-system' ), 403 );
         }
 
@@ -234,7 +279,9 @@ class YATOON_PWA {
 
     /** Flush once after this 4.6.0 package adds the always-on customer routes. */
     public function maybe_flush_rewrite_rules() {
-        if ( '1' === get_option( 'yatoon_customer_pwa_rewrite_revision', '' ) ) { return; }
+        if ( '1' === get_option( 'yatoon_customer_pwa_rewrite_revision', '' ) ) {
+            return;
+        }
         flush_rewrite_rules( false );
         update_option( 'yatoon_customer_pwa_rewrite_revision', '1', false );
     }
@@ -264,7 +311,8 @@ class YATOON_PWA {
 
     public function serve_pwa_files() {
         $file = get_query_var( 'yatoon_pwa_file' );
-        if ( ! $file ) { return;
+        if ( ! $file ) {
+            return;
         }
 
         $site_name    = html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES, 'UTF-8' );
@@ -348,7 +396,8 @@ class YATOON_PWA {
             'methods'             => 'POST',
             'callback'            => array( $this, 'rest_save_push_subscription' ),
             'permission_callback' => function () {
-			return current_user_can( 'manage_options' ); },
+                return YATOON_Access::owner();
+            },
             'args'                => array(
                 'endpoint' => array( 'required' => true, 'sanitize_callback' => 'esc_url_raw' ),
                 'keys'     => array( 'required' => true ),
@@ -359,7 +408,8 @@ class YATOON_PWA {
             'methods'             => 'POST',
             'callback'            => array( $this, 'rest_remove_push_subscription' ),
             'permission_callback' => function () {
-			return current_user_can( 'manage_options' ); },
+                return YATOON_Access::owner();
+            },
         ) );
     }
 
@@ -368,7 +418,7 @@ class YATOON_PWA {
         $endpoint = $request->get_param( 'endpoint' );
         $keys     = $request->get_param( 'keys' );
 
-        $subscriptions   = get_user_meta( $user_id, 'yatoon_push_subscriptions', true );
+        $subscriptions   = yatoon_get_user_setting( $user_id, 'yatoon_push_subscriptions' );
         $subscriptions   = is_array( $subscriptions ) ? $subscriptions : array();
         $subscriptions[] = array(
             'endpoint' => $endpoint,
@@ -376,7 +426,7 @@ class YATOON_PWA {
             'created'  => current_time( 'mysql' ),
         );
 
-        update_user_meta( $user_id, 'yatoon_push_subscriptions', $subscriptions );
+        yatoon_update_user_setting( $user_id, 'yatoon_push_subscriptions', $subscriptions );
         return rest_ensure_response( array( 'success' => true ) );
     }
 
@@ -384,12 +434,12 @@ class YATOON_PWA {
         $user_id  = get_current_user_id();
         $endpoint = $request->get_param( 'endpoint' );
 
-        $subscriptions = get_user_meta( $user_id, 'yatoon_push_subscriptions', true );
+        $subscriptions = yatoon_get_user_setting( $user_id, 'yatoon_push_subscriptions' );
         if ( is_array( $subscriptions ) ) {
             $subscriptions = array_filter( $subscriptions, function ( $s ) use ( $endpoint ) {
                 return $s['endpoint'] !== $endpoint;
             } );
-            update_user_meta( $user_id, 'yatoon_push_subscriptions', array_values( $subscriptions ) );
+            yatoon_update_user_setting( $user_id, 'yatoon_push_subscriptions', array_values( $subscriptions ) );
         }
 
         return rest_ensure_response( array( 'success' => true ) );
@@ -400,11 +450,13 @@ class YATOON_PWA {
     // ════════════════════════════════════════════════════════════════════════
 
     private function is_booking_page() {
-        if ( ! is_singular() ) { return false;
+        if ( ! is_singular() ) {
+            return false;
         }
 
         $queried_id = get_queried_object_id();
-        if ( ! $queried_id ) { return false;
+        if ( ! $queried_id ) {
+            return false;
         }
 
         // Preferred: match against the page ID saved in settings. This works
@@ -423,7 +475,8 @@ class YATOON_PWA {
         // Fallback: literal shortcode text or a Gutenberg block in post_content
         // (classic editor pages, or block-editor pages not yet linked in settings).
         global $post;
-        if ( ! $post ) { return false;
+        if ( ! $post ) {
+            return false;
         }
         if ( has_shortcode( $post->post_content, 'yatoon_booking' )
             || has_shortcode( $post->post_content, 'yatoon_customer_portal' )
@@ -466,7 +519,8 @@ class YATOON_PWA {
     }
 
     private function is_yatoon_admin_page() {
-        if ( ! is_admin() ) { return false;
+        if ( ! is_admin() ) {
+            return false;
         }
         return class_exists( 'YATOON_App_Shell' ) && YATOON_App_Shell::is_booking_admin_page();
     }
@@ -495,7 +549,7 @@ class YATOON_PWA {
         }
         if ( '' === trim( (string) YATOON_WORKER_SECRET ) ) {
             if ( function_exists( 'yatoon_safe_log' ) ) {
-            yatoon_safe_log( __( 'Yatoon push relay is enabled but YATOON_WORKER_SECRET is empty; refusing to send unauthenticated push payloads.', 'yatoon-booking-system' ) );
+                yatoon_safe_log( __( 'Yatoon push relay is enabled but YATOON_WORKER_SECRET is empty; refusing to send unauthenticated push payloads.', 'yatoon-booking-system' ) );
             }
             return;
         }
@@ -522,8 +576,9 @@ class YATOON_PWA {
 
         $admins = get_users( array( 'role__in' => array( 'administrator' ) ) );
         foreach ( $admins as $admin ) {
-            $subscriptions = get_user_meta( $admin->ID, 'yatoon_push_subscriptions', true );
-            if ( ! is_array( $subscriptions ) || empty( $subscriptions ) ) { continue;
+            $subscriptions = yatoon_get_user_setting( $admin->ID, 'yatoon_push_subscriptions' );
+            if ( ! is_array( $subscriptions ) || empty( $subscriptions ) ) {
+                continue;
             }
             foreach ( $subscriptions as $sub ) {
                 // Push sending requires a server-side VAPID library (web-push-php).

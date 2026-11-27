@@ -8,7 +8,9 @@ try {
     $yatoon_detail_end = new DateTimeImmutable( $yatoon_detail_booking->end_time, $yatoon_detail_tz );
 } catch ( Exception $yatoon_detail_error ) { $yatoon_detail_start = null; $yatoon_detail_end = null; }
 $yatoon_detail_client_url = YATOON_Access::can_view_page( 'yatoon-clients' ) ? add_query_arg( array( 'page' => 'yatoon-clients', 's' => $yatoon_detail_booking->customer_phone ?: $yatoon_detail_booking->customer_email ), admin_url( 'admin.php' ) ) : '';
-$yatoon_detail_money = class_exists( 'YATOON_Tax' ) ? YATOON_Tax::format_money( $yatoon_detail_booking->total_price ) : strtoupper( sanitize_key( get_option( 'yatoon_currency', 'USD' ) ) ) . ' ' . number_format_i18n( $yatoon_detail_booking->total_price, 2 );
+$yatoon_detail_rows = ! empty( $yatoon_detail_booking->_calendar_rows ) ? $yatoon_detail_booking->_calendar_rows : array( $yatoon_detail_booking );
+$yatoon_detail_price_review = $yatoon_price_review ?? YATOON_Service_Pricing::square_price_review( $yatoon_detail_rows );
+$yatoon_detail_money = YATOON_Service_Pricing::booking_price_label( $yatoon_detail_rows, $yatoon_detail_price_review );
 ?>
 <button type="button" class="button button-small sbs-view-booking"
     data-id="<?php echo esc_attr( $yatoon_detail_booking->id ); ?>"

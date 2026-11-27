@@ -98,19 +98,39 @@ class YATOON_SaaS_Import {
     public static function sources() {
         return array(
             'fresha' => __( 'Fresha', 'yatoon-booking-system' ),
+            'square' => __( 'Square Appointments', 'yatoon-booking-system' ),
             'booksy' => __( 'Booksy', 'yatoon-booking-system' ),
             'vagaro' => __( 'Vagaro', 'yatoon-booking-system' ),
             'other'  => __( 'Another system (plain CSV)', 'yatoon-booking-system' ),
         );
     }
 
-    public static function entities() {
+    /** Where each system keeps its CSV export (wording kept general; menus move). */
+    public static function export_help() {
         return array(
+            'fresha' => __( 'open Clients and use Export to download the client list as CSV. Appointment history and vouchers are exported from Reports.', 'yatoon-booking-system' ),
+            'square' => __( 'in Square Dashboard open Customers, then Customer directory, and export customers as CSV. Appointment history is exported from Appointments reports.', 'yatoon-booking-system' ),
+            'booksy' => __( 'open Clients and use Export, or ask Booksy support for a CSV of clients and appointments.', 'yatoon-booking-system' ),
+            'vagaro' => __( 'open Customers and export the list to CSV. Appointments, packages and gift cards are exported from Reports.', 'yatoon-booking-system' ),
+            'other'  => __( 'any CSV with a header row works; columns such as name, email, phone, service, staff, date and price are recognized automatically.', 'yatoon-booking-system' ),
+        );
+    }
+
+    public static function entities() {
+        $entities = array(
             'clients'   => __( 'Customers', 'yatoon-booking-system' ),
             'bookings'  => __( 'Appointment history', 'yatoon-booking-system' ),
             'packages'  => __( 'Packages and remaining visits', 'yatoon-booking-system' ),
             'giftcards' => __( 'Gift card balances', 'yatoon-booking-system' ),
         );
+        // Package visits and gift card balances are only offered where they can be used.
+        if ( ! class_exists( 'YATOON_Growth_Modules' ) ) {
+            unset( $entities['packages'] );
+        }
+        if ( ! class_exists( 'YATOON_Gift_Cards' ) ) {
+            unset( $entities['giftcards'] );
+        }
+        return $entities;
     }
 
     /**
@@ -128,8 +148,8 @@ class YATOON_SaaS_Import {
                 'last_name'  => array( 'last_name', 'lastname', 'surname', 'family_name' ),
                 'email'      => array( 'email', 'client_email', 'customer_email', 'email_address', 'e_mail' ),
                 'phone'      => array( 'phone', 'mobile', 'mobile_number', 'client_phone', 'customer_phone', 'phone_number', 'telephone' ),
-                'notes'      => array( 'notes', 'note', 'client_notes', 'comments', 'remarks' ),
-                'created_at' => array( 'created_at', 'client_since', 'date_created', 'joined', 'registration_date' ),
+                'notes'      => array( 'notes', 'note', 'client_notes', 'comments', 'remarks', 'memo' ),
+                'created_at' => array( 'created_at', 'client_since', 'customer_since', 'date_created', 'joined', 'registration_date', 'first_visit' ),
             ),
             'bookings' => array(
                 'name'       => array( 'client_name', 'customer_name', 'client', 'customer', 'name' ),
@@ -138,6 +158,8 @@ class YATOON_SaaS_Import {
                 'service'    => array( 'service_name', 'service', 'item', 'treatment', 'appointment_type' ),
                 'staff'      => array( 'team_member', 'staff_name', 'staff', 'employee', 'provider', 'stylist', 'technician' ),
                 'start'      => array( 'start_time', 'appointment_date', 'date_time', 'scheduled_at', 'start', 'date' ),
+                // A separate time-of-day column (Date + Time exports).
+                'time'       => array( 'time', 'appointment_time', 'start_hour' ),
                 'duration'   => array( 'duration', 'duration_minutes', 'length', 'service_duration' ),
                 'price'      => array( 'price', 'total', 'amount', 'service_price', 'gross_total' ),
                 'status'     => array( 'status', 'appointment_status', 'booking_status', 'state' ),
@@ -153,7 +175,7 @@ class YATOON_SaaS_Import {
                 'price'      => array( 'price', 'paid', 'amount', 'value' ),
             ),
             'giftcards' => array(
-                'code'       => array( 'code', 'gift_card_code', 'voucher_code', 'card_number', 'certificate_number' ),
+                'code'       => array( 'code', 'gift_card_code', 'voucher_code', 'card_number', 'certificate_number', 'gift_card_number', 'gan' ),
                 'name'       => array( 'client_name', 'customer_name', 'recipient', 'issued_to', 'name' ),
                 'email'      => array( 'client_email', 'customer_email', 'recipient_email', 'email' ),
                 'balance'    => array( 'balance', 'remaining_balance', 'remaining', 'current_value', 'value_remaining' ),
@@ -189,31 +211,31 @@ class YATOON_SaaS_Import {
         // nonce, and the size/extension/MIME checks below are the validation.
         $file = isset( $_FILES['import_file'] ) ? $_FILES['import_file'] : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         if ( empty( $file['tmp_name'] ) || ! is_uploaded_file( $file['tmp_name'] ) ) {
-            throw new RuntimeException( __( 'Choose the CSV you exported, then try again.', 'yatoon-booking-system' ) );
+            throw new RuntimeException( __( 'Choose the CSV you exported, then try again.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
         }
         if ( UPLOAD_ERR_OK !== (int) $file['error'] ) {
-            throw new RuntimeException( __( 'The file did not upload completely. Try again.', 'yatoon-booking-system' ) );
+            throw new RuntimeException( __( 'The file did not upload completely. Try again.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
         }
         if ( (int) $file['size'] > self::MAX_FILE_BYTES ) {
-            throw new RuntimeException( __( 'That file is larger than 12 MB. Split the export and import it in parts.', 'yatoon-booking-system' ) );
+            throw new RuntimeException( __( 'That file is larger than 12 MB. Split the export and import it in parts.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
         }
         $clean_name = sanitize_file_name( (string) $file['name'] );
         if ( 'csv' !== strtolower( (string) pathinfo( $clean_name, PATHINFO_EXTENSION ) ) ) {
-            throw new RuntimeException( __( 'Only .csv files can be imported. Most systems offer CSV next to Excel in their export screen.', 'yatoon-booking-system' ) );
+            throw new RuntimeException( __( 'Only .csv files can be imported. Most systems offer CSV next to Excel in their export screen.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
         }
         $checked = wp_check_filetype_and_ext( $file['tmp_name'], $clean_name, array( 'csv' => 'text/csv' ) );
         if ( ! empty( $checked['ext'] ) && 'csv' !== $checked['ext'] ) {
-            throw new RuntimeException( __( 'That file is not a CSV.', 'yatoon-booking-system' ) );
+            throw new RuntimeException( __( 'That file is not a CSV.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
         }
 
         $handle = fopen( $file['tmp_name'], 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
         if ( ! $handle ) {
-            throw new RuntimeException( __( 'The file could not be opened.', 'yatoon-booking-system' ) );
+            throw new RuntimeException( __( 'The file could not be opened.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
         }
         $headers = fgetcsv( $handle );
         if ( ! is_array( $headers ) ) {
             fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-            throw new RuntimeException( __( 'The first row of the CSV should be column names.', 'yatoon-booking-system' ) );
+            throw new RuntimeException( __( 'The first row of the CSV should be column names.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
         }
         $raw_headers = array_map( 'strval', $headers );
         $headers     = array_map( array( __CLASS__, 'normalize_header' ), $raw_headers );
@@ -263,7 +285,7 @@ class YATOON_SaaS_Import {
     /* ------------------------------------------------------ preview / commit */
 
     public static function handle_preview() {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::owner() ) {
             wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_saas_preview' );
@@ -297,7 +319,7 @@ class YATOON_SaaS_Import {
     }
 
     public static function handle_commit() {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::owner() ) {
             wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_saas_commit' );
@@ -395,6 +417,26 @@ class YATOON_SaaS_Import {
      * stored as a site-local string, matching how every other date in this
      * plugin is stored -- so it must be parsed in the site's zone, not UTC.
      */
+    /** Minutes from "75", "75 min", "1:15", "1h 15m" or "1 hr 15 mins". */
+    private static function parse_duration( $value ) {
+        $value = strtolower( trim( (string) $value ) );
+        if ( '' === $value ) { return 0; }
+        if ( preg_match( '/^(\d{1,2}):(\d{2})$/', $value, $m ) ) {
+            return (int) $m[1] * 60 + (int) $m[2];
+        }
+        $minutes = 0;
+        if ( preg_match( '/(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/', $value, $m ) ) {
+            $minutes += (int) round( (float) $m[1] * 60 );
+        }
+        if ( preg_match( '/(\d+)\s*(?:m|min|mins|minute|minutes)\b/', $value, $m ) ) {
+            $minutes += (int) $m[1];
+        }
+        if ( ! $minutes && preg_match( '/^\d+$/', $value ) ) {
+            $minutes = (int) $value;
+        }
+        return max( 0, min( 1440, $minutes ) );
+    }
+
     private static function parse_datetime( $value ) {
         $value = trim( (string) $value );
         if ( '' === $value ) { return ''; }
@@ -403,7 +445,7 @@ class YATOON_SaaS_Import {
         // field the format does not mention from the CURRENT time, so a
         // date-only cell like "2026-08-23" would import with whatever hour the
         // migration happened to run at.
-        foreach ( array( '!Y-m-d H:i:s', '!Y-m-d H:i', '!Y-m-d', '!d/m/Y H:i', '!m/d/Y H:i', '!d/m/Y', '!m/d/Y', '!d M Y H:i', '!j M Y H:i' ) as $format ) {
+        foreach ( array( '!Y-m-d H:i:s', '!Y-m-d H:i', '!Y-m-d g:i A', '!Y-m-d', '!m/d/Y g:i A', '!m/d/Y h:i A', '!m/d/Y g:iA', '!d/m/Y H:i', '!m/d/Y H:i', '!d/m/Y', '!m/d/Y', '!d M Y H:i', '!j M Y H:i', '!M j, Y g:i A', '!M j, Y' ) as $format ) {
             $dt = DateTime::createFromFormat( $format, $value, $zone );
             if ( $dt instanceof DateTime && ! array_sum( DateTime::getLastErrors() ?: array() ) ) {
                 return $dt->format( 'Y-m-d H:i:s' );
@@ -530,9 +572,14 @@ class YATOON_SaaS_Import {
 
         /* ------------------------------------------------------ bookings */
         if ( 'bookings' === $entity ) {
-            $start = self::parse_datetime( $get( 'start' ) );
+            $start_raw = $get( 'start' );
+            $time_raw  = $get( 'time' );
+            if ( '' !== $time_raw && ! preg_match( '/\d{1,2}:\d{2}/', $start_raw ) ) {
+                $start_raw .= ' ' . $time_raw;
+            }
+            $start = self::parse_datetime( $start_raw );
             if ( '' === $start ) { return 'skipped'; }
-            $duration = max( 0, (int) $get( 'duration' ) );
+            $duration = self::parse_duration( $get( 'duration' ) );
             $end = $duration > 0
                 ? gmdate( 'Y-m-d H:i:s', strtotime( $start . ' +' . $duration . ' minutes' ) )
                 : gmdate( 'Y-m-d H:i:s', strtotime( $start . ' +60 minutes' ) );
@@ -676,7 +723,7 @@ class YATOON_SaaS_Import {
     /* ----------------------------------------------------------- rollback */
 
     public static function handle_rollback() {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::owner() ) {
             wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_saas_rollback' );
@@ -744,14 +791,14 @@ class YATOON_SaaS_Import {
             'yatoon-booking-system',
             __( 'Move In From Another System', 'yatoon-booking-system' ),
             __( 'Move In', 'yatoon-booking-system' ),
-            'manage_options',
+            YATOON_Access::OWNER_CAP,
             'yatoon-migrate',
             array( __CLASS__, 'render_page' )
         );
     }
 
     public static function render_page() {
-        if ( ! current_user_can( 'manage_options' ) ) { return; }
+        if ( ! YATOON_Access::owner() ) { return; }
         global $wpdb;
 
         $sources          = self::sources();
@@ -780,8 +827,34 @@ class YATOON_SaaS_Import {
             <?php if ( is_array( $stage ) ) : self::render_preview( $token, $stage ); else : ?>
 
                 <p class="description" style="max-width:74ch">
-                    <?php esc_html_e( 'Bring your customers, appointment history, remaining package visits and gift card balances across from Fresha, Booksy, Vagaro, or any system that exports a CSV. Nothing is written until you have seen a preview, and every import can be undone.', 'yatoon-booking-system' ); ?>
+                    <?php if ( class_exists( 'YATOON_Gift_Cards' ) ) { esc_html_e( 'Bring your customers, appointment history, remaining package visits and gift card balances across from Fresha, Square, Booksy, Vagaro, or any system that exports a CSV. Most salons finish in about 10 minutes. Nothing is written until you have seen a preview, every import can be undone, and Yatoon takes no commission on your bookings.', 'yatoon-booking-system' ); } else { esc_html_e( 'Bring your customers and appointment history across from Fresha, Square, Booksy, Vagaro, or any system that exports a CSV. Most salons finish in about 10 minutes. Nothing is written until you have seen a preview, every import can be undone, and Yatoon takes no commission on your bookings.', 'yatoon-booking-system' ); } ?>
                 </p>
+                <?php
+                $done_entities = array();
+                foreach ( $batches as $done_batch ) {
+                    if ( 'imported' === $done_batch->status ) {
+                        $done_entities[ $done_batch->entity ] = true;
+                    }
+                }
+                $export_help = self::export_help();
+                ?>
+                <div class="card" style="max-width:640px;padding:16px 20px;margin:16px 0;">
+                    <h2 style="margin:0 0 8px;font-size:15px;"><?php esc_html_e( 'Your move-in checklist', 'yatoon-booking-system' ); ?></h2>
+                    <ol style="margin:0 0 0 18px;">
+                        <?php foreach ( self::entities() as $entity_key => $entity_label ) : ?>
+                            <li style="margin:4px 0;"><?php echo ! empty( $done_entities[ $entity_key ] ) ? '<span style="color:#15803d;font-weight:700;">&#10003;</span> ' : ''; ?><?php echo esc_html( $entity_label ); ?><?php echo 'clients' === $entity_key ? ' <span class="description">' . esc_html__( '(first, so the rest can be matched to them)', 'yatoon-booking-system' ) . '</span>' : ''; ?></li>
+                        <?php endforeach; ?>
+                        <li style="margin:4px 0;"><?php esc_html_e( 'Point your Instagram, Google and website Book buttons to Yatoon', 'yatoon-booking-system' ); ?> - <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-booking-channels' ) ); ?>"><?php esc_html_e( 'Booking Channels', 'yatoon-booking-system' ); ?></a></li>
+                    </ol>
+                    <details style="margin-top:10px;" open>
+                        <summary style="cursor:pointer;font-weight:600;"><?php esc_html_e( 'How to export from your current system', 'yatoon-booking-system' ); ?></summary>
+                        <ul style="margin:8px 0 0 18px;list-style:disc;">
+                            <?php foreach ( $export_help as $help_source => $help_text ) : ?>
+                                <li data-source="<?php echo esc_attr( $help_source ); ?>"><strong><?php echo esc_html( $sources[ $help_source ] ?? $help_source ); ?>:</strong> <?php echo esc_html( $help_text ); ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </details>
+                </div>
 
                 <form method="post" enctype="multipart/form-data" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="card" style="max-width:640px;padding:20px">
                     <input type="hidden" name="action" value="yatoon_saas_preview">

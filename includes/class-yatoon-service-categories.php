@@ -52,7 +52,9 @@ class YATOON_Service_Categories {
             self::set_order( self::all() );
         }
         foreach ( array_keys( $labels ) as $category ) {
-            if ( self::key( $category ) === self::key( $name ) ) { unset( $labels[ $category ] ); }
+            if ( self::key( $category ) === self::key( $name ) ) {
+                unset( $labels[ $category ] );
+            }
         }
         $label = sanitize_text_field( $label );
         $labels[ sanitize_text_field( $name ) ] = '' !== $label ? $label : $name;
@@ -193,7 +195,9 @@ class YATOON_Service_Categories {
             $map[ $name ] = $index;
         }
         update_option( self::ORDER_OPTION_KEY, $map, false );
-        if ( $labels ) { update_option( self::LABELS_OPTION_KEY, $labels, false ); }
+        if ( $labels ) {
+            update_option( self::LABELS_OPTION_KEY, $labels, false );
+        }
         update_option( self::LEGACY_MENU_ORDER_OPTION_KEY, $ordered, false );
         return $ordered;
     }

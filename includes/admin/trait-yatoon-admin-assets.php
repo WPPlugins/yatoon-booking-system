@@ -21,10 +21,12 @@ trait YATOON_Admin_Assets {
      */
     public function reschedule_cron( $old_value, $new_value ) {
         // Only reschedule if auto sync is actually enabled
-        if ( ! get_option('yatoon_auto_sync_enabled', '1') ) { return;
+        if ( ! get_option('yatoon_auto_sync_enabled', '1') ) {
+            return;
         }
         $valid = array('5min','15min','hourly','daily','weekly','monthly');
-        if ( ! in_array($new_value, $valid, true) ) { return;
+        if ( ! in_array($new_value, $valid, true) ) {
+            return;
         }
         $timestamp = wp_next_scheduled('yatoon_sync_square_data');
         if ($timestamp) {
@@ -76,6 +78,7 @@ trait YATOON_Admin_Assets {
         wp_enqueue_style('yatoon-design-system', SBS_PLUGIN_URL . 'assets/css/yatoon-design-system' . YATOON_ASSET_SUFFIX . '.css', array('yatoon-ui-polish', 'yatoon-app-shell-css'), $admin_asset_version);
         wp_enqueue_style('yatoon-color-schemes', SBS_PLUGIN_URL . 'assets/css/yatoon-color-schemes' . YATOON_ASSET_SUFFIX . '.css', array('yatoon-design-system'), $admin_asset_version);
         wp_enqueue_style('yatoon-theme-preview', SBS_PLUGIN_URL . 'assets/css/yatoon-theme-preview' . YATOON_ASSET_SUFFIX . '.css', array('yatoon-color-schemes'), $admin_asset_version);
+        wp_enqueue_style('yatoon-admin-polish', SBS_PLUGIN_URL . 'assets/css/admin-polish.css', array('yatoon-theme-preview'), $admin_asset_version);
         $settings_checkbox_css = <<<'CSS'
 .yatoon-settings-page input[type="checkbox"]{-webkit-appearance:none!important;appearance:none!important;display:inline-grid!important;place-items:center!important;width:16px!important;height:16px!important;min-width:16px!important;margin:0!important;margin-inline-end:7px!important;padding:0!important;vertical-align:-3px!important;border:1px solid #8c8f94!important;border-radius:3px!important;background:#fff!important;box-shadow:none!important;transition:none!important;cursor:pointer}
 .yatoon-settings-page input[type="checkbox"]:checked{border-color:#3858e9!important;background:#3858e9!important}
@@ -85,7 +88,8 @@ trait YATOON_Admin_Assets {
 
 CSS;
         wp_add_inline_style('yatoon-design-system', $settings_checkbox_css);
-        wp_enqueue_script('yatoon-app-shell-js', SBS_PLUGIN_URL . 'assets/js/yatoon-app-shell' . YATOON_ASSET_SUFFIX . '.js', array('jquery'), $admin_asset_version, true);
+        wp_enqueue_script( 'yatoon-navigation-search', SBS_PLUGIN_URL . 'assets/js/yatoon-navigation-search.js', array(), $admin_asset_version, true );
+        wp_enqueue_script('yatoon-app-shell-js', SBS_PLUGIN_URL . 'assets/js/yatoon-app-shell' . YATOON_ASSET_SUFFIX . '.js', array('jquery', 'yatoon-navigation-search'), $admin_asset_version, true);
         wp_enqueue_script('yatoon-ux', SBS_PLUGIN_URL . 'assets/js/yatoon-ux' . YATOON_ASSET_SUFFIX . '.js', array('yatoon-app-shell-js'), $ux_asset_version, true);
         wp_enqueue_script('yatoon-state-persist-js', SBS_PLUGIN_URL . 'assets/js/yatoon-state-persist' . YATOON_ASSET_SUFFIX . '.js', array('jquery'), $admin_asset_version, true);
 
@@ -106,8 +110,6 @@ CSS;
             'sbs-sms-pro'           => 'settings',
             'sbs-gcal-pro'          => 'settings',
             'yatoon-deposit-pro'    => 'settings',
-            'yatoon-noshow-pro'     => 'settings',
-            'yatoon-waitlist-pro'   => 'settings',
         );
         if ( isset( $screen_styles[ $page_slug ] ) ) {
             $screen_css = $screen_styles[ $page_slug ];
@@ -135,11 +137,20 @@ CSS;
             }
         }
 
-        // Load the shared responsive layer after each screen's rules.
-        $mobile_style_dependencies = array( 'yatoon-theme-preview' );
+        // 4.10: one shared layout layer (chrome, tabs, cards, buttons, forms, tables) after each
+        // screen's own rules and before the responsive layer.
+        $v2_dependencies = array( 'yatoon-theme-preview' );
         if ( isset( $screen_styles[ $page_slug ] ) ) {
-            $mobile_style_dependencies[] = 'yatoon-admin-' . $screen_styles[ $page_slug ];
+            $v2_dependencies[] = 'yatoon-admin-' . $screen_styles[ $page_slug ];
         }
+        $v2_rel = 'assets/css/yatoon-admin-v2' . YATOON_ASSET_SUFFIX . ( is_rtl() ? '-rtl' : '' ) . '.css';
+        if ( ! file_exists( SBS_PLUGIN_DIR . $v2_rel ) ) {
+            $v2_rel = 'assets/css/yatoon-admin-v2.css';
+        }
+        wp_enqueue_style( 'yatoon-admin-v2', SBS_PLUGIN_URL . $v2_rel, $v2_dependencies, SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $v2_rel ) );
+
+        // Load the shared responsive layer after each screen's rules.
+        $mobile_style_dependencies = array( 'yatoon-admin-v2' );
         $mobile_css_rel = 'assets/css/admin-mobile' . YATOON_ASSET_SUFFIX . '.css';
         wp_enqueue_style( 'yatoon-admin-mobile', SBS_PLUGIN_URL . $mobile_css_rel, $mobile_style_dependencies, SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $mobile_css_rel ) );
         $mobile_js_rel = 'assets/js/admin-mobile' . YATOON_ASSET_SUFFIX . '.js';
@@ -176,8 +187,6 @@ CSS;
             'sbs-sms-pro'           => 'settings',
             'sbs-gcal-pro'          => 'settings',
             'yatoon-deposit-pro'    => 'settings',
-            'yatoon-noshow-pro'     => 'settings',
-            'yatoon-waitlist-pro'   => 'settings',
         );
         if ( 'yatoon-dashboard' === $page_slug ) {
             $screen_scripts[ $page_slug ] = 'bookings';
@@ -242,6 +251,20 @@ CSS;
                     'businessToday' => (new DateTimeImmutable('now',yatoon_timezone()))->format('Y-m-d'),
                     'toggleNonce'         => wp_create_nonce( 'yatoon_toggle_staff' ),
                     'pinNonce'            => wp_create_nonce( 'yatoon_set_staff_pin' ),
+                    'permissionPresets'   => function_exists( 'yatoon_staff_portal_presets_payload' ) ? yatoon_staff_portal_presets_payload() : array(),
+                    'explicitPermissions' => function_exists( 'yatoon_staff_portal_explicit_permissions' ) ? yatoon_staff_portal_explicit_permissions() : array(),
+                    'presetI18n'          => array(
+                        'custom'        => __( 'Your own mix of permissions.', 'yatoon-booking-system' ),
+                        /* translators: %s: preset name. */
+                        'update'        => __( 'Update "%s" with these permissions', 'yatoon-booking-system' ),
+                        /* translators: %s: preset name. */
+                        'confirmDelete' => __( 'Delete the preset "%s"? Employees who use it keep their permissions and are listed as Custom.', 'yatoon-booking-system' ),
+                        /* translators: %s: preset name. */
+                        'confirmUpdate' => __( 'Update "%s"? Every employee who uses this preset gets these permissions (their loyalty and merge choices stay as they are).', 'yatoon-booking-system' ),
+                        'builtIn'       => __( 'Presets', 'yatoon-booking-system' ),
+                        'savedPreset'   => __( 'Your presets', 'yatoon-booking-system' ),
+                        'error'         => __( 'Could not save. Try again.', 'yatoon-booking-system' ),
+                    ),
                     'pinLength'           => in_array( (int) get_option( 'yatoon_staff_pin_length', 6 ), array( 4, 6 ), true )
                         ? (int) get_option( 'yatoon_staff_pin_length', 6 )
                         : 6,
@@ -284,7 +307,14 @@ CSS;
         if ( class_exists( 'YATOON_App_Shell' ) ) {
             wp_localize_script('yatoon-app-shell-js', 'yatoonAppShell', array(
                 'searchIndex'   => YATOON_App_Shell::get_search_index(),
-                'noResultsText' => __('No matching pages.', 'yatoon-booking-system'),
+                'settingsSearch' => YATOON_Access::can( 'yatoon_manage_settings' ) ? array( 'url' => admin_url( 'admin-ajax.php' ), 'nonce' => wp_create_nonce( 'yatoon_settings_search' ), 'cacheKey' => 'yatoonSettingsIndex:' . YATOON_VERSION . ':' . determine_locale() . ':' . get_current_user_id() ) : array(),
+                'searchHeading' => __( 'Find a feature', 'yatoon-booking-system' ),
+                'closeSearch' => __( 'Close search', 'yatoon-booking-system' ),
+                'noResultsText' => __( 'No matching tools. Try a feature name or another keyword.', 'yatoon-booking-system' ),
+                'suggestionsText' => __( 'Common searches', 'yatoon-booking-system' ),
+                'resultsText' => /* translators: %d: number of results. */ __( '%d results · Use ↑ ↓ to choose, Enter to open', 'yatoon-booking-system' ),
+                'moreResultsText' => /* translators: 1: number of results shown, 2: total number of results. */ __( 'Showing %d of %d results. Add a keyword to narrow your search.', 'yatoon-booking-system' ), // phpcs:ignore WordPress.WP.I18n.UnorderedPlaceholdersText -- The admin script fills the values in order.
+                'suggestions' => array( __( 'Business Hours', 'yatoon-booking-system' ), __( 'Deposits', 'yatoon-booking-system' ), __( 'Staff Priority', 'yatoon-booking-system' ), __( 'SMS', 'yatoon-booking-system' ), __( 'Backup', 'yatoon-booking-system' ) ),
             ));
         }
 

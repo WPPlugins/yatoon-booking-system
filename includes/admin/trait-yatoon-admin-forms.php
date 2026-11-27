@@ -20,17 +20,20 @@ trait YATOON_Admin_Forms {
 
     public function ajax_save_form_field() {
         check_ajax_referer('yatoon_form_fields', 'nonce');
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_form_fields' );
         $id    = absint($_POST['id'] ?? 0);
         $label = sanitize_text_field(wp_unslash($_POST['label'] ?? ''));
-        if (!$label) { wp_send_json_error(array('message' => __( 'Label required', 'yatoon-booking-system' )));
+        if (!$label) {
+            wp_send_json_error(array('message' => __( 'Label required', 'yatoon-booking-system' )));
         }
         $type    = sanitize_key($_POST['type'] ?? 'text');
         $allowed = array('text','textarea','select','checkbox','radio','url');
-        if (!in_array($type, $allowed, true)) { $type = 'text';
+        if (!in_array($type, $allowed, true)) {
+            $type = 'text';
         }
         $field_key   = 'cf_' . sanitize_key(preg_replace('/[^a-z0-9]+/', '_', strtolower($label)));
         $placeholder = sanitize_text_field(wp_unslash($_POST['placeholder'] ?? ''));
@@ -47,7 +50,8 @@ trait YATOON_Admin_Forms {
 
     public function ajax_delete_form_field() {
         check_ajax_referer('yatoon_form_fields', 'nonce');
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
         global $wpdb;
         yatoon_db_delete($wpdb->prefix . 'yatoon_form_fields', array('id' => absint($_POST['id'] ?? 0)));
@@ -56,7 +60,8 @@ trait YATOON_Admin_Forms {
 
     public function ajax_toggle_form_field() {
         check_ajax_referer('yatoon_form_fields', 'nonce');
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
         global $wpdb;
         yatoon_db_update($wpdb->prefix . 'yatoon_form_fields', array('is_active' => intval($_POST['is_active'] ?? 0)), array('id' => absint($_POST['id'] ?? 0)));
@@ -65,13 +70,15 @@ trait YATOON_Admin_Forms {
 
     public function ajax_reorder_form_fields() {
         check_ajax_referer('yatoon_form_fields', 'nonce');
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+            wp_send_json_error();
         }
         global $wpdb;
         $table = esc_sql( $wpdb->prefix . 'yatoon_form_fields' );
         $ids   = array_map('absint', explode(',', sanitize_text_field(wp_unslash($_POST['order'] ?? ''))));
         foreach ($ids as $i => $id) {
-            if ($id) { yatoon_db_update($table, array('sort_order' => $i), array('id' => $id));
+            if ($id) {
+                yatoon_db_update($table, array('sort_order' => $i), array('id' => $id));
             }
         }
         wp_send_json_success();
@@ -79,43 +86,12 @@ trait YATOON_Admin_Forms {
 
     // -- Packages AJAX ---------------------------------------------------------
 
-    public function ajax_save_package() {
-        check_ajax_referer('yatoon_packages', 'nonce');
-        if ( ! YATOON_Access::can( 'yatoon_manage_commerce' ) ) { wp_send_json_error();
-        }
-        if (!( class_exists('YATOON_License') && YATOON_License::is_pro() )) { wp_send_json_error(array('message' => __( 'Pro required', 'yatoon-booking-system' )));
-        }
-        global $wpdb;
-        $table = esc_sql( $wpdb->prefix . 'yatoon_packages' );
-        $id    = absint($_POST['id'] ?? 0);
-        $data  = array(
-            'name'           => sanitize_text_field(wp_unslash($_POST['name'] ?? '')),
-            'description'    => sanitize_textarea_field(wp_unslash($_POST['description'] ?? '')),
-            'service_id'     => absint($_POST['service_id'] ?? 0),
-            'sessions_total' => max(2, intval($_POST['sessions_total'] ?? 5)),
-            'price'          => max(0, floatval($_POST['price'] ?? 0)),
-            'expiry_days'    => max(30, intval($_POST['expiry_days'] ?? 180)),
-            'is_active'      => 1,
-        );
-        if (!$data['name']) { wp_send_json_error(array('message' => __( 'Name required', 'yatoon-booking-system' )));
-        }
-        if ($id > 0) { yatoon_db_update($table, $data, array('id' => $id)); }
-        else { yatoon_db_insert($table, $data); }
-        wp_send_json_success();
-    }
 
-    public function ajax_delete_package() {
-        check_ajax_referer('yatoon_packages', 'nonce');
-        if ( ! YATOON_Access::can( 'yatoon_manage_commerce' ) ) { wp_send_json_error();
-        }
-        global $wpdb;
-        yatoon_db_delete($wpdb->prefix . 'yatoon_packages', array('id' => absint($_POST['id'] ?? 0)));
-        wp_send_json_success();
-    }
 
     public function ajax_toggle_package() {
         check_ajax_referer('yatoon_packages', 'nonce');
-        if ( ! YATOON_Access::can( 'yatoon_manage_commerce' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_commerce' ) ) {
+            wp_send_json_error();
         }
         global $wpdb;
         yatoon_db_update($wpdb->prefix . 'yatoon_packages', array('is_active' => intval($_POST['is_active'] ?? 0)), array('id' => absint($_POST['id'] ?? 0)));

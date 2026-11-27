@@ -18,10 +18,13 @@ $yatoon_google_ready     = class_exists( 'YATOON_Google_Identity' ) && YATOON_Go
 $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length', 6 ), array( 4, 6 ), true )
     ? (int) get_option( 'yatoon_staff_pin_length', 6 )
     : 6;
+$yatoon_staff_title_config = YATOON_Staff_Terminology::config();
+$yatoon_staff_title_custom = (array) get_option( YATOON_Staff_Terminology::CUSTOM_OPTION, array() );
 ?>
 <div class="wrap sbs-admin-page sbs-staff-page">
+<style>.sbs-staff-page .yatoon-staff-preferences input[type=checkbox]{appearance:auto!important;-webkit-appearance:checkbox!important;accent-color:#365cff!important;width:14px!important;height:14px!important}.sbs-staff-page .yatoon-staff-preferences input[type=checkbox]::before{display:none!important}body.yatoon-app-shell-on nav.yat-context .yat-context-links{overflow-y:hidden!important} .sbs-staff-page .ysp-admin-settings-card{width:100%;padding:18px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px}.sbs-staff-page .ysp-admin-settings-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}.sbs-staff-page .ysp-admin-settings-header h2{margin:0 0 5px;font-size:16px}.sbs-staff-page .ysp-admin-settings-header p{margin:0;color:#64748b}.sbs-staff-page .ysp-admin-settings-save{display:flex;align-items:center;gap:10px}.sbs-staff-page .ysp-admin-settings-save .button{background:#18212c;border:0;border-radius:7px;color:#fff;min-height:38px;padding:0 16px;font-weight:600}.sbs-staff-page .ysp-admin-settings-save .button:hover{background:#2b3b4e}.sbs-staff-page .ysp-admin-settings-save [role=status]{color:#008a20}.sbs-staff-page .ysp-admin-settings-card>label{display:inline-flex;align-items:center;gap:5px;margin:8px 16px 4px 0}.sbs-staff-page .ysp-admin-settings-card>.description{margin:10px 0}</style>
     <h1>
-        <?php echo esc_html(get_admin_page_title()); ?>
+        <?php esc_html_e( 'Staff', 'yatoon-booking-system' ); ?>
         <?php if ($is_square_mode) : ?>
         <button type="button" id="sbs-sync-staff" class="page-title-action">
             <?php esc_html_e( 'Sync from Square', 'yatoon-booking-system' ); ?>
@@ -41,7 +44,99 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
         <?php endif; ?>
     </h1>
 
-    <div id="sbs-rebuild-result" style="display:none;margin:12px 0;padding:12px 16px;border-radius:6px;font-size:14px;"></div>
+    <form class="yatoon-staff-preferences" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:12px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #dcdcde;border-radius:6px;padding:10px 14px;">
+        <input type="hidden" name="action" value="yatoon_save_staff_display">
+        <?php wp_nonce_field( 'yatoon_save_staff_display' ); ?>
+        <input type="hidden" name="yatoon_staff_show_last_name" value="0">
+        <label><input type="checkbox" name="yatoon_staff_show_last_name" value="1" <?php checked( '1', (string) get_option( 'yatoon_staff_show_last_name', '1' ) ); ?>> <strong><?php esc_html_e( 'Show staff last names in the staff app', 'yatoon-booking-system' ); ?></strong></label>
+        <span class="description"><?php esc_html_e( 'Turn off to show first names only, like the booking page.', 'yatoon-booking-system' ); ?></span>
+        <span style="width:100%;border-top:1px solid #e5e7eb;padding-top:10px;"></span>
+        <input type="hidden" name="yatoon_gender_preference_enabled" value="0">
+        <label><input type="checkbox" name="yatoon_gender_preference_enabled" value="1" <?php checked( '1', get_option( 'yatoon_gender_preference_enabled', '0' ) ); ?>> <strong><?php esc_html_e( 'Let customers filter technicians by gender', 'yatoon-booking-system' ); ?></strong></label>
+        <span class="description"><?php esc_html_e( 'Optional booking preference. Customers start with No preference; Female only and Male only strictly limit staff and appointment times. Set each employee in the Staff editor. Unspecified employees appear under No preference only. Enable where appropriate under local requirements.', 'yatoon-booking-system' ); ?></span>
+        <span style="width:100%;border-top:1px solid #e5e7eb;padding-top:10px;"></span>
+        <section class="ysp-admin-settings-card" aria-labelledby="ysp-settings-title">
+            <div class="ysp-admin-settings-header"><div><h2 id="ysp-settings-title"><?php esc_html_e( 'Staff app settings', 'yatoon-booking-system' ); ?></h2><p><?php esc_html_e( 'Choose the languages and appearance for your staff app.', 'yatoon-booking-system' ); ?></p></div><div class="ysp-admin-settings-save"><button type="submit" class="button button-primary"><?php esc_html_e( 'Save settings', 'yatoon-booking-system' ); ?></button><?php if ( isset( $_GET['yatoon_display_saved'] ) ) : ?><span role="status"><?php esc_html_e( 'Saved.', 'yatoon-booking-system' ); ?></span><?php endif; ?></div></div>
+            <p class="description"><?php esc_html_e( 'Save applies to all settings in this section, including the staff name and customer gender filter above.', 'yatoon-booking-system' ); ?></p>
+        <input type="hidden" name="yatoon_staff_language_switch" value="0"><label><input type="checkbox" name="yatoon_staff_language_switch" value="1" <?php checked( '1', (string) get_option( 'yatoon_staff_language_switch', '0' ) ); ?>> <?php esc_html_e( 'Allow staff to choose a language on this device', 'yatoon-booking-system' ); ?></label>
+        <div style="width:100%;padding:8px 0">
+            <strong><?php esc_html_e( 'Staff app languages', 'yatoon-booking-system' ); ?></strong>
+            <input type="hidden" name="yatoon_staff_languages_present" value="1">
+            <?php YATOON_Customer_Language::admin_language_editor( 'yatoon_staff_visible_languages', get_option( 'yatoon_staff_visible_languages', array( 'en_US' ) ) ); ?>
+        </div>
+        <input type="hidden" name="yatoon_staff_follow_theme" value="0"><label><input type="checkbox" name="yatoon_staff_follow_theme" value="1" <?php checked( '1', (string) get_option( 'yatoon_staff_follow_theme', '1' ) ); ?>> <?php esc_html_e( 'Use the booking page theme colors in the staff app', 'yatoon-booking-system' ); ?></label>
+        <input type="hidden" name="yatoon_staff_lean_shell" value="0"><label><input type="checkbox" name="yatoon_staff_lean_shell" value="1" <?php checked( '1', (string) get_option( 'yatoon_staff_lean_shell', '1' ) ); ?>> <?php esc_html_e( 'Open the staff app without the website header, footer and other plugins', 'yatoon-booking-system' ); ?></label>
+        <input type="hidden" name="yatoon_staff_earnings_enabled" value="0"><label><input type="checkbox" name="yatoon_staff_earnings_enabled" value="1" <?php checked( '1', (string) get_option( 'yatoon_staff_earnings_enabled', '1' ) ); ?>> <?php esc_html_e( 'Show employees their own sales and tips (My earnings)', 'yatoon-booking-system' ); ?></label>
+        <?php if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_commission_entries' ) ) ) : ?>
+            <input type="hidden" name="yatoon_staff_earnings_commission" value="0"><label><input type="checkbox" name="yatoon_staff_earnings_commission" value="1" <?php checked( '1', (string) get_option( 'yatoon_staff_earnings_commission', '1' ) ); ?>> <?php esc_html_e( 'Include commission in My earnings (when compensation rules are set up)', 'yatoon-booking-system' ); ?></label>
+        <?php endif; ?>
+        <label><?php esc_html_e( 'Staff Portal color mode', 'yatoon-booking-system' ); ?> <select name="yatoon_staff_portal_color_scheme"><option value="light" <?php selected( get_option( 'yatoon_staff_portal_color_scheme', 'light' ), 'light' ); ?>><?php esc_html_e( 'Light', 'yatoon-booking-system' ); ?></option><option value="dark" <?php selected( get_option( 'yatoon_staff_portal_color_scheme', 'light' ), 'dark' ); ?>><?php esc_html_e( 'Dark', 'yatoon-booking-system' ); ?></option></select></label>
+        </section>
+    </form>
+
+    <form class="sbs-staff-terminology" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+        <input type="hidden" name="action" value="yatoon_save_staff_terminology">
+        <?php wp_nonce_field( 'yatoon_save_staff_terminology' ); ?>
+        <div class="sbs-staff-terminology-header">
+            <div>
+                <h2><?php esc_html_e( 'Staff Terminology', 'yatoon-booking-system' ); ?></h2>
+                <p><?php esc_html_e( 'Customize how your team members are referred to throughout the booking experience.', 'yatoon-booking-system' ); ?></p>
+            </div>
+            <button type="submit" class="button button-primary"><?php esc_html_e( 'Save title', 'yatoon-booking-system' ); ?></button>
+        </div>
+        <fieldset class="sbs-staff-title-choices">
+            <legend><?php esc_html_e( 'Staff title', 'yatoon-booking-system' ); ?></legend>
+            <?php foreach ( YATOON_Staff_Terminology::choices() as $value => $label ) : ?>
+                <label class="sbs-staff-title-choice">
+                    <input type="radio" name="yatoon_staff_title" value="<?php echo esc_attr( $value ); ?>" <?php checked( $yatoon_staff_title_config['key'], $value ); ?>>
+                    <span><?php echo esc_html( $label ); ?><?php if ( 'professional' === $value ) : ?> <small><?php esc_html_e( '(Default)', 'yatoon-booking-system' ); ?></small><?php endif; ?></span>
+                </label>
+            <?php endforeach; ?>
+        </fieldset>
+        <div class="sbs-staff-title-custom" <?php echo 'custom' !== $yatoon_staff_title_config['key'] ? 'hidden' : ''; ?>>
+            <label><?php esc_html_e( 'Singular title', 'yatoon-booking-system' ); ?>
+                <input type="text" name="yatoon_staff_title_singular" maxlength="48" value="<?php echo esc_attr( $yatoon_staff_title_custom['singular'] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'e.g. Lash artist', 'yatoon-booking-system' ); ?>">
+            </label>
+            <label><?php esc_html_e( 'Plural title', 'yatoon-booking-system' ); ?>
+                <input type="text" name="yatoon_staff_title_plural" maxlength="48" value="<?php echo esc_attr( $yatoon_staff_title_custom['plural'] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'e.g. Lash artists', 'yatoon-booking-system' ); ?>">
+            </label>
+            <label><?php esc_html_e( 'Article', 'yatoon-booking-system' ); ?>
+                <select name="yatoon_staff_title_article">
+                    <option value="a" <?php selected( $yatoon_staff_title_config['article'], 'a' ); ?>>a</option>
+                    <option value="an" <?php selected( $yatoon_staff_title_config['article'], 'an' ); ?>>an</option>
+                </select>
+            </label>
+            <?php $yatoon_title_locales = YATOON_Staff_Terminology::translation_locales(); ?>
+            <?php if ( $yatoon_title_locales ) : ?>
+                <details class="sbs-staff-title-i18n">
+                    <summary><?php esc_html_e( 'Titles in other languages (optional)', 'yatoon-booking-system' ); ?></summary>
+                    <p class="description"><?php esc_html_e( 'Leave a language blank to show the title above. Fill it in so customers browsing in that language see your own wording, for example 美甲师.', 'yatoon-booking-system' ); ?></p>
+                    <?php foreach ( $yatoon_title_locales as $yatoon_locale => $yatoon_locale_label ) :
+                        $yatoon_locale_row = (array) ( $yatoon_staff_title_custom['i18n'][ $yatoon_locale ] ?? array() ); ?>
+                        <div class="sbs-staff-title-i18n-row">
+                            <strong><?php echo esc_html( $yatoon_locale_label ); ?></strong>
+                            <label><?php esc_html_e( 'Singular title', 'yatoon-booking-system' ); ?>
+                                <input type="text" name="yatoon_staff_title_i18n[<?php echo esc_attr( $yatoon_locale ); ?>][singular]" maxlength="48" value="<?php echo esc_attr( $yatoon_locale_row['singular'] ?? '' ); ?>">
+                            </label>
+                            <label><?php esc_html_e( 'Plural title', 'yatoon-booking-system' ); ?>
+                                <input type="text" name="yatoon_staff_title_i18n[<?php echo esc_attr( $yatoon_locale ); ?>][plural]" maxlength="48" value="<?php echo esc_attr( $yatoon_locale_row['plural'] ?? '' ); ?>">
+                            </label>
+                        </div>
+                    <?php endforeach; ?>
+                </details>
+            <?php endif; ?>
+        </div>
+        <section class="sbs-staff-title-preview" aria-live="polite">
+            <h3><?php esc_html_e( 'Booking page preview', 'yatoon-booking-system' ); ?></h3>
+            <strong id="sbs-staff-title-preview-heading"><?php printf( /* translators: 1: indefinite article, 2: singular staff title. */ esc_html__( 'Select %1$s %2$s', 'yatoon-booking-system' ), esc_html( $yatoon_staff_title_config['article'] ), esc_html( $yatoon_staff_title_config['singular'] ) ); ?></strong>
+            <div class="sbs-staff-title-preview-card">
+                <strong id="sbs-staff-title-preview-any"><?php printf( /* translators: %s: singular staff title. */ esc_html__( 'Any available %s', 'yatoon-booking-system' ), esc_html( $yatoon_staff_title_config['singular'] ) ); ?></strong>
+                <p id="sbs-staff-title-preview-note"><?php printf( /* translators: 1 and 2: singular staff title. */ esc_html__( 'We’ll match you with any available %1$s, regardless of gender. Prefer a specific %2$s? Select one.', 'yatoon-booking-system' ), esc_html( $yatoon_staff_title_config['singular'] ), esc_html( $yatoon_staff_title_config['singular'] ) ); ?></p>
+            </div>
+            <p class="sbs-staff-title-preview-gender"><span id="sbs-staff-title-preview-female"><?php printf( /* translators: %s: singular staff title. */ esc_html__( 'Any available female %s', 'yatoon-booking-system' ), esc_html( $yatoon_staff_title_config['singular'] ) ); ?></span><span id="sbs-staff-title-preview-male"><?php printf( /* translators: %s: singular staff title. */ esc_html__( 'Any available male %s', 'yatoon-booking-system' ), esc_html( $yatoon_staff_title_config['singular'] ) ); ?></span></p>
+        </section>
+        <p class="description"><?php esc_html_e( 'This changes customer-facing wording only. Staff records and gender preference rules stay the same.', 'yatoon-booking-system' ); ?></p>
+    </form>
 
     <?php if ( ! empty( $yatoon_staff_at_limit ) ) : ?>
     <div class="notice notice-warning" style="margin:12px 0 16px;">
@@ -55,6 +150,13 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
     </div>
     <?php endif; ?>
 
+    <div id="sbs-rebuild-result" style="display:none;margin:12px 0;padding:12px 16px;border-radius:6px;font-size:14px;"></div>
+
+
+    <p class="description" style="margin-bottom:16px;">
+        <?php esc_html_e( 'Pro supports', 'yatoon-booking-system' ); ?> <strong><?php esc_html_e( 'unlimited staff members', 'yatoon-booking-system' ); ?></strong>.
+    </p>
+
     <p class="description" style="margin-bottom:4px;">
         <?php esc_html_e( 'Toggle', 'yatoon-booking-system' ); ?> <strong><?php esc_html_e( 'Show Online', 'yatoon-booking-system' ); ?></strong> to control which staff appear in the booking form.
         <?php if ($is_square_mode) : ?>
@@ -63,27 +165,6 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
         In Local mode, you can add staff, control who appears online, and assign which services each person can perform.
         <?php endif; ?>
     </p>
-    <p class="description" style="margin-bottom:16px;">
-        <?php esc_html_e( 'Pro supports', 'yatoon-booking-system' ); ?> <strong><?php esc_html_e( 'unlimited staff members', 'yatoon-booking-system' ); ?></strong>.
-    </p>
-
-    <?php if ( ! empty( $yatoon_staff_is_pro ) && is_dir( YATOON_PLUGIN_DIR . 'includes/pro' ) ) : ?>
-    <div id="yatoon-any-staff-assignment" style="margin:0 0 18px;padding:16px 18px;background:#fff;border:1px solid #dcdcde;border-radius:10px;max-width:900px;scroll-margin-top:90px;">
-        <h2 style="margin:0 0 8px;font-size:16px;"><?php esc_html_e( 'Any Staff assignment', 'yatoon-booking-system' ); ?></h2>
-        <p class="description" style="margin:0 0 10px;"><?php esc_html_e( 'When several qualified employees are free, choose how Yatoon ranks them. Availability, service qualification, location, time off and booking conflicts are always checked first.', 'yatoon-booking-system' ); ?></p>
-        <label for="sbs-any-staff-strategy" style="font-weight:600;margin-right:8px;"><?php esc_html_e( 'Assignment rule', 'yatoon-booking-system' ); ?></label>
-        <select id="sbs-any-staff-strategy">
-            <?php // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- foreach targets local to this included template, not real globals. ?>
-            <?php foreach ( array( 'service_order' => 'Staff priority order', 'round_robin' => 'Round robin', 'least_loaded' => 'Least loaded that day', 'preferred_staff' => 'Returning client preference', 'random' => 'Random' ) as $strategy_value => $strategy_label ) : ?>
-                <option value="<?php echo esc_attr( $strategy_value ); ?>" <?php selected( get_option( 'yatoon_assignment_strategy', 'service_order' ), $strategy_value ); ?>><?php echo esc_html( $strategy_label ); ?></option>
-            <?php endforeach; ?>
-            <?php // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
-        </select>
-        <button type="button" id="sbs-save-assignment-strategy" class="button button-primary" style="margin-left:8px;"><?php esc_html_e( 'Save assignment rule', 'yatoon-booking-system' ); ?></button>
-        <span id="sbs-assignment-strategy-status" style="margin-left:8px;"></span>
-        <p class="description" style="margin:10px 0 0;"><strong><?php esc_html_e( 'Staff priority order', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'uses the Priority number in each employee profile below; smaller numbers are chosen first, then name when numbers match.', 'yatoon-booking-system' ); ?></p>
-    </div>
-    <?php endif; ?>
 
     <?php if (empty($staff)) : ?>
         <div class="notice notice-warning">
@@ -150,7 +231,8 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                     data-name="<?php echo esc_attr($member->name); ?>"
                     data-email="<?php echo esc_attr($member->email); ?>"
                     data-bio="<?php echo esc_attr($member->bio); ?>"
-                    data-image="<?php echo esc_url($member->image_url); ?>"
+                    data-gender="<?php echo esc_attr( $member->gender ?? 'unspecified' ); ?>"
+                    data-image="<?php echo esc_url( (string) $member->image_url ); ?>"
                     data-color="<?php echo esc_attr($member->calendar_color ?? ''); ?>"
                     data-active="<?php echo esc_attr($member->is_active); ?>"
                     data-bookable="<?php echo esc_attr($member->is_bookable); ?>"
@@ -258,15 +340,20 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                         if (in_array('checkout', $portal_permissions, true)) {
                             $permission_labels[] = 'Checkout';
                         }
+                        if (in_array('use_loyalty_rewards', $portal_permissions, true)) { $permission_labels[] = 'Use rewards'; }
+                        if (in_array('adjust_loyalty_points', $portal_permissions, true)) { $permission_labels[] = 'Adjust points'; }
                         if (in_array('request_time_off', $portal_permissions, true)) {
                             $permission_labels[] = 'Time off';
                         }
                         if (in_array('approve_time_off', $portal_permissions, true)) {
                             $permission_labels[] = 'Approvals';
                         }
+                        if (in_array('override_availability', $portal_permissions, true)) {
+                            $permission_labels[] = 'Book outside hours';
+                        }
                         ?>
-                        <span style="display:block;color:#111827;font-weight:600;"><?php echo esc_html(ucfirst($member->portal_role ?? 'staff')); ?></span>
-                        <span style="display:block;color:#6b7280;font-size:12px;">
+                        <span style="display:block;color:#111827;font-weight:600;"><?php echo esc_html( yatoon_staff_portal_role_label( yatoon_staff_portal_resolve_role( $member->portal_role ?? 'staff', $member->portal_permissions ?? 'view_schedule' ) ) ); ?></span>
+                        <span class="sbs-portal-permission-summary" title="<?php echo esc_attr($permission_labels ? implode(', ', $permission_labels) : 'View only'); ?>" style="display:block;color:#6b7280;font-size:12px;">
                             <?php echo esc_html($permission_labels ? implode(', ', $permission_labels) : 'View only'); ?>
                         </span>
                     </td>
@@ -291,7 +378,8 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                                 data-name="<?php echo esc_attr($member->name); ?>"
                                 data-email="<?php echo esc_attr($member->email); ?>"
                                 data-bio="<?php echo esc_attr($member->bio); ?>"
-                                data-image="<?php echo esc_url($member->image_url); ?>"
+                                data-gender="<?php echo esc_attr( $member->gender ?? 'unspecified' ); ?>"
+                    data-image="<?php echo esc_url( (string) $member->image_url ); ?>"
                                 data-color="<?php echo esc_attr($member->calendar_color ?? ''); ?>"
                                 data-active="<?php echo esc_attr($member->is_active); ?>"
                                 data-bookable="<?php echo esc_attr($member->is_bookable); ?>"
@@ -354,6 +442,7 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                         <span class="description" style="margin-left:8px;"><?php esc_html_e( 'Used for this staff member\'s appointment blocks in Staff Portal.', 'yatoon-booking-system' ); ?></span>
                     </td>
                 </tr>
+                <tr><th><label for="sbs-staff-gender"><?php esc_html_e( 'Gender for booking preference', 'yatoon-booking-system' ); ?></label></th><td><select id="sbs-staff-gender"><option value="unspecified"><?php esc_html_e( 'Unspecified / Not disclosed', 'yatoon-booking-system' ); ?></option><option value="female"><?php esc_html_e( 'Female', 'yatoon-booking-system' ); ?></option><option value="male"><?php esc_html_e( 'Male', 'yatoon-booking-system' ); ?></option></select><p class="description"><?php esc_html_e( 'Confirm this information with the employee. Unspecified employees remain available under No preference, but are excluded from Female only and Male only.', 'yatoon-booking-system' ); ?></p></td></tr>
                 <tr><th><label for="sbs-staff-bio"><?php esc_html_e( 'Bio / Specialty', 'yatoon-booking-system' ); ?></label></th><td><textarea id="sbs-staff-bio" rows="3" class="large-text"></textarea></td></tr>
                 <tr><th><label for="sbs-staff-sort-order"><?php esc_html_e( 'Priority', 'yatoon-booking-system' ); ?></label></th><td><input type="number" id="sbs-staff-sort-order" min="0" max="9999" step="1" value="" placeholder="<?php echo esc_attr__( 'Auto', 'yatoon-booking-system' ); ?>" style="width:110px;"><p class="description"><?php esc_html_e( 'Smaller numbers appear first and are preferred by the “Staff priority order” Any Staff rule. Leave blank for a new employee to place them last.', 'yatoon-booking-system' ); ?></p></td></tr>
                 <tr><th><?php esc_html_e( 'Status', 'yatoon-booking-system' ); ?></th><td><label><input type="checkbox" id="sbs-staff-active" checked> <?php esc_html_e( 'Active', 'yatoon-booking-system' ); ?></label> <?php esc_html_e( '&nbsp;', 'yatoon-booking-system' ); ?> <label><input type="checkbox" id="sbs-staff-bookable" checked> <?php esc_html_e( 'Bookable', 'yatoon-booking-system' ); ?></label></td></tr>
@@ -361,11 +450,20 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                     <th><?php esc_html_e( 'Staff Portal Permissions', 'yatoon-booking-system' ); ?></th>
                     <td>
                         <label for="sbs-staff-portal-role" style="display:block;font-weight:600;margin-bottom:6px;"><?php esc_html_e( 'Role preset', 'yatoon-booking-system' ); ?></label>
-                        <select id="sbs-staff-portal-role" style="min-width:220px;margin-bottom:12px;">
-                            <option value="staff"><?php esc_html_e( 'Staff', 'yatoon-booking-system' ); ?></option>
-                            <option value="manager"><?php esc_html_e( 'Manager', 'yatoon-booking-system' ); ?></option>
-                            <option value="owner"><?php esc_html_e( 'Owner', 'yatoon-booking-system' ); ?></option>
+                        <select id="sbs-staff-portal-role" style="min-width:220px;margin-bottom:6px;">
+                            <?php foreach ( yatoon_staff_portal_presets_payload() as $yatoon_preset ) : ?>
+                            <option value="<?php echo esc_attr( $yatoon_preset['id'] ); ?>"><?php echo esc_html( $yatoon_preset['label'] ); ?></option>
+                            <?php endforeach; ?>
+                            <option value="custom"><?php esc_html_e( 'Custom', 'yatoon-booking-system' ); ?></option>
                         </select>
+                        <p id="sbs-staff-role-description" class="description" style="margin:0 0 10px;"></p>
+                        <div class="sbs-preset-tools">
+                            <input type="text" id="sbs-staff-preset-name" maxlength="60" placeholder="<?php echo esc_attr__( 'New preset name, for example Nail assistant', 'yatoon-booking-system' ); ?>">
+                            <button type="button" class="button" id="sbs-staff-preset-save"><?php esc_html_e( 'Save as new preset', 'yatoon-booking-system' ); ?></button>
+                            <button type="button" class="button" id="sbs-staff-preset-update" style="display:none;"></button>
+                            <button type="button" class="button-link sbs-danger-link" id="sbs-staff-preset-delete" style="display:none;"><?php esc_html_e( 'Delete preset', 'yatoon-booking-system' ); ?></button>
+                            <span id="sbs-staff-preset-status" role="status" aria-live="polite"></span>
+                        </div>
                         <div class="sbs-permission-list">
                             <label><input type="checkbox" class="sbs-staff-permission" value="view_schedule" checked disabled> <?php esc_html_e( 'View own schedule', 'yatoon-booking-system' ); ?></label>
                             <label><input type="checkbox" class="sbs-staff-permission" value="view_all_schedules"> <?php esc_html_e( 'View all staff schedules', 'yatoon-booking-system' ); ?></label>
@@ -376,13 +474,20 @@ $yatoon_pin_length       = in_array( (int) get_option( 'yatoon_staff_pin_length'
                             <label><input type="checkbox" class="sbs-staff-permission" value="view_clients" aria-describedby="sbs-staff-client-scope"> <?php esc_html_e( 'View all salon clients, profiles, and appointment history', 'yatoon-booking-system' ); ?></label>
                             <p id="sbs-staff-client-scope" class="description"><?php esc_html_e( 'Includes clients and history across all employees, even when this employee can only view their own schedule.', 'yatoon-booking-system' ); ?></p>
                             <label><input type="checkbox" class="sbs-staff-permission" value="manage_clients"> <?php esc_html_e( 'Add, edit, and delete clients', 'yatoon-booking-system' ); ?></label>
-                            <label><input type="checkbox" class="sbs-staff-permission" value="merge_clients"> <?php esc_html_e( 'Merge matching customer profiles (requires client management)', 'yatoon-booking-system' ); ?></label>
+                            <label><input type="checkbox" class="sbs-staff-permission" value="merge_clients"> <?php echo esc_html( ybs_is_pro() ? __( 'Merge matching customer profiles (requires client management; Pro loyalty also requires points adjustment permission)', 'yatoon-booking-system' ) : __( 'Merge matching customer profiles (requires client management)', 'yatoon-booking-system' ) ); ?></label>
                             <label><input type="checkbox" class="sbs-staff-permission" value="send_messages"> <?php esc_html_e( 'Send SMS or WhatsApp messages', 'yatoon-booking-system' ); ?></label>
                             <label><input type="checkbox" class="sbs-staff-permission" value="checkout"> <?php esc_html_e( 'Checkout, send payment requests, and mark paid', 'yatoon-booking-system' ); ?></label>
+                            <p class="description"><?php esc_html_e( 'Recording a payment in the Staff Portal only keeps the books in Yatoon. It does not charge a card. Staff take card payments on the salon terminal or send a payment request, then record what was collected.', 'yatoon-booking-system' ); ?></p>
+                            <?php if ( ybs_is_pro() ) : ?>
+                            <label><input type="checkbox" class="sbs-staff-permission" value="use_loyalty_rewards"> <?php esc_html_e( 'Use loyalty rewards at checkout (also requires Checkout permission)', 'yatoon-booking-system' ); ?></label>
+                            <label><input type="checkbox" class="sbs-staff-permission" value="adjust_loyalty_points"> <?php esc_html_e( 'Manually add or remove loyalty points (reason required)', 'yatoon-booking-system' ); ?></label>
+                            <p class="description"><?php esc_html_e( 'Only the Owner preset includes the loyalty permissions. For anyone else, turn each one on for trusted employees. View clients is needed to open customer profiles.', 'yatoon-booking-system' ); ?></p>
+                            <?php endif; ?>
                             <label><input type="checkbox" class="sbs-staff-permission" value="request_time_off"> <?php esc_html_e( 'Request time off', 'yatoon-booking-system' ); ?></label>
                             <label><input type="checkbox" class="sbs-staff-permission" value="approve_time_off"> <?php esc_html_e( 'Approve or reject staff time off', 'yatoon-booking-system' ); ?></label>
+                            <label><input type="checkbox" class="sbs-staff-permission" value="override_availability"> <?php esc_html_e( 'Book outside opening hours, working hours or time off, or for a service the team member is not set up for (Local mode; never over another appointment)', 'yatoon-booking-system' ); ?></label>
                         </div>
-                        <p class="description"><?php esc_html_e( 'Choose a preset, then fine-tune individual permissions. Staff Portal cancel keeps appointment history; hard delete remains limited to WordPress admins.', 'yatoon-booking-system' ); ?></p>
+                        <p class="description"><?php esc_html_e( 'Choose a preset, or tick boxes for a custom setup. Changing a box that the preset sets switches to Custom. Save a setup you use often as your own preset; updating it also updates every employee who uses it. Staff Portal cancel keeps appointment history; hard delete remains limited to WordPress admins.', 'yatoon-booking-system' ); ?></p>
                     </td>
                 </tr>
                 <tr>

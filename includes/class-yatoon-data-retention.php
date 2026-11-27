@@ -4,21 +4,30 @@
  * appointment timing records; it removes customer identifiers and reference
  * photos only after the business-selected retention period.
  */
-if ( ! defined( 'ABSPATH' ) ) { exit; }
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
 
 class YATOON_Data_Retention {
     const HOOK = 'yatoon_apply_data_retention';
 
     public static function init() {
         add_action( self::HOOK, array( __CLASS__, 'run' ) );
+        add_action( 'yatoon_retention_continue', array( __CLASS__, 'run' ) );
+        if ( 'daily-v2' !== get_option( 'yatoon_retention_schedule', '' ) ) {
+            wp_clear_scheduled_hook( self::HOOK );
+            update_option( 'yatoon_retention_schedule', 'daily-v2', false );
+        }
         if ( ! wp_next_scheduled( self::HOOK ) ) {
-            wp_schedule_event( time() + DAY_IN_SECONDS, 'weekly', self::HOOK );
+            wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', self::HOOK );
         }
     }
 
     /** Retention is opt-in: a new install keeps its existing behavior. */
     public static function run() {
-        if ( '1' !== (string) get_option( 'yatoon_retention_enabled', '0' ) ) { return; }
+        if ( '1' !== (string) get_option( 'yatoon_retention_enabled', '0' ) ) {
+            return;
+        }
         global $wpdb;
         $months = max( 3, min( 120, absint( get_option( 'yatoon_retention_months', 24 ) ) ) );
         // 4.7.2: end_time is stored in SITE LOCAL time, so the cutoff has to be
@@ -35,23 +44,43 @@ class YATOON_Data_Retention {
         $table = $wpdb->prefix . 'yatoon_bookings';
         // Work in small batches. Future and active appointments are never touched.
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $predicate = YATOON_Privacy::personal_data_predicate();
         $rows = yatoon_db_get_results( $wpdb->prepare(
-            "SELECT id, design_attachment_id FROM {$table}
+            "SELECT * FROM {$table}
              WHERE end_time < %s AND status IN ('completed','cancelled','canceled','no_show')
-               AND customer_email <> '' ORDER BY id ASC LIMIT 100", $cutoff )
+               AND {$predicate} ORDER BY id ASC LIMIT 100", $cutoff )
         );
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        if ( ! $rows ) { return; }
-        $privacy_lock = YATOON_Release_Safety::begin_privacy_change();
-        if ( is_wp_error( $privacy_lock ) ) { return; }
-        foreach ( (array) $rows as $row ) {
-            if ( ! empty( $row->design_attachment_id ) ) { wp_delete_attachment( absint( $row->design_attachment_id ), true ); }
-            yatoon_db_update( $table, array(
-                'customer_name' => __( 'Removed customer', 'yatoon-booking-system' ), 'customer_email' => '', 'customer_phone' => '', 'notes' => '',
-                'design_attachment_id' => null, 'design_image_url' => null, 'design_upload_token' => null,
-            ), array( 'id' => absint( $row->id ) ), array( '%s','%s','%s','%s','%d','%s','%s' ), array( '%d' ) );
+        if ( $wpdb->last_error ) {
+            update_option( 'yatoon_retention_last_error', __( 'Retention could not read the appointment batch. Please retry.', 'yatoon-booking-system' ), false );
+            self::schedule_continuation( 300 );
+            return;
         }
-        YATOON_Reliability::unlock( $privacy_lock );
+        if ( ! $rows ) {
+            return;
+        }
+        $privacy_lock = YATOON_Release_Safety::begin_privacy_change();
+        if ( is_wp_error( $privacy_lock ) ) {
+            self::schedule_continuation( 300 );
+            return;
+        }
+        $error = '';
+        try {
+            foreach ( (array) $rows as $row ) {
+                $result = YATOON_Privacy::erase_booking_row( $row );
+                if ( is_wp_error( $result ) ) { $error = $result->get_error_message(); break; }
+            }
+        } finally {
+            YATOON_Reliability::unlock( $privacy_lock );
+        }
+        update_option( 'yatoon_retention_last_error', $error, false );
+        if ( $error || count( $rows ) === 100 ) { self::schedule_continuation( $error ? 300 : 60 ); }
         update_option( 'yatoon_retention_last_run', current_time( 'mysql', true ), false );
+    }
+
+    private static function schedule_continuation( $delay ) {
+        if ( ! wp_next_scheduled( 'yatoon_retention_continue' ) ) {
+            wp_schedule_single_event( time() + $delay, 'yatoon_retention_continue' );
+        }
     }
 }

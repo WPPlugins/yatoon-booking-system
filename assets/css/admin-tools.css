@@ -93,3 +93,31 @@ body.yatoon-color-scheme-dark .yat-context a:hover,body.yatoon-color-scheme-dark
 .yat-daily-service { display:grid; gap:6px; padding:12px 0; border-bottom:1px solid #e2e8f0; min-width:180px; }
 .yat-daily-service small { color:#64748b; }
 .yat-daily-service .button { justify-self:start; }
+/* 4.8.3: an open "More" menu must sit above the sticky Save Settings bar. */
+.yat-context:has(.yat-context-more[open]){z-index:40}
+.yat-breadcrumb{box-sizing:border-box;margin:13px 22px 0 28px;color:#64748b;font-size:13px;line-height:1.5}
+.yat-breadcrumb ol{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:0;padding:0;list-style:none}
+.yat-breadcrumb li{margin:0;padding:0}
+.yat-breadcrumb a{color:#64748b;text-decoration:none}
+.yat-breadcrumb a:hover,.yat-breadcrumb a:focus-visible{color:#3858e9;text-decoration:underline}
+.yat-breadcrumb a[aria-current="page"]{color:#344054;font-weight:600}
+.yat-breadcrumb-separator{color:#a0a8b5}
+body.yatoon-color-scheme-dark .yat-breadcrumb,body.yatoon-color-scheme-dark .yat-breadcrumb a{color:#94a3b8}
+body.yatoon-color-scheme-dark .yat-breadcrumb a[aria-current="page"]{color:#e2e8f0}
+@media(max-width:782px){.yat-breadcrumb{margin:12px 12px 0;font-size:12px}.yat-breadcrumb ol{gap:5px}}
+/* 4.8.3: each seasonal effect toggle is shown once, in the theme preview. These rows only carry the saved value for Save Settings. */
+.yatoon-effect-carrier{display:none!important}
+/* 4.13.0 r98: related-settings row under the section links */
+.yat-context{flex-wrap:wrap}
+.yat-context>.yat-context-links{flex:1 1 auto}
+.yat-related{flex:1 1 100%;display:flex;align-items:center;gap:16px;padding-top:10px;border-top:1px dashed #e2e8f0}
+.yat-related a{min-height:32px;padding:5px 10px;color:#3858e9}
+body.yatoon-color-scheme-dark .yat-related{border-top-color:#334155}
+body.yatoon-color-scheme-dark .yat-related a{color:#9bb4ff}
+@media(max-width:782px){.yat-related{display:block}}
+
+/* r98: related row — visible label, wraps instead of scrolling, mirrored for RTL */
+body.yatoon-app-shell-on nav.yat-context .yat-related .yat-context-label{display:inline-flex!important;align-items:center;min-height:32px;padding-inline:12px}
+body.yatoon-app-shell-on nav.yat-context .yat-related .yat-context-links{flex-wrap:wrap;overflow:visible}
+body.yatoon-app-shell-on nav.yat-context .yat-related .yat-context-links a{white-space:normal;flex:0 1 auto}
+@media(max-width:782px){body.yatoon-app-shell-on nav.yat-context .yat-related{display:block}body.yatoon-app-shell-on nav.yat-context .yat-related .yat-context-label{display:block!important;min-height:0;margin:0 0 2px;padding-inline:12px}}

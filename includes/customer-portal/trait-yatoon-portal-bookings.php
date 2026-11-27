@@ -45,6 +45,8 @@ trait YATOON_Portal_Bookings {
             wp_send_json_error(array('code' => 'not_logged_in'));
         }
 
+        if ( ! empty( $customer['needs_profile_completion'] ) ) { wp_send_json_error( array( 'code' => 'profile_required', 'customer' => $customer ) ); }
+
         $timezone = yatoon_timezone_string();
         $tz       = new DateTimeZone($timezone);
         $now      = new DateTime('now', $tz);
@@ -75,7 +77,6 @@ trait YATOON_Portal_Bookings {
 
         $upcoming = array();
         $past     = array();
-        $total_spent = 0.0;
         $visit_count = 0;
 
         foreach ($sq_bookings as $sb) {
@@ -88,7 +89,6 @@ trait YATOON_Portal_Bookings {
             } else {
                 $past[] = $formatted;
                 if ( ! $formatted['is_cancelled'] ) {
-                    $total_spent += $formatted['price_raw'];
                     ++$visit_count;
                 }
             }
@@ -106,7 +106,6 @@ trait YATOON_Portal_Bookings {
             'customer'    => $customer,
             'upcoming'    => $upcoming,
             'past'        => array_slice($past, 0, 50), // cap at 50 past records
-            'total_spent' => YATOON_Tax::format_money( $total_spent ),
             'visit_count' => $visit_count,
             'wallet'      => $this->get_wallet_payload( $customer ),
         ));
@@ -125,7 +124,6 @@ trait YATOON_Portal_Bookings {
 
         $upcoming = array();
         $past = array();
-        $total_spent = 0.0;
         $visit_count = 0;
 
         $groups = array();
@@ -152,7 +150,6 @@ trait YATOON_Portal_Bookings {
             } else {
                 $past[] = $formatted;
                 if ( ! $formatted['is_cancelled'] ) {
-                    $total_spent += $formatted['price_raw'];
                     ++$visit_count;
                 }
             }
@@ -172,7 +169,6 @@ trait YATOON_Portal_Bookings {
             // Do not silently discard older appointments after an arbitrary
             // global batch; a customer must be able to see all of their history.
             'past'        => $past,
-            'total_spent' => YATOON_Tax::format_money( $total_spent ),
             'visit_count' => $visit_count,
             'wallet'      => $this->get_wallet_payload( $customer ),
         );
@@ -204,21 +200,22 @@ trait YATOON_Portal_Bookings {
         $service_names = array();
         $staff_names = array();
         $price_raw = 0.0;
+        $site_id = get_current_blog_id();
         foreach ( $bookings as $group_row ) {
             $service_id = absint( $group_row->service_id );
             $staff_id = absint( $group_row->staff_id );
-            if ( ! array_key_exists( $service_id, $service_name_cache ) ) {
-                $service_name_cache[ $service_id ] = yatoon_db_get_var( $wpdb->prepare(
+            if ( ! isset( $service_name_cache[ $site_id ][ $service_id ] ) ) {
+                $service_name_cache[ $site_id ][ $service_id ] = yatoon_db_get_var( $wpdb->prepare(
                     "SELECT name FROM {$wpdb->prefix}yatoon_services WHERE id = %d LIMIT 1", $service_id
                 ) ) ?: __( 'Appointment', 'yatoon-booking-system' );
             }
-            if ( ! array_key_exists( $staff_id, $staff_name_cache ) ) {
-                $staff_name_cache[ $staff_id ] = yatoon_db_get_var( $wpdb->prepare(
+            if ( ! isset( $staff_name_cache[ $site_id ][ $staff_id ] ) ) {
+                $staff_name_cache[ $site_id ][ $staff_id ] = yatoon_db_get_var( $wpdb->prepare(
                     "SELECT name FROM {$wpdb->prefix}yatoon_staff WHERE id = %d LIMIT 1", $staff_id
                 ) ) ?: __( 'Any Staff', 'yatoon-booking-system' );
             }
-            $service_names[] = $service_name_cache[ $service_id ];
-            $staff_names[] = $staff_name_cache[ $staff_id ];
+            $service_names[] = $service_name_cache[ $site_id ][ $service_id ];
+            $staff_names[] = $staff_name_cache[ $site_id ][ $staff_id ];
             $price_raw += floatval( $group_row->total_price ?? 0 );
         }
         $service_name = implode( ' + ', array_unique( $service_names ) );
@@ -243,6 +240,8 @@ trait YATOON_Portal_Bookings {
             'unpaid'          => __('Pay at salon', 'yatoon-booking-system'),
             'paid_square_pos' => __('Paid in salon', 'yatoon-booking-system'),
             'deposit_paid'    => __('Deposit paid', 'yatoon-booking-system'),
+            'payment_processing' => __('Bank payment processing', 'yatoon-booking-system'),
+            'payment_failed'  => __('Payment failed', 'yatoon-booking-system'),
             'partially_refunded' => __('Partially refunded', 'yatoon-booking-system'),
             'refunded'        => __('Refunded', 'yatoon-booking-system'),
             'waived'          => __('Waived', 'yatoon-booking-system'),
@@ -259,8 +258,10 @@ trait YATOON_Portal_Bookings {
                 $can_modify = false;
             }
         }
+        $change_service_mode = 1 === count( $bookings ) ? 'single' : 'multi';
         $can_change_service = '1' === (string) get_option( 'yatoon_portal_change_service_enabled', '1' )
-            && $is_upcoming && ! $is_cancelled && 1 === count( $bookings )
+            && $is_upcoming && ! $is_cancelled
+            && 'single' === $change_service_mode
             && in_array( $payment_status, array( '', 'unpaid', 'pending' ), true );
 
         return array(
@@ -293,6 +294,7 @@ trait YATOON_Portal_Bookings {
             'can_cancel'    => $can_modify,
             'can_reschedule'=> $can_modify,
             'can_change_service' => $can_change_service && $can_modify,
+            'change_service_mode' => $change_service_mode,
             'pay_url'       => $portal_actions['pay_url'],
             'invoice_url'   => $portal_actions['invoice_url'],
             'rebook'        => $this->build_rebook_payload_from_local_rows( $bookings ),
@@ -544,27 +546,17 @@ trait YATOON_Portal_Bookings {
         return $all;
     }
 
-    /** Call Square API GET directly (workaround since make_request is private) */
+    /**
+     * Square API GET for the customer portal. The HTTP call lives in the
+     * Pro-only YATOON_Square_API class; Free ships a stub that returns a
+     * WP_Error, which every caller already treats as "no bookings".
+     */
     private function square_api_get( $path ) {
-        $access_token = YATOON_Crypto::get_option('yatoon_square_access_token', '');
-        $env          = get_option('yatoon_square_environment', 'production');
-        $base_url     = $env === 'sandbox'
-            ? 'https://connect.squareupsandbox.com'
-            : 'https://connect.squareup.com';
-
-        $resp = wp_remote_get($base_url . $path, array(
-            'headers' => array(
-                'Square-Version' => '2024-01-17',
-                'Authorization'  => 'Bearer ' . $access_token,
-                'Content-Type'   => 'application/json',
-            ),
-            'timeout' => 20,
-        ));
-
-        if (is_wp_error($resp)) { return $resp;
+        if ( ! class_exists( 'YATOON_Square_API' ) || ! method_exists( 'YATOON_Square_API', 'portal_get' ) ) {
+            return new WP_Error( 'yatoon_pro_required', __( 'Square integration requires Yatoon Pro.', 'yatoon-booking-system' ) );
         }
-        $body = json_decode(wp_remote_retrieve_body($resp), true);
-        return $body ?: array();
+        $resp = YATOON_Square_API::portal_get( $path );
+        return ( is_array( $resp ) || is_wp_error( $resp ) ) ? $resp : array();
     }
 
     private function format_booking( array $sb, DateTimeZone $tz, DateTime $now ) {
@@ -617,7 +609,12 @@ trait YATOON_Portal_Bookings {
         $payment_status = '';
         $portal_actions = array( 'pay_url' => '', 'invoice_url' => '' );
         if ( $local_mirror ) {
-            $price_raw = max( 0, (float) $local_mirror->total_price );
+            // A visit with several services is stored as one row per service: the price is all of them.
+            foreach ( (array) $local_mirrors as $mirror_row ) {
+                if ( ! in_array( strtolower( (string) ( $mirror_row->status ?? '' ) ), array( 'cancelled', 'canceled', 'cancelled_by_customer', 'cancelled_by_seller', 'declined' ), true ) ) {
+                    $price_raw += max( 0, (float) $mirror_row->total_price );
+                }
+            }
             $payment_status = sanitize_key( (string) $local_mirror->payment_status );
             $portal_actions = $this->get_booking_portal_actions( $local_mirror, $is_upcoming );
         }
@@ -628,8 +625,11 @@ trait YATOON_Portal_Bookings {
             && yatoon_external_selfservice_blocked( array( 'square_booking_id' => (string) ( $sb['id'] ?? '' ) ) ) ) {
             $can_modify = false;
         }
+        // One service with its add-ons is changed in the portal's own panel; several services in the full editor.
+        $change_service_mode = 1 === count( (array) $local_mirrors ) && 1 === yatoon_square_main_segment_count( $sb['appointment_segments'] ?? array() ) ? 'single' : 'multi';
         $can_change_service = '1' === (string) get_option( 'yatoon_portal_change_service_enabled', '1' )
-            && $local_mirror && $is_upcoming && ! $is_cancelled && 1 === count( (array) ( $sb['appointment_segments'] ?? array() ) )
+            && $local_mirror && $is_upcoming && ! $is_cancelled
+            && 'single' === $change_service_mode
             && in_array( $payment_status, array( '', 'unpaid', 'pending' ), true );
 
         $cancelled_label_map = array(
@@ -673,6 +673,7 @@ trait YATOON_Portal_Bookings {
             'can_cancel'   => $can_modify,
             'can_reschedule'=> $can_modify,
             'can_change_service' => $can_change_service && $can_modify,
+            'change_service_mode' => $change_service_mode,
             'pay_url'       => $portal_actions['pay_url'],
             'invoice_url'   => $portal_actions['invoice_url'],
             'rebook'        => $local_mirrors

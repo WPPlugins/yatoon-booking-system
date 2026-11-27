@@ -20,8 +20,8 @@
   --yatoon-ui-shadow: 0 10px 30px rgba(20, 24, 33, .08);
 }
 
-.sbs-portal-manage-link{border:1px solid #111827!important;border-radius:10px!important;background:#111827!important;color:#fff!important;box-shadow:0 2px 8px rgba(15,23,42,.12);white-space:nowrap}
-.sbs-portal-manage-link:hover{background:#000!important;border-color:#000!important;transform:translateY(-1px)}
+.sbs-portal-manage-link{border:1px solid #111827!important;border-radius:10px!important;white-space:nowrap}
+.sbs-portal-manage-link:hover{transform:translateY(-1px)}
 
 .sbs-booking-container,
 #yatoon-dashboard-wrap,
@@ -133,7 +133,6 @@
 
 .yatoon-ai-helper {
   border: 1px solid color-mix(in srgb, var(--yatoon-ui-primary) 18%, var(--yatoon-ui-line)) !important;
-  box-shadow: 0 8px 22px rgba(20, 24, 33, .06) !important;
 }
 
 .yatoon-ai-result,
@@ -160,10 +159,6 @@
   border: 1px solid var(--yatoon-ui-line);
   border-radius: var(--yatoon-ui-radius);
   background: var(--yatoon-ui-card);
-}
-
-#sbs-mobile-cart-bar {
-  box-shadow: 0 -14px 34px rgba(20, 24, 33, .14) !important;
 }
 
 #sbs-mobile-drawer {
@@ -355,12 +350,7 @@
 
 .sbs-popular-pick {
   width: 100%;
-  min-height: 76px;
   text-align: right;
-  border: 1px solid rgba(236, 72, 153, .28);
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(255, 247, 251, .96), rgba(255, 255, 255, .96));
-  padding: 13px 14px;
   box-shadow: 0 12px 26px rgba(15, 23, 42, .06);
   cursor: pointer;
 }
@@ -372,15 +362,11 @@
 
 .sbs-popular-pick-name {
   color: #111827;
-  font-size: 14px;
   font-weight: 800;
-  line-height: 1.2;
 }
 
 .sbs-popular-pick-meta {
-  margin-top: 6px;
   color: #6b7280;
-  font-size: 12px;
   line-height: 1.3;
 }
 
@@ -405,16 +391,10 @@
 }
 
 .sbs-date-shortcut {
-  min-height: 36px;
-  border: 1px solid rgba(226, 232, 240, .96);
-  border-radius: 999px;
-  background: #fff;
   color: #111827;
   padding: 0 14px;
   font-size: 13px;
-  font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 8px 18px rgba(15, 23, 42, .05);
 }
 
 .sbs-date-shortcut.active,
@@ -502,7 +482,6 @@
 .yatoon-ai-helper {
   overflow: hidden;
   margin: 0 0 14px !important;
-  border-radius: 18px !important;
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--yatoon-ui-primary) 7%, #fff), #fff) !important;
 }
@@ -552,9 +531,7 @@
 
 .sbs-cat-tab.active,
 .sbs-category-tab.active {
-  border-color: transparent !important;
   background: var(--yatoon-ui-ink) !important;
-  color: #fff !important;
   box-shadow: 0 10px 20px rgba(20, 24, 33, .14);
 }
 
@@ -617,9 +594,6 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
   display: grid !important;
   gap: 12px !important;
   padding: clamp(14px, 2vw, 18px) !important;
-  border-radius: 18px !important;
-  background: #fff !important;
-  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease, background .16s ease;
 }
 
 .sbs-service-item::before {
@@ -632,10 +606,6 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
   transition: background .16s ease;
 }
 
-.sbs-service-item:hover {
-  transform: translateY(-1px);
-}
-
 .sbs-service-item.selected::before {
   background: var(--yatoon-ui-primary);
 }
@@ -644,7 +614,6 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) auto !important;
   gap: 14px !important;
-  align-items: start !important;
 }
 
 .sbs-service-name,
@@ -780,8 +749,6 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
   margin-top: 12px !important;
   padding: 14px !important;
   border: 1px dashed #d7dce5 !important;
-  border-radius: 16px !important;
-  background: #f8fafc !important;
   color: var(--yatoon-ui-muted) !important;
 }
 
@@ -844,13 +811,10 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
 }
 
 .sbs-success-message {
-  max-width: 760px;
   margin-inline: auto;
   padding: clamp(22px, 3vw, 34px) !important;
   border: 1px solid var(--yatoon-ui-line);
-  border-radius: 24px;
   background: #fff;
-  box-shadow: 0 18px 44px rgba(20, 24, 33, .1);
 }
 
 .sbs-success-icon {
@@ -871,15 +835,8 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
 }
 
 #sbs-mobile-cart-bar {
-  right: 12px !important;
-  left: 12px !important;
-  bottom: 12px !important;
-  width: auto !important;
-  min-height: 68px;
   padding: 10px 12px !important;
   border: 1px solid rgba(228, 231, 236, .9) !important;
-  border-radius: 18px !important;
-  background: rgba(255,255,255,.94) !important;
   backdrop-filter: blur(16px);
 }
 
@@ -1457,9 +1414,7 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
   }
 
   .sbs-booking-container {
-    max-width: calc(100vw - 32px) !important;
     padding: 18px 10px 96px !important;
-    border-radius: 18px !important;
   }
 
   .sbs-booking-steps {
@@ -1488,7 +1443,6 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
   .sbs-service-item,
   .sbs-option-item,
   .sbs-staff-card {
-    border-radius: 13px !important;
     padding: 14px !important;
   }
 
@@ -1501,7 +1455,6 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
   }
 
   .sbs-booking-main {
-    padding: 16px !important;
     border-radius: 20px !important;
   }
 
@@ -1876,7 +1829,6 @@ body.sbs-booking-immersive #sbs-cat-more-btn.sbs-more-needed {
 .sbs-service-item {
   background: linear-gradient(180deg, #fff 0%, #fffafd 100%) !important;
   border-color: var(--yatoon-331-pink-line) !important;
-  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease !important;
 }
 
 .sbs-service-item:hover {
@@ -3543,10 +3495,6 @@ body.sbs-booking-immersive .sbs-category-tabs-wrap + .sbs-category-title {
   }
 
   .sbs-service-desc-wrap {
-    display: -webkit-box !important;
-    overflow: hidden !important;
-    -webkit-box-orient: vertical !important;
-    -webkit-line-clamp: 2 !important;
     color: #6b7280 !important;
     line-height: 1.35 !important;
   }
@@ -4359,18 +4307,18 @@ body.sbs-booking-immersive .sbs-mobile-flow-header.is-complete .sbs-mobile-flow-
 
 /* Unified booking-page sign-in dropdown. */
 .sbs-signin-menu{position:relative;z-index:140;min-width:272px;flex:0 0 auto;color:#172033;font-family:inherit}
-.sbs-signin-menu>summary{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important;min-height:44px!important;padding:7px 11px!important;box-sizing:border-box!important;border:1px solid #cfd6df!important;border-radius:11px!important;background:#111827!important;color:#fff!important;box-shadow:0 5px 14px rgba(15,23,42,.16)!important;font-size:13px!important;font-weight:800!important;line-height:1.2!important;cursor:pointer!important;list-style:none!important;user-select:none}
+.sbs-signin-menu>summary{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important;min-height:44px!important;padding:7px 11px!important;box-sizing:border-box!important;border:1px solid #cfd6df!important;border-radius:11px!important;background:#111827!important;color:#fff!important;font-size:13px!important;font-weight:800!important;line-height:1.2!important;cursor:pointer!important;list-style:none!important;user-select:none}
 .sbs-signin-menu>summary::-webkit-details-marker{display:none}.sbs-signin-menu>summary::marker{display:none;content:""}
-.sbs-signin-menu>summary .sbs-signin-trigger-icon{display:grid!important;place-items:center!important;width:30px!important;height:30px!important;min-width:30px!important;max-width:30px!important;flex:0 0 30px!important;margin:0!important;border-radius:8px!important;background:rgba(255,255,255,.12)!important;color:#fff!important}
+.sbs-signin-menu>summary .sbs-signin-trigger-icon{display:grid!important;place-items:center!important;width:30px!important;height:30px!important;min-width:30px!important;max-width:30px!important;flex:0 0 30px!important;margin:0!important;border-radius:8px!important}
 .sbs-signin-menu>summary .sbs-signin-trigger-icon svg{display:block!important;width:20px!important;height:20px!important;max-width:20px!important;max-height:20px!important}
 .sbs-signin-menu>summary .sbs-signin-trigger-label{margin:0!important;white-space:nowrap!important;text-align:right!important}
 .sbs-signin-menu>summary .sbs-signin-chevron{display:grid!important;place-items:center!important;width:18px!important;height:18px!important;flex:0 0 18px!important;margin:0 auto 0 0!important;transition:transform .16s ease}
 .sbs-signin-menu>summary .sbs-signin-chevron svg{display:block!important;width:18px!important;height:18px!important;max-width:18px!important;max-height:18px!important}
 .sbs-signin-menu[open]>summary{background:#0b1220!important;box-shadow:0 0 0 3px rgba(17,24,39,.13),0 8px 20px rgba(15,23,42,.18)!important}.sbs-signin-menu[open] .sbs-signin-chevron{transform:rotate(180deg)}
-.sbs-signin-options{position:absolute;z-index:999;top:calc(100% + 8px);left:0;right:auto;display:grid!important;gap:8px!important;width:min(318px,calc(100vw - 36px))!important;padding:11px!important;box-sizing:border-box!important;border:1px solid #dce2ea!important;border-radius:14px!important;background:#fff!important;box-shadow:0 18px 48px rgba(15,23,42,.2)!important;color:#172033!important}
+.sbs-signin-options{position:absolute;z-index:999;top:calc(100% + 8px);left:0;right:auto;display:grid!important;gap:8px!important;width:min(318px,calc(100vw - 36px))!important;padding:11px!important;box-sizing:border-box!important;border:1px solid #dce2ea!important;border-radius:14px!important;background:#fff!important;color:#172033!important}
 .sbs-signin-menu:not([open])>.sbs-signin-options{display:none!important}
 .sbs-signin-options-title{padding:2px 3px 4px;color:#647084;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
-.sbs-signin-options>a{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important;width:100%!important;min-height:44px!important;margin:0!important;padding:7px 12px!important;box-sizing:border-box!important;border:1px solid #d9dfe7!important;border-radius:10px!important;background:#fff!important;color:#1f2937!important;font-size:14px!important;font-weight:700!important;line-height:1.2!important;text-decoration:none!important;box-shadow:none!important;transform:none!important}
+.sbs-signin-options>a{display:flex!important;align-items:center!important;gap:10px!important;width:100%!important;min-height:44px!important;margin:0!important;padding:7px 12px!important;box-sizing:border-box!important;border:1px solid #d9dfe7!important;border-radius:10px!important;background:#fff!important;color:#1f2937!important;font-size:14px!important;font-weight:700!important;line-height:1.2!important;text-decoration:none!important;box-shadow:none!important;transform:none!important}
 .sbs-signin-options>a:hover{border-color:#b7c0cc!important;background:#f8fafc!important;color:#111827!important}
 .sbs-signin-options .sbs-apple-signin{border-color:#000!important;background:#000!important;color:#fff!important}.sbs-signin-options .sbs-apple-signin:hover{background:#191919!important;color:#fff!important}
 .sbs-signin-options .sbs-google-signin-mark,.sbs-signin-options .sbs-apple-signin-mark,.sbs-signin-options .sbs-code-signin-icon{display:grid!important;place-items:center!important;width:28px!important;height:28px!important;min-width:28px!important;max-width:28px!important;min-height:28px!important;max-height:28px!important;flex:0 0 28px!important;margin:0!important;overflow:hidden!important}

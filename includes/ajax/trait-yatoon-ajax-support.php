@@ -56,7 +56,7 @@ trait YATOON_Ajax_Support {
         }
 
         // Send email notification
-        $to      = get_option('yatoon_contact_email', '');
+        $to      = yatoon_owner_alert_email();
         $business_name = get_option('yatoon_business_name', 'Your Business');
         $subject = '[' . $business_name . '] New contact message from ' . $name;
         $body    = "Name: {$name}\n";

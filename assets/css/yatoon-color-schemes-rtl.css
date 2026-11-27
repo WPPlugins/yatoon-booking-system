@@ -646,3 +646,583 @@ body.yatoon-app-shell-on.yatoon-color-scheme-dark .widefat :is(thead, tfoot, tr:
         color: var(--yatoon-scheme-primary-text, #fff) !important;
     }
 }
+/* 4.9.0: text colours baked into cart and drawer markup follow the dark palette. */
+:is(.sbs-booking-container[data-yatoon-color-scheme="dark"],#sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"],#sbs-mobile-drawer[data-yatoon-color-scheme="dark"],#sbs-text-us-modal[data-yatoon-color-scheme="dark"],#sbs-waitlist-modal[data-yatoon-color-scheme="dark"]) :is([style*="color:#111"],[style*="color: #111"],[style*="color:#111827"],[style*="color: #111827"],[style*="color:#1f2937"],[style*="color: #1f2937"],[style*="color:#0f172a"],[style*="color: #0f172a"],[style*="color:#333"],[style*="color: #333"],[style*="color:#222"],[style*="color: #222"],[style*="color:#1a1a1a"],[style*="color: #1a1a1a"],[style*="color:#000"],[style*="color: #000"]):not([style*="background"]),:is(.sbs-booking-container[data-yatoon-color-scheme="dark"],#sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"],#sbs-mobile-drawer[data-yatoon-color-scheme="dark"],#sbs-text-us-modal[data-yatoon-color-scheme="dark"],#sbs-waitlist-modal[data-yatoon-color-scheme="dark"]) [style*="background:none"][style*="color:#374151"]{
+    color:var(--yatoon-scheme-text)!important;
+}
+@media (prefers-color-scheme: dark) {
+:is(.sbs-booking-container[data-yatoon-color-scheme="follow-system"],#sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"],#sbs-mobile-drawer[data-yatoon-color-scheme="follow-system"],#sbs-text-us-modal[data-yatoon-color-scheme="follow-system"],#sbs-waitlist-modal[data-yatoon-color-scheme="follow-system"]) :is([style*="color:#111"],[style*="color: #111"],[style*="color:#111827"],[style*="color: #111827"],[style*="color:#1f2937"],[style*="color: #1f2937"],[style*="color:#0f172a"],[style*="color: #0f172a"],[style*="color:#333"],[style*="color: #333"],[style*="color:#222"],[style*="color: #222"],[style*="color:#1a1a1a"],[style*="color: #1a1a1a"],[style*="color:#000"],[style*="color: #000"]):not([style*="background"]),:is(.sbs-booking-container[data-yatoon-color-scheme="follow-system"],#sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"],#sbs-mobile-drawer[data-yatoon-color-scheme="follow-system"],#sbs-text-us-modal[data-yatoon-color-scheme="follow-system"],#sbs-waitlist-modal[data-yatoon-color-scheme="follow-system"]) [style*="background:none"][style*="color:#374151"]{
+    color:var(--yatoon-scheme-text)!important;
+}}
+
+/* 4.9.1-rc2: scoped mobile step/cart contrast, above legacy layouts. */
+
+html body .sbs-booking-container[data-yatoon-color-scheme="dark"] :is(.sbs-service-detail-panel,.sbs-service-detail-copy) {
+ background:var(--yatoon-scheme-surface)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-service-detail-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-service-detail-meta {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-mobile-flow-header {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-mobile-flow-header strong,
+html body .sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-step-accordion-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-mobile-flow-header p {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-mobile-flow-header .sbs-mobile-flow-count {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"] {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"] #sbs-cart-info {
+ background:transparent!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"] #sbs-cart-name {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"] #sbs-cart-meta {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"] #sbs-cart-avatar .sbs-cart-icon:before {
+ border-color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"] #sbs-cart-avatar .sbs-cart-icon:after,
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"] #sbs-cart-avatar:before,
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="dark"] #sbs-cart-avatar:after {
+ background:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-drawer[data-yatoon-color-scheme="dark"] :is([style*="color:#6b7280"],[style*="color: #6b7280"],[style*="color:#9ca3af"],[style*="color: #9ca3af"]) {
+ color:var(--yatoon-scheme-muted)!important;
+}
+
+html body .sbs-booking-container[data-yatoon-color-scheme="light"] :is(#sbs-mobile-flow-header,.sbs-service-detail-panel,.sbs-service-detail-copy),html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="light"],html body #sbs-mobile-drawer[data-yatoon-color-scheme="light"] {--yatoon-scheme-surface:#fff;--yatoon-scheme-surface-raised:#f1f5f9;--yatoon-scheme-text:#111827;--yatoon-scheme-muted:#475569;--yatoon-scheme-border:#e5e7eb;}
+html body .sbs-booking-container[data-yatoon-color-scheme="light"] :is(.sbs-service-detail-panel,.sbs-service-detail-copy) {
+ background:var(--yatoon-scheme-surface)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="light"] .sbs-service-detail-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="light"] .sbs-service-detail-meta {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="light"] #sbs-mobile-flow-header {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="light"] #sbs-mobile-flow-header strong,
+html body .sbs-booking-container[data-yatoon-color-scheme="light"] .sbs-step-accordion-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="light"] #sbs-mobile-flow-header p {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="light"] #sbs-mobile-flow-header .sbs-mobile-flow-count {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="light"] {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="light"] #sbs-cart-info {
+ background:transparent!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="light"] #sbs-cart-name {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="light"] #sbs-cart-meta {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="light"] #sbs-cart-avatar .sbs-cart-icon:before {
+ border-color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="light"] #sbs-cart-avatar .sbs-cart-icon:after,
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="light"] #sbs-cart-avatar:before,
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="light"] #sbs-cart-avatar:after {
+ background:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-drawer[data-yatoon-color-scheme="light"] :is([style*="color:#6b7280"],[style*="color: #6b7280"],[style*="color:#9ca3af"],[style*="color: #9ca3af"]) {
+ color:var(--yatoon-scheme-muted)!important;
+}
+
+@media (prefers-color-scheme:dark) {
+
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-service-detail-panel,.sbs-service-detail-copy) {
+ background:var(--yatoon-scheme-surface)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-service-detail-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-service-detail-meta {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-mobile-flow-header {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-mobile-flow-header strong,
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-step-accordion-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-mobile-flow-header p {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-mobile-flow-header .sbs-mobile-flow-count {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-info {
+ background:transparent!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-name {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-meta {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-avatar .sbs-cart-icon:before {
+ border-color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-avatar .sbs-cart-icon:after,
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-avatar:before,
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-avatar:after {
+ background:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-drawer[data-yatoon-color-scheme="follow-system"] :is([style*="color:#6b7280"],[style*="color: #6b7280"],[style*="color:#9ca3af"],[style*="color: #9ca3af"]) {
+ color:var(--yatoon-scheme-muted)!important;
+}
+}
+@media (prefers-color-scheme:light) {
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(#sbs-mobile-flow-header,.sbs-service-detail-panel,.sbs-service-detail-copy),html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"],html body #sbs-mobile-drawer[data-yatoon-color-scheme="follow-system"] {--yatoon-scheme-surface:#fff;--yatoon-scheme-surface-raised:#f1f5f9;--yatoon-scheme-text:#111827;--yatoon-scheme-muted:#475569;--yatoon-scheme-border:#e5e7eb;}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-service-detail-panel,.sbs-service-detail-copy) {
+ background:var(--yatoon-scheme-surface)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-service-detail-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-service-detail-meta {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-mobile-flow-header {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-mobile-flow-header strong,
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-step-accordion-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-mobile-flow-header p {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-mobile-flow-header .sbs-mobile-flow-count {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-info {
+ background:transparent!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-name {
+ color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-meta {
+ color:var(--yatoon-scheme-muted)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-avatar .sbs-cart-icon:before {
+ border-color:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-avatar .sbs-cart-icon:after,
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-avatar:before,
+html body #sbs-mobile-cart-bar[data-yatoon-color-scheme="follow-system"] #sbs-cart-avatar:after {
+ background:var(--yatoon-scheme-text)!important;
+}
+html body #sbs-mobile-drawer[data-yatoon-color-scheme="follow-system"] :is([style*="color:#6b7280"],[style*="color: #6b7280"],[style*="color:#9ca3af"],[style*="color: #9ca3af"]) {
+ color:var(--yatoon-scheme-muted)!important;
+}
+}
+
+/* 4.9.0: calendar header, day numbers and the no-times card follow the dark palette. */
+.sbs-booking-container[data-yatoon-color-scheme="dark"] :is(.sbs-week-range,.sbs-month-title),
+.sbs-booking-container[data-yatoon-color-scheme="dark"] :is(.sbs-day-button,.sbs-month-cell):not(.selected):not(.disabled):not(.empty) .sbs-day-number {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] :is(.sbs-day-button,.sbs-month-cell).disabled:not(.selected) .sbs-day-number {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-availability-empty {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-availability-empty .sbs-empty-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-availability-empty .sbs-empty-subtext,
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-availability-empty .sbs-waitlist-recovery-note {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-availability-empty .sbs-availability-actions {
+ background:transparent!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+@media (prefers-color-scheme: dark) {
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-week-range,.sbs-month-title),
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-day-button,.sbs-month-cell):not(.selected):not(.disabled):not(.empty) .sbs-day-number {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-day-button,.sbs-month-cell).disabled:not(.selected) .sbs-day-number {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-availability-empty {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-availability-empty .sbs-empty-title {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-availability-empty .sbs-empty-subtext,
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-availability-empty .sbs-waitlist-recovery-note {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-availability-empty .sbs-availability-actions {
+ background:transparent!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+}
+
+/* 4.9.0: the chosen time, time-of-day labels and recommended openings follow the dark palette. */
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-time-slots .sbs-time-slot.sbs-time-slot.selected:not(.sbs-time-slot-unavail) {
+ background:#f8fafc!important;
+ background-color:#f8fafc!important;
+ border-color:#f8fafc!important;
+ color:#111827!important;
+ box-shadow:0 0 0 3px rgba(248,250,252,.28)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-time-slots .sbs-time-slot.sbs-time-slot.selected:not(.sbs-time-slot-unavail) :is(.sbs-slot-time,.sbs-slot-check) {
+ color:#111827!important;
+ opacity:1!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-time-slots .sbs-time-slot.sbs-time-slot:not(.selected):not(.sbs-time-slot-unavail):hover {
+ background:var(--yatoon-scheme-surface-raised)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-time-slots .sbs-time-group-title {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-time-slots .sbs-time-group-title::after {
+ background:var(--yatoon-scheme-border)!important;
+}
+body .sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-next-openings {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+body .sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-next-openings .sbs-next-openings-head {
+ color:var(--yatoon-scheme-muted)!important;
+}
+body .sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-next-openings .sbs-next-opening-chip,
+body .sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-next-openings .sbs-next-opening-chip strong {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+body .sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-next-openings .sbs-next-opening-chip strong {
+ background:transparent!important;
+}
+@media (prefers-color-scheme: dark) {
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-time-slots .sbs-time-slot.sbs-time-slot.selected:not(.sbs-time-slot-unavail) {
+ background:#f8fafc!important;
+ background-color:#f8fafc!important;
+ border-color:#f8fafc!important;
+ color:#111827!important;
+ box-shadow:0 0 0 3px rgba(248,250,252,.28)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-time-slots .sbs-time-slot.sbs-time-slot.selected:not(.sbs-time-slot-unavail) :is(.sbs-slot-time,.sbs-slot-check) {
+ color:#111827!important;
+ opacity:1!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-time-slots .sbs-time-slot.sbs-time-slot:not(.selected):not(.sbs-time-slot-unavail):hover {
+ background:var(--yatoon-scheme-surface-raised)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-time-slots .sbs-time-group-title {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-time-slots .sbs-time-group-title::after {
+ background:var(--yatoon-scheme-border)!important;
+}
+body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-next-openings {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-next-openings .sbs-next-openings-head {
+ color:var(--yatoon-scheme-muted)!important;
+}
+body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-next-openings .sbs-next-opening-chip,
+body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-next-openings .sbs-next-opening-chip strong {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+body .sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-next-openings .sbs-next-opening-chip strong {
+ background:transparent!important;
+}
+}
+
+/* 4.9.0: option prices, "About this service" and collapsed add-on groups follow the dark palette. */
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-item .sbs-option-price,
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-item.selected .sbs-option-price {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-service-detail-description summary {
+ color:var(--yatoon-scheme-text)!important;
+ text-decoration-color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-service-detail-description .sbs-service-detail-desc {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-section-collapsible {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-section-collapsible :is(.sbs-option-group-toggle,.sbs-option-group-title) {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-section-collapsible .sbs-option-group-selected {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-section-collapsible .sbs-option-group-chevron {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+@media (prefers-color-scheme: dark) {
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-item .sbs-option-price,
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-item.selected .sbs-option-price {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-service-detail-description summary {
+ color:var(--yatoon-scheme-text)!important;
+ text-decoration-color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-service-detail-description .sbs-service-detail-desc {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-section-collapsible {
+ background:var(--yatoon-scheme-surface)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-section-collapsible :is(.sbs-option-group-toggle,.sbs-option-group-title) {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-section-collapsible .sbs-option-group-selected {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-section-collapsible .sbs-option-group-chevron {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+}
+
+/* 4.9.0: touch hover/tap states, Clear selection and add-on minutes stay readable in dark mode. */
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-section-addon .sbs-option-duration {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] :is(.sbs-clear-option-group,.sbs-option-section-collapsible .sbs-clear-option-group) {
+ color:var(--yatoon-scheme-text)!important;
+ text-decoration-color:var(--yatoon-scheme-muted)!important;
+ opacity:1!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] :is(.sbs-clear-option-group):disabled {
+ color:var(--yatoon-scheme-muted)!important;
+ opacity:.8!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-variable-badge {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-section-collapsible .sbs-option-group-rule {
+ color:#166534!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] :is(.sbs-service-item,.sbs-option-item,.sbs-option-group-toggle,.sbs-staff-card):not(.selected):is(:hover,:focus,:active),
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-section-collapsible :is(.sbs-option-group-toggle):is(:hover,:focus,:focus-visible,:active) {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-option-section-collapsible .sbs-option-group-toggle {
+ -webkit-tap-highlight-color:transparent;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] :is(.sbs-day-button,.sbs-month-cell):not(.selected):not(.disabled):not(.empty):is(:hover,:active) {
+ background:var(--yatoon-scheme-surface-raised)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] :is(.sbs-month-next,.sbs-month-prev,.sbs-btn-back,.sbs-service-search-clear,.sbs-banner-service-actions button,.sbs-pending-edit-btn,.sbs-banner-edit-btn,.sbs-sidebar-cart-edit,.sbs-cart-edit,.sbs-summary-edit-btn,.sbs-pending-remove-btn,.sbs-banner-remove-btn,.sbs-sidebar-cart-remove,.sbs-cart-remove,.sbs-summary-remove-service-btn):is(:hover,:active) {
+ background:var(--yatoon-scheme-surface-raised)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-category-tab:not(.active):is(:hover,:active) {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+#sbs-mobile-drawer[data-yatoon-color-scheme="dark"] .sbs-drawer-appt-row:active {
+ background:var(--yatoon-scheme-surface-raised)!important;
+}
+@media (prefers-color-scheme: dark) {
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-section-addon .sbs-option-duration {
+ color:var(--yatoon-scheme-muted)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-clear-option-group,.sbs-option-section-collapsible .sbs-clear-option-group) {
+ color:var(--yatoon-scheme-text)!important;
+ text-decoration-color:var(--yatoon-scheme-muted)!important;
+ opacity:1!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-clear-option-group):disabled {
+ color:var(--yatoon-scheme-muted)!important;
+ opacity:.8!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-variable-badge {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-section-collapsible .sbs-option-group-rule {
+ color:#166534!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-service-item,.sbs-option-item,.sbs-option-group-toggle,.sbs-staff-card):not(.selected):is(:hover,:focus,:active),
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-section-collapsible :is(.sbs-option-group-toggle):is(:hover,:focus,:focus-visible,:active) {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-option-section-collapsible .sbs-option-group-toggle {
+ -webkit-tap-highlight-color:transparent;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-day-button,.sbs-month-cell):not(.selected):not(.disabled):not(.empty):is(:hover,:active) {
+ background:var(--yatoon-scheme-surface-raised)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] :is(.sbs-month-next,.sbs-month-prev,.sbs-btn-back,.sbs-service-search-clear,.sbs-banner-service-actions button,.sbs-pending-edit-btn,.sbs-banner-edit-btn,.sbs-sidebar-cart-edit,.sbs-cart-edit,.sbs-summary-edit-btn,.sbs-pending-remove-btn,.sbs-banner-remove-btn,.sbs-sidebar-cart-remove,.sbs-cart-remove,.sbs-summary-remove-service-btn):is(:hover,:active) {
+ background:var(--yatoon-scheme-surface-raised)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-category-tab:not(.active):is(:hover,:active) {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+#sbs-mobile-drawer[data-yatoon-color-scheme="follow-system"] .sbs-drawer-appt-row:active {
+ background:var(--yatoon-scheme-surface-raised)!important;
+}
+}
+
+/* 4.9.0: service prices on step 1 and the waitlist button stay readable in dark mode. */
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-service-price-row,
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-service-price {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-availability-actions .sbs-join-waitlist {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+@media (prefers-color-scheme: dark) {
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-service-price-row,
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-service-price {
+ color:var(--yatoon-scheme-text)!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-availability-actions .sbs-join-waitlist {
+ background:var(--yatoon-scheme-surface-raised)!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+}
+
+/* 4.9.0: the category bar sits flush with the content in dark mode, the selected tab stays visible, and the group-appointment hint follows the theme. */
+.sbs-booking-container .sbs-appt-type-hint {
+ background:color-mix(in srgb, var(--primary-color, #db2777) 9%, #fff)!important;
+ border:1px solid color-mix(in srgb, var(--primary-color, #db2777) 22%, #fff)!important;
+ color:#1f2937!important;
+ font-weight:500;
+}
+@media (max-width: 782px){.sbs-booking-container .sbs-appt-type-hint{font-size:clamp(11px,2.75vw,13px)!important;line-height:1.4!important;padding:9px 10px!important;}}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-category-tabs-wrap {
+ background:transparent!important;
+ box-shadow:none!important;
+ border-color:transparent!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-category-tabs .sbs-cat-tab[data-cat].active,
+.sbs-booking-container[data-yatoon-color-scheme="dark"] #sbs-cat-more-btn.has-active {
+ background:var(--yatoon-scheme-text)!important;
+ border-color:var(--yatoon-scheme-text)!important;
+ color:var(--yatoon-scheme-surface)!important;
+ box-shadow:none!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-appt-type-hint {
+ background:color-mix(in srgb, var(--yatoon-scheme-text) 8%, var(--yatoon-scheme-surface))!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+@media (prefers-color-scheme: dark) {
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-category-tabs-wrap {
+ background:transparent!important;
+ box-shadow:none!important;
+ border-color:transparent!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-category-tabs .sbs-cat-tab[data-cat].active,
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] #sbs-cat-more-btn.has-active {
+ background:var(--yatoon-scheme-text)!important;
+ border-color:var(--yatoon-scheme-text)!important;
+ color:var(--yatoon-scheme-surface)!important;
+ box-shadow:none!important;
+}
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-appt-type-hint {
+ background:color-mix(in srgb, var(--yatoon-scheme-text) 8%, var(--yatoon-scheme-surface))!important;
+ border-color:var(--yatoon-scheme-border)!important;
+ color:var(--yatoon-scheme-text)!important;
+}
+}
+
+/* 4.9.0: the venue hero text follows the hero background. The default (light) look
+   kept white text from the older dark hero, so the shop name and chips were invisible. */
+.sbs-booking-container .sbs-venue-hero {
+ --yatoon-hero-fg:#111827;
+ --yatoon-hero-soft:#4b5563;
+ --yatoon-hero-chip:rgba(17,24,39,.06);
+ --yatoon-hero-line:rgba(17,24,39,.14);
+}
+:is(.yatoon-template-luxury,.yatoon-template-modern,.yatoon-template-festive-red,.yatoon-template-halloween,.yatoon-template-emerald).sbs-booking-container .sbs-venue-hero,
+.sbs-booking-container[data-yatoon-color-scheme="dark"] .sbs-venue-hero {
+ --yatoon-hero-fg:#fff;
+ --yatoon-hero-soft:rgba(255,255,255,.82);
+ --yatoon-hero-chip:rgba(255,255,255,.12);
+ --yatoon-hero-line:rgba(255,255,255,.24);
+}
+.sbs-booking-container .sbs-venue-hero h2 { color:var(--yatoon-hero-fg); }
+.sbs-booking-container .sbs-venue-kicker { color:var(--yatoon-hero-soft); background:var(--yatoon-hero-chip); border-color:var(--yatoon-hero-line); }
+.sbs-booking-container .sbs-venue-meta { color:var(--yatoon-hero-soft); }
+.sbs-booking-container .sbs-venue-proof span { color:var(--yatoon-hero-fg); background:var(--yatoon-hero-chip); border-color:var(--yatoon-hero-line); }
+@media (prefers-color-scheme: dark) {
+.sbs-booking-container[data-yatoon-color-scheme="follow-system"] .sbs-venue-hero {
+ --yatoon-hero-fg:#fff;
+ --yatoon-hero-soft:rgba(255,255,255,.82);
+ --yatoon-hero-chip:rgba(255,255,255,.12);
+ --yatoon-hero-line:rgba(255,255,255,.24);
+}
+}
+

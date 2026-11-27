@@ -3,7 +3,7 @@
 if (!defined('ABSPATH')) { exit; }
 ?>
 <div class="wrap" id="yatoon-closed-dates-wrap">
-<h1><?php esc_html_e( 'Closed Dates', 'yatoon-booking-system' ); ?></h1>
+<h1><?php esc_html_e( 'Closed Dates & Special Hours', 'yatoon-booking-system' ); ?></h1>
 <p style="color:#6b7280;margin-top:0;"><?php esc_html_e( 'Block one or more days for all staff at once - holidays, training days, salon closures. Customers won\'t see any available times on these dates.', 'yatoon-booking-system' ); ?></p>
 
 <style>
@@ -64,7 +64,12 @@ if (!defined('ABSPATH')) { exit; }
                 <input type="text" name="yatoon_closed_label" value="<?php echo esc_attr($closed_label); ?>" placeholder="<?php echo esc_attr__( 'We are closed on this date.', 'yatoon-booking-system' ); ?>">
                 <p class="ycd-help"><?php esc_html_e( 'Shown in the booking form when a customer picks a closed date.', 'yatoon-booking-system' ); ?></p>
             </div>
-            <button type="submit" class="button button-primary" style="padding:8px 24px;"><?php esc_html_e( 'Save Closed Dates', 'yatoon-booking-system' ); ?></button>
+            <div class="ycd-field" id="ycd-special">
+                <label for="ycd-special-input"><?php esc_html_e( 'Special opening hours', 'yatoon-booking-system' ); ?> <span style="font-weight:400;color:#9ca3af;"><?php esc_html_e( '(one per line, YYYY-MM-DD HH:MM-HH:MM)', 'yatoon-booking-system' ); ?></span></label>
+                <textarea name="yatoon_special_hours" id="ycd-special-input" style="min-height:80px;" placeholder="2026-11-23 09:30-19:00"><?php echo esc_textarea( $special_hours ); ?></textarea>
+                <p class="ycd-help"><?php esc_html_e( 'Open on a normally closed day, or use different hours for one date. Replaces Business Hours for that date only (24-hour time). The open/closed status in the booking header follows these hours. In local scheduling, staff who follow Business Hours become bookable; staff with their own weekly hours need a date override on the Staff page. In Square or Vagaro mode, bookable times still come from that platform.', 'yatoon-booking-system' ); ?></p>
+            </div>
+            <button type="submit" class="button button-primary" style="padding:8px 24px;"><?php esc_html_e( 'Save', 'yatoon-booking-system' ); ?></button>
         </div>
     </div>
 

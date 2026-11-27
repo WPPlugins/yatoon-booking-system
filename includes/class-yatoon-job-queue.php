@@ -56,6 +56,27 @@ class YATOON_Job_Queue {
         }
     }
 
+    /** Read existing queue state without executing or rescheduling work. */
+    public static function notification_status() {
+        global $wpdb;
+        $rows = $wpdb->get_results( $wpdb->prepare( "SELECT status, COUNT(*) total, MIN(available_at) oldest FROM {$wpdb->prefix}yatoon_jobs WHERE job_type=%s AND status IN ('pending','retry','running','failed') GROUP BY status", 'booking_notifications' ), ARRAY_A );
+        $status = array( 'waiting' => 0, 'running' => 0, 'failed' => 0, 'delayed' => false, 'read_error' => (bool) $wpdb->last_error, 'wp_cron_disabled' => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON );
+        if ( $status['read_error'] ) {
+            return $status;
+        }
+        foreach ( (array) $rows as $row ) {
+            if ( in_array( $row['status'], array( 'pending', 'retry' ), true ) ) {
+                $status['waiting'] += (int) $row['total'];
+                if ( strtotime( $row['oldest'] . ' UTC' ) < time() - 5 * MINUTE_IN_SECONDS ) {
+                    $status['delayed'] = true;
+                }
+            } else {
+                $status[ $row['status'] ] += (int) $row['total'];
+            }
+        }
+        return $status;
+    }
+
     public static function enqueue( $job_type, array $payload, $delay_seconds = 0 ) {
         global $wpdb;
         $inserted = yatoon_db_insert(
@@ -80,6 +101,13 @@ class YATOON_Job_Queue {
     public static function process( $limit = 10 ) {
         global $wpdb;
         $table = $wpdb->prefix . 'yatoon_jobs';
+        // A worker can stop after a provider accepted a message. Keep this
+        // outcome for review instead of automatically sending a second copy.
+        yatoon_db_query( $wpdb->prepare(
+            "UPDATE {$table} SET status='failed', last_error=%s, updated_at=UTC_TIMESTAMP() WHERE status='running' AND job_type=%s AND locked_at < UTC_TIMESTAMP() - INTERVAL 15 MINUTE", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Internal table identifier; all variable values are bound.
+            '[delivery_uncertain] ' . __( 'Delivery outcome is unknown because the worker stopped. Check delivery history before choosing to retry in Automation.', 'yatoon-booking-system' ),
+            'automation_action'
+        ) );
         yatoon_db_query(
             "UPDATE {$table} SET status='retry', available_at=UTC_TIMESTAMP(), last_error='Recovered stale worker lock'
              WHERE status='running' AND locked_at < UTC_TIMESTAMP() - INTERVAL 15 MINUTE"
@@ -107,7 +135,13 @@ class YATOON_Job_Queue {
                 continue;
             }
             try {
-                self::dispatch( $job->job_type, json_decode( $job->payload, true ) ?: array() );
+                $payload = json_decode( $job->payload, true ) ?: array();
+                $outcome = self::dispatch( $job->job_type, $payload );
+                if ( is_array( $outcome ) && isset( $outcome['outcome'], $outcome['message'] ) ) {
+                    $payload['outcome'] = sanitize_key( $outcome['outcome'] );
+                    $payload['outcome_message'] = sanitize_text_field( $outcome['message'] );
+                    yatoon_db_update( $table, array( 'payload' => wp_json_encode( $payload ) ), array( 'id' => $job->id ), array( '%s' ), array( '%d' ) );
+                }
                 yatoon_db_update(
                     $table,
                     array( 'status' => 'completed', 'completed_at' => current_time( 'mysql', true ), 'updated_at' => current_time( 'mysql', true ), 'last_error' => null ),
@@ -135,6 +169,14 @@ class YATOON_Job_Queue {
     }
 
     private static function dispatch( $job_type, array $payload ) {
+        if ( 'automation_action' === $job_type ) {
+            // A downgrade or expired Pro access must preserve pending work;
+            // an unregistered action hook would silently complete the job.
+            if ( ! class_exists( 'YATOON_Automations' ) ) {
+                throw new RuntimeException( __( 'Automation requires Pro access. Restore access before retrying this job.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Caught by process(), sanitized into last_error and escaped at the admin view.
+            }
+            return YATOON_Automations::run_queued_action( $payload );
+        }
         if ( 'booking_notifications' === $job_type ) {
             self::send_booking_notifications( absint( $payload['booking_id'] ?? 0 ) );
             return;
@@ -171,21 +213,21 @@ class YATOON_Job_Queue {
         $manage_url = ! empty( $booking->manage_token ) && class_exists( 'Yatoon_Manage_Booking' )
             ? Yatoon_Manage_Booking::get_manage_url( $booking->manage_token )
             : '';
-        $subject = sprintf( 'Appointment confirmed - %s', $business );
+        $subject = sprintf( /* translators: %s: business name. */ __( 'Appointment confirmed - %s', 'yatoon-booking-system' ), $business );
         $message = sprintf(
-            "Hi %s,\n\nYour appointment is confirmed.\n\nService: %s\nStaff: %s\nTime: %s\nTotal: $%s\n%s\n\n%s",
+            /* translators: 1: customer name, 2: service name, 3: staff name, 4: start time, 5: total price, 6: manage url, 7: business */ __( "Hi %1\$s,\n\nYour appointment is confirmed.\n\nService: %2\$s\nStaff: %3\$s\nTime: %4\$s\nTotal: %5\$s\n%6\$s\n\n%7\$s", 'yatoon-booking-system' ),
             $booking->customer_name,
-            $booking->service_name ?: 'Service',
-            $booking->staff_name ?: 'Any available staff',
-            yatoon_format_local( 'F j, Y g:i A', $booking->start_time ),
-            number_format( (float) $booking->total_price, 2 ),
-            $manage_url ? 'Manage appointment: ' . $manage_url : '',
+            $booking->service_name ?: __( 'Service', 'yatoon-booking-system' ),
+            $booking->staff_name ?: __( 'Any available staff', 'yatoon-booking-system' ),
+            yatoon_format_local( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $booking->start_time ),
+            YATOON_Tax::format_money( (float) $booking->total_price ),
+            $manage_url ? sprintf( /* translators: %s: manage url. */ __( 'Manage appointment: %s', 'yatoon-booking-system' ), $manage_url ) : '',
             $business
         );
         if ( get_option( 'yatoon_send_confirmation_email', '1' ) === '1' && is_email( $booking->customer_email ) ) {
             self::send_tracked_notification_mail( $booking->customer_email, $subject, $message );
         }
-        $admin_email = get_option( 'yatoon_contact_email', get_option( 'admin_email' ) );
+        $admin_email = yatoon_owner_alert_email();
         if ( get_option( 'yatoon_email_notify_admin', '1' ) === '1' && is_email( $admin_email ) ) {
             self::send_tracked_notification_mail( $admin_email, 'New booking #' . $booking_id, $message );
         }
@@ -227,18 +269,24 @@ class YATOON_Job_Queue {
     }
 
     public static function retry_job() {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! YATOON_Access::owner() ) {
             wp_die( esc_html__( 'Permission denied.', 'yatoon-booking-system' ) );
         }
         check_admin_referer( 'yatoon_retry_job' );
         global $wpdb;
-        yatoon_db_update(
-            $wpdb->prefix . 'yatoon_jobs',
-            array( 'status' => 'retry', 'available_at' => current_time( 'mysql', true ), 'last_error' => null ),
-            array( 'id' => absint( $_GET['job_id'] ?? 0 ) ),
-            array( '%s', '%s', '%s' ),
-            array( '%d' )
-        );
+        // A stale Retry link must not requeue completed work or steal a live
+        // worker's claim. Check and update together, as in notification retries.
+        $table = $wpdb->prefix . 'yatoon_jobs';
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Internal table identifier.
+        yatoon_db_query( $wpdb->prepare(
+            "UPDATE {$table}
+             SET status='retry', attempts=0, available_at=UTC_TIMESTAMP(),
+                 locked_at=NULL, completed_at=NULL, last_error=NULL, updated_at=UTC_TIMESTAMP()
+             WHERE id=%d AND status IN ('failed','retry')
+               AND (job_type<>'automation_action' OR last_error IS NULL OR last_error NOT LIKE %s)",
+            absint( $_GET['job_id'] ?? 0 ),
+            $wpdb->esc_like( '[delivery_uncertain]' ) . '%'
+        ) );
         $fallback = admin_url( 'admin.php?page=yatoon-operations&tab=reliability&yatoon_notice=ran' );
         $referer  = wp_get_referer();
         wp_safe_redirect( $referer ? $referer : $fallback );

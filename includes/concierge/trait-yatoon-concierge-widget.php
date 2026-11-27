@@ -341,6 +341,7 @@ trait YATOON_Concierge_Widget {
                 'pageToken'    => wp_create_nonce( self::page_scope_nonce_action( get_queried_object_id() ) ),
                 'title'        => $this->title(),
                 'greeting'     => $this->greeting(),
+                'language'     => class_exists( 'YATOON_Customer_Language' ) ? (string) YATOON_Customer_Language::language() : '',
                 'consentText'  => class_exists( 'YATOON_AI' ) ? YATOON_AI::consent_text() : '',
                 'accent'       => $this->accent(),
                 'canManage'    => self::manage_available(),
@@ -375,6 +376,7 @@ trait YATOON_Concierge_Widget {
         ?>
         <button type="button" id="yatoon-concierge-launcher"
                 style="--ycc-accent: <?php echo esc_attr( $accent ); ?>; --ycc-slot: <?php echo esc_attr( $slot ); ?>;"
+                data-follow-theme="<?php echo '1' === (string) get_option( 'yatoon_concierge_accent_follow', '1' ) ? '1' : '0'; ?>"
                 aria-label="<?php echo esc_attr( $this->title() ); ?>"
                 aria-expanded="false" aria-controls="yatoon-concierge-panel">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -458,7 +460,7 @@ trait YATOON_Concierge_Widget {
 
     private function title() {
         $title = trim( (string) get_option( self::OPT_TITLE, '' ) );
-        return '' !== $title ? $title : __( 'Book with us', 'yatoon-booking-system' );
+        return '' !== $title ? $title : __( 'AI Assistant', 'yatoon-booking-system' );
     }
 
     private function greeting() {
@@ -532,6 +534,7 @@ trait YATOON_Concierge_Widget {
             'phoneInvalid'  => __( 'Please enter a valid phone number, including the area code.', 'yatoon-booking-system' ),
             'email'         => __( 'Email', 'yatoon-booking-system' ),
             'continueBtn'   => __( 'Continue', 'yatoon-booking-system' ),
+            'contactUpdated' => __( 'Thanks - I have updated your contact details.', 'yatoon-booking-system' ),
             'resumeBooking' => __( 'Continue booking', 'yatoon-booking-system' ),
             'reviewTitle'   => __( 'Please check this before I book it', 'yatoon-booking-system' ),
             'service'       => __( 'Service', 'yatoon-booking-system' ),
@@ -549,6 +552,8 @@ trait YATOON_Concierge_Widget {
             'changeStaff'   => __( 'Professional', 'yatoon-booking-system' ),
             'changeDate'    => __( 'Date', 'yatoon-booking-system' ),
             'changeTime'    => __( 'Time', 'yatoon-booking-system' ),
+            'changeContact' => __( 'Contact details', 'yatoon-booking-system' ),
+            'editContact'   => __( 'Edit contact details', 'yatoon-booking-system' ),
             'booking'       => __( 'Booking it…', 'yatoon-booking-system' ),
             'booked'        => __( 'Done! Your appointment is confirmed and a confirmation has been sent to you.', 'yatoon-booking-system' ),
             'bookFailed'    => __( 'That did not go through:', 'yatoon-booking-system' ),

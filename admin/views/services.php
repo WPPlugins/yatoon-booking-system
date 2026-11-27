@@ -81,7 +81,7 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                 <span id="sbs-selected-services-summary" class="sbs-selected-services-summary"><?php esc_html_e( 'Select a service or click a row to edit.', 'yatoon-booking-system' ); ?></span>
                 <button type="button" id="sbs-edit-selected-service" class="button" disabled><?php esc_html_e( 'Edit Selected', 'yatoon-booking-system' ); ?></button>
                 <button type="button" id="sbs-add-addon-selected-service" class="button" disabled><?php esc_html_e( 'Add Add-on', 'yatoon-booking-system' ); ?></button>
-                <button type="button" id="sbs-option-groups-selected-service" class="button" disabled><?php esc_html_e( 'Option groups', 'yatoon-booking-system' ); ?></button>
+                <button type="button" id="sbs-option-groups-selected-service" class="button yatoon-edit-option-groups"><?php esc_html_e( 'Option groups', 'yatoon-booking-system' ); ?></button>
                 <button type="button" id="sbs-delete-selected-services" class="button" disabled><?php esc_html_e( 'Archive Selected', 'yatoon-booking-system' ); ?></button>
             </div>
         </div>
@@ -482,17 +482,9 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                 </div>
             </div>
 
-            <!-- Gallery images -->
-            <div class="sbs-service-gallery-field" style="margin:16px 0;">
-                <label><strong><?php esc_html_e( 'Gallery Images', 'yatoon-booking-system' ); ?></strong></label>
-                <p class="description" style="margin:2px 0 10px;"><?php esc_html_e( 'These appear in the Catalog gallery view and the', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( '[yatoon_gallery]', 'yatoon-booking-system' ); ?></code> <?php esc_html_e( 'homepage slider. Drag to reorder.', 'yatoon-booking-system' ); ?></p>
-                <div id="service-gallery-grid" class="sbs-gallery-grid"></div>
-                <div style="display:flex;gap:8px;margin-top:10px;">
-                    <button type="button" class="button" id="service-gallery-add"><?php esc_html_e( '+ Add Images', 'yatoon-booking-system' ); ?></button>
-                    <span class="description" style="align-self:center;"><?php esc_html_e( 'Select multiple at once from Media Library', 'yatoon-booking-system' ); ?></span>
-                </div>
-            </div>
-            
+            <!-- Gallery photos are managed on the Gallery page -->
+            <p class="description" style="margin:16px 0;"><?php esc_html_e( 'Gallery photos are added on the Gallery page, not here.', 'yatoon-booking-system' ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-gallery' ) ); ?>"><?php esc_html_e( 'Open Gallery', 'yatoon-booking-system' ); ?></a></p>
+
             <p>
                 <label>
                     <input type="checkbox" id="service-active" checked>
@@ -530,6 +522,11 @@ $service_count = count( $services ); // phpcs:ignore WordPress.NamingConventions
                 </p>
                 <p style="margin:8px 0;">
                     <label><input type="checkbox" id="service-is-featured"> <?php esc_html_e( 'Show Popular badge on the booking page', 'yatoon-booking-system' ); ?></label>
+                </p>
+                <p style="margin:8px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px;" class="yatoon-service-color-row">
+                    <label><input type="checkbox" id="service-color-enabled"> <?php esc_html_e( 'Color-code this service on calendars', 'yatoon-booking-system' ); ?></label>
+                    <input type="color" id="service-calendar-color" value="#8b5cf6" aria-label="<?php esc_attr_e( 'Calendar color', 'yatoon-booking-system' ); ?>" style="width:44px;height:30px;padding:0 2px;" disabled>
+                    <span class="description"><?php esc_html_e( 'Shown as a color bar on the admin calendar and the staff app.', 'yatoon-booking-system' ); ?></span>
                 </p>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:12px;">
                     <label><?php esc_html_e( 'Preparation buffer (min)', 'yatoon-booking-system' ); ?><input type="number" id="service-buffer-before" min="0" step="5" value="0" style="width:100%;"></label>

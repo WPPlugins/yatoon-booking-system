@@ -20,8 +20,53 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 trait YATOON_Booking_Square {
 
+    /** Validate every guest and sequential service using the creation planner. */
+    public function verify_square_checkout_plan( array $snapshot ) {
+        global $wpdb;
+        $location = absint( $snapshot['yatoon_location_id'] ?? 0 );
+        $tz = yatoon_timezone( $location ?: null );
+        $start = YATOON_Business_Hours::parse_booking_start( $snapshot['start_at'] ?? '', $tz );
+        $rows = json_decode( $snapshot['services_json'] ?? '', true );
+        if ( ! $rows ) {
+            $options = $snapshot['selected_options'] ?? array();
+            if ( ! is_array( $options ) ) { $options = json_decode( $options, true ) ?: array(); }
+            $rows = array( array( 'service_id' => absint( $snapshot['service_id'] ?? 0 ), 'staff_id' => absint( $snapshot['staff_id'] ?? 0 ), 'option_ids' => $options, 'gender_preference' => $snapshot['gender_preference'] ?? 'any' ) );
+        }
+        if ( ! $start || ! is_array( $rows ) || count( $rows ) > 24 ) { return new WP_Error( 'invalid_service', __( 'Choose a valid appointment before paying.', 'yatoon-booking-system' ) ); }
+        foreach ( $rows as $row ) {
+            if ( ! is_array( $row ) || empty( $row['service_id'] ) ) { return new WP_Error( 'invalid_service', __( 'Invalid service selection', 'yatoon-booking-system' ) ); }
+            // Browser start_at values are quote hints. Like the booking writer,
+            // the planner recomputes each guest's chain from actual staff durations.
+        }
+        $eligible = static function ( $service_id ) use ( $wpdb, $location ) {
+            $ids = yatoon_db_get_col( $wpdb->prepare( "SELECT staff_id FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id=%d", $service_id ) );
+            if ( $wpdb->last_error ) { return array(); }
+            $staff = yatoon_db_get_results( "SELECT * FROM {$wpdb->prefix}yatoon_staff WHERE is_active=1 AND is_bookable=1 ORDER BY sort_order,id" );
+            if ( $ids ) { $staff = array_values( array_filter( (array) $staff, static function ( $member ) use ( $ids ) { return in_array( (int) $member->id, array_map( 'intval', $ids ), true ); } ) ); }
+            return class_exists( 'YATOON_Staff_Locations' ) ? YATOON_Staff_Locations::filter_staff( (array) $staff, $service_id, $location ) : $staff;
+        };
+        $preferred = json_decode( $snapshot['staff_map_json'] ?? '', true ) ?: array();
+        $plan = $this->resolve_square_group_staff( array_values( $rows ), $start, $eligible, $location, $preferred );
+        return is_wp_error( $plan ) ? $plan : true;
+    }
+    /** Recheck the employee's local constraints; Square owns booking conflicts. */
+    private function square_assignment_allowed( $service_id, $staff, $start, $end, $segments, $location_id ) {
+        global $wpdb;
+        if ( ! yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND square_id=%s AND is_active=1 AND is_bookable=1", $staff->id, $staff->square_id ) ) ) { return false; }
+        $qualified = yatoon_db_get_col( $wpdb->prepare( "SELECT staff_id FROM {$wpdb->prefix}yatoon_staff_services WHERE service_id=%d", $service_id ) );
+        if ( $wpdb->last_error ) { return new WP_Error( 'square_staff_read', __( 'Employee availability could not be checked.', 'yatoon-booking-system' ) ); }
+        if ( $qualified && ! in_array( (int) $staff->id, array_map( 'intval', $qualified ), true ) ) { return false; }
+        YATOON_Schedule_Repository::clear_staff_booking_cache( $staff->id );
+        YATOON_Business_Hours::clear_staff_time_off_cache( $staff->id );
+        if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::allows( $staff->id, $service_id, $location_id, $start, $end, true ) ) { return false; }
+        if ( YATOON_Business_Hours::staff_stage_reason( $service_id, $staff->id, $start, $end, $location_id ) ) { return false; }
+        return YATOON_Business_Hours::check_square_staff_schedule(
+            array( 'start_at' => $start->format( 'c' ), 'appointment_segments' => $segments ), $start->getTimezone()
+        );
+    }
+
     /** Find a complete, live-verified assignment before reserving any guest. */
-    private function resolve_square_group_staff( $services, $start, $eligible_staff, $hints ) {
+    private function resolve_square_group_staff( $services, $start, $eligible_staff, $location_id = 0, $preferred = array() ) {
         global $wpdb;
         $positions = array();
         $guests = array();
@@ -39,6 +84,10 @@ trait YATOON_Booking_Square {
             foreach ( (array) $options as $option ) {
                 if ( 'Add-on' === (string) ( $option->group_name ?? '' ) ) {
                     $addon_duration += max( 0, (int) $option->duration_minutes );
+                    if ( yatoon_square_modifier_binding( $option ) ) {
+                        $verified_addon = $this->square_api->booking_addon_segment( $option, '' );
+                        if ( is_wp_error( $verified_addon ) ) { return $verified_addon; }
+                    }
                     if ( ! empty( $option->square_id ) ) {
                         $addons[] = array( 'service_variation_id' => $option->square_id, 'duration_minutes' => (int) $option->duration_minutes );
                     }
@@ -54,7 +103,7 @@ trait YATOON_Booking_Square {
             $requested_staff = absint( $request['staff_id'] ?? 0 );
             $candidates = array();
             foreach ( (array) $eligible_staff( $service_id ) as $staff ) {
-                if ( empty( $staff->square_id ) || ( $requested_staff && (int) $staff->id !== $requested_staff ) ) { continue; }
+                if ( !YATOON_Gender_Preference::matches($staff->id,YATOON_Gender_Preference::row($request)) || empty( $staff->square_id ) || ( $requested_staff && (int) $staff->id !== $requested_staff ) ) { continue; }
                 $duration = YATOON_Business_Hours::get_staff_service_duration( $service_id, $staff->id, $base_duration, $option_ids );
                 $main_duration = $duration - array_sum( array_column( $addons, 'duration_minutes' ) );
                 if ( $main_duration <= 0 ) { continue; }
@@ -62,12 +111,83 @@ trait YATOON_Booking_Square {
                 foreach ( $segments as &$segment ) { $segment['team_member_id'] = $staff->square_id; }
                 unset( $segment );
                 $candidate = array( 'staff' => $staff, 'duration' => $duration, 'segments' => $segments );
-                if ( isset( $hints[ $index ] ) && (string) $hints[ $index ] === (string) $staff->square_id ) { array_unshift( $candidates, $candidate ); }
-                else { $candidates[] = $candidate; }
+                // Browser staff maps are availability estimates, never assignment authority.
+                $candidates[] = $candidate;
             }
             $guest = sanitize_text_field( $request['guest_label'] ?? 'Me' ) ?: 'Me';
-            $positions[ $index ] = array( 'guest' => $guest, 'candidates' => $candidates );
+            $positions[ $index ] = array( 'guest' => $guest, 'service_id' => $service_id, 'candidates' => $candidates );
             $guests[ $guest ][] = $index;
+        }
+        // 4.9.0: the time list already had Square confirm one complete team for this
+        // start (staff_map). Try that team first; it is still re-verified below, so
+        // the browser hint only decides the order, never the assignment itself.
+        foreach ( $positions as $index => $position ) {
+            $hint = isset( $preferred[ $index ] ) ? (string) $preferred[ $index ] : '';
+            if ( '' === $hint || count( $position['candidates'] ) < 2 ) { continue; }
+            $first = array(); $rest = array();
+            foreach ( $position['candidates'] as $candidate ) {
+                if ( $hint === (string) $candidate['staff']->square_id || $hint === (string) $candidate['staff']->id ) { $first[] = $candidate; } else { $rest[] = $candidate; }
+            }
+            $positions[ $index ]['candidates'] = array_merge( $first, $rest );
+        }
+        // 4.9.0: when several "Any professional" services multiply into many teams,
+        // ask Square in parallel which employee has any opening for each service around
+        // this appointment and drop the ones who cannot (day off, service not offered,
+        // fully booked). Only certain answers prune; an unclear answer keeps the employee.
+        // Without this, each team cost one sequential Square request and three
+        // flexible services could exceed the time limit before reaching a valid team.
+        $unpruned_positions = $positions;
+        $pruned = false;
+        $team_count = 1;
+        foreach ( $positions as $position ) { $team_count *= max( 1, count( $position['candidates'] ) ); }
+        if ( $team_count > 4 && method_exists( $this->square_api, 'search_availability_multi_segment_batch' ) ) {
+            $span = 0;
+            foreach ( $positions as $position ) {
+                $longest = 0;
+                foreach ( $position['candidates'] as $candidate ) { $longest = max( $longest, (int) $candidate['duration'] ); }
+                $span += $longest;
+            }
+            $utc = new DateTimeZone( 'UTC' );
+            $window_start = ( clone $start ); $window_start->setTimezone( $utc ); $window_start->modify( '-60 minutes' );
+            $window_end = ( clone $start ); $window_end->setTimezone( $utc ); $window_end->modify( '+' . ( $span + 120 ) . ' minutes' );
+            $queries = array();
+            foreach ( $positions as $index => $position ) {
+                foreach ( $position['candidates'] as $candidate ) {
+                    $segments = array();
+                    foreach ( $candidate['segments'] as $segment ) {
+                        $segments[] = array( 'variation_id' => $segment['service_variation_id'], 'team_member_id' => $segment['team_member_id'] );
+                    }
+                    $queries[ $index . '|' . $candidate['staff']->square_id ] = $segments;
+                }
+            }
+            if ( method_exists( $this->square_api, 'clear_availability_cache' ) ) { $this->square_api->clear_availability_cache(); }
+            $openings = $this->square_api->search_availability_multi_segment_batch( $queries, $window_start->format( 'Y-m-d\TH:i:s\Z' ), $window_end->format( 'Y-m-d\TH:i:s\Z' ), microtime( true ) + 8 );
+            foreach ( $positions as $index => $position ) {
+                $kept = array();
+                foreach ( $position['candidates'] as $candidate ) {
+                    $response = $openings[ $index . '|' . $candidate['staff']->square_id ] ?? null;
+                    if ( is_wp_error( $response ) ) {
+                        $error_data = (array) $response->get_error_data();
+                        $status = (int) ( $error_data['status'] ?? 0 );
+                        // Square said this employee cannot do it; anything else is unknown, so keep.
+                        if ( 'api_error' === $response->get_error_code() && in_array( $status, array( 400, 404, 422 ), true ) ) { continue; }
+                        $kept[] = $candidate;
+                        continue;
+                    }
+                    if ( ! is_array( $response ) || ! isset( $response['availabilities'] ) ) { $kept[] = $candidate; continue; }
+                    $stamps = array();
+                    foreach ( $response['availabilities'] as $opening ) {
+                        if ( empty( $opening['start_at'] ) ) { continue; }
+                        $stamp = strtotime( $opening['start_at'] );
+                        if ( false !== $stamp ) { $stamps[] = $stamp; }
+                    }
+                    // No opening anywhere around this appointment: this employee cannot take it.
+                    if ( empty( $stamps ) ) { continue; }
+                    $kept[] = $candidate;
+                }
+                if ( count( $kept ) !== count( $position['candidates'] ) ) { $pruned = true; }
+                $positions[ $index ]['candidates'] = $kept;
+            }
         }
         // Complete each guest's sequential chain, then backtrack across guests.
         // A flexible service must not consume the only employee for another guest.
@@ -76,7 +196,7 @@ trait YATOON_Booking_Square {
         $availability = array();
         $deadline = microtime( true ) + 20;
         $timed_out = false;
-        $search = function ( $depth, $assigned, $windows, $offsets, $guest_segments ) use ( &$search, &$availability, &$timed_out, $deadline, $positions, $order, $start ) {
+        $search = function ( $depth, $assigned, $windows, $offsets, $guest_segments ) use ( &$search, &$availability, &$timed_out, $deadline, &$positions, $order, $start, $location_id ) {
             if ( microtime( true ) >= $deadline ) { $timed_out = true; return false; }
             if ( $depth === count( $order ) ) { return $assigned; }
             $index = $order[ $depth ];
@@ -90,6 +210,11 @@ trait YATOON_Booking_Square {
                     if ( $offset < $window[1] && $end > $window[0] ) { $overlaps = true; break; }
                 }
                 if ( $overlaps ) { continue; }
+                $candidate_start = clone $start; $candidate_start->modify( "+{$offset} minutes" );
+                $candidate_end = clone $start; $candidate_end->modify( "+{$end} minutes" );
+                $allowed = $this->square_assignment_allowed( $positions[ $index ]['service_id'], $candidate['staff'], $candidate_start, $candidate_end, $candidate['segments'], $location_id );
+                if ( is_wp_error( $allowed ) ) { return $allowed; }
+                if ( true !== $allowed ) { continue; }
                 $next_segments = $guest_segments;
                 $next_segments[ $guest ] = array_merge( $guest_segments[ $guest ] ?? array(), $candidate['segments'] );
                 $last_for_guest = ! isset( $order[ $depth + 1 ] ) || $positions[ $order[ $depth + 1 ] ]['guest'] !== $guest;
@@ -112,6 +237,12 @@ trait YATOON_Booking_Square {
             return false;
         };
         $result = $search( 0, array(), array(), array(), array() );
+        if ( false === $result && $pruned && ! $timed_out ) {
+            // The quick filter is only a shortcut. If it left no complete team, check
+            // every employee the slow way before telling the customer the time is gone.
+            $positions = $unpruned_positions;
+            $result = $search( 0, array(), array(), array(), array() );
+        }
         if ( is_wp_error( $result ) ) { return $result; }
         if ( false !== $result ) { ksort( $result ); return $result; }
         return new WP_Error( $timed_out ? 'square_availability_check_timeout' : 'no_qualified_staff', $timed_out
@@ -129,12 +260,11 @@ trait YATOON_Booking_Square {
      * non-Square platform reaching this far and a missing Square connection.
      *
      * @param array $ctx              handle()'s scope at the branch point (get_defined_vars()).
-     * @param float $gift_card_amount By reference -- shared with the gift-card closures
-     *                                handle() created with `use (&$gift_card_amount)`.
      * @return void
      */
-    private function create_square_booking( array $ctx, &$gift_card_amount ) {
+    private function create_square_booking( array $ctx ) {
         global $wpdb;
+        $gender_preference = $ctx['gender_preference'] ?? 'any';
 
         // State inherited from handle(). Copied name by name, and only when
         // handle() actually holds it, so anything undefined at the call site
@@ -167,10 +297,6 @@ trait YATOON_Booking_Square {
         if ( array_key_exists( 'end_time', $ctx ) ) { $end_time = $ctx['end_time']; }
         if ( array_key_exists( 'fallback', $ctx ) ) { $fallback = $ctx['fallback']; }
         if ( array_key_exists( 'first_booking_id', $ctx ) ) { $first_booking_id = $ctx['first_booking_id']; }
-        if ( array_key_exists( 'gift_card_code', $ctx ) ) { $gift_card_code = $ctx['gift_card_code']; }
-        if ( array_key_exists( 'gift_remote_begin', $ctx ) ) { $gift_remote_begin = $ctx['gift_remote_begin']; }
-        if ( array_key_exists( 'gift_remote_finish', $ctx ) ) { $gift_remote_finish = $ctx['gift_remote_finish']; }
-        if ( array_key_exists( 'gift_remote_prepare', $ctx ) ) { $gift_remote_prepare = $ctx['gift_remote_prepare']; }
         if ( array_key_exists( 'google_event_id', $ctx ) ) { $google_event_id = $ctx['google_event_id']; }
         if ( array_key_exists( 'growth_reserved_packages', $ctx ) ) { $growth_reserved_packages = $ctx['growth_reserved_packages']; }
         if ( array_key_exists( 'guest_label', $ctx ) ) { $guest_label = $ctx['guest_label']; }
@@ -225,10 +351,18 @@ trait YATOON_Booking_Square {
         // public Square creates through a shared location lock, including single
         // appointments. The per-reference lock alone cannot protect two users.
         $square_location_lock = 'yatoon_sq_create_' . md5( home_url() . '|' . $this->square_api->get_location_id() );
-        if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $square_location_lock, 8 ) ) ) {
+        if ( true !== YATOON_Booking_Lock::get_lock( $square_location_lock, 8 ) ) {
             $booking_error( __( 'Another appointment is being confirmed. Please try again shortly.', 'yatoon-booking-system' ), 'square_booking_lock_unavailable', 'retry', array( 'retry_safe' => true ) );
         }
         register_shutdown_function( array( $this, 'release_booking_locks' ), $square_location_lock );
+        // Protect unresolved attempts even if a retry changes single/group shape.
+        foreach ( array( 'single', 'group' ) as $attempt_shape ) {
+            $attempt_key = 'yatoon_sq_' . $attempt_shape . '_' . hash( 'sha256', $this->square_api->get_location_id() . '|' . $client_reference );
+            $pending_attempt = get_option( $attempt_key, false );
+            if ( $pending_attempt && 'rolled_back' !== ( $pending_attempt['state'] ?? '' ) ) {
+                $booking_error( __( 'This appointment attempt needs its Square result checked before retrying. Contact the salon with your reference.', 'yatoon-booking-system' ), 'square_' . $attempt_shape . '_reconciliation_required', 'check_booking', array( 'outcome_uncertain' => true ) );
+            }
+        }
         // ------------------------------------------------------------
         // Get variation ID - use MAIN (non-addon) option for Square variation.
         // Add-on options (e.g. Custom Design) are NOT Square variations;
@@ -255,7 +389,7 @@ trait YATOON_Booking_Square {
                         $selected_variation_duration = intval($sq_opt->duration_minutes);
                     }
                 } elseif ($is_addon_sq) {
-                    $addon_names_for_note[] = $sq_opt->name;
+                    $addon_names_for_note[] = class_exists( 'YATOON_Square_Modifiers' ) ? YATOON_Square_Modifiers::option_note( $sq_opt ) : $sq_opt->name;
                 }
             }
         }
@@ -266,14 +400,32 @@ trait YATOON_Booking_Square {
 
         // Square customer
         $customer_id     = null;
+        $customer_lookup_failed = false;
         $customer_search = $customer_email ? $this->square_api->search_customers($customer_email) : null;
+        if ( is_wp_error( $customer_search ) ) { $customer_lookup_failed = true; }
         if (!is_wp_error($customer_search) && isset($customer_search['customers'][0])) {
             $customer_id = $customer_search['customers'][0]['id'];
         } else {
             $phone_search = $customer_phone ? $this->square_api->search_customers(null, $customer_phone) : null;
-            if (!is_wp_error($phone_search) && isset($phone_search['customers'][0])) {
-                $customer_id = $phone_search['customers'][0]['id'];
+            if ( is_wp_error( $phone_search ) ) { $customer_lookup_failed = true; }
+            if (!is_wp_error($phone_search) && !empty($phone_search['customers'])) {
+                // 4.9.0: the phone search is fuzzy. Only reuse a customer whose number
+                // really ends with the same ten digits, so a booking is never filed
+                // under somebody else's Square profile.
+                $wanted_digits = substr( preg_replace( '/\D/', '', (string) $customer_phone ), -10 );
+                foreach ( (array) $phone_search['customers'] as $phone_customer ) {
+                    $found_digits = substr( preg_replace( '/\D/', '', (string) ( $phone_customer['phone_number'] ?? '' ) ), -10 );
+                    if ( '' !== $wanted_digits && $found_digits === $wanted_digits && ! empty( $phone_customer['id'] ) ) {
+                        $customer_id = $phone_customer['id'];
+                        break;
+                    }
+                }
             }
+        }
+        if ( ! $customer_id && $customer_lookup_failed ) {
+            // 4.9.0: Square could not be searched (network or rate limit). Creating a
+            // new profile now would duplicate the customer in Square, so ask to retry.
+            $booking_error( __( 'Square could not be reached to find your customer profile. Please try again in a moment.', 'yatoon-booking-system' ), 'square_customer_lookup_failed', 'retry', array( 'retry_safe' => true ) );
         }
         if (!$customer_id) {
             $name_parts     = explode(' ', $customer_name, 2);
@@ -316,6 +468,45 @@ trait YATOON_Booking_Square {
         $services_json  = $services_json_input;
         $multi_services = $services_json ? json_decode( $services_json, true ) : null;
 
+        // Team the time list already had Square confirm (index => Square team member ID).
+        // Used only to decide which employee to verify first.
+        $preferred_staff_map = array();
+        $staff_map_raw = isset( $_POST['staff_map_json'] ) ? json_decode( wp_unslash( (string) $_POST['staff_map_json'] ), true ) : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.Security.NonceVerification.Missing -- nonce verified in handle(); each value is sanitized below.
+        if ( is_array( $staff_map_raw ) ) {
+            foreach ( $staff_map_raw as $map_index => $map_staff ) {
+                if ( is_scalar( $map_staff ) && '' !== (string) $map_staff ) { $preferred_staff_map[ absint( $map_index ) ] = sanitize_text_field( (string) $map_staff ); }
+            }
+        }
+
+        // -- Build eligible-staff helper --------------------------------------
+        $table_options_tb = $wpdb->prefix . 'yatoon_service_options';
+        $table_ss         = $wpdb->prefix . 'yatoon_staff_services';
+
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $get_eligible_for_service = function ( $svc_id ) use ( $wpdb, $table_staff, $table_ss, $booking_location_id ) {
+            $assigned = yatoon_db_get_results($wpdb->prepare(
+                "SELECT s.* FROM $table_staff s
+                 INNER JOIN $table_ss ss ON s.id = ss.staff_id
+                 WHERE ss.service_id = %d AND s.is_active = 1 AND s.is_bookable = 1
+                 ORDER BY s.sort_order ASC, s.name ASC",
+                $svc_id
+            ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $had_service_assignments = ! empty( $assigned );
+            if ( class_exists( 'YATOON_Staff_Locations' ) ) {
+                $assigned = YATOON_Staff_Locations::filter_staff( (array) $assigned, $svc_id, $booking_location_id );
+            }
+            if ( $had_service_assignments ) {
+                return $assigned;
+            }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $fallback_staff = yatoon_db_get_results(
+                "SELECT * FROM $table_staff WHERE is_active=1 AND is_bookable=1 ORDER BY sort_order ASC, name ASC"
+            );
+            $fallback_staff = class_exists( 'YATOON_Staff_Locations' ) ? YATOON_Staff_Locations::filter_staff( (array) $fallback_staff, $svc_id, $booking_location_id ) : $fallback_staff;
+            return $fallback_staff;
+        };
+
         if ($multi_services && is_array($multi_services) && count($multi_services) > 1) {
             // Keep uncertain external attempts durable across AJAX requests and
             // local transaction rollback. Never reassign an unresolved attempt:
@@ -327,39 +518,7 @@ trait YATOON_Booking_Square {
             }
             $square_attempt_generation = 1 + (int) ( $square_attempt['generation'] ?? 0 );
             $square_attempt_started = false;
-            // -- Build eligible-staff helper --------------------------------------
-            $table_options_tb = $wpdb->prefix . 'yatoon_service_options';
-            $table_ss         = $wpdb->prefix . 'yatoon_staff_services';
-
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-            $get_eligible_for_service = function ( $svc_id ) use ( $wpdb, $table_staff, $table_ss, $booking_location_id, $start_at, $customer_email ) {
-                $assigned = yatoon_db_get_results($wpdb->prepare(
-                    "SELECT s.* FROM $table_staff s
-                     INNER JOIN $table_ss ss ON s.id = ss.staff_id
-                     WHERE ss.service_id = %d AND s.is_active = 1 AND s.is_bookable = 1
-                     ORDER BY s.sort_order ASC, s.name ASC",
-                    $svc_id
-                ));
-            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                $had_service_assignments = ! empty( $assigned );
-                if ( class_exists( 'YATOON_Staff_Locations' ) ) {
-                    $assigned = YATOON_Staff_Locations::filter_staff( (array) $assigned, $svc_id, $booking_location_id );
-                }
-                if ( $had_service_assignments ) {
-                    return class_exists( 'YATOON_Salon_Operations' ) ? YATOON_Salon_Operations::rank_staff( (array) $assigned, $svc_id, $start_at, $customer_email ) : $assigned;
-                }
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                $fallback_staff = yatoon_db_get_results(
-                    "SELECT * FROM $table_staff WHERE is_active=1 AND is_bookable=1 ORDER BY sort_order ASC, name ASC"
-                );
-                $fallback_staff = class_exists( 'YATOON_Staff_Locations' ) ? YATOON_Staff_Locations::filter_staff( (array) $fallback_staff, $svc_id, $booking_location_id ) : $fallback_staff;
-                return class_exists( 'YATOON_Salon_Operations' ) ? YATOON_Salon_Operations::rank_staff( (array) $fallback_staff, $svc_id, $start_at, $customer_email ) : $fallback_staff;
-            };
-
-            $staff_map_json = isset( $_POST['staff_map_json'] ) ? wp_unslash( $_POST['staff_map_json'] ) : '';
-            $staff_hints = $staff_map_json ? json_decode( $staff_map_json, true ) : array();
-            $staff_hints = is_array( $staff_hints ) ? array_map( 'sanitize_text_field', $staff_hints ) : array();
-            $assigned_staff_ids = $this->resolve_square_group_staff( $multi_services, $start_time_obj, $get_eligible_for_service, $staff_hints );
+            $assigned_staff_ids = $this->resolve_square_group_staff( $multi_services, $start_time_obj, $get_eligible_for_service, $booking_location_id, $preferred_staff_map );
             if ( is_wp_error( $assigned_staff_ids ) ) {
                 $unverified = in_array( $assigned_staff_ids->get_error_code(), array( 'square_availability_unverified', 'square_availability_check_timeout' ), true );
                 $booking_error( $assigned_staff_ids->get_error_message(), $assigned_staff_ids->get_error_code(), $unverified ? 'retry' : 'edit_appointment', array( 'no_staff' => ! $unverified, 'retry_safe' => $unverified ) );
@@ -369,6 +528,9 @@ trait YATOON_Booking_Square {
             foreach ( $multi_services as $idx => $svc_data ) {
                 if ( empty( $svc_data['staff_id'] ) ) { $is_any_staff_idx[ $idx ] = true; }
             }
+
+            $first_booking_id = null;
+            $all_services_info = array();
 
             // Phase 1: Collect all segments + local metadata (no API calls yet)
             $segments_to_create = array(); // each entry: [seg, svc_row, stf_row, svc_start, svc_end, svc_price, svc_opts, svc_id, is_any_staff]
@@ -388,12 +550,12 @@ trait YATOON_Booking_Square {
                 if (!$svc_row) { continue;
                 }
 
+                // 4.9.0: resolve_square_group_staff() returns a Square-verified employee
+                // for every service or an error, so there is no unverified fallback.
                 $stf_row = $assigned_staff_ids[ $idx ] ?? null;
                 if (!$stf_row) {
-                    $fallback = $get_eligible_for_service($svc_id);
-                    $stf_row  = !empty($fallback) ? $fallback[0] : null;
-                }
-                if (!$stf_row) { continue;
+                    $booking_error( __( 'The selected time is no longer available for the complete appointment. Please choose another time or professional.', 'yatoon-booking-system' ), 'no_qualified_staff', 'edit_appointment', array( 'no_staff' => true ) );
+                    return;
                 }
 
                 // Resolve variation ID and duration
@@ -455,12 +617,10 @@ $var_ver = $opt->square_version ?? null; }
                     $var_ver = $svc_row->square_version ?? null;
                 }
                 if (!$var_id) {
+                    // Never drop a paid-for service silently from the Square appointment.
                     yatoon_safe_log("Yatoon: No Square variation ID for service {$svc_id} ({$svc_row->name})");
-                    if (!isset($guest_cumulative_min[ $guest_label ])) {
-                        $guest_cumulative_min[ $guest_label ] = 0;
-                    }
-                    $guest_cumulative_min[ $guest_label ] += $var_dur;
-                    continue;
+                    $booking_error( __( 'A selected service is not synced with Square. Please contact the salon.', 'yatoon-booking-system' ), 'square_variation_missing', 'contact_salon' );
+                    return;
                 }
 
                 // Get version if missing
@@ -511,39 +671,30 @@ $var_ver = $opt->square_version ?? null; }
                 }
 
                 if ( class_exists( 'YATOON_Dynamic_Pricing' ) ) {
-                    $quote = YATOON_Dynamic_Pricing::quote( $svc_price, array( 'service_id' => $svc_id, 'staff_id' => $stf_row->id, 'location_id' => $booking_location_id, 'start_at' => $svc_start->format( 'Y-m-d H:i:s' ) ) );
+                    // 4.10.2: price with the staff the customer chose (0 = any), exactly as the payment quote does.
+                    $quote = YATOON_Dynamic_Pricing::quote( $svc_price, array( 'service_id' => $svc_id, 'staff_id' => $price_staff_id, 'location_id' => $booking_location_id, 'start_at' => $svc_start->format( 'Y-m-d H:i:s' ) ) );
                     $svc_price = (float) $quote['total'];
                 }
                 if ( class_exists( 'YATOON_Microsoft_Graph' ) && YATOON_Microsoft_Graph::is_busy( $svc_start, $svc_end, $stf_row->id ) ) {
                     wp_send_json_error( array( 'message' => __( 'That time is busy in Outlook Calendar. Please choose another time.', 'yatoon-booking-system' ) ) );
                 }
 
+                // 4.10.2: package visits are reserved only after every service
+                // has passed its checks (below). Reserving them here leaked a
+                // visit whenever a later service failed (Outlook busy, location,
+                // missing variation, technician preference).
                 $booking_notes = $notes;
                 $booking_benefit = array();
-                if (class_exists('YATOON_Growth_Modules')) {
-                    $booking_benefit = YATOON_Growth_Modules::apply_customer_benefits_to_total($svc_price, $customer_email, $customer_phone, $growth_reserved_packages);
-                    if (!empty($booking_benefit['type'])) {
-                        $svc_price = floatval($booking_benefit['total']);
-                        $booking_notes = trim($booking_notes . "\n" . $booking_benefit['note']);
-                    }
-                }
-                if ($claimed_coupon && $svc_price > 0) {
-                    $is_fixed_coupon = ( $claimed_coupon->discount_type === 'fixed' );
-                    if (!$is_fixed_coupon || intval($idx) === 0) {
-                        $coupon_discount = YATOON_Growth_Modules::compute_coupon_discount_for($claimed_coupon, $svc_price);
-                        if ($coupon_discount > 0) {
-                            $svc_price = max(0, round($svc_price - $coupon_discount, 2));
-                            $booking_notes = trim($booking_notes . "\n" . sprintf('Coupon %s applied: -$%s', $coupon_code, number_format($coupon_discount, 2)));
-                        }
-                    }
-                }
+                $price_index = (int) $idx;
+                $row_gender_preference=YATOON_Gender_Preference::row($svc_data);
+                if (!YATOON_Gender_Preference::matches($stf_row->id,$row_gender_preference)) { $booking_error(YATOON_Gender_Preference::message(),'technician_preference_unavailable','choose_time'); }
                 $is_any_staff = isset($is_any_staff_idx[ $idx ]) ? true : false;
                 $design_fields = $design_reference_by_service[ $idx ] ?? array(
                     'design_attachment_id' => null,
                     'design_image_url'     => null,
                     'design_upload_token'  => '',
                 );
-                $segments_to_create[] = compact('seg', 'square_segments', 'svc_row', 'stf_row', 'svc_start', 'svc_end', 'svc_price', 'svc_opts', 'svc_id', 'is_any_staff', 'booking_notes', 'booking_benefit', 'guest_label', 'design_fields');
+                $segments_to_create[] = compact('row_gender_preference', 'seg', 'square_segments', 'svc_row', 'stf_row', 'svc_start', 'svc_end', 'svc_price', 'svc_opts', 'svc_id', 'is_any_staff', 'booking_notes', 'booking_benefit', 'guest_label', 'design_fields', 'price_index');
                 $guest_cumulative_min[ $guest_label ] += $var_dur;
             }
 
@@ -551,47 +702,30 @@ $var_ver = $opt->square_version ?? null; }
                 wp_send_json_error(array('message' => __('Failed to resolve services. Please ensure services are synced with Square.', 'yatoon-booking-system')));
             }
 
-            // -- Advisory overlap check for all assigned staff (Square mode) --
-            //
-            // Runs AFTER staff assignment (incl. any-staff) and BEFORE the
-            // Square API call. This is DIAGNOSTIC ONLY -- it logs, it does not
-            // block, because in Square mode Square owns the calendar and is
-            // the authority on whether a slot is free.
-            //
-            // 4.4.3: the previous comment claimed this "prevents two
-            // concurrent bookings from landing on the same staff member". It
-            // never did. Real enforcement for locally-owned calendars now
-            // lives in the local branch, inside the day lock.
-            {
-                $table_bk_ov = $wpdb->prefix . 'yatoon_bookings';
-                foreach ($segments_to_create as $entry_ov) {
-                    $ov_staff_id = isset($entry_ov['stf_row']->id) ? intval($entry_ov['stf_row']->id) : 0;
-                    if (!$ov_staff_id) { continue;
+            // Every service passed: now reserve package visits and apply the
+            // coupon, in the original service order. A failure from here on
+            // goes through $rollback_square_group(), which releases them.
+            foreach ( $segments_to_create as &$priced_entry ) {
+                if ( class_exists( 'YATOON_Growth_Modules' ) ) {
+                    $priced_entry['booking_benefit'] = YATOON_Growth_Modules::apply_customer_benefits_to_total( $priced_entry['svc_price'], $customer_email, $customer_phone, $growth_reserved_packages );
+                    if ( ! empty( $priced_entry['booking_benefit']['type'] ) ) {
+                        $priced_entry['svc_price'] = floatval( $priced_entry['booking_benefit']['total'] );
+                        $priced_entry['booking_notes'] = trim( $priced_entry['booking_notes'] . "\n" . $priced_entry['booking_benefit']['note'] );
                     }
-                    $ov_start = $entry_ov['svc_start']->format('Y-m-d H:i:s');
-                    $ov_end   = $entry_ov['svc_end']->format('Y-m-d H:i:s');
-                    // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-                    $conflict_id = yatoon_db_get_var($wpdb->prepare(
-                        "SELECT id FROM $table_bk_ov
-                         WHERE staff_id = %d
-	                           AND status NOT IN ('cancelled','cancelled_by_customer','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show')
-                           AND start_time < %s
-                           AND end_time   > %s
-                         LIMIT 1",
-                        $ov_staff_id, $ov_end, $ov_start
-                    ));
-                    // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    if ($conflict_id) {
-                        // Square owns this calendar, so our mirror can be
-                        // legitimately stale (e.g. cancelled in Square but not
-                        // yet synced here). Record it and let the Square API
-                        // reject the booking if it actually disagrees.
-                        $stf_nm = $entry_ov['stf_row']->name ?? 'A staff member';
-                        yatoon_safe_log("Yatoon overlap: DB conflict for staff {$stf_nm} at {$ov_start}-{$ov_end} (booking id={$conflict_id}), proceeding - Square is the final arbiter.");
+                }
+                if ( $claimed_coupon && $priced_entry['svc_price'] > 0 && ( 'fixed' !== $claimed_coupon->discount_type || 0 === $priced_entry['price_index'] ) ) {
+                    $coupon_discount = YATOON_Growth_Modules::compute_coupon_discount_for( $claimed_coupon, $priced_entry['svc_price'] );
+                    if ( $coupon_discount > 0 ) {
+                        $priced_entry['svc_price'] = max( 0, round( $priced_entry['svc_price'] - $coupon_discount, 2 ) );
+                        $priced_entry['booking_notes'] = trim( $priced_entry['booking_notes'] . "\n" . sprintf( 'Coupon %s applied: -%s', $coupon_code, yatoon_money( $coupon_discount ) ) );
                     }
                 }
             }
-            // end overlap check
+            unset( $priced_entry );
+
+            // 4.9.0: the diagnostic-only local overlap query that ran here was removed.
+            // It never blocked anything; Square confirms the exact team just below
+            // (square_segments_available_at) under the location lock.
 
             // Phase 2: Create one Square booking per person. Square does not support
             // start_at offsets, and Me/Guest appointments must remain separate so
@@ -607,7 +741,7 @@ $var_ver = $opt->square_version ?? null; }
 
             $created_square_booking_ids = array();
             $service_order_idx = 0;
-            $gift_remote_started = false;
+            $square_group_transaction_started = false;
             $group_booking_id = $booking_group_id ? $booking_group_id : wp_generate_uuid4();
             $rollback_square_group = function ( $remote_outcome_known ) use ( &$created_square_booking_ids, &$square_attempt, &$square_attempt_started, $square_attempt_key, $segments_to_create, $claimed_coupon, $coupon_code ) {
                 yatoon_db_query( 'ROLLBACK' );
@@ -631,6 +765,17 @@ $var_ver = $opt->square_version ?? null; }
                 }
                 return $verified;
             };
+            $square_seller_notes = array();
+            foreach ( $segments_by_guest as $label => $entries ) {
+                $note = 'Online booking by ' . $customer_name . ( 'Me' !== $label ? '. Guest: ' . $label : '' );
+                foreach ( $entries as $entry ) {
+                    $addon_notes = class_exists( 'YATOON_Square_Modifiers' ) ? YATOON_Square_Modifiers::selection_note( $entry['svc_id'], $entry['svc_opts'] ) : '';
+                    if ( $addon_notes ) { $note .= '. ' . $entry['svc_row']->name . ' add-ons: ' . $addon_notes; }
+                    if ( ! empty( $entry['is_any_staff'] ) ) { $note .= '. Any available staff: ' . $entry['svc_row']->name; }
+                }
+                if ( mb_strlen( $note ) > 4096 ) { $booking_error( __( 'The add-on details are too long for Square. Please reduce the selection or contact the salon.', 'yatoon-booking-system' ), 'square_addon_note_limit', 'edit_appointment' ); }
+                $square_seller_notes[ $label ] = $note;
+            }
             foreach ($segments_by_guest as $booking_guest_label => $guest_entries) {
                 $all_segs = array();
                 foreach ($guest_entries as $guest_entry) {
@@ -645,27 +790,18 @@ $var_ver = $opt->square_version ?? null; }
                 );
                 if ($notes) { $sq_payload['customer_note'] = $notes;
                 }
-                // Build seller note - include guest and "any available" info.
-                $any_staff_service_names = array();
-                foreach ($guest_entries as $entry) {
-                    if (!empty($entry['is_any_staff'])) {
-                        $any_staff_service_names[] = $entry['svc_row']->name;
-                    }
-                }
-                $seller_note = 'Online booking by ' . $customer_name;
-                if ($booking_guest_label !== 'Me') {
-                    $seller_note .= '. Guest: ' . $booking_guest_label;
-                }
-                if (!empty($any_staff_service_names)) {
-                    $seller_note .= '. Booked with any available staff: ' . implode(', ', $any_staff_service_names);
-                }
-                $sq_payload['seller_note'] = $seller_note;
+                $sq_payload['seller_note'] = $square_seller_notes[ $booking_guest_label ];
 
                 // Final live safety lock: the complete appointment must still be
                 // available for this exact start before anything is written.
                 // Square may return a later opening in the search window; that
                 // later opening must never satisfy the customer's chosen time.
                 $final_availability = $this->invoke( 'square_segments_available_at', $all_segs, $sq_payload['start_at'], true );
+                foreach ( $guest_entries as $entry ) {
+                    if ( true !== $final_availability ) { break; }
+                    $final_availability = $this->square_assignment_allowed( $entry['svc_id'], $entry['stf_row'], $entry['svc_start'], $entry['svc_end'], $entry['square_segments'], $booking_location_id );
+                    if ( true !== $final_availability ) { break; }
+                }
                 if ( true !== $final_availability ) {
                     $cancellation_verified = $rollback_square_group( true );
                     if ( $cancellation_verified && is_wp_error( $final_availability ) ) {
@@ -684,8 +820,7 @@ $var_ver = $opt->square_version ?? null; }
                     0,
                     48
                 );
-                if ( ! $gift_remote_started ) {
-                    $gift_remote_begin();
+                if ( ! $square_group_transaction_started ) {
                     $square_attempt = array( 'state' => 'pending', 'generation' => $square_attempt_generation, 'start_at' => $formatted_start, 'created_at' => time() );
                     if ( false === get_option( $square_attempt_key, false ) ) { add_option( $square_attempt_key, $square_attempt, '', false ); }
                     else { update_option( $square_attempt_key, $square_attempt, false ); }
@@ -693,7 +828,7 @@ $var_ver = $opt->square_version ?? null; }
                         $booking_error( __( 'Appointment recovery could not be saved. Please try again.', 'yatoon-booking-system' ), 'square_group_recovery_unavailable' );
                     }
                     $square_attempt_started = true;
-                    $gift_remote_started = true;
+                    $square_group_transaction_started = true;
                     if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
                         $rollback_square_group( true );
                         $booking_error( __( 'The booking database could not start a safe transaction. Please try again.', 'yatoon-booking-system' ), 'booking_transaction_unavailable' );
@@ -721,7 +856,7 @@ $var_ver = $opt->square_version ?? null; }
                 foreach ($guest_entries as $entry) {
                 $booking_fields_for_row = $consent_booking_fields;
                 if ($service_order_idx > 0) {
-                    unset($booking_fields_for_row['deposit_paid'], $booking_fields_for_row['deposit_intent_id'], $booking_fields_for_row['deposit_amount']);
+                    unset($booking_fields_for_row['deposit_paid'], $booking_fields_for_row['deposit_intent_id'], $booking_fields_for_row['deposit_amount'], $booking_fields_for_row['varies_deposit']);
                     $booking_fields_for_row['payment_status'] = ( $consent_booking_fields['payment_status'] ?? '' ) === 'paid' ? 'paid' : 'unpaid';
                 }
                 $row = array_merge( array(
@@ -739,7 +874,8 @@ $var_ver = $opt->square_version ?? null; }
                     'tip_amount'        => 0 === $service_order_idx ? $tip_amount : 0,
                     'square_synced'     => 1,
                     'payment_status'    => 'unpaid',
-                    'is_any_staff'      => isset($entry['is_any_staff']) ? 1 : 0,
+                    'is_any_staff'      => ! empty($entry['is_any_staff']) ? 1 : 0,
+                    'gender_preference' => $entry['row_gender_preference'],
                     'group_booking_id'  => $group_booking_id,
                     'service_order'     => $service_order_idx,
                 ), $client_reference_fields, $guest_label_field( $entry['guest_label'] ?? '' ), $booking_fields_for_row, $entry['design_fields'], YATOON_Tax::booking_fields( $entry['svc_price'], $entry['svc_id'] ) );
@@ -802,10 +938,6 @@ $var_ver = $opt->square_version ?? null; }
                 wp_send_json_error(array('message' => __('Failed to create any bookings. Please ensure services are synced with Square.', 'yatoon-booking-system')));
             }
 
-            if ( ! $gift_remote_prepare( array_column( $all_services_info, 'booking_id' ) ) ) {
-                $rollback_square_group( true );
-                $booking_error( __( 'External booking recovery could not be saved. Contact the salon before retrying.', 'yatoon-booking-system' ), 'gift_card_remote_outcome_uncertain', 'check_booking', array( 'outcome_uncertain' => true ) );
-            }
             if ( false === yatoon_db_query( 'COMMIT' ) ) {
                 yatoon_db_query( 'ROLLBACK' );
                 $booking_error(
@@ -816,12 +948,11 @@ $var_ver = $opt->square_version ?? null; }
                 );
             }
 
+
             // A committed client_reference is the durable success deduplication.
             // Older schemas retain the marker so an identical request cannot write again.
             if ( ! empty( $client_reference_fields['client_reference'] ) ) { delete_option( $square_attempt_key ); }
             $square_group_total = array_sum(array_column($all_services_info, 'price'));
-            $gift_remote_finish();
-            $square_group_gift = $gift_card_amount;
 
 
             // Send confirmation email for multi-service
@@ -834,8 +965,8 @@ $var_ver = $opt->square_version ?? null; }
                 'start_at'       => $all_services_info[0]['start_at'],
                 'end_at'         => end($all_services_info)['end_at'],
                 'total_price'    => $square_group_total,
-                'gift_card_amount' => $gift_card_amount,
-                'amount_due' => max(0, round($square_group_total - $gift_card_amount, 2)),
+                'gift_card_amount' => 0.0,
+                'amount_due' => max(0, round($square_group_total, 2)),
                 'notes'          => $notes,
                 'services_info'  => $all_services_info,
                 'manage_token'   => $first_booking_id ? Yatoon_Manage_Booking::create_token( $first_booking_id ) : '',
@@ -900,7 +1031,26 @@ $var_ver = $opt->square_version ?? null; }
             ));
         }
 
-        // -- Single-service Square booking (original logic) -----------------------
+        $single_attempt_key = 'yatoon_sq_single_' . hash( 'sha256', $this->square_api->get_location_id() . '|' . $client_reference );
+        if ( get_option( $single_attempt_key, false ) ) {
+            $booking_error( __( 'This appointment attempt needs its Square result checked before retrying. Contact the salon with your reference.', 'yatoon-booking-system' ), 'square_single_reconciliation_required', 'check_booking', array( 'outcome_uncertain' => true ) );
+        }
+        if ( 0 === (int) $requested_staff_id ) {
+            $assignment = $this->resolve_square_group_staff(
+                array( array( 'service_id' => $service_id, 'staff_id' => 0, 'gender_preference' => $gender_preference, 'option_ids' => $selected_options, 'guest_label' => 'Me' ) ),
+                $start_time_obj, $get_eligible_for_service, $booking_location_id, $preferred_staff_map
+            );
+            if ( is_wp_error( $assignment ) ) {
+                $unverified = in_array( $assignment->get_error_code(), array( 'square_availability_unverified', 'square_availability_check_timeout' ), true );
+                $booking_error( $assignment->get_error_message(), $assignment->get_error_code(), $unverified ? 'retry' : 'edit_appointment', array( 'no_staff' => ! $unverified, 'retry_safe' => $unverified ) );
+            }
+            $staff = $assignment[0];
+            $total_duration = YATOON_Business_Hours::get_staff_service_duration( $service_id, $staff->id, $ctx['base_total_duration'] ?? $total_duration, $selected_options );
+            $start_time = clone $start_time_obj;
+            $end_time = clone $start_time; $end_time->modify( "+{$total_duration} minutes" );
+        }
+
+        // -- Single-service Square booking ---------------------------------------
         // Main service segment
         $seg = array(
             'duration_minutes'     => intval($selected_variation_duration),
@@ -953,12 +1103,15 @@ $var_ver = $opt->square_version ?? null; }
         if ((int) $requested_staff_id === 0) {
             $single_seller_note .= '. Booked with any available staff: ' . $service->name;
         }
+        if ( mb_strlen( $single_seller_note ) > 4096 ) { $booking_error( __( 'The add-on details are too long for Square. Please reduce the selection or contact the salon.', 'yatoon-booking-system' ), 'square_addon_note_limit', 'edit_appointment' ); }
         $booking_payload['seller_note'] = $single_seller_note;
 
         // Recheck the complete service + add-on duration at the exact requested
         // start immediately before creation. This closes the race where a later
         // Square opening (for example 5:00 PM) was accepted for 4:45 PM.
-        if ( ! $this->invoke('square_segments_available_at',  $all_single_segs, $formatted_start ) ) {
+        $final_availability = $this->invoke( 'square_segments_available_at', $all_single_segs, $formatted_start, true );
+        if ( true === $final_availability ) { $final_availability = $this->square_assignment_allowed( $service_id, $staff, $start_time, $end_time, $all_single_segs, $booking_location_id ); }
+        if ( true !== $final_availability ) {
             if ( class_exists( 'YATOON_Growth_Modules' ) && $claimed_coupon ) {
                 YATOON_Growth_Modules::release_coupon( $coupon_code );
             }
@@ -970,22 +1123,37 @@ $var_ver = $opt->square_version ?? null; }
             0,
             48
         );
-        $gift_remote_begin();
+        if (!YATOON_Gender_Preference::matches($staff->id,$gender_preference)) { $booking_error(YATOON_Gender_Preference::message(),'technician_preference_unavailable','choose_time'); }
+        $single_attempt = array( 'state' => 'submitting', 'staff_id' => (int) $staff->id, 'idempotency_key' => $booking_idempotency_key, 'start_at' => $formatted_start, 'segments' => $all_single_segs );
+        if ( ! add_option( $single_attempt_key, $single_attempt, '', false ) || get_option( $single_attempt_key, false ) !== $single_attempt ) {
+            $booking_error( __( 'The appointment attempt could not be recorded safely. Please try again.', 'yatoon-booking-system' ), 'square_attempt_storage_failed', 'retry', array( 'retry_safe' => true ) );
+        }
         $square_response   = $this->square_api->create_booking( $booking_payload, $booking_idempotency_key );
         $square_booking_id = null;
 
         if (is_wp_error($square_response)) {
-            wp_send_json_error(array('message' => __('Failed to create booking in Square: ', 'yatoon-booking-system') . $square_response->get_error_message()));
+            $error_data = $square_response->get_error_data();
+            $http_status = (int) ( ( (array) $error_data )['status'] ?? 0 );
+            $rejected = ( 'api_error' === $square_response->get_error_code() && $http_status >= 400 && $http_status < 500 && 408 !== $http_status )
+                || 0 === strpos( $square_response->get_error_code(), 'staff_hours_' );
+            if ( $rejected ) { delete_option( $single_attempt_key ); }
+            $booking_error( $square_response->get_error_message(), $rejected ? 'square_rejected_booking' : 'square_result_unknown', $rejected ? 'edit_appointment' : 'check_booking', array( 'outcome_uncertain' => ! $rejected ) );
         }
-        if (isset($square_response['booking']['id'])) {
+        if (isset($square_response['booking']['id']) && in_array( $square_response['booking']['status'] ?? '', array( 'ACCEPTED', 'PENDING' ), true )) {
             $square_booking_id = $square_response['booking']['id'];
         } else {
             $sq_err = '';
             if (isset($square_response['errors'])) {
                 $sq_err = ' ' . implode(' ', array_column($square_response['errors'], 'detail'));
             }
-            wp_send_json_error(array('message' => __('Booking created but no confirmation ID returned', 'yatoon-booking-system') . $sq_err));
+            $rejected = ! empty( $square_response['errors'] ) && empty( $square_response['booking'] );
+            if ( $rejected ) { delete_option( $single_attempt_key ); }
+            $booking_error( __( 'Square could not confirm this appointment.', 'yatoon-booking-system' ) . $sq_err, $rejected ? 'square_rejected_booking' : 'square_result_unknown', $rejected ? 'edit_appointment' : 'check_booking', array( 'outcome_uncertain' => ! $rejected ) );
         }
+
+        $single_attempt['state'] = 'accepted';
+        $single_attempt['square_booking_id'] = $square_booking_id;
+        update_option( $single_attempt_key, $single_attempt, false );
 
         $booking_notes = $notes;
         $booking_benefit = array();
@@ -1003,14 +1171,13 @@ $var_ver = $opt->square_version ?? null; }
             );
             if ($coupon_result['discount'] > 0) {
                 $total_price = max(0, round($total_price - floatval($coupon_result['discount']), 2));
-                $booking_notes = trim($booking_notes . "\n" . sprintf('Coupon %s applied: -$%s', $coupon_code, number_format($coupon_result['discount'], 2)));
+                $booking_notes = trim($booking_notes . "\n" . sprintf('Coupon %s applied: -%s', $coupon_code, yatoon_money($coupon_result['discount'])));
             }
         }
 
         // Save the full payable amount. Gift credit and the booking balance are
         // changed together under row locks only after the booking has an ID.
         $square_booking_payable = YATOON_Tax::payable_total( max(0, round((float) $total_price, 2)), $service_id ) + $tip_amount;
-        $gift_card_amount       = yatoon_gift_card_available_amount($gift_card_code, $square_booking_payable);
         $booking_data = array_merge( array(
             'square_booking_id' => $square_booking_id,
             'customer_name'     => $customer_name,
@@ -1027,9 +1194,10 @@ $var_ver = $opt->square_version ?? null; }
             'square_synced'     => 1,
             'payment_status'    => 'unpaid',
             'is_any_staff'      => ( (int) $requested_staff_id === 0 ) ? 1 : 0,
+            'gender_preference' => $gender_preference,
             'group_booking_id'  => $booking_group_id ? $booking_group_id : null,
         ), $client_reference_fields, $consent_booking_fields, YATOON_Tax::booking_fields( $total_price, $service_id ) );
-        $result = YATOON_Change_Service_Safety::insert_booking_selection($booking_data, $selected_options, static function ( $id ) use ( $gift_remote_prepare ) { return $gift_remote_prepare( array( $id ) ); });
+        $result = YATOON_Change_Service_Safety::insert_booking_selection($booking_data, $selected_options);
         if ($result === false) {
             // Log the real MySQL error so this can actually be diagnosed next
             // time, instead of just "Failed to save booking" with no trace.
@@ -1054,18 +1222,10 @@ $var_ver = $opt->square_version ?? null; }
             );
         }
         $booking_id = $result;
+        if ( ! empty( $client_reference_fields['client_reference'] ) ) { delete_option( $single_attempt_key ); }
         // Email and reminder payloads need the option IDs, but the selection is
         // stored in yatoon_booking_options rather than a bookings table column.
         $booking_data['selected_options'] = array_values( array_map( 'absint', (array) $selected_options ) );
-        $gift_remote_finish();
-        if ($gift_card_amount > 0) {
-            $booking_data['gift_card_amount'] = $gift_card_amount;
-            $booking_data['amount_due'] = max(0, round($square_booking_payable - $gift_card_amount, 2));
-            $booking_data['notes'] = trim($booking_notes . "\n" . sprintf('Gift card %s applied: -%s', $gift_card_code, YATOON_Tax::format_money($gift_card_amount)));
-            yatoon_db_update($table_bookings, array(
-                'notes'       => $booking_data['notes'],
-            ), array('id' => $booking_id));
-        }
         if (class_exists('YATOON_Growth_Modules') && !empty($booking_benefit['type'])) {
             YATOON_Growth_Modules::record_booking_benefit($booking_benefit, $booking_id);
         }

@@ -16,7 +16,8 @@
  * Set the page URL in Settings -> Email -> Manage Booking Page.
  */
 
-if ( ! defined( 'ABSPATH' ) ) { exit;
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
 }
 
 // Method groups extracted for readability (identical behaviour -- PHP traits
@@ -24,7 +25,6 @@ if ( ! defined( 'ABSPATH' ) ) { exit;
 require_once __DIR__ . '/manage-booking/trait-yatoon-manage-tokens.php';
 require_once __DIR__ . '/manage-booking/trait-yatoon-manage-lookup.php';
 require_once __DIR__ . '/manage-booking/trait-yatoon-manage-render.php';
-require_once __DIR__ . '/manage-booking/trait-yatoon-manage-services.php';
 require_once __DIR__ . '/manage-booking/trait-yatoon-manage-square.php';
 require_once __DIR__ . '/manage-booking/trait-yatoon-manage-lifecycle.php';
 
@@ -32,7 +32,7 @@ class Yatoon_Manage_Booking {
 
     // Domain-grouped method sets. See includes/manage-booking/ -- behaviour is identical
     // to having these methods written out here; the split is for readability.
-    use Yatoon_Manage_Tokens, Yatoon_Manage_Lookup, Yatoon_Manage_Render, Yatoon_Manage_Services, Yatoon_Manage_Square, Yatoon_Manage_Lifecycle;
+    use Yatoon_Manage_Tokens, Yatoon_Manage_Lookup, Yatoon_Manage_Render, Yatoon_Manage_Square, Yatoon_Manage_Lifecycle;
 
     // --- Singleton -----------------------------------------------------------
 
@@ -51,12 +51,6 @@ class Yatoon_Manage_Booking {
         add_action( 'wp_ajax_yatoon_customer_reschedule',        array( $this, 'ajax_reschedule' ) );
         add_action( 'wp_ajax_nopriv_yatoon_get_reschedule_slots', array( $this, 'ajax_get_reschedule_slots' ) );
         add_action( 'wp_ajax_yatoon_get_reschedule_slots',        array( $this, 'ajax_get_reschedule_slots' ) );
-        add_action( 'wp_ajax_nopriv_yatoon_get_manage_services',   array( $this, 'ajax_get_manage_services' ) );
-        add_action( 'wp_ajax_yatoon_get_manage_services',          array( $this, 'ajax_get_manage_services' ) );
-        add_action( 'wp_ajax_nopriv_yatoon_get_manage_service_staff', array( $this, 'ajax_get_manage_service_staff' ) );
-        add_action( 'wp_ajax_yatoon_get_manage_service_staff',        array( $this, 'ajax_get_manage_service_staff' ) );
-        add_action( 'wp_ajax_nopriv_yatoon_customer_change_services', array( $this, 'ajax_change_services' ) );
-        add_action( 'wp_ajax_yatoon_customer_change_services',        array( $this, 'ajax_change_services' ) );
 
         // Add manage_token column on activation (handled in activator, but safe to ensure here too)
         add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_assets' ) );

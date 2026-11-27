@@ -25,7 +25,7 @@ return $dt;
 }
 ?>
 <div class="wrap sbs-admin-page sbs-bookings-page">
-    <h1><?php echo esc_html(get_admin_page_title()); ?></h1>
+    <h1><?php esc_html_e( 'Bookings', 'yatoon-booking-system' ); ?></h1>
     <p class="description"><?php esc_html_e( 'One row per appointment. Expand to manage services and add-ons; use the status filter to find cancelled appointments.', 'yatoon-booking-system' ); ?></p>
     <p class="yat-list-count"><?php echo esc_html( sprintf( /* translators: %s: number of matching appointments. */ __( '%s matching appointments', 'yatoon-booking-system' ), number_format_i18n( $booking_total ?? 0 ) ) ); ?></p>
     <style>
@@ -78,6 +78,7 @@ return $dt;
                     <option value="no_show" <?php selected( $booking_status ?? '', 'no_show' ); ?>><?php esc_html_e( 'No-show', 'yatoon-booking-system' ); ?></option>
                     <option value="cancelled" <?php selected( $booking_status ?? '', 'cancelled' ); ?>><?php esc_html_e( 'Cancelled', 'yatoon-booking-system' ); ?></option>
                 </select>
+                <details class="yat-booking-extra" <?php echo '' !== (string) ( $booking_design ?? '' ) || ! empty( $booking_location ) ? 'open' : ''; ?>><summary><?php esc_html_e( 'More filters', 'yatoon-booking-system' ); ?></summary><div>
                 <select id="sbs-booking-design-filter" aria-label="<?php esc_attr_e( 'Design image status', 'yatoon-booking-system' ); ?>" name="booking_design">
                     <option value=""><?php esc_html_e( 'All image statuses', 'yatoon-booking-system' ); ?></option>
                     <option value="1" <?php selected( $booking_design ?? '', '1' ); ?>><?php esc_html_e( 'Has design image', 'yatoon-booking-system' ); ?></option>
@@ -91,6 +92,7 @@ return $dt;
                         <?php endforeach; ?>
                     </select>
                 <?php endif; ?>
+                </div></details>
                 <button type="submit" class="button button-primary"><?php esc_html_e( 'Filter', 'yatoon-booking-system' ); ?></button>
                 <button type="button" id="sbs-booking-clear-filters" class="button"><?php esc_html_e( 'Clear', 'yatoon-booking-system' ); ?></button>
             </div>
@@ -126,9 +128,29 @@ return $dt;
         $solo        = array();   // bookings without a group
 
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+        $yatoon_square_confirm_panel = static function ( $b, $with_service = false ) use ( &$yatoon_admin_money ) {
+            if ( empty( $b->square_addon_choices ) || ! class_exists( 'YATOON_Square_Modifiers' ) ) { return; }
+            echo '<details class="yat-sq-confirm" onclick="event.stopPropagation()" data-booking="' . esc_attr( (string) (int) $b->id ) . '" data-nonce="' . esc_attr( wp_create_nonce( 'yatoon_square_addons' ) ) . '">';
+            echo '<summary>' . ( $with_service && ! empty( $b->service_name )
+                /* translators: %s: service name. */
+                ? esc_html( sprintf( __( 'Record Square add-ons — %s', 'yatoon-booking-system' ), $b->service_name ) )
+                : esc_html__( 'Record Square add-ons', 'yatoon-booking-system' ) ) . '</summary>';
+            echo '<p class="description">' . esc_html__( 'Tick what the client chose in Square. This is saved here only; nothing is sent to Square.', 'yatoon-booking-system' ) . '</p>';
+            foreach ( (array) $b->square_addon_choices as $choice ) {
+                $price = null === $choice['price'] ? __( 'price varies', 'yatoon-booking-system' ) : ( is_callable( $yatoon_admin_money ) ? $yatoon_admin_money( (float) $choice['price'] ) : number_format( (float) $choice['price'], 2 ) );
+                echo '<label class="yat-sq-choice"><input type="checkbox" value="' . esc_attr( $choice['id'] ) . '"' . ( $choice['single'] ? ' data-single-list="' . esc_attr( $choice['list_id'] ) . '"' : '' ) . checked( ! empty( $choice['suggested'] ), true, false ) . '> ' . esc_html( $choice['name'] ) . ' <small>(+' . esc_html( (string) (int) $choice['minutes'] ) . ' min, ' . esc_html( $price ) . ' · ' . esc_html( $choice['list'] ) . ')</small></label>';
+            }
+            echo '<p><button type="button" class="button button-small yat-sq-confirm-save">' . esc_html__( 'Save add-ons', 'yatoon-booking-system' ) . '</button> <span class="yat-sq-confirm-status" role="status"></span></p></details>';
+        };
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+        $yatoon_price_review = YATOON_Service_Pricing::square_price_review( $bookings );
+        $yatoon_square_extra = function_exists( 'yatoon_square_addon_map' ) ? yatoon_square_addon_map( $bookings ) : array();
         foreach ($bookings as $bk) {
             $bk = clone $bk;
             $bk->status = yatoon_booking_display_status( $bk->status );
+            $yatoon_square_details = $yatoon_square_extra[ (int) $bk->id ] ?? array( 'note' => '', 'choices' => array() );
+            $bk->square_extra_note = $yatoon_square_details['note'];
+            $bk->square_addon_choices = $yatoon_square_details['choices'];
             if (!empty($bk->group_booking_id)) {
                 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 $groups[ $bk->group_booking_id ][] = $bk;
@@ -217,6 +239,8 @@ return $dt;
                     'gift_pending'    => 'Gift card payment pending',
                     'paid_square_pos' => 'Paid in Square POS',
                     'deposit_paid'    => 'Deposit paid',
+                    'payment_processing' => 'Bank payment processing',
+                    'payment_failed'  => 'Payment failed',
                     'no_show_fee_charged' => 'No-show fee charged',
                     'no_show_fee_waived'  => 'No-show fee waived',
                     'partially_refunded' => 'Partially refunded',
@@ -279,9 +303,17 @@ return $dt;
                                 <img src="<?php echo esc_url($b->design_image_url); ?>" alt="">
                                 <span><?php esc_html_e( 'Design image', 'yatoon-booking-system' ); ?></span>
                             </a>
+                            <?php if ( YATOON_Access::can( 'yatoon_manage_bookings' ) ) : ?>
+                            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="yatoon-booking-photo-delete" onsubmit="return window.confirm(<?php echo esc_attr( wp_json_encode( __( 'Delete this customer photo? The booking is kept. This cannot be undone.', 'yatoon-booking-system' ) ) ); ?>);">
+                                <input type="hidden" name="action" value="yatoon_delete_booking_photo">
+                                <input type="hidden" name="booking_id" value="<?php echo esc_attr( $b->id ); ?>">
+                                <?php wp_nonce_field( 'yatoon_delete_booking_photo_' . absint( $b->id ) ); ?>
+                                <button type="submit" class="button-link button-link-delete"><?php esc_html_e( 'Delete photo', 'yatoon-booking-system' ); ?></button>
+                            </form>
+                            <?php endif; ?>
                         <?php endif; ?>
                     </td>
-                    <td><?php echo esc_html($b->service_name ?: 'N/A'); ?><?php if ( ! empty( $b->location_name ) ) : ?><br><small><?php echo esc_html( $b->location_name ); ?></small><?php endif; ?></td>
+                    <td><?php echo esc_html($b->service_name ?: 'N/A'); ?><?php if ( ! empty( $b->square_extra_note ) ) : ?><br><small class="yat-addon-label"><?php echo esc_html( $b->square_extra_note ); ?></small><?php endif; ?><?php $yatoon_square_confirm_panel( $b ); ?><?php if ( ! empty( $b->location_name ) ) : ?><br><small><?php echo esc_html( $b->location_name ); ?></small><?php endif; ?></td>
                     <td>
                         <?php
                         echo esc_html($b->staff_name ?: 'N/A');
@@ -293,7 +325,7 @@ return $dt;
                         <strong><?php echo esc_html( $st->format('M j, Y') ); ?></strong><br>
                         <small><?php echo esc_html( $st->format('g:i A') ); ?> - <?php echo esc_html( $et->format('g:i A') ); ?></small>
                     </td>
-                    <td><?php echo esc_html( $yatoon_admin_money( $b->total_price ) ); echo wp_kses_post(YATOON_Gift_Cards::summary_html(array($b))); ?></td>
+                    <td><?php echo esc_html( YATOON_Service_Pricing::booking_price_label( array( $b ), $yatoon_price_review ) ); echo wp_kses_post(YATOON_Booking_Payment_History::summary_html(array($b))); echo YATOON_Service_Pricing::admin_edit_button( $b ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?></td>
                     <td>
                         <select class="sbs-booking-status-select" data-id="<?php echo esc_attr($b->id); ?>" style="max-width:120px;">
                             <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
@@ -362,18 +394,26 @@ return $dt;
                         if ( $summary_start && ( ! $gst || $summary_start < $gst ) ) { $gst = $summary_start; }
                         if ( $summary_end && ( ! $get || $summary_end > $get ) ) { $get = $summary_end; }
                     }
-                    $total_price = array_sum(array_column($summary_bookings, 'total_price'));
+                    // 4.10.2: label each expanded row with its day when the group covers more than one day (cancelled rows included).
+                    $yatoon_group_days = array();
+                    foreach ( $gbks as $yatoon_day_row ) {
+                        $yatoon_day_start = yatoon_booking_display_dt( $yatoon_day_row, 'start_time', $_sbs_local_tz, $_sbs_utc_tz );
+                        if ( $yatoon_day_start ) { $yatoon_group_days[ $yatoon_day_start->format( 'Y-m-d' ) ] = true; }
+                    }
+                    $yatoon_group_multi_day = count( $yatoon_group_days ) > 1;
                     $group_statuses = array_unique( array_map( static fn( $b ) => (string) $b->status, $summary_bookings ) );
                     $group_status = count( $group_statuses ) > 1 ? 'mixed' : (string) $first->status;
                     $any_synced    = array_reduce($gbks, fn( $c, $b ) => $c || ( $b->square_synced && $b->square_booking_id ), false);
                     $group_design_url = '';
+                    $group_design_booking_id = 0;
                     foreach ($gbks as $gb_design) {
                         if (!empty($gb_design->design_image_url)) {
                             $group_design_url = $gb_design->design_image_url;
+                            $group_design_booking_id = (int) $gb_design->id;
                             break;
                         }
                     }
-                    $svc_names = implode(' + ', array_map(static fn( $b ) => ( $b->service_name ?: 'N/A' ) . ( ! empty( $b->service_is_addon ) ? ' (' . __( 'Add-on', 'yatoon-booking-system' ) . ')' : '' ), $summary_bookings));
+                    $svc_names = implode(' + ', array_map(static fn( $b ) => ( $b->service_name ?: 'N/A' ) . ( ! empty( $b->service_is_addon ) ? ' (' . __( 'Add-on', 'yatoon-booking-system' ) . ')' : '' ) . ( ! empty( $b->square_extra_note ) ? ' + ' . $b->square_extra_note : '' ), $summary_bookings));
                     $staff_names = implode(', ', array_unique(array_map(static fn( $b ) => $b->staff_name ?: __( 'Any', 'yatoon-booking-system' ), $summary_bookings)));
                     // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
                 ?>
@@ -418,19 +458,34 @@ return $dt;
                                 <img src="<?php echo esc_url($group_design_url); ?>" alt="">
                                 <span><?php esc_html_e( 'Design image', 'yatoon-booking-system' ); ?></span>
                             </a>
+                            <?php if ( YATOON_Access::can( 'yatoon_manage_bookings' ) ) : ?>
+                            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="yatoon-booking-photo-delete" onsubmit="return window.confirm(<?php echo esc_attr( wp_json_encode( __( 'Delete this customer photo? The booking is kept. This cannot be undone.', 'yatoon-booking-system' ) ) ); ?>);">
+                                <input type="hidden" name="action" value="yatoon_delete_booking_photo">
+                                <input type="hidden" name="booking_id" value="<?php echo esc_attr( $group_design_booking_id ); ?>">
+                                <?php wp_nonce_field( 'yatoon_delete_booking_photo_' . absint( $group_design_booking_id ) ); ?>
+                                <button type="submit" class="button-link button-link-delete"><?php esc_html_e( 'Delete photo', 'yatoon-booking-system' ); ?></button>
+                            </form>
+                            <?php endif; ?>
                         <?php endif; ?>
                     </td>
                     <td>
                         <span style="font-size:12px;line-height:1.4;"><?php echo esc_html( $svc_names ); ?></span>
+                        <?php foreach ( $gbks as $yatoon_square_row ) { $yatoon_square_confirm_panel( $yatoon_square_row, count( $gbks ) > 1 ); } ?>
                         <?php if ( $cancelled_count && $active_bookings ) : ?><br><small class="yat-cancelled-summary"><?php echo esc_html( sprintf( /* translators: %d: number of cancelled items. */ __( '%d cancelled items kept in history', 'yatoon-booking-system' ), $cancelled_count ) ); ?></small><?php endif; ?>
                         <?php if ( ! empty( $first->location_name ) ) : ?><br><small><?php echo esc_html( $first->location_name ); ?></small><?php endif; ?>
                     </td>
                     <td><span style="font-size:12px;"><?php echo esc_html( $staff_names ); ?></span></td>
                     <td>
+                        <?php // 4.10.2: a cart can hold appointments on different days; show the date range, not one long block. ?>
+                        <?php if ( $gst->format( 'Y-m-d' ) === $get->format( 'Y-m-d' ) ) : ?>
                         <strong><?php echo esc_html( $gst->format('M j, Y') ); ?></strong><br>
                         <small><?php echo esc_html( $gst->format('g:i A') ); ?> - <?php echo esc_html( $get->format('g:i A') ); ?></small>
+                        <?php else : ?>
+                        <strong><?php echo esc_html( $gst->format( 'Y' ) === $get->format( 'Y' ) ? $gst->format( 'M j' ) . ' – ' . $get->format( 'M j, Y' ) : $gst->format( 'M j, Y' ) . ' – ' . $get->format( 'M j, Y' ) ); ?></strong><br>
+                        <small><?php esc_html_e( 'Several days. Expand for each time.', 'yatoon-booking-system' ); ?></small>
+                        <?php endif; ?>
                     </td>
-                    <td><?php echo esc_html( $yatoon_admin_money( $total_price ) ); if ( $cancelled_count ) { echo '<br><small>' . esc_html( $active_bookings ? __( 'Excludes cancelled items', 'yatoon-booking-system' ) : __( 'Cancelled service total', 'yatoon-booking-system' ) ) . '</small>'; } echo wp_kses_post(YATOON_Gift_Cards::summary_html($summary_bookings)); ?></td>
+                    <td><?php echo esc_html( YATOON_Service_Pricing::booking_price_label( $summary_bookings, $yatoon_price_review ) ); if ( $cancelled_count ) { echo '<br><small>' . esc_html( $active_bookings ? __( 'Excludes cancelled items', 'yatoon-booking-system' ) : __( 'Cancelled service total', 'yatoon-booking-system' ) ) . '</small>'; } echo wp_kses_post(YATOON_Booking_Payment_History::summary_html($summary_bookings)); ?></td>
                     <td><?php echo wp_kses_post( $status_badge( $group_status ) ); ?></td>
                     <td><?php echo wp_kses_post( $payment_badge($first->payment_status ?? 'unpaid') ); ?></td>
                     <td>
@@ -448,7 +503,7 @@ return $dt;
                             <?php esc_html_e( 'Expand', 'yatoon-booking-system' ); ?>
                         </button>
                         <?php if ( $fold_cancelled ) : ?>
-                            <button type="button" class="button button-small sbs-toggle-cancelled" data-gid="<?php echo esc_attr( $gid ); ?>" aria-expanded="false" data-show="<?php echo esc_attr( sprintf( __( 'Show cancelled (%d)', 'yatoon-booking-system' ), $cancelled_count ) ); ?>" data-hide="<?php esc_attr_e( 'Hide cancelled', 'yatoon-booking-system' ); ?>"><?php echo esc_html( sprintf( __( 'Show cancelled (%d)', 'yatoon-booking-system' ), $cancelled_count ) ); ?></button>
+                            <button type="button" class="button button-small sbs-toggle-cancelled" data-gid="<?php echo esc_attr( $gid ); ?>" aria-expanded="false" data-show="<?php echo esc_attr( sprintf( /* translators: %d: cancelled count. */ __( 'Show cancelled (%d)', 'yatoon-booking-system' ), $cancelled_count ) ); ?>" data-hide="<?php esc_attr_e( 'Hide cancelled', 'yatoon-booking-system' ); ?>"><?php echo esc_html( sprintf( /* translators: %d: cancelled count. */ __( 'Show cancelled (%d)', 'yatoon-booking-system' ), $cancelled_count ) ); ?></button>
                         <?php endif; ?>
                     </td>
                 </tr>
@@ -488,10 +543,10 @@ return $dt;
                     </td>
                     <td><?php echo esc_html($yatoon_booking_row->staff_name ?: 'N/A'); ?></td>
                     <td>
-                        <small style="color:#0369a1;font-weight:600;"><?php echo esc_html( $yatoon_booking_start_time->format('g:i A') ); ?></small>
+                        <small style="color:#0369a1;font-weight:600;"><?php echo esc_html( ( $yatoon_group_multi_day ? $yatoon_booking_start_time->format( 'M j' ) . ' · ' : '' ) . $yatoon_booking_start_time->format('g:i A') ); ?></small>
                         <small> - <?php echo esc_html( $yatoon_booking_end_time->format('g:i A') ); ?></small>
                     </td>
-                    <td><?php echo esc_html( $yatoon_admin_money( $yatoon_booking_row->total_price ) ); echo wp_kses_post(YATOON_Gift_Cards::summary_html(array($yatoon_booking_row))); ?></td>
+                    <td><?php echo esc_html( YATOON_Service_Pricing::booking_price_label( array( $yatoon_booking_row ), $yatoon_price_review ) ); echo wp_kses_post(YATOON_Booking_Payment_History::summary_html(array($yatoon_booking_row))); echo YATOON_Service_Pricing::admin_edit_button( $yatoon_booking_row ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?></td>
                     <td>
                         <select class="sbs-booking-status-select" data-id="<?php echo esc_attr($yatoon_booking_row->id); ?>" style="max-width:110px;">
                             <?php // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
@@ -613,8 +668,13 @@ return $dt;
 
 
 <?php
-$yatoon_admin_diagnostics_enabled = ( defined( 'WP_DEBUG' ) && true === WP_DEBUG )
-    || ( defined( 'YATOON_ENABLE_ADMIN_DIAGNOSTICS' ) && true === YATOON_ENABLE_ADMIN_DIAGNOSTICS );
+// 4.9.1: WP_DEBUG alone no longer shows these raw support tools. Developers
+// evaluating the plugin often run with WP_DEBUG on, and the panels sat outside
+// the admin layout. Define YATOON_ENABLE_ADMIN_DIAGNOSTICS to show them.
+$yatoon_admin_diagnostics_enabled = defined( 'YATOON_ENABLE_ADMIN_DIAGNOSTICS' ) && true === YATOON_ENABLE_ADMIN_DIAGNOSTICS;
+// The Square query only makes sense when Square is the booking platform.
+$yatoon_square_diagnostics_enabled = $yatoon_admin_diagnostics_enabled
+    && 'square' === sanitize_key( (string) get_option( 'yatoon_active_platform', 'local' ) );
 if ( $yatoon_admin_diagnostics_enabled ) :
 ?>
 <!-- Diagnostic section -->
@@ -706,7 +766,7 @@ if ( $yatoon_admin_diagnostics_enabled ) :
 <?php endif; ?>
 
 
-<?php if ( $yatoon_admin_diagnostics_enabled ) : ?>
+<?php if ( $yatoon_square_diagnostics_enabled ) : ?>
 <!-- Diagnostic section -->
     <h2 style="margin:0 0 6px; color:#3182ce; font-size:16px;"><?php esc_html_e( 'Square API Direct Query', 'yatoon-booking-system' ); ?></h2>
      Queries Square availability API directly for a date+service

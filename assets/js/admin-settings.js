@@ -491,8 +491,16 @@ jQuery(function($) {
 
     function collectSettingsData($form) {
         var data = { action: 'yatoon_save_general_settings', nonce: nonce };
+        // Fields named "x[]" (e.g. Square payment methods) carry several
+        // values; collect them as an array instead of keeping only the last.
         $.each($form.serializeArray(), function(i, field) {
-            data[field.name] = field.value;
+            if (/\[\]$/.test(field.name)) {
+                var listKey = field.name.slice(0, -2);
+                if (!$.isArray(data[listKey])) { data[listKey] = []; }
+                data[listKey].push(field.value);
+            } else {
+                data[field.name] = field.value;
+            }
         });
         // Preserve an effect belonging to another seasonal theme. Its settings
         // row is intentionally hidden while this theme is active, so a broad
@@ -502,7 +510,13 @@ jQuery(function($) {
             delete data[this.name];
         });
         $form.find('input[type="checkbox"]').each(function() {
-            if (!$(this).closest('[data-yatoon-theme-effect-row][hidden]').length && !this.checked) {
+            if ($(this).closest('[data-yatoon-theme-effect-row][hidden]').length) { return; }
+            if (/\[\]$/.test(this.name)) {
+                // No box in the group ticked: send an empty value so the
+                // saved list is cleared instead of left unchanged.
+                var listKey = this.name.slice(0, -2);
+                if (!$.isArray(data[listKey])) { data[listKey] = ''; }
+            } else if (!this.checked) {
                 data[this.name] = '';
             }
         });
@@ -549,8 +563,16 @@ jQuery(function($) {
         var submittedFingerprint = generalFormFingerprint();
         var submittedPlatform = $form.find('[name="yatoon_active_platform"]:checked').val();
         var data = { action: 'yatoon_save_general_settings', nonce: nonce };
+        // Fields named "x[]" (e.g. Square payment methods) carry several
+        // values; collect them as an array instead of keeping only the last.
         $.each($form.serializeArray(), function(i, field) {
-            data[field.name] = field.value;
+            if (/\[\]$/.test(field.name)) {
+                var listKey = field.name.slice(0, -2);
+                if (!$.isArray(data[listKey])) { data[listKey] = []; }
+                data[listKey].push(field.value);
+            } else {
+                data[field.name] = field.value;
+            }
         });
         // Hidden seasonal rows belong to another theme; leave their saved
         // preference intact when the current General form is saved.
@@ -559,7 +581,13 @@ jQuery(function($) {
         });
         // Unchecked checkboxes are not serialized - send empty string explicitly
         $form.find('input[type="checkbox"]').each(function() {
-            if (!$(this).closest('[data-yatoon-theme-effect-row][hidden]').length && !this.checked) {
+            if ($(this).closest('[data-yatoon-theme-effect-row][hidden]').length) { return; }
+            if (/\[\]$/.test(this.name)) {
+                // No box in the group ticked: send an empty value so the
+                // saved list is cleared instead of left unchanged.
+                var listKey = this.name.slice(0, -2);
+                if (!$.isArray(data[listKey])) { data[listKey] = ''; }
+            } else if (!this.checked) {
                 data[this.name] = '';
             }
         });
@@ -670,16 +698,19 @@ jQuery(function($) {
         const token = $('#yatoon_square_access_token').val();
         const locId = $('#yatoon_square_location_id').val();
         const env   = $('select[name="sbs_square_environment"]').val();
+        const appId = $('#yatoon_square_application_id').val();
         $.post(ajaxurl, {
             action: 'yatoon_save_square_api_settings',
             nonce:  yatoonSettingsData.squareNonce,
             access_token: token,
             location_id:  locId,
             environment:  env,
+            application_id: appId,
         }, function(resp) {
             $btn.prop('disabled', false).text('Save Square API');
             if (resp.success) {
                 $('#yatoon_square_access_token').val('');
+                $('#yatoon_square_application_id').val('');
                 $('#yatoon_square_location_id').attr('data-saved-value', String(locId || ''));
                 $('select[name="sbs_square_environment"]').attr('data-saved-value', String(env || ''));
                 $('#sbs-connection-status').html('<span class="yatoon-inline-status"><span aria-hidden="true">&#10003;</span> Saved</span>');
@@ -1060,4 +1091,38 @@ jQuery(function($) {
             $status.css('color', '#b91c1c').text('Network error.');
         });
     });
+});
+
+/* 4.8.3: the theme preview toggles and the Booking Experience rows control the same options.
+   Start the preview toggles from the saved values, then mirror user changes both ways so the
+   two copies can never disagree. Programmatic updates (which do not fire change) are left
+   alone so another theme's saved choice stays untouched. */
+jQuery(function ($) {
+    [
+        ['#yatoon-preview-snowfall', '#yatoon_booking_snowfall_enabled'],
+        ['#yatoon-preview-bats', '#yatoon_booking_bats_enabled'],
+        ['#yatoon-preview-pumpkins', '#yatoon_booking_pumpkins_enabled'],
+        ['#yatoon-preview-sparkle', '#yatoon_booking_emerald_effect_enabled']
+    ].forEach(function (pair) {
+        var $preview = $(pair[0]), $row = $(pair[1]), busy = false;
+        if (!$preview.length || !$row.length) return;
+        if (!$preview.closest('[data-yatoon-preview-effect]').prop('hidden')) {
+            $preview.prop('checked', $row.prop('checked'));
+        }
+        $preview.on('change', function () {
+            if (busy) return;
+            busy = true; $row.prop('checked', this.checked).trigger('change'); busy = false;
+        });
+        $row.on('change', function () {
+            if (busy) return;
+            busy = true; $preview.prop('checked', this.checked).trigger('change'); busy = false;
+        });
+    });
+    $('#yatoon-preview-mode').trigger('change'); // redraw the preview with the starting values
+    function syncLeavesRow() {
+        var theme = $('#yatoon_booking_template').val() || '';
+        $('[data-yatoon-theme-effect-row="leaves"]').prop('hidden', theme !== 'emerald');
+    }
+    $('#yatoon_booking_template, #yatoon-preview-theme').on('change', syncLeavesRow);
+    syncLeavesRow();
 });

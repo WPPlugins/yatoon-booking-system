@@ -8,7 +8,8 @@
  *   [yatoon_booking location="downtown"] - by slug
  */
 
-if ( ! defined( 'ABSPATH' ) ) { exit;
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
 }
 
 class YATOON_Locations {
@@ -95,7 +96,8 @@ class YATOON_Locations {
 
     public static function ajax_save_location() {
         check_ajax_referer( 'yatoon_locations_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
+        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'yatoon-booking-system' ) ) );
         }
 
         global $wpdb;
@@ -114,7 +116,8 @@ class YATOON_Locations {
         $color_accent = sanitize_hex_color( wp_unslash( $_POST['color_accent'] ?? '' ) ) ?: '';
         $slug        = sanitize_title( $name );
 
-        if ( empty( $name ) ) { wp_send_json_error( array( 'message' => __( 'Location name is required.', 'yatoon-booking-system' ) ) );
+        if ( empty( $name ) ) {
+            wp_send_json_error( array( 'message' => __( 'Location name is required.', 'yatoon-booking-system' ) ) );
         }
         if ( $timezone && ! in_array( $timezone, timezone_identifiers_list(), true ) ) {
             wp_send_json_error( array( 'message' => __( 'Please choose a valid IANA timezone.', 'yatoon-booking-system' ) ) );
@@ -144,11 +147,13 @@ class YATOON_Locations {
 
     public static function ajax_delete_location() {
         check_ajax_referer( 'yatoon_locations_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
+            wp_send_json_error();
         }
         global $wpdb;
         $id = absint( $_POST['id'] ?? 0 );
-        if ( ! $id ) { wp_send_json_error( array( 'message' => __( 'Invalid ID.', 'yatoon-booking-system' ) ) );
+        if ( ! $id ) {
+            wp_send_json_error( array( 'message' => __( 'Invalid ID.', 'yatoon-booking-system' ) ) );
         }
         yatoon_db_delete( self::get_table(), array( 'id' => $id ), array( '%d' ) ); // phpcs:ignore
         wp_send_json_success( array( 'message' => __( 'Location deleted.', 'yatoon-booking-system' ) ) );
@@ -156,20 +161,24 @@ class YATOON_Locations {
 
     public static function ajax_get_location() {
         check_ajax_referer( 'yatoon_locations_nonce', 'nonce' );
-        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error();
+        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
+            wp_send_json_error();
         }
         global $wpdb;
         $id  = absint( $_POST['id'] ?? 0 );
         $loc = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_locations WHERE id = %d LIMIT 1", $id ) ); // phpcs:ignore
-        if ( $loc ) { wp_send_json_success( $loc );
-        } else {        wp_send_json_error( array( 'message' => __( 'Not found.', 'yatoon-booking-system' ) ) );
+        if ( $loc ) {
+            wp_send_json_success( $loc );
+        } else {
+            wp_send_json_error( array( 'message' => __( 'Not found.', 'yatoon-booking-system' ) ) );
         }
     }
 
     // -- Admin page ------------------------------------------------------------
 
     public static function render_admin_page() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { return;
+        if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
+            return;
         }
         $locations = self::get_all();
         $nonce     = wp_create_nonce( 'yatoon_locations_nonce' );

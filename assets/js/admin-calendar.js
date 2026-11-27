@@ -728,7 +728,7 @@ jQuery(function($) {
         const booking = (data.bookings || {})[bookingId];
         if (!booking) return;
         let html = '<h2 id="yc-detail-heading">' + escapeHTML(booking.customer_name || strings.appointment || 'Appointment') + '</h2>';
-        html += '<div class="yc-detail-row"><strong>' + escapeHTML(strings.service || 'Service') + '</strong><span>' + escapeHTML(booking.service_name) + ' - $' + escapeHTML(booking.total_price) + '</span></div>';
+        html += '<div class="yc-detail-row"><strong>' + escapeHTML(strings.service || 'Service') + '</strong><span>' + escapeHTML(booking.service_name) + ' - ' + escapeHTML(booking.price_label) + '</span></div>';
         html += '<div class="yc-detail-row"><strong>' + escapeHTML(strings.staff || 'Staff') + '</strong><span>' + escapeHTML(booking.staff_name) + '</span></div>';
         html += '<div class="yc-detail-row"><strong>' + escapeHTML(strings.time || 'Time') + '</strong><span>' + escapeHTML(booking.start_time) + ' - ' + escapeHTML(booking.end_time) + '</span></div>';
         html += '<div class="yc-detail-row"><strong>' + escapeHTML(strings.status || 'Status') + '</strong><span>' + escapeHTML(statusLabel(booking.status)) + '</span></div>';

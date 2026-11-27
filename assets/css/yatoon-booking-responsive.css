@@ -31,3 +31,42 @@ body .sbs-booking-container .sbs-booking-layout > .sbs-booking-sidebar {
   body .sbs-booking-container,
   body.sbs-booking-immersive .sbs-booking-container { padding-inline:5.5px !important; }
 }
+
+
+/* One divider per section in the mobile appointment drawer. */
+html body #sbs-mobile-drawer .sbs-drawer-detail-row,
+html body #sbs-mobile-drawer .sbs-drawer-appt-row {
+ border:0!important; box-shadow:none!important; gap:12px;
+}
+html body #sbs-mobile-drawer .sbs-drawer-detail-row + .sbs-drawer-detail-row,
+html body #sbs-mobile-drawer .sbs-drawer-appt-row + .sbs-drawer-appt-row {
+ border-top:1px solid var(--yatoon-scheme-border,#e5e7eb)!important;
+}
+html body #sbs-mobile-drawer .sbs-drawer-detail-row > div:first-child {min-width:0; overflow-wrap:anywhere;}
+html body #sbs-mobile-drawer .sbs-drawer-detail-row > div:last-child:not(:first-child) {flex-shrink:0;}
+html body #sbs-mobile-drawer .sbs-drawer-footer {
+ position:relative; border:0!important; margin-top:0!important; padding-top:18px!important; gap:16px;
+}
+html body #sbs-mobile-drawer .sbs-drawer-footer::before {
+ content:""; position:absolute; inset-inline:16px; top:0; height:1px;
+ background:var(--yatoon-scheme-border,#e5e7eb);
+}
+html body #sbs-mobile-drawer .sbs-checkout-totals {
+ display:grid; gap:10px; border:0!important; box-shadow:none!important;
+ margin:0 0 16px!important; padding:0!important; background:transparent!important;
+}
+html body #sbs-mobile-drawer :is(.sbs-checkout-total-primary,.sbs-checkout-total-duration) {
+ display:flex!important; align-items:baseline; justify-content:space-between; gap:16px;
+ margin:0!important; padding:0!important; border:0!important; line-height:1.5;
+}
+html body #sbs-mobile-drawer .sbs-checkout-total-primary {font-size:17px; font-weight:700;}
+html body #sbs-mobile-drawer .sbs-checkout-total-duration {font-size:13px; color:var(--yatoon-scheme-muted,#64748b);}
+html body #sbs-mobile-drawer :is(.sbs-checkout-total-primary,.sbs-checkout-total-duration) > :first-child {min-width:0; overflow-wrap:anywhere;}
+html body #sbs-mobile-drawer :is(.sbs-checkout-total-primary,.sbs-checkout-total-duration) > :last-child {flex-shrink:0; text-align:end; font-variant-numeric:tabular-nums;}
+html body #sbs-mobile-drawer :is(#sbs-drawer-checkout-btn,#sbs-drawer-review-btn) {
+ display:block; width:100%; margin-top:12px; min-height:44px; padding:12px!important;
+ border-radius:10px!important; font-size:14px; font-weight:700; cursor:pointer;
+ background:var(--yatoon-scheme-surface-raised,#f1f5f9)!important;
+ color:var(--yatoon-scheme-text,#111827)!important;
+ border:1px solid var(--yatoon-scheme-border,#e5e7eb)!important;
+}

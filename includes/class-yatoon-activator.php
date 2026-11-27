@@ -309,6 +309,51 @@ class YATOON_Activator {
         return $page_id;
     }
 
+    /**
+     * 4.9.1: every confirmation page and email links to "Reschedule or cancel",
+     * which needs a page with [yatoon_manage_booking]. Nothing created that page,
+     * so on a new site the link fell back to the home page and customers could
+     * not change or cancel. Create it once; if the owner later deletes it, do not
+     * bring it back.
+     */
+    public static function ensure_manage_booking_page() {
+        $page_id = absint( get_option( 'yatoon_manage_booking_page_id', 0 ) );
+        if ( $page_id ) {
+            $status = get_post_status( $page_id );
+            if ( $status && 'trash' !== $status ) {
+                return $page_id;
+            }
+        }
+        if ( '1' === get_option( 'yatoon_manage_page_autocreated', '0' ) ) {
+            return 0;
+        }
+
+        global $wpdb;
+        $like = '%' . $wpdb->esc_like( '[yatoon_manage_booking' ) . '%';
+        $page_id = absint( yatoon_db_get_var( $wpdb->prepare(
+            "SELECT ID FROM {$wpdb->posts} WHERE post_type='page' AND post_status IN ('publish','private') AND post_content LIKE %s ORDER BY ID ASC LIMIT 1",
+            $like
+        ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+
+        if ( ! $page_id ) {
+            $created = wp_insert_post( array(
+                'post_title'   => __( 'Manage Booking', 'yatoon-booking-system' ),
+                'post_name'    => 'manage-booking',
+                'post_content' => '[yatoon_manage_booking]',
+                'post_status'  => 'publish',
+                'post_type'    => 'page',
+            ), true );
+            if ( is_wp_error( $created ) ) {
+                return 0;
+            }
+            $page_id = absint( $created );
+            update_option( 'yatoon_manage_page_autocreated', '1', false );
+        }
+
+        update_option( 'yatoon_manage_booking_page_id', $page_id );
+        return $page_id;
+    }
+
     public static function cron_schedules( $schedules ) {
         // Scheduling can run during plugins_loaded. Translate display labels
         // only after init; the scheduling keys and intervals stay available.
@@ -638,20 +683,6 @@ class YATOON_Activator {
     public static function install_schema() {
         global $wpdb;
 
-        // 4.7.1: also reached from the versioned batch, so an in-place Pro
-        // update creates its tables too. Load
-        // the Pro-only schema provider explicitly so a fresh Pro install, or
-        // a Free -> Pro package upgrade, creates its tables in this request.
-        if ( function_exists( 'ybs_is_pro' ) && ybs_is_pro() && defined( 'YATOON_PLUGIN_DIR' ) ) {
-            $automations_file = YATOON_PLUGIN_DIR . 'includes/pro/class-yatoon-automations.php';
-            if ( file_exists( $automations_file ) ) {
-                require_once $automations_file;
-            }
-            if ( class_exists( 'YATOON_Automations' ) ) {
-                YATOON_Automations::maybe_create_tables( true );
-            }
-        }
-
 
         $charset_collate = $wpdb->get_charset_collate(); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 
@@ -680,6 +711,7 @@ class YATOON_Activator {
             min_lead_time_min int(11) DEFAULT 0,
             sort_order int(11) DEFAULT 0,
             is_featured tinyint(1) DEFAULT 0,
+            calendar_color varchar(7) DEFAULT '',
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
@@ -808,6 +840,8 @@ class YATOON_Activator {
             design_upload_token varchar(64) DEFAULT NULL,
             total_price decimal(10,2) NOT NULL,
             square_synced tinyint(1) DEFAULT 0,
+            square_price_pending tinyint(1) DEFAULT NULL,
+            varies_deposit decimal(10,2) DEFAULT NULL,
             is_any_staff tinyint(1) DEFAULT 0,
             google_event_id varchar(255) DEFAULT NULL,
             virtual_provider varchar(20) DEFAULT NULL,
@@ -830,6 +864,8 @@ class YATOON_Activator {
             deposit_intent_id varchar(255) DEFAULT NULL,
             reminder_sent tinyint(1) DEFAULT 0,
             review_requested tinyint(1) DEFAULT 0,
+            intake_completed_at datetime DEFAULT NULL,
+            booking_source varchar(40) NOT NULL DEFAULT '',
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
             created_at_gmt datetime DEFAULT NULL,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -914,18 +950,21 @@ class YATOON_Activator {
             notes text DEFAULT NULL,
             allergies text DEFAULT NULL,
             preferences text DEFAULT NULL,
+            gender_preference varchar(10) NOT NULL DEFAULT 'any',
             preferred_staff varchar(255) DEFAULT NULL,
             tags varchar(500) DEFAULT NULL,
+            vip_override varchar(12) NOT NULL DEFAULT 'auto',
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
             KEY customer_phone (customer_phone),
             KEY customer_email (customer_email)
-        ) $charset_collate;";
+        ) ENGINE=InnoDB $charset_collate;";
         dbDelta( $sql_clients );
 
         $client_columns = array(
             'preferences' => "ALTER TABLE {$wpdb->prefix}yatoon_clients ADD COLUMN preferences text DEFAULT NULL AFTER allergies",
+            'gender_preference' => "ALTER TABLE {$wpdb->prefix}yatoon_clients ADD COLUMN gender_preference varchar(10) NOT NULL DEFAULT 'any' AFTER preferences",
         );
         foreach ($client_columns as $column => $sql) {
             $exists = yatoon_db_get_col("SHOW COLUMNS FROM {$wpdb->prefix}yatoon_clients LIKE '{$column}'");
@@ -993,6 +1032,7 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
             'image_url'            => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN image_url varchar(500) DEFAULT '' AFTER min_lead_time_min",
 			'is_featured'          => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN is_featured tinyint(1) DEFAULT 0",
 			'estimated_cost'       => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN estimated_cost decimal(10,2) NOT NULL DEFAULT 0 AFTER price",
+			'calendar_color'       => "ALTER TABLE {$wpdb->prefix}yatoon_services ADD COLUMN calendar_color varchar(7) DEFAULT ''",
         );
         foreach ($service_columns as $column => $sql) {
             $exists = yatoon_db_get_col("SHOW COLUMNS FROM {$wpdb->prefix}yatoon_services LIKE '{$column}'");
@@ -1026,17 +1066,28 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         }
     }
 
-    public static function activate( $network_wide = false ) {
+    /** Network option holding the ids of sites still waiting for first-run setup. */
+    const NETWORK_PENDING = 'yatoon_network_setup_pending';
+
+    /** How many sites are set up per request during a network activation. */
+    public static function network_batch_size() {
+        return max( 1, (int) apply_filters( 'yatoon_network_setup_batch_size', 20 ) );
+    }
+
+    public static function activate( $network_wide = false, $force_schema = true ) {
         if ( $network_wide && is_multisite() ) {
-            $site_ids = get_sites( array( 'fields' => 'ids', 'number' => 0 ) );
-            foreach ( $site_ids as $site_id ) {
-                switch_to_blog( (int) $site_id );
-                try {
-                    self::activate( false );
-                } finally {
-                    restore_current_blog();
-                }
+            // Large networks would time out if every site were set up in this
+            // one request. The current site goes first, one batch runs now and
+            // the rest continue in the background (each remaining site also
+            // finishes its own setup on its next visit).
+            $site_ids = array_map( 'intval', (array) get_sites( array( 'network_id' => get_current_network_id(), 'fields' => 'ids', 'number' => 0, 'orderby' => 'id' ) ) );
+            $current  = get_current_blog_id();
+            if ( in_array( $current, $site_ids, true ) ) {
+                $site_ids = array_merge( array( $current ), array_values( array_diff( $site_ids, array( $current ) ) ) );
             }
+            update_site_option( self::NETWORK_PENDING, $site_ids );
+            // WordPress records the network activation only after this hook returns.
+            YATOON_Network_Setup::run_batch( true );
             return;
         }
 
@@ -1050,6 +1101,13 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         // versioned batch can repair it on in-place updates too.
         self::install_schema();
 
+        // 4.13.2: new sites start without the floating Text Us corner button (the
+        // "No availability" card still offers it). Sites that already have settings
+        // keep it, because the option's read default is on.
+        if ( false === get_option( 'yatoon_square_environment', false ) ) {
+            add_option( 'yatoon_text_us_floating', '0' );
+        }
+
         // Set default options
         add_option('yatoon_square_access_token', '');
         add_option('yatoon_square_location_id', '');
@@ -1060,6 +1118,7 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         add_option('yatoon_use_hybrid_mode', '1'); // default: use hybrid mode
         add_option('yatoon_contact_email', ''); // leave empty - set in Settings
         add_option('yatoon_slot_interval', 30);   // default 30-minute slots
+        add_option('yatoon_slot_gap_fill', '1');  // 4.11.0: new installs also offer times right after bookings/breaks (existing sites keep their grid).
         add_option('yatoon_latest_end_hour', 20);    // default: no appointment ends after 8:00 PM
         add_option('yatoon_latest_end_minute', 0);
         add_option('yatoon_active_platform', 'local'); // default: local mode
@@ -1074,7 +1133,6 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         // provider alone must not publish a widget or consume provider credit.
         add_option('yatoon_ai_service_helper_enabled', '0');
         add_option('yatoon_ai_reschedule_assistant_enabled', '0');
-        add_option('yatoon_ai_reply_drafts_enabled', '0');
         add_option('yatoon_concierge_enabled', '0');
         add_option('yatoon_ai_provider_hourly_cap', 60);
         add_option('yatoon_ai_opt_in_defaults_4748', '1');
@@ -1092,6 +1150,8 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         add_option('yatoon_show_portal_banner', '1');
         add_option('yatoon_portal_email_login_enabled', '1');
         add_option('yatoon_portal_sms_login_enabled', '1');
+        add_option('yatoon_portal_passkeys_enabled', '1');
+        add_option('yatoon_portal_registration_phone_required', '1');
         add_option('yatoon_portal_change_service_enabled', '1');
         add_option('yatoon_manage_allow_reschedule', '1');
         // Default business hours (Mon-Sat 9am-6pm, Sun closed)
@@ -1101,6 +1161,7 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         add_option('yatoon_version', SBS_VERSION);
 
         self::ensure_customer_portal_page();
+        self::ensure_manage_booking_page();
 
         // Set up scheduled tasks
         if (!wp_next_scheduled('yatoon_sync_square_data')) {
@@ -1112,18 +1173,162 @@ foreach ( yatoon_booking_required_column_definitions() as $column => $definition
         }
 
         add_option('yatoon_starter_data_seeded', 'not_selected');
-// Build every optional table and index during activation. Updates that
-        // replace the plugin directory are handled by the version gate below.
-        yatoon_run_versioned_schema_migrations( true );
+        // The versioned migration also covers in-place updates and retries.
+        $complete = yatoon_run_versioned_schema_migrations( $force_schema );
+        if ( is_multisite() ) {
+            update_option( 'yatoon_site_setup_status', $complete ? 'complete' : 'pending', false );
+        }
 
-        // Flush rewrite rules
-        flush_rewrite_rules();
+        // Inside switch_to_blog() the global rewrite object still belongs to the
+        // original site, so flushing would save that site's rules here. Clear
+        // them instead; WordPress rebuilds this site's rules on its next request.
+        if ( ( function_exists( 'ms_is_switched' ) && ms_is_switched() ) || ! did_action( 'wp_loaded' ) ) {
+            delete_option( 'rewrite_rules' );
+        } else {
+            flush_rewrite_rules();
+        }
+        return $complete;
     }
 }
+
+/**
+ * Multisite network setup queue (see YATOON_Activator::activate()).
+ * Plain WordPress never reaches any of this.
+ */
+final class YATOON_Network_Setup {
+    public static function pending() {
+        return is_multisite() ? array_values( array_filter( array_map( 'intval', (array) get_site_option( YATOON_Activator::NETWORK_PENDING, array() ) ) ) ) : array();
+    }
+
+    public static function network_active( $network_id = null ) {
+        $active = (array) get_network_option( $network_id, 'active_sitewide_plugins', array() );
+        return isset( $active[ plugin_basename( YATOON_PLUGIN_FILE ) ] );
+    }
+
+    private static function schedule_next() {
+        $main     = (int) get_main_site_id();
+        $switched = get_current_blog_id() !== $main;
+        if ( $switched ) { switch_to_blog( $main ); }
+        try {
+            if ( ! wp_next_scheduled( 'yatoon_network_setup_batch' ) ) {
+                wp_schedule_single_event( time() + 30, 'yatoon_network_setup_batch' );
+            }
+        } finally {
+            if ( $switched ) { restore_current_blog(); }
+        }
+    }
+
+    public static function setup_site( $site_id ) {
+        $site_id = (int) $site_id;
+        $switched = get_current_blog_id() !== $site_id;
+        if ( $switched ) {
+            switch_to_blog( $site_id );
+        }
+        $lock = '';
+        try {
+            $lock = YATOON_Reliability::lock( 'site_first_setup', 0 );
+            if ( is_wp_error( $lock ) ) {
+                return false;
+            }
+            // Persist before any work so a partial run can be resumed.
+            update_option( 'yatoon_site_setup_status', 'pending', false );
+            return YATOON_Activator::activate( false, false );
+        } catch ( \Throwable $e ) {
+            error_log( 'Yatoon: setup of site ' . $site_id . ' deferred - ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+            return false;
+        } finally {
+            YATOON_Reliability::unlock( $lock );
+            if ( $switched ) {
+                restore_current_blog();
+            }
+        }
+    }
+
+    /** Set up the next batch of waiting sites; returns how many are still waiting. */
+    public static function run_batch( $from_activation = false ) {
+        $pending = self::pending();
+        if ( ! $pending || ( true !== $from_activation && ! self::network_active() ) ) {
+            return 0;
+        }
+
+        // The activation and cron paths serialize on the same main-site lock.
+        $main = (int) get_main_site_id();
+        $switched = get_current_blog_id() !== $main;
+        if ( $switched ) {
+            switch_to_blog( $main );
+        }
+        $lock = '';
+        try {
+            $lock = YATOON_Reliability::lock( 'network_site_setup', 0 );
+            if ( is_wp_error( $lock ) ) {
+                self::schedule_next();
+                return count( $pending );
+            }
+            $left = self::pending();
+            $batch = array_splice( $left, 0, YATOON_Activator::network_batch_size() );
+            foreach ( $batch as $site_id ) {
+                $site = get_site( $site_id );
+                if ( ! $site || (int) $site->network_id !== get_current_network_id() ) {
+                    continue;
+                }
+                if ( ! wp_is_site_initialized( $site ) || ! self::setup_site( $site_id ) ) {
+                    // Give other sites a turn while this site waits for a retry.
+                    $left[] = $site_id;
+                }
+            }
+            if ( $left ) {
+                update_site_option( YATOON_Activator::NETWORK_PENDING, $left );
+                self::schedule_next();
+            } else {
+                delete_site_option( YATOON_Activator::NETWORK_PENDING );
+            }
+            return count( $left );
+        } finally {
+            YATOON_Reliability::unlock( $lock );
+            if ( $switched ) {
+                restore_current_blog();
+            }
+        }
+    }
+
+    /** Resume incomplete activation on the site's next request. */
+    public static function maybe_setup_current_site() {
+        if ( ! is_multisite() || wp_installing() || ms_is_switched() ) {
+            return;
+        }
+        $status = get_option( 'yatoon_site_setup_status', '' );
+        if ( 'pending' === $status || ( '' === $status && false === get_option( 'yatoon_active_platform' ) && self::network_active() ) ) {
+            // A migration that keeps failing (backup failed, maintenance lock,
+            // too many failures) must not rerun the full setup on every visit.
+            if ( (int) get_option( 'yatoon_site_setup_retry_after', 0 ) > time() ) {
+                return;
+            }
+            update_option( 'yatoon_site_setup_retry_after', time() + 10 * MINUTE_IN_SECONDS, false );
+            if ( self::setup_site( get_current_blog_id() ) ) {
+                delete_option( 'yatoon_site_setup_retry_after' );
+            }
+        }
+    }
+
+    public static function network_notice() {
+        if ( ! current_user_can( 'manage_network_plugins' ) ) { return; }
+        $count = count( self::pending() );
+        if ( ! $count ) { return; }
+        echo '<div class="notice notice-info"><p>' . esc_html( sprintf(
+            /* translators: %d: number of sites. */
+            _n( 'Yatoon is finishing setup on %d more site in the background.', 'Yatoon is finishing setup on %d more sites in the background.', $count, 'yatoon-booking-system' ),
+            $count
+        ) ) . '</p></div>';
+    }
+}
+add_action( 'yatoon_network_setup_batch', array( 'YATOON_Network_Setup', 'run_batch' ) );
+add_action( 'init', array( 'YATOON_Network_Setup', 'maybe_setup_current_site' ), -1 );
+add_action( 'network_admin_notices', array( 'YATOON_Network_Setup', 'network_notice' ) );
 
 // Register custom cron schedules.
 add_filter('cron_schedules', array('YATOON_Activator', 'cron_schedules'));
 add_action('admin_init', array('YATOON_Activator', 'ensure_customer_portal_page'));
+add_action('admin_init', array('YATOON_Activator', 'ensure_manage_booking_page'));
 
 // Add waitlist table
 function yatoon_create_waitlist_table() {
@@ -1802,6 +2007,7 @@ function yatoon_create_service_images_table() {
         image_url   varchar(1000) NOT NULL DEFAULT '',
         caption     varchar(255) NOT NULL DEFAULT '',
         sort_order  int(11) NOT NULL DEFAULT 0,
+        gallery_pos int(11) NOT NULL DEFAULT 0,
         created_at  datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
         KEY service_id (service_id),
@@ -2747,7 +2953,11 @@ return $complete;
  * write path already guards its own columns.
  */
 function yatoon_maybe_run_schema_migrations() {
-    if ( is_admin() || ( defined( 'WP_CLI' ) && WP_CLI ) || wp_doing_cron() ) {
+    // 4.9.0: is_admin() is also true for admin-ajax.php, which carries every
+    // customer booking request. Keep DDL out of those; an administrator's
+    // admin page load, WP-CLI or cron runs it instead.
+    $admin_page = is_admin() && ! wp_doing_ajax();
+    if ( $admin_page || ( defined( 'WP_CLI' ) && WP_CLI ) || wp_doing_cron() ) {
         yatoon_run_versioned_schema_migrations();
     }
 }

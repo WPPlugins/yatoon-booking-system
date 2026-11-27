@@ -86,7 +86,11 @@ trait Yatoon_Manage_Lookup {
 
     private function external_status_is_cancelled( $status ) {
         $normalized = strtoupper( trim( (string) $status ) );
-        return in_array( $normalized, array( 'CANCELLED', 'CANCELED', 'CANCELLED_BY_CUSTOMER', 'CANCELED_BY_CUSTOMER', 'CANCELLED_BY_SELLER', 'CANCELED_BY_SELLER', 'DECLINED', 'NO_SHOW' ), true );
+        if ( in_array( $normalized, array( 'CANCELLED', 'CANCELED', 'CANCELLED_BY_CUSTOMER', 'CANCELED_BY_CUSTOMER', 'CANCELLED_BY_SELLER', 'CANCELED_BY_SELLER', 'DECLINED', 'NO_SHOW' ), true ) ) {
+            return true;
+        }
+        // Vagaro's bookingStatus values: Cancel, Deleted, Denied.
+        return in_array( preg_replace( '/[^A-Z]/', '', $normalized ), array( 'CANCEL', 'DELETED', 'DENIED' ), true );
     }
 
     private function sync_cancelled_external_booking_rows( $external_booking_id ) {
@@ -111,6 +115,12 @@ trait Yatoon_Manage_Lookup {
             $formats,
             array( '%s' )
         );
+        // Cancelled outside the plugin: the order no longer owes these appointments.
+        if ( class_exists( 'YATOON_Commerce' ) ) {
+            foreach ( (array) yatoon_db_get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE square_booking_id = %s", $external_booking_id ) ) as $cancelled_id ) {
+                YATOON_Commerce::booking_status_changed( (int) $cancelled_id, 'cancelled', 'confirmed' );
+            }
+        }
     }
 
     private function fetch_external_booking_response( $platform, $external_booking_id ) {
@@ -125,7 +135,8 @@ trait Yatoon_Manage_Lookup {
                 return null;
             }
             $api = new YATOON_Vagaro_API();
-            return $api->get_booking( $external_booking_id );
+            // A customer reloading this page may reuse an answer up to a minute old (Vagaro bills each call).
+            return $api->get_booking( $external_booking_id, false );
         }
 
         return null;
@@ -185,6 +196,16 @@ trait Yatoon_Manage_Lookup {
             // for whatever reason, never made it back into the local row).
             // Re-check the live Square booking every time this page loads and
             // pull any such edits in immediately.
+            // Vagaro: apply a time, provider or status change made in Vagaro.
+            if ( $platform === 'vagaro' && is_array( $external_response ) && $external_response && class_exists( 'YATOON_Vagaro_Sync' ) && method_exists( 'YATOON_Vagaro_Sync', 'apply_remote' ) ) {
+                $before = (string) ( $booking->start_time ?? '' ) . '|' . (string) ( $booking->staff_id ?? '' ) . '|' . (string) ( $booking->status ?? '' );
+                YATOON_Vagaro_Sync::apply_remote( $external_id, $external_response );
+                global $wpdb;
+                $after_row = yatoon_db_get_row( $wpdb->prepare( "SELECT start_time, staff_id, status FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d", (int) $booking->id ) );
+                if ( $after_row && $before !== (string) $after_row->start_time . '|' . (string) $after_row->staff_id . '|' . (string) $after_row->status ) {
+                    $changed = true;
+                }
+            }
             if ( $platform === 'square' && ! empty( $external_response['booking'] ) && function_exists( 'yatoon_reconcile_square_booking_segments' ) ) {
                 $rows_changed = yatoon_reconcile_square_booking_segments( $external_response['booking'] );
                 if ( $rows_changed ) {
@@ -241,22 +262,19 @@ trait Yatoon_Manage_Lookup {
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
 
-        // Legacy / Square fallback: older multi-guest Square bookings may have
-        // accidentally received different group IDs. Same customer + same start
-        // time is the safest way to reunite those appointment rows.
-        if ( count( $rows ) <= 1 && ! empty( $booking->start_time ) && ( ! empty( $booking->customer_email ) || ! empty( $booking->customer_phone ) ) ) {
+        // A manage token authorizes its explicit appointment group, not every
+        // appointment sharing user-supplied contact details and a start time.
+        // Legacy segments may still be joined by their exact Square booking ID.
+        if ( count( $rows ) <= 1 && ! empty( $booking->square_booking_id ) ) {
             $fallback_rows = yatoon_db_get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
                 "SELECT b.*, s.name AS service_name, st.name AS staff_name
                  FROM {$table} b
                  LEFT JOIN {$wpdb->prefix}yatoon_services s ON b.service_id = s.id
                  LEFT JOIN {$wpdb->prefix}yatoon_staff st ON b.staff_id = st.id
-                 WHERE b.start_time = %s
-                   AND ((b.customer_email <> '' AND b.customer_email = %s) OR (b.customer_phone <> '' AND b.customer_phone = %s))
+                 WHERE b.square_booking_id = %s
                    {$status_sql}
                  ORDER BY b.service_order ASC, b.start_time ASC, b.id ASC",
-                $booking->start_time,
-                (string) $booking->customer_email,
-                (string) $booking->customer_phone
+                (string) $booking->square_booking_id
             ) );
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             if ( ! empty( $fallback_rows ) ) {
@@ -290,11 +308,13 @@ trait Yatoon_Manage_Lookup {
         $labels = array();
         foreach ( (array) $options as $option ) {
             $name = trim( (string) ( $option->name ?? '' ) );
-            if ( $name === '' || 0 === strcasecmp( $name, trim( (string) $service_name ) ) ) { continue;
+            if ( $name === '' || 0 === strcasecmp( $name, trim( (string) $service_name ) ) ) {
+                continue;
             }
             $is_addon = 0 === strcasecmp( trim( (string) ( $option->group_name ?? '' ) ), 'Add-on' )
                 || preg_match( '/(?:custom\s*design|nail\s*art)/i', $name );
-            if ( $is_addon ) { $labels[] = $name;
+            if ( $is_addon ) {
+                $labels[] = $name;
             }
         }
         return array_values( array_unique( $labels ) );

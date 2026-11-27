@@ -211,24 +211,62 @@ class YATOON_Tax {
     /**
      * Format a money amount using the shop currency.
      *
-     * @param float $amount
+     * @param float    $amount
+     * @param int|null $decimals Override the decimal places (zero-decimal currencies always use 0).
      * @return string
      */
-    public static function format_money( $amount ) {
-        $currency = strtoupper( (string) get_option( 'yatoon_currency', 'USD' ) );
-        $symbols  = array(
-            'USD' => '$',  'EUR' => "\xE2\x82\xAC", 'GBP' => "\xC2\xA3",
-            'JPY' => "\xC2\xA5", 'CNY' => "\xC2\xA5", 'AUD' => 'A$',
-            'CAD' => 'C$', 'NZD' => 'NZ$', 'HKD' => 'HK$', 'SGD' => 'S$',
-            'KRW' => "\xE2\x82\xA9", 'INR' => "\xE2\x82\xB9",
+    /** Store currency choices, isolated from other Yatoon plugins. */
+    public static function currency_catalog() {
+        $named = array(
+            'USD'=>array('US Dollar','$'), 'EUR'=>array('Euro','€'), 'GBP'=>array('British Pound','£'),
+            'CAD'=>array('Canadian Dollar','C$'), 'AUD'=>array('Australian Dollar','A$'), 'NZD'=>array('New Zealand Dollar','NZ$'),
+            'JPY'=>array('Japanese Yen','¥'), 'CNY'=>array('Chinese Yuan','¥'), 'HKD'=>array('Hong Kong Dollar','HK$'),
+            'SGD'=>array('Singapore Dollar','S$'), 'CHF'=>array('Swiss Franc','CHF'), 'INR'=>array('Indian Rupee','₹'),
+            'KRW'=>array('South Korean Won','₩'), 'TWD'=>array('New Taiwan Dollar','NT$'), 'AED'=>array('UAE Dirham','AED'),
+            'SAR'=>array('Saudi Riyal','SAR'), 'THB'=>array('Thai Baht','฿'), 'MYR'=>array('Malaysian Ringgit','RM'),
+            'PHP'=>array('Philippine Peso','₱'), 'VND'=>array('Vietnamese Dong','₫'), 'IDR'=>array('Indonesian Rupiah','Rp'),
+            'BRL'=>array('Brazilian Real','R$'), 'MXN'=>array('Mexican Peso','MX$'), 'ZAR'=>array('South African Rand','R'),
+            'SEK'=>array('Swedish Krona','kr'), 'NOK'=>array('Norwegian Krone','kr'), 'DKK'=>array('Danish Krone','kr'),
+            'PLN'=>array('Polish Zloty','zł'), 'CZK'=>array('Czech Koruna','Kč'), 'HUF'=>array('Hungarian Forint','Ft'),
+            'TRY'=>array('Turkish Lira','₺'), 'ILS'=>array('Israeli Shekel','₪'),
         );
+        $codes = explode( ' ', 'USD EUR GBP CAD AUD NZD CHF CNY HKD SGD JPY KRW TWD INR IDR MYR PHP THB VND AED SAR QAR ILS NOK SEK DKK PLN CZK HUF RON BGN TRY ZAR BRL MXN ARS CLP COP PEN CRC UYU BDT PKR LKR NPR EGP MAD KES TZS UGX BIF DJF GNF KMF MGA PYG RWF VUV XAF XOF XPF' );
+        $catalog = array();
+        foreach ( $codes as $code ) { $catalog[ $code ] = isset( $named[ $code ] ) ? $named[ $code ] : array( $code, $code ); }
+        return $catalog;
+    }
 
-        $zero_decimal = in_array( $currency, array( 'JPY', 'KRW', 'VND', 'CLP' ), true );
-        $value        = number_format( (float) $amount, $zero_decimal ? 0 : 2 );
+    /** Currency display precision; payment gateways retain their own API rules. */
+    public static function currency_decimals( $currency ) {
+        return in_array( strtoupper( (string) $currency ), array( 'BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','UGX','VND','VUV','XAF','XOF','XPF' ), true ) ? 0 : 2;
+    }
 
-        return isset( $symbols[ $currency ] )
-            ? $symbols[ $currency ] . $value
-            : $value . ' ' . $currency;
+    public static function currency_symbol( $currency ) {
+        $catalog = self::currency_catalog();
+        $currency = strtoupper( (string) $currency );
+        return isset( $catalog[ $currency ] ) ? $catalog[ $currency ][1] : $currency;
+    }
+
+    public static function format_money( $amount, $decimals = null ) {
+        $currency = strtoupper( (string) get_option( 'yatoon_currency', 'USD' ) );
+        $minor_digits = self::currency_decimals( $currency );
+        $places = 0 === $minor_digits ? 0 : ( null === $decimals ? $minor_digits : max( 0, (int) $decimals ) );
+        $negative     = (float) $amount < 0;
+        $value        = number_format( abs( (float) $amount ), $places );
+
+        $symbol = self::currency_symbol( $currency );
+        $formatted = $symbol === $currency ? $value . ' ' . $currency : $symbol . $value;
+
+        /**
+         * Filter a formatted money string (symbol, separators, position).
+         *
+         * @param string $formatted Display string without the minus sign.
+         * @param float  $amount    Raw amount.
+         * @param string $currency  ISO code from the yatoon_currency option.
+         */
+        $formatted = (string) apply_filters( 'yatoon_format_money', $formatted, (float) $amount, $currency );
+
+        return $negative ? '-' . $formatted : $formatted;
     }
 
     /**
@@ -261,5 +299,18 @@ class YATOON_Tax {
             $rate,
             self::format_money( $breakdown['tax'] )
         );
+    }
+}
+
+if ( ! function_exists( 'yatoon_money' ) ) {
+    /**
+     * Format an amount in the shop currency (yatoon_currency option).
+     *
+     * @param float    $amount
+     * @param int|null $decimals
+     * @return string
+     */
+    function yatoon_money( $amount, $decimals = null ) {
+        return YATOON_Tax::format_money( $amount, $decimals );
     }
 }

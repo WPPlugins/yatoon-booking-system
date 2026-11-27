@@ -41,27 +41,30 @@ class YATOON_Staff_Locations {
         }
     }
 
-    public static function staff_has_rules( $staff_id ) {
+    public static function staff_has_rules( $staff_id, $refresh = false ) {
         if ( class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( 'staff_locations' ) ) { return false;
         }
         global $wpdb;
         static $cache = array();
         $staff_id = absint( $staff_id );
-        if ( ! array_key_exists( $staff_id, $cache ) ) {
-            $cache[ $staff_id ] = (bool) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff_location_rules WHERE staff_id=%d LIMIT 1", $staff_id ) );
+        $cache_key = get_current_blog_id() . ':' . $staff_id;
+        if ( $refresh ) { unset( $cache[ $cache_key ] ); }
+        if ( ! array_key_exists( $cache_key, $cache ) ) {
+            $cache[ $cache_key ] = (bool) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff_location_rules WHERE staff_id=%d LIMIT 1", $staff_id ) );
         }
-        return $cache[ $staff_id ];
+        return $cache[ $cache_key ];
     }
 
-    public static function rule_for( $staff_id, $service_id, $location_id ) {
+    public static function rule_for( $staff_id, $service_id, $location_id, $refresh = false ) {
         global $wpdb;
         static $cache = array();
         $staff_id = absint( $staff_id );
         $service_id = absint( $service_id );
         $location_id = absint( $location_id );
-        if ( ! $staff_id || ! $location_id || ! self::staff_has_rules( $staff_id ) ) { return null;
+        if ( ! $staff_id || ! $location_id || ! self::staff_has_rules( $staff_id, $refresh ) ) { return null;
         }
-        $cache_key = $staff_id . ':' . $service_id . ':' . $location_id;
+        $cache_key = get_current_blog_id() . ':' . $staff_id . ':' . $service_id . ':' . $location_id;
+        if ( $refresh ) { unset( $cache[$cache_key] ); }
         if ( array_key_exists( $cache_key, $cache ) ) {
             return $cache[ $cache_key ];
         }
@@ -75,10 +78,10 @@ class YATOON_Staff_Locations {
     }
 
     /** Legacy sites with no rule for a staff member remain unrestricted. */
-    public static function is_assigned( $staff_id, $service_id, $location_id ) {
-        if ( ! absint( $location_id ) || ! self::staff_has_rules( $staff_id ) ) { return true;
+    public static function is_assigned( $staff_id, $service_id, $location_id, $refresh = false ) {
+        if ( ! absint( $location_id ) || ! self::staff_has_rules( $staff_id, $refresh ) ) { return true;
         }
-        $rule = self::rule_for( $staff_id, $service_id, $location_id );
+        $rule = self::rule_for( $staff_id, $service_id, $location_id, $refresh );
         return $rule && ! empty( $rule->is_active );
     }
 
@@ -91,7 +94,7 @@ class YATOON_Staff_Locations {
         }
 
         static $cache = array();
-        $cache_key = $staff_id . ':' . $location_id;
+        $cache_key = get_current_blog_id() . ':' . $staff_id . ':' . $location_id;
         if ( ! array_key_exists( $cache_key, $cache ) ) {
             global $wpdb;
             $cache[ $cache_key ] = (bool) yatoon_db_get_var( $wpdb->prepare(
@@ -103,10 +106,10 @@ class YATOON_Staff_Locations {
         return $cache[ $cache_key ];
     }
 
-    public static function allows( $staff_id, $service_id, $location_id, $start = null, $end = null ) {
-        if ( ! self::is_assigned( $staff_id, $service_id, $location_id ) ) { return false;
+    public static function allows( $staff_id, $service_id, $location_id, $start = null, $end = null, $refresh = false ) {
+        if ( ! self::is_assigned( $staff_id, $service_id, $location_id, $refresh ) ) { return false;
         }
-        $rule = self::rule_for( $staff_id, $service_id, $location_id );
+        $rule = self::rule_for( $staff_id, $service_id, $location_id, $refresh );
         if ( ! $rule || ! $start || ! $end || empty( $rule->hours_json ) ) { return true;
         }
         $hours = json_decode( $rule->hours_json, true );

@@ -123,7 +123,7 @@ trait YATOON_Admin_Bookings {
         $total_query    = 'SELECT COUNT(b.id) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $bookings_table . ' b
              LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $services_table . ' s ON b.service_id = s.id
              WHERE b.start_time >= %s AND b.start_time < %s' . $filter_sql;
-        $total          = (int) yatoon_db_get_var( $wpdb->prepare( $total_query, array_merge( array( $today_start, $today_end ), $filter_args ) ) );
+        $total          = (int) yatoon_db_get_var( $wpdb->prepare( $total_query, array_merge( array( $today_start, $today_end ), $filter_args ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
         $bookings_query =
             'SELECT b.*, s.name AS service_name, st.name AS staff_name, l.name AS location_name
              FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the fixed WordPress prefix. */ $bookings_table . ' b
@@ -133,13 +133,13 @@ trait YATOON_Admin_Bookings {
              WHERE b.start_time >= %s AND b.start_time < %s' . $filter_sql . '
              ORDER BY b.start_time ASC, b.id ASC
              LIMIT %d OFFSET %d';
-        $today_bookings = yatoon_db_get_results( $wpdb->prepare( $bookings_query, array_merge( array( $today_start, $today_end ), $filter_args, array( $limit, $offset ) ) ) );
+        $today_bookings = yatoon_db_get_results( $wpdb->prepare( $bookings_query, array_merge( array( $today_start, $today_end ), $filter_args, array( $limit, $offset ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
 
         $front_desk_statuses = array(
             'pending'   => __( 'Pending', 'yatoon-booking-system' ),
             'confirmed' => __( 'Confirmed', 'yatoon-booking-system' ),
             'arrived'   => __( 'Checked in', 'yatoon-booking-system' ),
-    'in_progress' => __( 'In service', 'yatoon-booking-system' ),
+        'in_progress' => __( 'In service', 'yatoon-booking-system' ),
             'completed' => __( 'Completed', 'yatoon-booking-system' ),
             'no_show'   => __( 'No-show', 'yatoon-booking-system' ),
             'cancelled' => __( 'Cancelled', 'yatoon-booking-system' ),
@@ -149,6 +149,8 @@ trait YATOON_Admin_Bookings {
             'paid'                => __( 'Paid', 'yatoon-booking-system' ),
             'paid_square_pos'     => __( 'Paid in Square POS', 'yatoon-booking-system' ),
             'deposit_paid'        => __( 'Deposit paid', 'yatoon-booking-system' ),
+            'payment_processing'  => __( 'Bank payment processing', 'yatoon-booking-system' ),
+            'payment_failed'      => __( 'Payment failed', 'yatoon-booking-system' ),
             'no_show_fee_charged' => __( 'No-show fee charged', 'yatoon-booking-system' ),
             'no_show_fee_waived'  => __( 'No-show fee waived', 'yatoon-booking-system' ),
             'partially_refunded'  => __( 'Partially refunded', 'yatoon-booking-system' ),
@@ -257,6 +259,29 @@ trait YATOON_Admin_Bookings {
     /**
      * AJAX: update booking operational status
      */
+    /** Correct the price of a Square appointment (Square sends no sale amount). */
+    public function ajax_set_booking_price() {
+        check_ajax_referer( 'yatoon_admin_nonce', 'nonce' );
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_send_json_error( __( 'Permission denied', 'yatoon-booking-system' ) );
+        }
+        $id  = absint( $_POST['booking_id'] ?? 0 );
+        $raw = trim( sanitize_text_field( wp_unslash( $_POST['price'] ?? '' ) ) );
+        if ( ! $id || ! preg_match( '/^\d{1,8}(?:\.\d{1,2})?$/D', $raw ) ) {
+            wp_send_json_error( __( 'Enter a price of 0 or more, with at most two decimal places.', 'yatoon-booking-system' ) );
+        }
+        global $wpdb;
+        $booking = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d", $id ) );
+        if ( ! $booking || ! YATOON_Service_Pricing::price_editable( $booking ) ) {
+            wp_send_json_error( __( 'Booking not found.', 'yatoon-booking-system' ) );
+        }
+        $result = YATOON_Service_Pricing::save_price( $booking, YATOON_Service_Pricing::payable_from_menu( $booking, (float) $raw ), sprintf( 'Price set in WordPress admin by user #%d', get_current_user_id() ), false, (float) $raw );
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( $result->get_error_message() );
+        }
+        wp_send_json_success( array( 'message' => __( 'Price saved.', 'yatoon-booking-system' ) ) );
+    }
+
     public function ajax_update_booking_status() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
         if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
@@ -302,12 +327,19 @@ trait YATOON_Admin_Bookings {
         $id = isset($_POST['booking_id']) ? intval($_POST['booking_id']) : 0;
         $payment_status = isset($_POST['payment_status']) ? sanitize_key(wp_unslash($_POST['payment_status'])) : '';
         $note = isset($_POST['payment_note']) ? sanitize_textarea_field(wp_unslash($_POST['payment_note'])) : '';
-        $allowed = array('unpaid', 'paid', 'paid_square_pos', 'deposit_paid', 'partially_refunded', 'refunded', 'waived', 'no_show_fee_charged', 'no_show_fee_waived');
+        $allowed = array('unpaid', 'paid', 'paid_square_pos', 'deposit_paid', 'payment_processing', 'payment_failed', 'partially_refunded', 'refunded', 'waived', 'no_show_fee_charged', 'no_show_fee_waived');
         if (!$id || !in_array($payment_status, $allowed, true)) {
             wp_send_json_error(__( 'Invalid payment status', 'yatoon-booking-system' ));
         }
 
         global $wpdb;
+        if ( in_array( $payment_status, array( 'paid', 'paid_square_pos', 'deposit_paid' ), true ) ) {
+            $booking = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d", $id ) );
+            if ( $booking && YATOON_Service_Pricing::visit_needs_price_review( $booking ) ) {
+                $price_error = YATOON_Service_Pricing::price_confirmation_error( __( 'Confirm the missing service prices before marking this visit paid.', 'yatoon-booking-system' ) );
+                wp_send_json_error( $price_error->get_error_message() );
+            }
+        }
         $result = yatoon_db_update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             $wpdb->prefix . 'yatoon_bookings',
             array(
@@ -333,7 +365,8 @@ trait YATOON_Admin_Bookings {
 
     public function ajax_get_admin_reschedule_slots() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
-        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) { wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
         }
 
         $booking_id = isset($_POST['booking_id']) ? absint($_POST['booking_id']) : 0;
@@ -393,7 +426,8 @@ trait YATOON_Admin_Bookings {
 
     public function ajax_admin_reschedule_booking() {
         check_ajax_referer('yatoon_admin_nonce', 'nonce');
-        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) { wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
+        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) {
+            wp_send_json_error(array('message' => __( 'Permission denied', 'yatoon-booking-system' )));
         }
 
         if (get_option('yatoon_active_platform', 'local') !== 'local') {
@@ -416,12 +450,24 @@ trait YATOON_Admin_Bookings {
         }
 
         global $wpdb;
+        // Same visit lock as cancel, status, staff portal, REST and customer
+        // changes. Read the row only after it is held, so a cancellation that
+        // finished while this request waited can never be overwritten.
+        $row_locks = YATOON_Booking_Lock::acquire_booking( $booking_id );
+        if ( false === $row_locks ) {
+            wp_send_json_error( YATOON_Booking_Lock::failure_details() );
+        }
+        register_shutdown_function( array( 'YATOON_Booking_Lock', 'release' ), $row_locks );
         $booking = yatoon_db_get_row($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d LIMIT 1",
             $booking_id
         ));
         if (!$booking) {
             wp_send_json_error(array('message' => __( 'Booking not found.', 'yatoon-booking-system' )));
+        }
+        $current_status = (string) $booking->status;
+        if ( ! yatoon_status_occupies_slot( $current_status ) || in_array( strtolower( $current_status ), array( 'completed', 'canceled', 'cancelled_by_seller', 'declined' ), true ) ) {
+            wp_send_json_error( array( 'message' => __( 'This appointment is cancelled or already finished, so it cannot be moved. Reload the calendar. To bring a cancelled appointment back, restore it first.', 'yatoon-booking-system' ), 'error_code' => 'booking_not_movable' ) );
         }
         if ( ! class_exists( 'YATOON_Business_Hours' ) ) {
             wp_send_json_error( array( 'message' => __( 'Availability validation is unavailable.', 'yatoon-booking-system' ) ) );
@@ -489,10 +535,18 @@ trait YATOON_Admin_Bookings {
                 'status'      => 'pending',
                 'updated_at'  => current_time('mysql'),
             ),
-            array('id' => $booking_id),
+            array('id' => $booking_id, 'status' => $current_status),
             array('%d', '%s', '%s', '%s', '%s'),
-            array('%d')
+            array('%d', '%s')
         );
+        if ( 0 === $updated ) {
+            // Zero rows: either nothing changed, or the status moved on.
+            $now_status = yatoon_db_get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d", $booking_id ) );
+            if ( (string) $now_status !== $current_status ) {
+                yatoon_db_query( 'ROLLBACK' );
+                wp_send_json_error( array( 'message' => __( 'This appointment changed while you were moving it. Reload the calendar and try again.', 'yatoon-booking-system' ), 'error_code' => 'booking_changed' ) );
+            }
+        }
 
         if ($updated === false || false === yatoon_db_query( 'COMMIT' ) ) {
             yatoon_db_query( 'ROLLBACK' );
@@ -526,7 +580,8 @@ trait YATOON_Admin_Bookings {
         }
 
         $integration_booking = yatoon_db_get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id));
-        if ($integration_booking) { do_action('yatoon_booking_rescheduled', $integration_booking);
+        if ($integration_booking) {
+            do_action('yatoon_booking_rescheduled', $integration_booking);
         }
 
         wp_send_json_success(array(
@@ -668,11 +723,11 @@ trait YATOON_Admin_Bookings {
         $subject = sprintf(__('Payment reminder for your appointment at %s', 'yatoon-booking-system'), $business);
         $body = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#111827;">'
               . '<h2 style="margin-top:0;">' . esc_html($business) . '</h2>'
-              . '<p>' . sprintf( esc_html__( 'Hi %s,', 'yatoon-booking-system' ), esc_html($booking->customer_name) ) . '</p>'
+              . '<p>' . sprintf( /* translators: %s: customer name. */ esc_html__( 'Hi %s,', 'yatoon-booking-system' ), esc_html($booking->customer_name) ) . '</p>'
               . '<p>' . esc_html__( 'This is a friendly payment reminder for your appointment.', 'yatoon-booking-system' ) . '</p>'
               . '<p><strong>' . esc_html__( 'Service:', 'yatoon-booking-system' ) . '</strong> ' . esc_html($booking->service_name ?: __( 'Appointment', 'yatoon-booking-system' )) . '<br>'
               . '<strong>' . esc_html__( 'Date:', 'yatoon-booking-system' ) . '</strong> ' . esc_html(gmdate('F j, Y g:i A', strtotime($booking->start_time))) . '<br>'
-              . '<strong>' . esc_html__( 'Total:', 'yatoon-booking-system' ) . '</strong> $' . esc_html(number_format(YATOON_Gift_Cards::amount_due($booking), 2)) . '</p>';
+              . '<strong>' . esc_html__( 'Total:', 'yatoon-booking-system' ) . '</strong> $' . esc_html(number_format(YATOON_Booking_Payment_History::amount_due($booking), 2)) . '</p>';
         $body .= '<p><a href="' . esc_url($pay_url) . '" style="display:inline-block;background:#111827;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:700;">' . esc_html__( 'Pay now', 'yatoon-booking-system' ) . '</a></p>';
         $body .= '<p>' . esc_html__( 'If you already paid, please ignore this message. Thank you!', 'yatoon-booking-system' ) . '</p></div>';
 
@@ -709,7 +764,7 @@ trait YATOON_Admin_Bookings {
         $subject = sprintf(__('We would love to see you again at %s', 'yatoon-booking-system'), $business);
         $body = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#111827;">'
               . '<h2 style="margin-top:0;">' . esc_html($business) . '</h2>'
-              . '<p>' . sprintf( esc_html__( 'Hi %s,', 'yatoon-booking-system' ), esc_html($name ?: __( 'there', 'yatoon-booking-system' )) ) . '</p>'
+              . '<p>' . sprintf( /* translators: %s: name. */ esc_html__( 'Hi %s,', 'yatoon-booking-system' ), esc_html($name ?: __( 'there', 'yatoon-booking-system' )) ) . '</p>'
               . '<p>' . esc_html__( 'It has been a little while since your last visit. We would love to welcome you back.', 'yatoon-booking-system' ) . '</p>';
         if ($book_url) {
             $body .= '<p><a href="' . esc_url($book_url) . '" style="display:inline-block;background:#111827;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:700;">' . esc_html__( 'Book again', 'yatoon-booking-system' ) . '</a></p>';

@@ -35,15 +35,31 @@ function yatoon_send_otp_handler() {
     if ( ! in_array( $channel, array( 'email', 'sms' ), true ) ) {
         wp_send_json_error( array( 'message' => __( 'Invalid verification channel.', 'yatoon-booking-system' ) ) );
     }
+    // 4.9.0: no text codes unless SMS verification is actually required (Local mode); this keeps
+    // an open endpoint from sending Twilio messages the salon pays for on Square or Vagaro sites.
+    if ( 'sms' === $channel && ! YATOON_Phone::sms_otp_required() ) {
+        wp_send_json_error( array( 'message' => __( 'Text-message verification is not available.', 'yatoon-booking-system' ) ) );
+    }
     // A per-contact bucket alone can be reset by rotating phone/email values.
     yatoon_public_rate_limit( 'otp_send_ip', 12, 15 );
     yatoon_public_rate_limit( 'otp_send', 3, 15, $email ?: $phone );
 
     if ($channel === 'email' && empty($email)) {
-        wp_send_json_error(array('message' => __('Email address is required to send OTP.', 'yatoon-booking-system')));
+        // sanitize_email() returns '' for a malformed address; say so instead of "required".
+        $raw_email = isset($_POST['email']) ? trim( sanitize_text_field( wp_unslash( $_POST['email'] ) ) ) : '';
+        wp_send_json_error(array('message' => '' !== $raw_email
+            ? __('Please enter a valid email address.', 'yatoon-booking-system')
+            : __('Email address is required to send OTP.', 'yatoon-booking-system')));
     }
     if ($channel === 'sms' && empty($phone)) {
         wp_send_json_error(array('message' => __('Phone number is required to send OTP.', 'yatoon-booking-system')));
+    }
+    // 4.9.0: check the format before spending a message on it.
+    $contact_error = 'sms' === $channel
+        ? YATOON_Phone::error( $phone, get_option( 'yatoon_phone_mode', 'us_only' ), true )
+        : YATOON_Phone::email_error( $email );
+    if ( $contact_error ) {
+        wp_send_json_error( array( 'message' => $contact_error ) );
     }
 
     // SECURITY (4.4.3): SMS costs the site owner real money on every send, and
@@ -58,7 +74,7 @@ function yatoon_send_otp_handler() {
             $cap_key = 'yatoon_otp_sms_hourly';
             $sent_this_hour = YATOON_Request_Guard::consume_counter($cap_key, HOUR_IN_SECONDS);
             if ($sent_this_hour > $sms_cap) {
-            yatoon_safe_log(sprintf( __( 'Yatoon: hourly verification-SMS cap (%d) reached; further SMS suppressed.', 'yatoon-booking-system' ), $sms_cap));
+                yatoon_safe_log(sprintf( /* translators: %d: monthly SMS limit. */ __( 'Yatoon: hourly verification-SMS cap (%d) reached; further SMS suppressed.', 'yatoon-booking-system' ), $sms_cap));
                 wp_send_json_error(array('message' => __('SMS verification is temporarily unavailable. Please choose email verification instead.', 'yatoon-booking-system')));
             }
         }
@@ -106,13 +122,12 @@ This code expires in %3$d minutes.
             $email
         ),));
     } else {
-        // SMS via Twilio
-        if (!get_option('yatoon_twilio_enabled') || !get_option('yatoon_twilio_account_sid')) {
+        // SMS via Twilio. The REST call lives in the Pro-only YATOON_Twilio
+        // class; the Free package ships a no-op stub, so Free never contacts
+        // Twilio.
+        if (!class_exists('YATOON_Twilio') || !method_exists('YATOON_Twilio', 'is_enabled') || !YATOON_Twilio::is_enabled()) {
             wp_send_json_error(array('message' => __('SMS verification requires Twilio to be configured in Settings -> SMS.', 'yatoon-booking-system')));
         }
-        $sid    = get_option('yatoon_twilio_account_sid');
-        $token  = YATOON_Crypto::get_option('yatoon_twilio_auth_token');
-        $from   = get_option('yatoon_twilio_from_number');
         $msg    = sprintf(
             /* translators: 1: Business name, 2: Verification code, 3: Expiry in minutes. */
             __('Your %1$s booking code: %2$s (expires in %3$d min)', 'yatoon-booking-system'),
@@ -120,14 +135,7 @@ This code expires in %3$d minutes.
             $otp,
             $expiry
         );
-        $url    = "https://api.twilio.com/2010-04-01/Accounts/{$sid}/Messages.json";
-        // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- standard base64 encoding for HTTP Basic Auth headers / HMAC signatures / JWK key material, not code obfuscation.
-        $resp   = wp_remote_post($url, array(
-            'headers' => array('Authorization' => 'Basic ' . base64_encode("{$sid}:{$token}")),
-            'body'    => array('From' => $from, 'To' => $phone, 'Body' => $msg),
-        ));
-        // phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
-        if (is_wp_error($resp) || wp_remote_retrieve_response_code($resp) >= 400) {
+        if (!YATOON_Twilio::send($phone, $msg)) {
             wp_send_json_error(array('message' => __('Failed to send SMS. Please check Twilio settings.', 'yatoon-booking-system')));
         }
         wp_send_json_success(array('message' => sprintf(
@@ -206,7 +214,28 @@ function yatoon_verify_otp_handler() {
     );
     delete_transient('yatoon_otp_' . $key);
 
+    // 4.9.0: remember this browser for the contact it just proved, so the same person is not asked again.
+    if ( ! empty( $_POST['remember'] ) && '0' !== sanitize_text_field( wp_unslash( $_POST['remember'] ) ) ) {
+        YATOON_Phone::remember_verified_device( $channel, 'sms' === $channel ? $phone : $email );
+    }
+
     wp_send_json_success(array('message' => __('Verified!', 'yatoon-booking-system'), 'verified_key' => $receipt));
+}
+
+/**
+ * AJAX: has this browser already verified this phone/email? (signed cookie, see YATOON_Phone)
+ * Lets the booking form skip the code box without exposing anything to the page.
+ */
+add_action('wp_ajax_yatoon_otp_device_check',        'yatoon_otp_device_check_handler');
+add_action('wp_ajax_nopriv_yatoon_otp_device_check', 'yatoon_otp_device_check_handler');
+function yatoon_otp_device_check_handler() {
+    check_ajax_referer('yatoon_frontend_nonce', 'nonce');
+    yatoon_public_rate_limit( 'otp_device_check_ip', 60, 15 );
+    $channel = YATOON_Phone::booking_otp_channel();
+    $email   = isset($_POST['email']) ? sanitize_email(wp_unslash($_POST['email'])) : '';
+    $phone   = isset($_POST['phone']) ? sanitize_text_field(wp_unslash($_POST['phone'])) : '';
+    $ok      = '' !== $channel && YATOON_Phone::device_has_verified( $channel, 'sms' === $channel ? $phone : $email );
+    wp_send_json_success( array( 'verified' => $ok ) );
 }
 
 /**
@@ -282,22 +311,28 @@ function yatoon_get_next_openings_handler() {
     }
 
     $tz_str   = yatoon_timezone_string( $location_id ?: null );
-    try { $tz = new DateTimeZone($tz_str);
-} catch (Exception $e) { $tz = new DateTimeZone('UTC'); }
+    try {
+        $tz = new DateTimeZone($tz_str);
+    } catch (Exception $e) {
+        $tz = new DateTimeZone('UTC');
+    }
     $now      = new DateTime('now', $tz);
     $today_ts = (int) $now->format('U');
 
+    // The labels are translated, so each visitor language needs its own cache entry.
+    $label_locale = class_exists( 'YATOON_Customer_Language' ) ? (string) YATOON_Customer_Language::language() : '';
+    $label_lang   = substr( $label_locale, 0, 2 );
     $openings = array();
     $batch_key_ids = $service_ids;
     sort($batch_key_ids);
-    $batch_cache_key = 'yatoon_next_open_batch_' . md5(implode(',', $batch_key_ids) . '|' . $location_id . '|' . $tz_str . '|' . YATOON_VERSION);
+    $batch_cache_key = 'yatoon_next_open_batch_' . md5(implode(',', $batch_key_ids) . '|' . $location_id . '|' . $tz_str . '|' . $label_locale . '|' . YATOON_VERSION);
     $batch_cached = get_transient($batch_cache_key);
     if (is_array($batch_cached)) {
         wp_send_json_success(array('openings' => $batch_cached, 'cached' => true));
     }
 
     foreach ($service_ids as $svc_id) {
-        $cache_key = 'yatoon_next_open_' . md5($svc_id . '|' . $location_id . '|' . $tz_str . '|' . YATOON_VERSION);
+        $cache_key = 'yatoon_next_open_' . md5($svc_id . '|' . $location_id . '|' . $tz_str . '|' . $label_locale . '|' . YATOON_VERSION);
         $cached    = get_transient($cache_key);
         if ($cached !== false) {
             $openings[ $svc_id ] = $cached;
@@ -314,29 +349,38 @@ function yatoon_get_next_openings_handler() {
             $date_str = $check->format('Y-m-d');
 
             $slots = YATOON_Business_Hours::generate_slots($date_str, $svc_id, 0, null, $location_id);
-            if (!is_array($slots) || empty($slots)) { continue;
+            if (!is_array($slots) || empty($slots)) {
+                continue;
             }
 
             // Find first slot that's still in the future (today's slots may have already passed)
             foreach ($slots as $slot) {
                 // generate_slots returns array of times like '09:00' or full datetime objects depending on impl
                 $slot_time = is_array($slot) ? ( $slot['time'] ?? $slot['start'] ?? '' ) : $slot;
-                if (!$slot_time) { continue;
+                if (!$slot_time) {
+                    continue;
                 }
 
                 // Build a DateTime for slot
                 if (strpos($slot_time, 'T') !== false || strpos($slot_time, ' ') !== false) {
-                    try { $slot_dt = new DateTime($slot_time, $tz);
-} catch (Exception $e) { continue; }
+                    try {
+                        $slot_dt = new DateTime($slot_time, $tz);
+                    } catch (Exception $e) {
+                        continue;
+                    }
                 } else {
-                    try { $slot_dt = new DateTime($date_str . ' ' . $slot_time, $tz);
-} catch (Exception $e) { continue; }
+                    try {
+                        $slot_dt = new DateTime($date_str . ' ' . $slot_time, $tz);
+                    } catch (Exception $e) {
+                        continue;
+                    }
                 }
 
-                if ($slot_dt->getTimestamp() <= $today_ts + 1800) { continue; // need at least 30 min lead time
+                if ($slot_dt->getTimestamp() <= $today_ts + 1800) {
+                    continue; // need at least 30 min lead time
                 }
 
-                $time_label = $slot_dt->format('g:i a');
+                $time_label = $slot_dt->format( in_array( $label_lang, array( 'de', 'fr' ), true ) ? 'H:i' : 'g:i a' );
                 if ($d === 0) {
                     $found_label  = sprintf(
                         /* translators: %s: Available appointment time. */
@@ -352,6 +396,11 @@ function yatoon_get_next_openings_handler() {
                     );
                 } else {
                     $found_label = $slot_dt->format('D, M j ' . 'g:i a');
+                    if ( in_array( $label_lang, array( 'de', 'fr' ), true ) && class_exists( 'IntlDateFormatter' ) ) {
+                        $formatter = new IntlDateFormatter( $label_locale, IntlDateFormatter::NONE, IntlDateFormatter::NONE, $tz, IntlDateFormatter::GREGORIAN, 'EEE d MMM, HH:mm' );
+                        $formatted = $formatter ? $formatter->format( $slot_dt ) : false;
+                        if ( is_string( $formatted ) && '' !== $formatted ) { $found_label = $formatted; }
+                    }
                 }
                 break 2;
             }
@@ -372,3 +421,14 @@ add_action('admin_init', function () {
     register_setting('yatoon_settings', 'yatoon_show_next_opening',     array('sanitize_callback' => 'yatoon_sanitize_setting'));
 }, 26);
 // phpcs:enable
+
+
+/** Suggested privacy-policy text for the verified-browser cookie (Settings > Privacy > Policy Guide). */
+add_action( 'admin_init', function () {
+    if ( function_exists( 'wp_add_privacy_policy_content' ) ) {
+        wp_add_privacy_policy_content(
+            __( 'Yatoon Booking - verified browser', 'yatoon-booking-system' ),
+            '<p>' . esc_html__( 'When booking verification is on and a customer enters a correct code, they can tick "Remember this browser". If they do, a first-party cookie named yatoon_verified_contacts is stored in that browser. It holds only a one-way hash of the verified phone number or email address and lasts for the number of days set in the booking settings (90 by default), so the customer is not asked for a code again on the same browser. It is not set unless the box is ticked.', 'yatoon-booking-system' ) . '</p>'
+        );
+    }
+} );

@@ -9,24 +9,27 @@
  * Shortcode: [yatoon_customer_portal]
  */
 
-if (!defined('ABSPATH')) { exit;
+if (!defined('ABSPATH')) {
+    exit;
 }
 
 // Method groups extracted for readability (identical behaviour -- PHP traits
 // are compile-time composition, not runtime indirection).
 require_once __DIR__ . '/customer-portal/trait-yatoon-portal-session.php';
+require_once __DIR__ . '/customer-portal/trait-yatoon-portal-verification.php';
 require_once __DIR__ . '/customer-portal/trait-yatoon-portal-identity.php';
 require_once __DIR__ . '/customer-portal/trait-yatoon-portal-render.php';
 require_once __DIR__ . '/customer-portal/trait-yatoon-portal-bookings.php';
 require_once __DIR__ . '/customer-portal/trait-yatoon-portal-selfservice.php';
 require_once __DIR__ . '/customer-portal/trait-yatoon-portal-wallet.php';
 require_once __DIR__ . '/customer-portal/trait-yatoon-portal-assistant.php';
+require_once __DIR__ . '/customer-portal/trait-yatoon-portal-passkeys.php';
 
 class YATOON_Customer_Portal {
 
     // Domain-grouped method sets. See includes/customer-portal/ -- behaviour is identical
     // to having these methods written out here; the split is for readability.
-    use YATOON_Portal_Session, YATOON_Portal_Identity, YATOON_Portal_Render, YATOON_Portal_Bookings, YATOON_Portal_Selfservice, YATOON_Portal_Wallet, YATOON_Portal_Assistant;
+    use YATOON_Portal_Session, YATOON_Portal_Verification, YATOON_Portal_Identity, YATOON_Portal_Render, YATOON_Portal_Bookings, YATOON_Portal_Selfservice, YATOON_Portal_Wallet, YATOON_Portal_Assistant, YATOON_Portal_Passkeys;
     private static $instance;
 
     /* Session key prefix. 4.6.2: nothing reads it any more -- the identity
@@ -82,6 +85,7 @@ class YATOON_Customer_Portal {
         $actions = array(
             'yatoon_portal_send_otp',
             'yatoon_portal_verify_otp',
+            'yatoon_portal_complete_profile',
             'yatoon_portal_logout',
             'yatoon_portal_get_bookings',
             'yatoon_portal_update_profile',
@@ -104,6 +108,9 @@ class YATOON_Customer_Portal {
         // This clears only Yatoon's customer identity, never the WordPress user.
         add_action( 'admin_post_yatoon_portal_logout_return', array( $this, 'handle_logout_return' ) );
         add_action( 'admin_post_nopriv_yatoon_portal_logout_return', array( $this, 'handle_logout_return' ) );
+
+        // Passkey sign-in (Face ID, Touch ID, Windows Hello or the phone's screen lock).
+        $this->register_passkey_hooks();
     }
 
     /* ═══════════════════════════════════════════════════════════════
@@ -128,7 +135,7 @@ class YATOON_Customer_Portal {
      */
 
     /** Request-scoped copy of the signed-in customer; replaces $_SESSION[ SESSION_KEY ]. */
-    private $customer_cache = null;
+    private $customer_cache = array();
 
     private $_variation_cache = array();
 

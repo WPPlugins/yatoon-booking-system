@@ -18,6 +18,7 @@ class YATOON_App_Shell {
 	public function __construct() {
 		add_filter( 'admin_body_class', array( $this, 'maybe_add_body_class' ) );
 		add_action( 'in_admin_header', array( $this, 'render' ) );
+		add_action( 'wp_ajax_yatoon_settings_search', array( 'YATOON_Admin_Search', 'ajax_settings_index' ) );
 	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
 	}
 
@@ -37,16 +38,17 @@ class YATOON_App_Shell {
 		$booking_slugs = array(
 			'yatoon-booking-system',
 			'yatoon-tools',
+            'yatoon-website', 'yatoon-marketing', 'yatoon-analytics', 'yatoon-integrations', 'yatoon-settings',
 			'yatoon-dashboard',
 			'yatoon-calendar',
 			'yatoon-clients',
 			'yatoon-reports',
 			'yatoon-automations',
 			'yatoon-loyalty',
+            'yatoon-loyalty-migration', 'yatoon-loyalty-transfer',
 			'yatoon-broadcasts',
-			'yatoon-packages',
-			'yatoon-gift-cards',
 			'yatoon-service-menu',
+			'yatoon-gallery',
 			'yatoon-catalog-settings',
 			'yatoon-reviews',
 			'yatoon-recurring',
@@ -64,14 +66,10 @@ class YATOON_App_Shell {
 			'yatoon-migrate',
 			'yatoon-performance',
 			'yatoon-staff-locations',
-			'yatoon-salon-operations',
 			'yatoon-insights',
 			'yatoon-feature-modules',
 			'yatoon-group-sessions',
-			'yatoon-growth-modules',
 			'yatoon-deposit-pro',
-			'yatoon-noshow-pro',
-			'yatoon-waitlist-pro',
 			'yatoon-availability-diagnosis',
 			'yatoon-checkout-recovery',
 			'yatoon-service-stages',
@@ -107,7 +105,7 @@ class YATOON_App_Shell {
 	public function maybe_add_body_class( $classes ) {
 		if ( $this->is_yatoon_screen() && YATOON_Access::can( 'yatoon_access_admin' ) ) {
 			$scheme = sanitize_key( (string) get_option( 'yatoon_admin_color_scheme', 'light' ) );
-			$classes .= ' yatoon-app-shell-on yatoon-color-scheme-' . ( 'dark' === $scheme ? 'dark' : 'light' );
+			$classes .= ' yatoon-app-shell-on yatoon-admin-clean yatoon-color-scheme-' . ( 'dark' === $scheme ? 'dark' : 'light' );
 		}
 		return $classes;
 	}
@@ -130,20 +128,22 @@ class YATOON_App_Shell {
 		$catalog_items = array(
 			array( 'slug' => 'sbs-services', 'label' => 'Services', 'icon' => 'dashicons-tag' ),
 			array( 'slug' => 'yatoon-resources', 'label' => 'Resources', 'icon' => 'dashicons-screenoptions' ),
+			array( 'slug' => 'yatoon-gallery', 'label' => 'Gallery', 'icon' => 'dashicons-images-alt2' ),
 			array( 'slug' => 'yatoon-catalog-settings', 'label' => 'Catalog', 'icon' => 'dashicons-format-gallery' ),
 			array( 'slug' => 'yatoon-service-menu', 'label' => 'Service Menu', 'icon' => 'dashicons-list-view' ),
-			array( 'slug' => 'yatoon-gift-cards', 'label' => 'Gift Cards', 'icon' => 'dashicons-tickets-alt' ),
 		);
 		$schedule_items = array(
 			array( 'slug' => 'yatoon-calendar', 'label' => 'Calendar', 'icon' => 'dashicons-calendar' ),
 			array( 'slug' => 'sbs-bookings', 'label' => 'Bookings', 'icon' => 'dashicons-calendar-alt' ),
+			array( 'slug' => 'yatoon-walkins', 'label' => 'Walk-ins & turns', 'icon' => 'dashicons-groups' ),
 			array( 'slug' => 'sbs-waitlist', 'label' => 'Waitlist', 'icon' => 'dashicons-clock' ),
 			array( 'slug' => 'yatoon-recurring', 'label' => 'Recurring', 'icon' => 'dashicons-update' ),
 			array( 'slug' => 'yatoon-closed-dates', 'label' => 'Closed Dates', 'icon' => 'dashicons-no-alt' ),
 		);
 		$growth_items = array(
+			array( 'slug' => 'yatoon-daily-close', 'label' => 'Daily close', 'icon' => 'dashicons-vault' ),
+			array( 'slug' => 'yatoon-attendance', 'label' => 'Attendance', 'icon' => 'dashicons-clock' ),
 			array( 'slug' => 'yatoon-reports', 'label' => 'Reports', 'icon' => 'dashicons-chart-bar' ),
-			array( 'slug' => 'yatoon-growth-modules', 'label' => 'Growth Modules', 'icon' => 'dashicons-chart-line' ),
 		);
 		$advanced_items = array(
 			array( 'slug' => 'yatoon-checkout-recovery', 'label' => 'Checkout Recovery', 'icon' => 'dashicons-money-alt' ),
@@ -179,14 +179,12 @@ class YATOON_App_Shell {
 		if ( ! $module_enabled( 'operations' ) ) { $advanced_items = array_values( array_filter( $advanced_items, static function ( $item ) { return 'yatoon-operations' !== $item['slug']; } ) ); }
 		if ( ! $module_enabled( 'notifications' ) ) { $settings_items = array_values( array_filter( $settings_items, static function ( $item ) { return 'sbs-notifications' !== $item['slug']; } ) ); }
 		if ( $is_pro ) {
-			$people_items[] = array( 'slug' => 'yatoon-loyalty', 'label' => 'Loyalty', 'icon' => 'dashicons-awards' );
-			$catalog_items[] = array( 'slug' => 'yatoon-packages', 'label' => 'Packages', 'icon' => 'dashicons-archive' );
+			$people_items[] = array( 'slug' => 'yatoon-loyalty', 'label' => 'Loyalty & Rewards', 'icon' => 'dashicons-awards' );
 			$growth_items[] = array( 'slug' => 'yatoon-automations', 'label' => 'Automation', 'icon' => 'dashicons-networking' );
 			$growth_items[] = array( 'slug' => 'yatoon-broadcasts', 'label' => 'Broadcasts', 'icon' => 'dashicons-megaphone' );
 			$settings_items[] = array( 'slug' => 'sbs-sms-pro', 'label' => 'SMS & WhatsApp', 'icon' => 'dashicons-smartphone' );
 			$settings_items[] = array( 'slug' => 'sbs-gcal-pro', 'label' => 'Google Calendar', 'icon' => 'dashicons-calendar' );
 			$settings_items[] = array( 'slug' => 'yatoon-deposit-pro', 'label' => 'Deposits', 'icon' => 'dashicons-money-alt' );
-			$settings_items[] = array( 'slug' => 'yatoon-noshow-pro', 'label' => 'No-show Rules', 'icon' => 'dashicons-dismiss' );
 		} else {
 			$growth_items[] = array( 'slug' => 'yatoon-addons', 'label' => 'Explore Pro', 'icon' => 'dashicons-star-filled' );
 		}
@@ -311,7 +309,7 @@ class YATOON_App_Shell {
 			body.yatoon-app-shell-on .yatoon-app-nav-group.has-active > .yatoon-app-nav-label {
 				color: #334155 !important;
 			}
-			html.wp-toolbar { padding-top: 0 !important; }
+			html.wp-toolbar:has(body.yatoon-app-shell-on) { padding-top: 0 !important; }
 		</style>';
 
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only value (pagination/sort/display preselection) or an externally-authenticated webhook/token endpoint where WP nonces do not apply; the corresponding state-changing action is separately gated by check_admin_referer()/capability checks. Verified in the 2026-09 security audit.
@@ -321,37 +319,47 @@ class YATOON_App_Shell {
 			$current_page = 'yatoon-import';
 		}
 		$is_front_desk = YATOON_Access::is_front_desk();
+			$failed_delivery_count = class_exists( 'YATOON_Notifications' ) && YATOON_Access::can( 'yatoon_manage_settings' )
+				? YATOON_Notifications::failed_delivery_count()
+				: 0;
 		$groups       = self::get_nav_groups();
 		$book_url     = get_option( 'yatoon_book_new_url', '' );
 		if ( ! $book_url ) {
-			$page_id = (int) get_option( 'yatoon_manage_booking_page_id', 0 );
-			if ( $page_id ) {
+			// 4.9.2: this used the Manage Booking page, so "New Booking" opened a
+			// page that only says "No booking token provided".
+			$page_id = (int) get_option( 'yatoon_booking_page_id', 0 );
+			if ( $page_id && 'publish' === get_post_status( $page_id ) ) {
 				$book_url = get_permalink( $page_id );
 			}
 		}
 
 			echo '<div class="yatoon-app-sidebar" id="yatoon-app-sidebar" aria-label="' . esc_attr__( 'Yatoon navigation', 'yatoon-booking-system' ) . '">';
-		echo '<div class="yatoon-app-brand"><span class="dot"></span>' . esc_html( defined( 'YATOON_BRAND_NAME' ) ? YATOON_BRAND_NAME : 'Yatoon' ) . ' Booking</div>';
+		echo '<div class="yatoon-app-brand"><img class="yatoon-app-brand-logo" src="' . esc_url( YATOON_PLUGIN_URL . 'assets/images/yatoon-official-logo.png' ) . '" alt="' . esc_attr( defined( 'YATOON_BRAND_NAME' ) ? YATOON_BRAND_NAME : 'Yatoon' ) . '"><span>' . esc_html__( 'Booking', 'yatoon-booking-system' ) . '</span></div>';
 		echo '<nav class="yatoon-app-nav">';
 		foreach ( $groups as $group_index => $group ) {
 			$group_active = false;
 			foreach ( $group['items'] as $group_item ) {
-				if ( $current_page === $group_item['slug'] ) {
+				if ( isset( $group_item['current'] ) ? ! empty( $group_item['current'] ) : $current_page === $group_item['slug'] ) {
 					$group_active = true;
 					break;
 				}
 			}
 			$group_id = 'yatoon-nav-group-' . sanitize_html_class( strtolower( preg_replace( '/[^a-z0-9]+/i', '-', $group['label'] ) ) ) . '-' . absint( $group_index );
 			echo '<div class="yatoon-app-nav-group' . ( empty( $group['label'] ) ? ' is-flat' : '' ) . ( ! empty( $group['utility'] ) ? ' is-utility' : '' ) . ( $group_active ? ' has-active' : '' ) . '" id="' . esc_attr( $group_id ) . '">';
+            if ( ! empty( $group['caption'] ) ) { echo '<div class="yat-nav-caption">' . esc_html( $group['caption'] ) . '</div>'; }
 			if ( ! empty( $group['label'] ) ) {
 				echo '<button type="button" class="yatoon-app-nav-label" aria-controls="' . esc_attr( $group_id ) . '-items" aria-expanded="true"><span>' . esc_html( $group['label'] ) . '</span><span class="dashicons dashicons-arrow-up-alt2" aria-hidden="true"></span></button>';
 			}
 			echo '<div class="yatoon-app-nav-items" id="' . esc_attr( $group_id ) . '-items">';
 			foreach ( $group['items'] as $item ) {
-				$is_current = ( $current_page === $item['slug'] );
+				$is_current = isset( $item['current'] ) ? ! empty( $item['current'] ) : ( $current_page === $item['slug'] );
+				if ( ! empty( $item['subhead'] ) ) {
+					echo '<a class="yatoon-app-nav-subhead' . ( ! empty( $item['subhead_open'] ) ? ' is-open' : '' ) . '" href="' . esc_url( $item['subhead_url'] ?? '#' ) . '">' . esc_html( $item['subhead'] ) . '</a>';
+					if ( ! empty( $item['subhead_only'] ) ) { continue; }
+				}
                 $is_active = $is_current || ! empty( $item['active'] );
 				$locked    = ! empty( $item['locked'] );
-				$url       = admin_url( 'admin.php?page=' . $item['slug'] );
+				$url       = ! empty( $item['url'] ) ? $item['url'] : admin_url( 'admin.php?page=' . $item['slug'] );
 				printf(
 					'<a href="%1$s" class="%2$s"%6$s><span class="dashicons %3$s" aria-hidden="true"></span><span class="yatoon-app-nav-text">%4$s</span>%5$s</a>',
 					esc_url( $url ),
@@ -366,15 +374,20 @@ class YATOON_App_Shell {
 			echo '</div>';
 		}
 		echo '</nav>';
-		echo '<div class="yatoon-app-sidebar-footer">Yatoon Booking v' . esc_html( defined( 'YATOON_VERSION' ) ? YATOON_VERSION : '' ) . '</div>';
+		printf(
+			'<div class="yatoon-app-sidebar-footer"><a class="yatoon-app-sidebar-wp" href="%1$s"><span class="dashicons dashicons-wordpress" aria-hidden="true"></span>%2$s</a><div class="yatoon-app-sidebar-version">Yatoon Booking v%3$s</div></div>',
+			esc_url( admin_url() ),
+			esc_html__( 'Back to WordPress', 'yatoon-booking-system' ),
+			esc_html( defined( 'YATOON_VERSION' ) ? YATOON_VERSION : '' )
+		);
 		echo '</div>';
 
 		echo '<div class="yatoon-app-topbar">';
 		echo '<button type="button" class="yatoon-app-menu-toggle" aria-label="' . esc_attr__( 'Open navigation', 'yatoon-booking-system' ) . '" aria-controls="yatoon-app-sidebar" aria-expanded="false"><span class="dashicons dashicons-menu" aria-hidden="true"></span></button>';
 		echo '<div class="yatoon-app-search">';
 		echo '<span class="dashicons dashicons-search" aria-hidden="true"></span>';
-		echo '<input type="text" id="yatoon-app-search-input" aria-label="' . esc_attr__( 'Search Yatoon pages and settings', 'yatoon-booking-system' ) . '" placeholder="' . esc_attr( $is_front_desk ? __( 'Search Front Desk pages... (press /)', 'yatoon-booking-system' ) : __( 'Search all Yatoon pages and settings... (press /)', 'yatoon-booking-system' ) ) . '" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" />';
-		echo '<div class="yatoon-app-search-results" id="yatoon-app-search-results"></div>';
+		echo '<input type="text" id="yatoon-app-search-input" aria-expanded="false" aria-controls="yatoon-app-search-results" aria-describedby="yatoon-app-search-status" aria-label="' . esc_attr__( 'Search Yatoon pages and settings', 'yatoon-booking-system' ) . '" placeholder="' . esc_attr( $is_front_desk ? __( 'Search Front Desk pages... (press /)', 'yatoon-booking-system' ) : __( 'Search all Yatoon pages and settings... (press /)', 'yatoon-booking-system' ) ) . '" autocomplete="off" readonly="readonly" data-yatoon-search-guard="1" />';
+		echo '<div class="yatoon-app-search-results" id="yatoon-app-search-results"></div><span id="yatoon-app-search-status" class="screen-reader-text" role="status" aria-live="polite"></span>';
 		echo '</div>';
 		echo '<div class="yatoon-app-topbar-spacer"></div>';
 		if ( $book_url ) {
@@ -384,34 +397,43 @@ class YATOON_App_Shell {
 				esc_html__( 'New Booking', 'yatoon-booking-system' )
 			);
 		}
-		echo '<button type="button" class="yatoon-app-actions-toggle" aria-label="' . esc_attr__( 'Quick actions', 'yatoon-booking-system' ) . '" aria-controls="yatoon-app-actions" aria-expanded="false"><span class="dashicons dashicons-ellipsis" aria-hidden="true"></span></button>';
+        $actions_label = __( 'Quick actions', 'yatoon-booking-system' );
+        if ( $failed_delivery_count ) { $actions_label .= ' · ' . sprintf( /* translators: %d: number of failed notifications. */ _n( '%d failed notification', '%d failed notifications', $failed_delivery_count, 'yatoon-booking-system' ), $failed_delivery_count ); }
+        echo '<button type="button" class="yatoon-app-actions-toggle" aria-label="' . esc_attr( $actions_label ) . '" aria-controls="yatoon-app-actions" aria-expanded="false"><span class="dashicons dashicons-ellipsis" aria-hidden="true"></span>' . ( $failed_delivery_count ? '<span class="yat-utilities-alert" aria-hidden="true">' . absint( $failed_delivery_count ) . '</span>' : '' ) . '</button>';
 		echo '<div class="yatoon-app-actions" id="yatoon-app-actions">';
 		if ( ! $is_front_desk ) {
+			if ( current_user_can( 'update_core' ) ) {
 			printf(
 				'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" aria-label="%2$s"><span class="dashicons dashicons-warning" aria-hidden="true"></span><span class="yatoon-app-action-label">%3$s</span></a>',
 				esc_url( admin_url( 'update-core.php' ) ),
 				esc_attr__( 'System notices', 'yatoon-booking-system' ),
 				esc_html__( 'System notices', 'yatoon-booking-system' )
 			);
-			$failed_delivery_count = class_exists( 'YATOON_Notifications' ) && YATOON_Access::can( 'yatoon_manage_settings' )
-				? YATOON_Notifications::failed_delivery_count()
-				: 0;
+			}
+
 			$notifications_url = $failed_delivery_count
 				? add_query_arg( 'delivery_status', 'failed', admin_url( 'admin.php?page=sbs-notifications' ) )
 				: admin_url( 'admin.php?page=sbs-notifications' );
+			if ( YATOON_Access::can_view_page( 'sbs-sync-log' ) ) {
 			printf(
 				'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" aria-label="%2$s"><span class="dashicons dashicons-update-alt" aria-hidden="true"></span><span class="yatoon-app-action-label">%3$s</span></a>',
 				esc_url( admin_url( 'admin.php?page=sbs-sync-log' ) ),
 				esc_attr__( 'Sync Log', 'yatoon-booking-system' ),
 				esc_html__( 'Sync Log', 'yatoon-booking-system' )
 			);
+			}
+			if ( YATOON_Access::can_view_page( 'sbs-notifications' ) ) {
 			printf(
 				'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" aria-label="%2$s" style="position:relative"><span class="dashicons dashicons-bell" aria-hidden="true"></span><span class="yatoon-app-action-label">%4$s</span>%3$s</a>',
 				esc_url( $notifications_url ),
-				esc_attr( $failed_delivery_count ? sprintf( _n( '%d failed notification', '%d failed notifications', $failed_delivery_count, 'yatoon-booking-system' ), $failed_delivery_count ) : __( 'Notifications', 'yatoon-booking-system' ) ),
+				esc_attr( $failed_delivery_count ? sprintf( /* translators: %d: failed delivery count. */ _n( '%d failed notification', '%d failed notifications', $failed_delivery_count, 'yatoon-booking-system' ), $failed_delivery_count ) : __( 'Notifications', 'yatoon-booking-system' ) ),
 				$failed_delivery_count ? '<span class="yatoon-app-notification-count" aria-hidden="true" style="background:#d63638;border-radius:999px;color:#fff;font-size:10px;font-weight:700;line-height:16px;min-width:16px;position:absolute;right:-5px;text-align:center;top:-5px">' . absint( $failed_delivery_count ) . '</span>' : '',
 				esc_html__( 'Notifications', 'yatoon-booking-system' )
 			);
+			}
+		}
+		if ( class_exists( 'YATOON_Admin_Language' ) ) {
+			YATOON_Admin_Language::render_switcher();
 		}
 		printf(
 			'<a class="yatoon-app-topbar-icon" href="%1$s" title="%2$s" aria-label="%2$s"><span class="dashicons dashicons-wordpress" aria-hidden="true"></span><span class="yatoon-app-action-label">%3$s</span></a>',
@@ -444,15 +466,16 @@ class YATOON_App_Shell {
 			array( 'Services', 'sbs-services', 'dashicons-tag', 'catalog treatments pricing duration 服务 项目 价格 时长' ),
 			array( 'Staff', 'sbs-staff', 'dashicons-businessperson', 'employees team technicians assistants 员工 技师 团队' ),
 			array( 'Reports', 'yatoon-reports', 'dashicons-chart-bar', 'analytics revenue performance export 报表 营收 分析' ),
+			array( 'Daily close', 'yatoon-daily-close', 'dashicons-vault', 'daily close end of day cash drawer count till z report 日结 结账 收银 现金 对账 交班' ),
+			array( 'Attendance', 'yatoon-attendance', 'dashicons-clock', 'attendance time clock clock in clock out timesheet hours worked payroll 考勤 打卡 上班 下班 工时 出勤' ),
 			array( 'AI Assistant', 'yatoon-ai-assistant', 'dashicons-superhero-alt', 'artificial intelligence reply drafts service helper 人工智能 助手' ),
 			array( 'Add-ons', 'yatoon-addons', 'dashicons-admin-plugins', 'extensions upgrade pro 扩展 插件' ),
 			array( 'Brand & Colors', 'sbs-brand', 'dashicons-admin-customizer', 'logo theme design appearance typography 品牌 颜色 标志 外观' ),
 			array( 'Messages', 'sbs-messages', 'dashicons-email', 'contact text us inbox messages 消息 联系 留言' ),
 			array( 'Waitlist', 'sbs-waitlist', 'dashicons-clock', 'waiting list queue 候补 等候名单' ),
+			array( 'Gallery', 'yatoon-gallery', 'dashicons-images-alt2', 'gallery photos pictures images work portfolio upload 图库 照片 图片 作品 相册 上传' ),
 			array( 'Catalog & Gallery', 'yatoon-catalog-settings', 'dashicons-format-gallery', 'gallery categories service catalog images 目录 图库 分类' ),
 			array( 'Service Menu', 'yatoon-service-menu', 'dashicons-list-view', 'menu shortcode service display 服务菜单 项目菜单' ),
-			array( 'Gift Cards', 'yatoon-gift-cards', 'dashicons-tickets-alt', 'voucher balance gift certificate 礼品卡 储值卡' ),
-			array( 'Packages', 'yatoon-packages', 'dashicons-archive', 'service bundles package 套餐 组合', true ),
 			array( 'Reviews', 'yatoon-reviews', 'dashicons-star-filled', 'ratings feedback google review 评价 评分 反馈' ),
 			array( 'Recurring Appointments', 'yatoon-recurring', 'dashicons-update', 'repeat series recurrence 重复预约 周期预约' ),
 			array( 'Closed Dates', 'yatoon-closed-dates', 'dashicons-no-alt', 'holidays closure unavailable dates 休息日 关闭日期 节假日' ),
@@ -467,28 +490,24 @@ class YATOON_App_Shell {
 			array( 'SMS Notifications', 'sbs-sms-pro', 'dashicons-smartphone', 'twilio text message sms 短信', true ),
 			array( 'Google Calendar', 'sbs-gcal-pro', 'dashicons-calendar', 'calendar sync busy events 谷歌日历 日历同步', true ),
 			array( 'Deposits & Prepay', 'yatoon-deposit-pro', 'dashicons-money-alt', 'payments stripe paypal square deposit refund 支付 押金 预付 退款', true ),
-			array( 'No-show Tracking', 'yatoon-noshow-pro', 'dashicons-dismiss', 'missed appointment cancellation fee 爽约 未到店', true ),
-			array( 'Waitlist Auto-notify', 'yatoon-waitlist-pro', 'dashicons-megaphone', 'waitlist automatic notification 候补自动通知', true ),
 			array( 'Import & Migration', 'yatoon-import', 'dashicons-migrate', 'import export migration backup restore csv bookly amelia 导入 导出 迁移 备份 恢复' ),
 			array( 'Locations', 'yatoon-locations', 'dashicons-location-alt', 'stores branches multi location 门店 分店 多门店' ),
 			array( 'Staff Locations', 'yatoon-staff-locations', 'dashicons-location', 'employee location schedule price staff service 门店员工 员工门店' ),
 			array( 'Performance', 'yatoon-performance', 'dashicons-dashboard', 'speed slow ajax requests profiling 性能 速度 慢查询' ),
-			array( 'Compensation & Stock', 'yatoon-salon-operations', 'dashicons-money', 'commission payroll inventory stock compensation 佣金 工资 库存' ),
 			array( 'Operations', 'yatoon-operations', 'dashicons-clipboard', 'health jobs recovery webhooks diagnostics snapshots 运维 健康检查 恢复 诊断' ),
 			array( 'Insights & Reliability', 'yatoon-insights', 'dashicons-chart-line', 'audit reliability insights metrics 审计 洞察 可靠性' ),
 			array( 'Resources', 'yatoon-resources', 'dashicons-screenoptions', 'rooms chairs equipment capacity 资源 房间 椅子 设备' ),
 			array( 'Feature Modules', 'yatoon-feature-modules', 'dashicons-screenoptions', 'enable disable modules features 功能模块 开关' ),
 			array( 'Group Sessions', 'yatoon-group-sessions', 'dashicons-groups', 'classes capacity attendees group appointments 团体预约 课程 容量' ),
-			array( 'Growth Modules', 'yatoon-growth-modules', 'dashicons-chart-line', 'coupons memberships packages growth 优惠券 会员 套餐 增长' ),
 			array( 'Orders & Invoices', 'yatoon-orders', 'dashicons-media-spreadsheet', 'commerce payments receipts invoices orders 发票 订单 收据' ),
 			array( 'Automation', 'yatoon-automations', 'dashicons-networking', 'workflow triggers actions follow up 自动化 工作流', true ),
-			array( 'Loyalty', 'yatoon-loyalty', 'dashicons-awards', 'points rewards retention 会员积分 忠诚度 奖励', true ),
+			array( 'Loyalty & Rewards', 'yatoon-loyalty', 'dashicons-awards', 'points rewards retention 会员积分 忠诚度 奖励', true ),
 			array( 'Broadcasts', 'yatoon-broadcasts', 'dashicons-megaphone', 'campaign bulk email sms marketing 群发 营销 活动', true ),
 		);
 		$index = array();
 		$module_pages = array(
-			'yatoon-reports'=>'insights', 'yatoon-performance'=>'insights', 'yatoon-insights'=>'insights', 'yatoon-salon-operations'=>'insights',
-			'yatoon-ai-assistant'=>'ai', 'yatoon-import'=>'data_tools', 'yatoon-orders'=>'commerce', 'yatoon-operations'=>'operations',
+			'yatoon-reports'=>'insights', 'yatoon-performance'=>'insights', 'yatoon-insights'=>'insights',
+			'yatoon-ai-assistant'=>'ai', 'yatoon-import'=>'data_tools', 'yatoon-orders'=>'commerce', 'yatoon-daily-close'=>'commerce', 'yatoon-operations'=>'operations',
 			'yatoon-resources'=>'resources', 'yatoon-staff-locations'=>'staff_locations', 'yatoon-group-sessions'=>'group_appointments', 'sbs-notifications'=>'notifications',
 		);
 		foreach ( $pages as $page ) {
@@ -497,7 +516,8 @@ class YATOON_App_Shell {
 			if ( ! empty( $page[4] ) && ! $is_pro ) { continue;
             }
 			$module_key = $module_pages[ $page[1] ] ?? '';
-			$module_disabled = $module_key && class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( $module_key );
+			$registered_pages = YATOON_Admin_Navigation::get_registered_entries();
+			$module_disabled = ! isset( $registered_pages[ $page[1] ] ) && $module_key && class_exists( 'YATOON_Feature_Modules' ) && ! YATOON_Feature_Modules::enabled( $module_key );
 			$label = $module_disabled ? sprintf( /* translators: %s is the feature or settings page name. */ __( '%s — Enable feature', 'yatoon-booking-system' ), $page[0] ) : $page[0];
 			$url = $module_disabled
 				? admin_url( 'admin.php?page=yatoon-feature-modules#yatoon-module-' . $module_key )
@@ -509,13 +529,13 @@ class YATOON_App_Shell {
 		}
 
 		$settings = array(
-			array( 'General Settings', 'general', '', 'general settings business details currency timezone 常规设置 商家设置' ),
+			array( 'General Settings', 'general', 'overview', 'general settings business details currency timezone 常规设置 商家设置 时区 货币 币种 商家名称' ),
 			array( 'Platform & Booking Setup', 'general', 'platform', 'square vagaro local platform connection api booking setup 平台 连接 预约设置' ),
 			array( 'Rules & Policies', 'general', 'rules', 'booking rules cancellation policy consent lead time 规则 政策 取消 同意' ),
-			array( 'Customer Portal & Messaging', 'general', 'portal', 'customer portal manage booking text us whatsapp link 客户门户 管理预约 消息' ),
-			array( 'Payments Settings', 'general', 'deposit', 'square stripe paypal woocommerce full payment deposit checkout payments tax invoice tips gifts coupons 全款 支付 税 发票 小费 押金' ),
+			array( 'Customer Portal & Messaging', 'general', 'portal', 'customer portal messaging text us whatsapp 客户门户 消息' ),
+			array( 'Payments Settings', 'general', 'deposit', 'square stripe paypal woocommerce full payment deposit checkout payments tax invoice tips gifts coupons 全款 支付 税 发票 小费 押金 定金 订金 预付款 支付方式' ),
 			array( 'AI Assistant Setup', 'general', '', 'ai artificial intelligence connectors models assistant service helper 人工智能 助手 模型 连接器', false, 'yatoon-ai-settings' ),
-			array( 'Business Hours', 'hours', '', 'opening closing breaks schedule hours 营业时间 休息时间' ),
+			array( 'Business Hours', 'hours', '', 'opening closing breaks schedule hours 营业时间 工作时间 营业时段 开门 关门 午休 休息时间' ),
 			array( 'Email Settings', 'email', '', 'email confirmation reminder cancellation reschedule review 邮件 确认 提醒' ),
 			array( 'SMS & WhatsApp', 'sms', '', 'sms twilio whatsapp meta cloud api messaging templates 短信 whatsapp 模板', true ),
 			array( 'WhatsApp Cloud API', 'sms', '', 'whatsapp meta cloud api access token phone number id templates business messaging', true, 'yatoon-whatsapp-cloud-api' ),
@@ -560,7 +580,7 @@ class YATOON_App_Shell {
 			}
 		}
 		if ( YATOON_Access::is_front_desk() ) {
-			return $index;
+			return YATOON_Admin_Search::prepare_index( $index );
 		}
 		$index = array_merge( $index, self::get_admin_page_index() );
 
@@ -569,7 +589,7 @@ class YATOON_App_Shell {
 		// pages; this loop makes newly registered menus searchable automatically.
 		global $submenu;
 		$runtime_is_pro = function_exists( 'ybs_is_pro' ) && ybs_is_pro() && is_dir( YATOON_PLUGIN_DIR . 'includes/pro' );
-		$pro_only_slugs = array( 'yatoon-packages', 'sbs-sms-pro', 'sbs-gcal-pro', 'yatoon-deposit-pro', 'yatoon-noshow-pro', 'yatoon-waitlist-pro', 'yatoon-automations', 'yatoon-loyalty', 'yatoon-broadcasts' );
+		$pro_only_slugs = array( 'sbs-sms-pro', 'sbs-gcal-pro', 'yatoon-deposit-pro', 'yatoon-automations', 'yatoon-loyalty', 'yatoon-loyalty-migration', 'yatoon-loyalty-transfer', 'yatoon-broadcasts' );
 		$search_menus = (array) $submenu;
         if ( class_exists( 'YATOON_Admin_Navigation' ) ) { $search_menus[] = YATOON_Admin_Navigation::get_registered_entries(); }
 		foreach ( (array) $search_menus as $entries ) {
@@ -677,6 +697,10 @@ class YATOON_App_Shell {
 			);
 		}
 
-		return array_merge( $index, $clean );
+        // Registered locked entries stay discoverable in Free, with a clear Pro badge.
+        foreach ( YATOON_Admin_Navigation::get_tool_groups() as $group ) {
+            foreach ( $group['items'] as $item ) { $index[] = $item; }
+        }
+		return YATOON_Admin_Search::prepare_index( array_merge( $index, $clean, YATOON_Admin_Navigation::setting_shortcuts() ) );
 	}
 }

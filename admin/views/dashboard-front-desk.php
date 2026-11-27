@@ -27,6 +27,8 @@ $front_desk_payment_statuses = array(
     'paid'                  => __( 'Paid', 'yatoon-booking-system' ),
     'paid_square_pos'       => __( 'Paid in Square POS', 'yatoon-booking-system' ),
     'deposit_paid'          => __( 'Deposit paid', 'yatoon-booking-system' ),
+    'payment_processing'    => __( 'Bank payment processing', 'yatoon-booking-system' ),
+    'payment_failed'        => __( 'Payment failed', 'yatoon-booking-system' ),
     'no_show_fee_charged'   => __( 'No-show fee charged', 'yatoon-booking-system' ),
     'no_show_fee_waived'    => __( 'No-show fee waived', 'yatoon-booking-system' ),
     'partially_refunded'    => __( 'Partially refunded', 'yatoon-booking-system' ),
@@ -63,6 +65,7 @@ $front_desk_has_filters          = '' !== $front_desk_filter_status || $front_de
                 );
                 ?>
             </h2>
+            <div class="yd-command-sub"><?php esc_html_e( 'Appointment → Check in → In service → Complete → Payment → Rebook', 'yatoon-booking-system' ); ?></div>
             <div class="yd-command-sub"><?php esc_html_e( 'Check in clients, keep appointment status current, and handle payments.', 'yatoon-booking-system' ); ?></div>
         </div>
         <div class="yd-command-actions">
@@ -140,7 +143,7 @@ $front_desk_has_filters          = '' !== $front_desk_filter_status || $front_de
                 printf(
                     /* translators: %d: appointments matching the active Front Desk filters. */
                     esc_html__( '%d appointment(s) match the current filters.', 'yatoon-booking-system' ),
-                    $front_desk_total_bookings
+                    absint( $front_desk_total_bookings )
                 );
                 ?>
             </p>
@@ -170,13 +173,13 @@ $front_desk_has_filters          = '' !== $front_desk_filter_status || $front_de
         </div>
         <?php if ( $front_desk_total_bookings > $front_desk_initial_visible ) : ?>
             <div class="yd-front-desk-load-more" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;">
-                <span class="yd-sub" id="yd-front-desk-load-more-status" data-template="<?php echo esc_attr__( 'Showing %1$d of %2$d appointments', 'yatoon-booking-system' ); ?>">
+                <span class="yd-sub" id="yd-front-desk-load-more-status" data-template="<?php echo /* translators: 1: number of appointments shown, 2: total number of appointments. */ esc_attr__( 'Showing %1$d of %2$d appointments', 'yatoon-booking-system' ); ?>">
                     <?php
                     printf(
                         /* translators: 1: visible appointment count, 2: total appointment count. */
                         esc_html__( 'Showing %1$d of %2$d appointments', 'yatoon-booking-system' ),
-                        min( $front_desk_initial_visible, $front_desk_total_bookings ),
-                        $front_desk_total_bookings
+                        absint( min( $front_desk_initial_visible, $front_desk_total_bookings ) ),
+                        absint( $front_desk_total_bookings )
                     );
                     ?>
                 </span>

@@ -1056,3 +1056,29 @@ body.ycc-hide-dialog-open {
     color: var(--ycc-ink);
     font-weight: 700;
 }
+
+/* 4.9.0: a dark booking theme can give the chat a near-black accent; a thin light ring keeps the floating button visible on a dark page. */
+body:has(.sbs-booking-container[data-yatoon-color-scheme="dark"]) #yatoon-concierge-launcher {
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .4), 0 0 0 1px rgba(255, 255, 255, .24);
+}
+@media (prefers-color-scheme: dark) {
+    body:has(.sbs-booking-container[data-yatoon-color-scheme="follow-system"]) #yatoon-concierge-launcher {
+        box-shadow: 0 10px 26px rgba(0, 0, 0, .4), 0 0 0 1px rgba(255, 255, 255, .24);
+    }
+}
+
+/* 4.9.0: a link-style button under the contact row of the summary card. */
+#yatoon-concierge-panel .ycc-edit-contact {
+    display: block;
+    margin: 4px 0 0 auto;
+    padding: 6px 0;
+    border: 0;
+    background: none;
+    color: var(--ycc-accent, #111827);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}

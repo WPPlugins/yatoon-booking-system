@@ -6,6 +6,21 @@
         : function(text) { return text; };
     const BookingForm = window.YatoonSquareBookingForm;
     if (!BookingForm || !$) return;
+    // 4.11.0: payment boxes are styled by a small stylesheet instead of inline styles.
+    (function loadPaymentStyles() {
+        const url = window.yatoonData && window.yatoonData.paymentStylesUrl;
+        if (!url || document.querySelector('link[data-yatoon-pay-css]')) return;
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = url;
+        link.setAttribute('data-yatoon-pay-css', '1');
+        document.head.appendChild(link);
+    })();
+    const testModeBanner = function() {
+        return (typeof yatoonData !== 'undefined' && yatoonData.stripeTestMode)
+            ? '<div class="yatoon-pay-test">' + __('Test mode: no real payment will be taken. Use a Stripe test card.') + '</div>'
+            : '';
+    };
 
     class YatoonPaymentMethods {
         _squarePaymentsReady() {
@@ -86,7 +101,9 @@
             const self = this;
             return new Promise(function(resolve, reject) {
                 if (!self._stripePaymentsReady()) {
-                    reject(new Error(__('Stripe payment form is not ready. Please refresh and try again.')));
+                    const notReady = new Error(__('Stripe payment form is not ready. Please refresh and try again.'));
+                    notReady.data = { preflight: true };
+                    reject(notReady);
                     return;
                 }
                 const fd = new FormData();
@@ -101,18 +118,21 @@
                     .then(function(response) { return response.json(); })
                     .then(function(json) {
                         if (json?.success && json.data?.already_paid && json.data.intent_id) { resolve(json.data.intent_id); return; }
+                        // Nothing due online (a "price varies" service with no deposit): book without paying.
+                        if (json?.success && json.data?.no_payment_due) { resolve(''); return; }
                         if (!json || !json.success || !json.data || !json.data.client_secret) {
                             throw new Error(json && json.data && json.data.message ? json.data.message : __('Could not start the Stripe payment.'));
                         }
                         let $box = $('#sbs-stripe-payment-box');
                         if (!$box.length) {
                             $box = $(`
-                                <div id="sbs-stripe-payment-box" style="margin:16px 0;padding:16px;border:1px solid #ddd6fe;border-radius:14px;background:#f5f3ff;">
-                                    <div style="font-size:14px;font-weight:800;color:#2e1065;margin-bottom:6px;">Secure Stripe Payment</div>
-                                    <div id="sbs-stripe-payment-amount" style="font-size:13px;color:#475569;margin-bottom:12px;"></div>
+                                <div id="sbs-stripe-payment-box" class="yatoon-pay-box">
+                                    <div class="yatoon-pay-title">${__('Secure Stripe Payment')}</div>
+                                    ${testModeBanner()}
+                                    <div id="sbs-stripe-payment-amount" class="yatoon-pay-note"></div>
                                     <div id="sbs-stripe-payment-element"></div>
-                                    <button type="button" id="sbs-stripe-pay-button" style="width:100%;min-height:46px;margin-top:14px;border:0;border-radius:9px;background:#635bff;color:#fff;font-weight:800;cursor:pointer;">${yatoonData.nativePaymentMode === 'full' ? __('Pay total') : __('Pay deposit')}</button>
-                                    <div id="sbs-stripe-payment-status" style="font-size:12px;color:#64748b;margin-top:10px;"></div>
+                                    <button type="button" id="sbs-stripe-pay-button" class="yatoon-pay-btn">${yatoonData.nativePaymentMode === 'full' ? __('Pay total') : __('Pay deposit')}</button>
+                                    <div id="sbs-stripe-payment-status" class="yatoon-pay-status" role="status" aria-live="polite"></div>
                                 </div>`);
                             const $form = $('#sbs-booking-form');
                             if ($form.length) $form.prepend($box);
@@ -125,30 +145,64 @@
                         const paymentElement = elements.create('payment');
                         paymentElement.mount('#sbs-stripe-payment-element');
                         const $status = $('#sbs-stripe-payment-status');
+                        const payLabel = yatoonData.nativePaymentMode === 'full' ? __('Pay total') : __('Pay deposit');
+                        // 4.10.2: the box is reused for the next appointment in a cart.
+                        // Start each payment with a fresh, clickable button and no old status.
+                        $status.text('');
+                        $('#sbs-stripe-pay-button').prop('disabled', false).text(payLabel);
                         $('#sbs-stripe-pay-button').off('.yatoonStripe').on('click.yatoonStripe', function() {
                             const $button = $(this).prop('disabled', true).text(__('Processing...'));
                             $status.text(__('Confirming your payment securely...'));
+                            // 4.10.2: a Stripe error (no payment method chosen, card declined,
+                            // failed verification) means nothing was charged. Keep the customer
+                            // in this payment box so they can fix it and pay again, instead of
+                            // ending the checkout and sending them to the booking-status panel.
+                            const retryHere = function(message) {
+                                $button.prop('disabled', false).text(payLabel);
+                                $status.text(message);
+                                self._showToast(message, 'error');
+                            };
                             stripe.confirmPayment({
                                 elements: elements,
                                 redirect: 'if_required'
                             }).then(function(result) {
-                                if (result.error) throw new Error(result.error.message || __('Stripe could not complete the payment.'));
-                                if (!result.paymentIntent || result.paymentIntent.status !== 'succeeded') {
-                                    throw new Error(__('Stripe payment is not complete.'));
+                                let intent = result.paymentIntent || null;
+                                // A repeat click after a lost response: Stripe reports the intent
+                                // is already paid. Treat that as success, not as an error.
+                                if (result.error && result.error.payment_intent) {
+                                    const already = result.error.payment_intent.status;
+                                    if (already === 'succeeded' || already === 'processing') intent = result.error.payment_intent;
                                 }
-                                $status.text(__('Payment approved. Confirming your appointment...'));
+                                if (result.error && !intent) {
+                                    retryHere(result.error.message || __('Stripe could not complete the payment.'));
+                                    return;
+                                }
+                                // 4.10.2: bank debits stay "processing" for a few days. The
+                                // appointment is booked now and marked paid when the bank clears.
+                                const intentStatus = intent ? intent.status : '';
+                                if (intentStatus !== 'succeeded' && intentStatus !== 'processing') {
+                                    retryHere(__('Stripe payment is not complete. Please check your payment details and try again.'));
+                                    return;
+                                }
+                                $status.text(intentStatus === 'processing'
+                                    ? __('Bank payment submitted. Confirming your appointment...')
+                                    : __('Payment approved. Confirming your appointment...'));
                                 $box.hide();
-                                resolve(result.paymentIntent.id);
+                                resolve(intent.id);
                             }).catch(function(error) {
-                                $button.prop('disabled', false).text(yatoonData.nativePaymentMode === 'full' ? __('Pay total') : __('Pay deposit'));
-                                $status.text(error.message || __('Stripe payment failed.'));
-                                self._showToast(error.message || __('Stripe payment failed.'), 'error');
-                                reject(error);
+                                // Stripe.js itself failed (network). The charge state is unknown,
+                                // so let the customer press Pay again: Stripe answers a repeat
+                                // confirm of a paid intent with its paid status (handled above).
+                                retryHere((error && error.message) || __('We could not reach Stripe. Please check your connection and press Pay again.'));
                             });
                         });
                         $box.show();
                         if ($box[0] && $box[0].scrollIntoView) $box[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }).catch(reject);
+                    }).catch(function(error) {
+                        // The payment form could not be opened, so nothing was charged.
+                        if (error && typeof error === 'object') error.data = Object.assign({}, error.data, { preflight: true });
+                        reject(error);
+                    });
             });
         }
 
@@ -163,11 +217,11 @@
                 let $box = $('#sbs-paypal-payment-box');
                 if (!$box.length) {
                     $box = $(`
-                        <div id="sbs-paypal-payment-box" style="margin:16px 0;padding:16px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff;">
-                            <div style="font-size:14px;font-weight:800;color:#172554;margin-bottom:6px;">Secure PayPal Payment</div>
-                            <div style="font-size:13px;color:#475569;margin-bottom:12px;">${yatoonData.nativePaymentMode === 'full' ? __('Pay the full appointment total with PayPal to confirm your booking.') : __('Choose PayPal below to pay the deposit and confirm your appointment.')}</div>
+                        <div id="sbs-paypal-payment-box" class="yatoon-pay-box">
+                            <div class="yatoon-pay-title">${__('Secure PayPal Payment')}</div>
+                            <div class="yatoon-pay-note">${yatoonData.nativePaymentMode === 'full' ? __('Pay the full appointment total with PayPal to confirm your booking.') : __('Choose PayPal below to pay the deposit and confirm your appointment.')}</div>
                             <div id="sbs-paypal-button-container"></div>
-                            <div id="sbs-paypal-payment-status" style="font-size:12px;color:#64748b;margin-top:10px;"></div>
+                            <div id="sbs-paypal-payment-status" class="yatoon-pay-status" role="status" aria-live="polite"></div>
                         </div>`);
                     const $form = $('#sbs-booking-form');
                     if ($form.length) $form.prepend($box);
@@ -196,6 +250,13 @@
                         });
                 }
 
+                // Nothing due online (a "price varies" service with no deposit): book without paying.
+                post('yatoon_paypal_amount_due').then(function(due) {
+                    if (Number(due.amount_cents) === 0) { $box.hide(); resolve(''); return; }
+                    renderButtons();
+                }).catch(function() { renderButtons(); });
+
+                function renderButtons() {
                 $('#sbs-paypal-button-container').empty();
                 window.paypal.Buttons({
                     style: { layout: 'vertical', shape: 'rect', label: 'paypal' },
@@ -232,6 +293,7 @@
                     $box.show();
                     if ($box[0] && $box[0].scrollIntoView) $box[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }).catch(reject);
+                }
             });
         }
 
@@ -291,7 +353,6 @@
                 start_at: payload.start_at || '',
                 location: payload.yatoon_location_id || 0,
                 tip_amount: payload.tip_amount || 0,
-                gift_card_code: payload.gift_card_code || ''
             });
             if (!this._squareCardPromise || this._squarePaymentPayloadKey !== payloadKey) {
                 this._squarePaymentPayloadKey = payloadKey;
@@ -307,17 +368,18 @@
                             ? __('Pay securely now to confirm your appointment.')
                             : __('Pay your deposit securely now to confirm your appointment.');
                         $box = $(`
-                            <div id="sbs-square-payment-box" class="sbs-square-payment-box" style="margin:16px 0;padding:16px;border:1px solid #dbeafe;border-radius:14px;background:#eff6ff;">
-                                <div style="font-size:14px;font-weight:800;color:#1e3a8a;margin-bottom:6px;">Secure Square Payment</div>
-                                <div style="font-size:13px;color:#475569;margin-bottom:12px;">${modeText}</div>
-                                <div id="sbs-square-payment-amount" style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:12px;"></div>
-                                <div id="sbs-square-method-tabs" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;"></div>
-                                <button id="sbs-square-apple-pay-button" type="button" class="sbs-square-method-panel" data-method-panel="apple_pay" style="display:none;width:100%;min-height:44px;border-radius:8px;border:0;background:#000;color:#fff;font-weight:800;">Apple Pay</button>
+                            <div id="sbs-square-payment-box" class="sbs-square-payment-box yatoon-pay-box">
+                                <div class="yatoon-pay-title">${__('Secure Square Payment')}</div>
+                                <div class="yatoon-pay-note">${modeText}</div>
+                                <div id="sbs-square-payment-amount" class="yatoon-pay-amount"></div>
+                                <div id="sbs-square-method-tabs" class="yatoon-pay-tabs"></div>
+                                <button id="sbs-square-apple-pay-button" type="button" class="sbs-square-method-panel yatoon-pay-apple" data-method-panel="apple_pay" style="display:none;">${__('Apple Pay')}</button>
                                 <div id="sbs-square-google-pay" class="sbs-square-method-panel" data-method-panel="google_pay" style="display:none;"></div>
                                 <div id="sbs-square-cash-app-pay" class="sbs-square-method-panel" data-method-panel="cash_app_pay" style="display:none;"></div>
                                 <div id="sbs-square-gift-card-container" class="sbs-square-method-panel" data-method-panel="gift_card" style="display:none;"></div>
                                 <div id="sbs-square-card-container"></div>
-                                <div id="sbs-square-payment-status" style="font-size:12px;color:#64748b;margin-top:10px;"></div>
+                                <button type="button" id="sbs-square-pay-button" class="yatoon-pay-btn">${yatoonData.squarePaymentMode === 'full' ? __('Pay total') : __('Pay deposit')}</button>
+                                <div id="sbs-square-payment-status" class="yatoon-pay-status" role="status" aria-live="polite"></div>
                             </div>
                         `);
                         const $form = $('#sbs-booking-form');
@@ -367,6 +429,7 @@
                                         });
                                         $('.sbs-square-method-panel').hide();
                                         $('#sbs-square-card-container').toggle(method === 'card');
+                                        $('#sbs-square-pay-button').toggle(method === 'card' || method === 'gift_card' || method === 'google_pay');
                                         $('[data-method-panel="' + method + '"]').show();
                                         $('#sbs-square-payment-status').text(method === 'apple_pay' || method === 'cash_app_pay'
                                             ? __('Tap the wallet button above to authorize payment, then booking will continue automatically.')
@@ -503,7 +566,9 @@
             }).then(function(resp) { return resp.json(); }).then(function(json) {
                 if (!json || !json.success || !json.data || !json.data.payment_id) {
                     const msg = json && json.data && json.data.message ? json.data.message : __('Square payment failed. Please try again.');
-                    throw new Error(msg);
+                    const error = new Error(msg);
+                    error.data = json && json.data ? json.data : {};
+                    throw error;
                 }
                 return json.data.payment_id;
             });
@@ -515,40 +580,68 @@
                 return Promise.reject(new Error(__('Square payment is enabled but the secure payment form is unavailable.')));
             }
 
+            // Nothing due online (a "price varies" service with no deposit): book without paying.
+            return this._previewSquarePayment(payload)
+                .then(function(preview) {
+                    if (preview && Number(preview.amount_cents) === 0) return '';
+                    return self._squareCardPayment(payload);
+                });
+        }
+
+        _squareCardPayment(payload) {
+            const self = this;
             return this._ensureSquarePaymentCard(payload)
                 .then(function(state) {
-                    $('#sbs-square-payment-box').show();
+                    $('#sbs-square-payment-box').attr('data-yatoon-checkout-reference', payload.client_reference).show();
                     const box = document.getElementById('sbs-square-payment-box');
                     if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    const method = state.selected || 'card';
-                    const paymentMethod = state.methods[method];
-                    if (!paymentMethod) {
+                    if (!state.methods[state.selected || 'card']) {
                         throw new Error(__('This Square payment method is not available on this device. Please choose another method.'));
                     }
-                    if (method === 'cash_app_pay') {
-                        $('#sbs-square-payment-status').text(__('Tap the Cash App Pay button above to authorize payment.'));
-                        return new Promise(function() {});
-                    }
-                    $('#sbs-square-payment-status').text(__('Securing your payment with Square...'));
-                    return paymentMethod.tokenize();
-                })
-                .then(function(result) {
-                    if (!result || result.status !== 'OK' || !result.token) {
-                        const detail = result && result.errors && result.errors.length
-                            ? result.errors.map(function(e) { return e.message; }).join(' ')
-                            : __('Please check your card details and try again.');
-                        throw new Error(detail);
-                    }
-                    return self._sendSquareTokenPayment(payload, result.token);
-                })
-                .then(function(paymentId) {
-                    $('#sbs-square-payment-status').text(__('Payment approved by Square.'));
-                    return paymentId;
-                })
-                .catch(function(err) {
-                    $('#sbs-square-payment-status').text(err && err.message ? err.message : __('Square payment failed.'));
-                    self._showToast(err && err.message ? err.message : __('Square payment failed. Please try again.'), 'error');
-                    throw err;
+                    // The customer types the card into Square's secure fields and
+                    // presses the button. Wallet buttons (Apple Pay, Cash App) finish
+                    // the booking themselves.
+                    return new Promise(function(resolve, reject) {
+                        const $status = $('#sbs-square-payment-status');
+                        const $button = $('#sbs-square-pay-button');
+                        const payLabel = yatoonData.squarePaymentMode === 'full' ? __('Pay total') : __('Pay deposit');
+                        $button.prop('disabled', false).text(payLabel);
+                        $button.off('click.yatoonSquare').on('click.yatoonSquare', function() {
+                            const method = state.selected || 'card';
+                            const paymentMethod = state.methods[method];
+                            if (!paymentMethod || ['card', 'gift_card', 'google_pay'].indexOf(method) === -1) return;
+                            $button.prop('disabled', true).text(__('Processing...'));
+                            $status.text(__('Securing your payment with Square...'));
+                            Promise.resolve(paymentMethod.tokenize())
+                                .then(function(result) {
+                                    if (!result || result.status !== 'OK' || !result.token) {
+                                        const detail = result && result.errors && result.errors.length
+                                            ? result.errors.map(function(e) { return e.message; }).join(' ')
+                                            : __('Please check your card details and try again.');
+                                        const problem = new Error(detail);
+                                        problem.retryHere = true; // nothing was sent or charged
+                                        throw problem;
+                                    }
+                                    return self._sendSquareTokenPayment(payload, result.token);
+                                })
+                                .then(function(paymentId) {
+                                    $status.text(__('Payment approved by Square.'));
+                                    resolve(paymentId);
+                                })
+                                .catch(function(err) {
+                                    const message = err && err.message ? err.message : __('Square payment failed. Please try again.');
+                                    $status.text(message);
+                                    self._showToast(message, 'error');
+                                    // A card the form rejects, or a decline Square confirmed, charged
+                                    // nothing: keep the customer here to correct it and pay again.
+                                    if (err && (err.retryHere || (err.data && err.data.retry_safe && err.data.preflight))) {
+                                        $button.prop('disabled', false).text(payLabel);
+                                        return;
+                                    }
+                                    reject(err);
+                                });
+                        });
+                    });
                 });
         }
     }

@@ -229,40 +229,40 @@ trait YATOON_Ajax_Waitlist {
     private function send_waitlist_confirmation_v2( $name, $email, $service_names, $date, $time_pref, $location_name = '', $request_details = array() ) {
         $business_name  = get_option('yatoon_business_name', 'Your Business');
         $business_email = get_option('yatoon_contact_email', '');
-        $subject        = "You're on our waitlist - $business_name";
+        $subject        = sprintf( /* translators: %s: business name. */ __( "You're on our waitlist - %s", 'yatoon-booking-system' ), $business_name );
 
         $time_labels = array(
-            'morning'       => 'Morning (10am - 12pm)',
-            'afternoon'     => 'Afternoon (12pm - 4pm)',
-            'late_afternoon'=> 'Late Afternoon (4pm - 7pm)',
-            'any'           => 'Any time',
+            'morning'       => __( 'Morning (10am - 12pm)', 'yatoon-booking-system' ),
+            'afternoon'     => __( 'Afternoon (12pm - 4pm)', 'yatoon-booking-system' ),
+            'late_afternoon'=> __( 'Late Afternoon (4pm - 7pm)', 'yatoon-booking-system' ),
+            'any'           => __( 'Any time', 'yatoon-booking-system' ),
         );
-        $time_label = $time_labels[ $time_pref ] ?? 'Any time';
+        $time_label = $time_labels[ $time_pref ] ?? __( 'Any time', 'yatoon-booking-system' );
         $services_str = implode(', ', $service_names);
         $date_fmt = yatoon_format_local('F j, Y', $date);
 
-        $message  = "Hi $name,\n\n";
-        $message .= "Thank you for joining our waitlist!\n\n";
+        $message  = sprintf( /* translators: %s: name. */ __( 'Hi %s,', 'yatoon-booking-system' ), $name ) . PHP_EOL . PHP_EOL;
+        $message .= __( 'Thank you for joining our waitlist!', 'yatoon-booking-system' ) . PHP_EOL . PHP_EOL;
         $message .= "---------------------\n";
-        $message .= "Service(s):     $services_str\n";
+        $message .= __( 'Services:', 'yatoon-booking-system' ) . ' ' . $services_str . PHP_EOL;
         if ( ! empty( $request_details['phone'] ) ) {
             $message .= __( 'Phone:', 'yatoon-booking-system' ) . ' ' . $request_details['phone'] . "\n";
         }
         if ($location_name) {
-            $message .= "Location:       $location_name\n";
+            $message .= __( 'Location:', 'yatoon-booking-system' ) . ' ' . $location_name . PHP_EOL;
         }
-        $message .= "Preferred Date: $date_fmt\n";
-        $message .= "Preferred Time: $time_label\n";
+        $message .= __( 'Preferred Date:', 'yatoon-booking-system' ) . ' ' . $date_fmt . PHP_EOL;
+        $message .= __( 'Preferred Time:', 'yatoon-booking-system' ) . ' ' . $time_label . PHP_EOL;
         $message .= $this->waitlist_preference_details( $request_details );
         $message .= "---------------------\n\n";
-        $message .= "We'll contact you as soon as a spot opens up.\n\n";
-        $message .= "Best regards,\n$business_name";
+        $message .= __( "We'll contact you as soon as a spot opens up.", 'yatoon-booking-system' ) . PHP_EOL . PHP_EOL;
+        $message .= __( 'Best regards,', 'yatoon-booking-system' ) . PHP_EOL . $business_name;
 
         $headers = array( 'Content-Type: text/plain; charset=UTF-8' );
         if ($business_email) {
             $headers[] = 'From: ' . $business_name . ' <' . $business_email . '>';
         }
-        wp_mail($email, $subject, $message, $headers);
+        YATOON_Notifications::send_tracked_mail( $email, $subject, $message, $headers, array(), '', array( 'template_type' => 'waitlist_confirmation' ) );
     }
 
     /**
@@ -270,7 +270,7 @@ trait YATOON_Ajax_Waitlist {
      */
     private function notify_admin_waitlist_v2( $name, $email, $phone, $service_names, $date, $time_pref, $notes, $location_name = '', $request_details = array() ) {
         $business_name  = get_option('yatoon_business_name', 'Your Business');
-        $admin_email    = get_option('yatoon_contact_email', '');
+        $admin_email    = yatoon_owner_alert_email();
         if (empty($admin_email)) { return;
         }
 
@@ -330,18 +330,7 @@ trait YATOON_Ajax_Waitlist {
             $service_id
         ));
 
-        $to = $email;
-        $business_name = get_option('yatoon_business_name', 'Your Business');
-        $subject = 'You\'re on our waitlist - ' . $business_name;
-        $message = sprintf(
-            "Hi %s,\n\nThank you for joining our waitlist!\n\nService: %s\nPreferred Date: %s\n\nWe'll contact you as soon as a spot becomes available.\n\nBest regards,\n%s Team",
-            $name,
-            $service->name,
-            yatoon_format_local('F j, Y', $date),
-            $business_name
-        );
-
-        wp_mail($to, $subject, $message);
+        $this->send_waitlist_confirmation_v2( $name, $email, array( $service ? $service->name : '' ), $date, 'any' );
     }
 
     /**
@@ -354,26 +343,26 @@ trait YATOON_Ajax_Waitlist {
             $service_id
         ));
 
-        $admin_email = get_option('yatoon_contact_email', '');
+        $admin_email = yatoon_owner_alert_email();
         $business_name = get_option('yatoon_business_name', 'Your Business');
         $subject = 'New Waitlist Request - ' . $business_name;
 
         // Build email content with full notes
-        $message = "New waitlist request:\n\n";
-        $message .= 'Customer: ' . $name . "\n";
-        $message .= 'Email: ' . $email . "\n";
-        $message .= 'Phone: ' . $phone . "\n";
-        $message .= 'Service: ' . $service->name . "\n";
-        $message .= 'Preferred Date: ' . yatoon_format_local('F j, Y', $date) . "\n\n";
+        $message = __( 'New waitlist request:', 'yatoon-booking-system' ) . "\n\n";
+        $message .= __( 'Customer:', 'yatoon-booking-system' ) . ' ' . $name . "\n";
+        $message .= __( 'Email:', 'yatoon-booking-system' ) . ' ' . $email . "\n";
+        $message .= __( 'Phone:', 'yatoon-booking-system' ) . ' ' . $phone . "\n";
+        $message .= __( 'Service:', 'yatoon-booking-system' ) . ' ' . ( $service->name ?? '' ) . "\n";
+        $message .= __( 'Preferred Date:', 'yatoon-booking-system' ) . ' ' . yatoon_format_local('F j, Y', $date) . "\n\n";
 
         if (!empty($notes)) {
-            $message .= "Customer Notes:\n";
+            $message .= __( 'Customer Notes:', 'yatoon-booking-system' ) . "\n";
             $message .= "-------------------\n";
             $message .= $notes . "\n";
             $message .= "-------------------\n\n";
         }
 
-        $message .= 'Check your admin panel for details.';
+        $message .= __( 'Check your admin panel for details.', 'yatoon-booking-system' );
 
         wp_mail($admin_email, $subject, $message);
     }

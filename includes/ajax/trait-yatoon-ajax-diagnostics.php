@@ -305,6 +305,7 @@ $end_utc->setTimezone($tz_utc);
                         'id'    => $v['id'],
                         'name'  => $vname,
                         'price' => $vprice,
+                        'pricing_type' => isset($v['item_variation_data']['pricing_type']) ? (string) $v['item_variation_data']['pricing_type'] : '',
                     );
                     // Test this ID against Appointments API
                     $avail = $this->square_api->search_availability($v['id'], $start, $end, null);

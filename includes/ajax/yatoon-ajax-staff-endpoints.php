@@ -21,7 +21,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * AJAX: Google Calendar OAuth callback
  */
 add_action('wp_ajax_yatoon_google_cal_callback', function () {
-    if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { wp_die( esc_html__( 'Permission denied', 'yatoon-booking-system' ) );
+    if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
+        wp_die( esc_html__( 'Permission denied', 'yatoon-booking-system' ) );
     }
     if ( ! class_exists( 'YATOON_License' ) || ! YATOON_License::is_pro() ) {
         wp_die( esc_html__( 'Google Calendar sync requires an active Pro license.', 'yatoon-booking-system' ) );
@@ -85,7 +86,8 @@ function yatoon_sync_staff_login_authorization( $staff_id, $google, $otp ) {
 }
 
 add_action('wp_ajax_yatoon_save_staff', function () {
-    if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
+    if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
+        wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
     }
     check_ajax_referer('yatoon_admin_nonce', 'nonce');
 
@@ -118,17 +120,18 @@ add_action('wp_ajax_yatoon_save_staff', function () {
             wp_send_json_error(array('message'=>__('Employee hours could not be read. Refresh the editor and try again.', 'yatoon-booking-system')));
         }
         $schedule_check=YATOON_Schedule_Repository::validate_staff_booking_schedule($schedule_mode,$weekly_hours,$date_overrides);
-        if(is_wp_error($schedule_check)){wp_send_json_error(array('message'=>$schedule_check->get_error_message()));}
+        if (is_wp_error($schedule_check)) {
+            wp_send_json_error(array('message'=>$schedule_check->get_error_message()));
+        }
     }
 
     $portal_role = isset($_POST['portal_role']) ? sanitize_key(wp_unslash($_POST['portal_role'])) : 'staff';
-    if (!in_array($portal_role, array('staff', 'manager', 'owner'), true)) {
-        $portal_role = 'staff';
-    }
     $portal_permissions_raw = isset($_POST['portal_permissions']) ? sanitize_text_field(wp_unslash($_POST['portal_permissions'])) : 'view_schedule';
     $portal_permissions = function_exists('yatoon_normalize_staff_portal_permissions')
         ? yatoon_normalize_staff_portal_permissions($portal_permissions_raw)
         : 'view_schedule';
+    // A preset name is kept only while the ticked permissions still match it.
+    $portal_role = yatoon_staff_portal_resolve_role($portal_role, $portal_permissions);
 
     // Portal sign-in methods, edited inline on the Staff screen. Absent keys
     // mean "this form did not manage the field" so older callers stay safe.
@@ -146,6 +149,10 @@ add_action('wp_ajax_yatoon_save_staff', function () {
         $staff_columns = is_array($columns) ? $columns : array();
     }
 
+    $gender = isset($_POST['gender']) ? wp_unslash($_POST['gender']) : null;
+    if (null !== $gender && !in_array($gender, array('unspecified', 'female', 'male'), true)) {
+        wp_send_json_error(array('message' => __('Please select a valid employee gender.', 'yatoon-booking-system')));
+    }
     $data = array(
         'name'        => $name,
         'email'       => $email,
@@ -155,6 +162,10 @@ add_action('wp_ajax_yatoon_save_staff', function () {
     );
 
     $formats = array('%s','%s','%s','%d','%d');
+    if (null !== $gender) {
+        if (!in_array('gender', $staff_columns, true)) { wp_send_json_error(array('message' => __('Please complete the plugin database update before saving employee gender.', 'yatoon-booking-system'))); }
+        $data['gender'] = $gender; $formats[] = '%s';
+    }
     if (in_array('image_url', $staff_columns, true)) {
         $data['image_url'] = $image_url;
         $formats[] = '%s';
@@ -192,17 +203,22 @@ add_action('wp_ajax_yatoon_save_staff', function () {
 
     if ($id > 0) {
         $result = yatoon_db_update($table, $data, array('id' => $id), $formats, array('%d'));
-        if(false===$result){wp_send_json_error(array('message'=>__('Employee details could not be saved.', 'yatoon-booking-system')));}
+        if (false===$result) {
+            wp_send_json_error(array('message'=>__('Employee details could not be saved.', 'yatoon-booking-system')));
+        }
         if (class_exists('YATOON_Business_Hours')) {
             YATOON_Business_Hours::save_staff_time_off_rules( $id, $time_off_rules );
             if ( is_array( $weekly_hours ) ) {
                 $hours_saved=YATOON_Schedule_Repository::save_staff_booking_schedule($id,$schedule_mode,$weekly_hours,$date_overrides);
-                if(is_wp_error($hours_saved)){wp_send_json_error(array('message'=>__('Staff details were saved, but the schedule was not changed. ', 'yatoon-booking-system').$hours_saved->get_error_message()));}
+                if (is_wp_error($hours_saved)) {
+                    wp_send_json_error(array('message'=>__('Staff details were saved, but the schedule was not changed. ', 'yatoon-booking-system').$hours_saved->get_error_message()));
+                }
             }
         }
         if ($manages_login) {
             yatoon_sync_staff_login_authorization($id, $allow_google, $allow_otp);
         }
+        if (null !== $gender) { YATOON_Gender_Preference::clear_caches(); }
         wp_send_json_success(array('message' => __( 'Staff updated.', 'yatoon-booking-system' ), 'id' => $id));
     } else {
         // New staff member
@@ -218,7 +234,7 @@ add_action('wp_ajax_yatoon_save_staff', function () {
 
         $result = yatoon_db_insert($table, $data);
         if ($result === false) {
-            wp_send_json_error(array('message' => sprintf( __( 'Database error: %s', 'yatoon-booking-system' ), $wpdb->last_error )));
+            wp_send_json_error(array('message' => sprintf( /* translators: %s: last error. */ __( 'Database error: %s', 'yatoon-booking-system' ), $wpdb->last_error )));
         }
         // Schedule inserts change wpdb::insert_id; retain the employee identity.
         $new_staff_id = absint($wpdb->insert_id);
@@ -226,38 +242,25 @@ add_action('wp_ajax_yatoon_save_staff', function () {
             YATOON_Business_Hours::save_staff_time_off_rules( $new_staff_id, $time_off_rules );
             if ( is_array( $weekly_hours ) ) {
                 $hours_saved=YATOON_Schedule_Repository::save_staff_booking_schedule($new_staff_id,$schedule_mode,$weekly_hours,$date_overrides);
-                if(is_wp_error($hours_saved)){wp_send_json_error(array('message'=>__('Employee was added, but the schedule could not be saved. ', 'yatoon-booking-system').$hours_saved->get_error_message()));}
+                if (is_wp_error($hours_saved)) {
+                    wp_send_json_error(array('message'=>__('Employee was added, but the schedule could not be saved. ', 'yatoon-booking-system').$hours_saved->get_error_message()));
+                }
             }
         }
         if ($manages_login) {
             yatoon_sync_staff_login_authorization($new_staff_id, $allow_google, $allow_otp);
         }
+        if (null !== $gender) { YATOON_Gender_Preference::clear_caches(); }
         wp_send_json_success(array('message' => __( 'Staff member added.', 'yatoon-booking-system' ), 'id' => $new_staff_id));
     }
-});
-
-/** Save the Pro Any Staff strategy from the Staff page. */
-add_action('wp_ajax_yatoon_save_staff_assignment_strategy', function () {
-    if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error(array('message' => __('Permission denied.', 'yatoon-booking-system')));
-    }
-    check_ajax_referer('yatoon_admin_nonce', 'nonce');
-    if (!function_exists('yatoon_is_pro') || !yatoon_is_pro() || !is_dir(YATOON_PLUGIN_DIR . 'includes/pro')) {
-        wp_send_json_error(array('message' => __('This assignment strategy requires Pro.', 'yatoon-booking-system')));
-    }
-    $strategy = sanitize_key(wp_unslash($_POST['assignment_strategy'] ?? 'service_order'));
-    $allowed = array('service_order', 'round_robin', 'least_loaded', 'preferred_staff', 'random');
-    if (!in_array($strategy, $allowed, true)) {
-        wp_send_json_error(array('message' => __('Invalid assignment strategy.', 'yatoon-booking-system')));
-    }
-    update_option('yatoon_assignment_strategy', $strategy, false);
-    wp_send_json_success(array('message' => __('Assignment strategy saved.', 'yatoon-booking-system')));
 });
 
 /**
  * AJAX: Delete a staff member
  */
 add_action('wp_ajax_yatoon_delete_staff', function () {
-    if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
+    if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
+        wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
     }
     check_ajax_referer('yatoon_admin_nonce', 'nonce');
 
@@ -270,7 +273,8 @@ add_action('wp_ajax_yatoon_delete_staff', function () {
     }
 
     $staff_ids = array_values(array_unique(array_filter($staff_ids)));
-    if (empty($staff_ids)) { wp_send_json_error(array('message' => __( 'Invalid staff ID', 'yatoon-booking-system' )));
+    if (empty($staff_ids)) {
+        wp_send_json_error(array('message' => __( 'Invalid staff ID', 'yatoon-booking-system' )));
     }
 
     $deleted = 0;
@@ -305,13 +309,15 @@ add_action('wp_ajax_yatoon_delete_staff', function () {
  * AJAX: Get single staff member for editing
  */
 add_action('wp_ajax_yatoon_get_staff_member', function () {
-    if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) { wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
+    if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
+        wp_send_json_error(__( 'Permission denied', 'yatoon-booking-system' ));
     }
     check_ajax_referer('yatoon_admin_nonce', 'nonce');
 
     global $wpdb;
     $id = intval($_GET['staff_id'] ?? 0);
-    if (!$id) { wp_send_json_error(__( 'Invalid ID', 'yatoon-booking-system' ));
+    if (!$id) {
+        wp_send_json_error(__( 'Invalid ID', 'yatoon-booking-system' ));
     }
 
     $member = yatoon_db_get_row($wpdb->prepare(
@@ -319,7 +325,8 @@ add_action('wp_ajax_yatoon_get_staff_member', function () {
         $id
     ));
 
-    if (!$member) { wp_send_json_error(__( 'Not found', 'yatoon-booking-system' ));
+    if (!$member) {
+        wp_send_json_error(__( 'Not found', 'yatoon-booking-system' ));
     }
     wp_send_json_success(array('staff' => $member));
 });
@@ -369,6 +376,9 @@ add_action('admin_init', function () {
     register_setting('yatoon_settings', 'yatoon_verify_email_otp',     array('sanitize_callback' => 'yatoon_sanitize_setting'));
     register_setting('yatoon_settings', 'yatoon_verify_sms_otp',       array('sanitize_callback' => 'yatoon_sanitize_setting'));
     register_setting('yatoon_settings', 'yatoon_otp_expiry_minutes',   array('sanitize_callback' => 'yatoon_sanitize_setting'));
+    register_setting('yatoon_settings', 'yatoon_otp_remember_device',  array('sanitize_callback' => 'yatoon_sanitize_setting'));
+    register_setting('yatoon_settings', 'yatoon_otp_device_days',      array('sanitize_callback' => 'yatoon_sanitize_setting'));
+    register_setting('yatoon_settings', 'yatoon_otp_device_default',   array('sanitize_callback' => 'yatoon_sanitize_setting'));
 }, 25);
 
 function yatoon_staff_portal_permission_keys() {
@@ -384,34 +394,247 @@ function yatoon_staff_portal_permission_keys() {
         'merge_clients',
         'send_messages',
         'checkout',
+        'use_loyalty_rewards',
+        'adjust_loyalty_points',
         'request_time_off',
         'approve_time_off',
+        'override_availability',
     );
+}
+
+/** Permissions only the Owner preset grants. For anyone else each one is given on purpose. */
+function yatoon_staff_portal_explicit_permissions() {
+    return array( 'use_loyalty_rewards', 'adjust_loyalty_points', 'merge_clients' );
+}
+
+/** Built-in permission presets, in the order the Staff screen lists them. */
+function yatoon_staff_portal_builtin_presets() {
+    // Staff see client names only: no contact details, client notes or messages.
+    $staff   = array( 'view_schedule', 'update_status', 'request_time_off' );
+    $senior  = array_merge( $staff, array( 'view_clients', 'send_messages', 'view_all_schedules', 'create_booking', 'edit_booking', 'checkout' ) );
+    $manager = array_merge( $senior, array( 'cancel_booking', 'manage_clients', 'approve_time_off', 'override_availability' ) );
+    // Full access covers every permission this edition offers (loyalty is Pro only).
+    $full    = yatoon_staff_portal_permission_keys();
+    if ( ! function_exists( 'ybs_is_pro' ) || ! ybs_is_pro() ) {
+        $full = array_values( array_diff( $full, array( 'use_loyalty_rewards', 'adjust_loyalty_points' ) ) );
+    }
+    return array(
+        'view_only'  => array(
+            'label'       => __( 'View only', 'yatoon-booking-system' ),
+            'description' => __( 'Sees their own appointments and cannot change anything. Good for trainees.', 'yatoon-booking-system' ),
+            'permissions' => array( 'view_schedule' ),
+        ),
+        'staff'      => array(
+            'label'       => __( 'Staff', 'yatoon-booking-system' ),
+            'description' => __( 'Own schedule, appointment status and time off requests. Sees client names only, without contact details, client notes or messages.', 'yatoon-booking-system' ),
+            'permissions' => $staff,
+        ),
+        'senior'     => array(
+            'label'       => __( 'Senior staff', 'yatoon-booking-system' ),
+            'description' => __( 'Staff, plus client profiles and messages, the whole team schedule, adding and editing appointments, and checkout.', 'yatoon-booking-system' ),
+            'permissions' => $senior,
+        ),
+        'front_desk' => array(
+            'label'       => __( 'Front desk', 'yatoon-booking-system' ),
+            'description' => __( 'Runs the desk: whole team schedule, add, edit and cancel appointments, manage clients, messages and checkout.', 'yatoon-booking-system' ),
+            'permissions' => array( 'view_schedule', 'view_all_schedules', 'update_status', 'create_booking', 'edit_booking', 'cancel_booking', 'view_clients', 'manage_clients', 'send_messages', 'checkout', 'request_time_off' ),
+        ),
+        'manager'    => array(
+            'label'       => __( 'Manager', 'yatoon-booking-system' ),
+            'description' => __( 'Front desk, plus approving time off and booking outside hours.', 'yatoon-booking-system' ),
+            'permissions' => array_values( array_unique( $manager ) ),
+        ),
+        'owner'      => array(
+            'label'       => __( 'Owner', 'yatoon-booking-system' ),
+            'description' => __( 'Full access: every Staff Portal permission, including loyalty and merging customer profiles.', 'yatoon-booking-system' ),
+            'permissions' => $full,
+        ),
+    );
+}
+
+/** Presets the business saved on the Staff screen, keyed p_1, p_2, ... */
+function yatoon_staff_portal_saved_presets() {
+    $raw   = get_option( 'yatoon_staff_permission_presets', array() );
+    $clean = array();
+    foreach ( is_array( $raw ) ? $raw : array() as $id => $preset ) {
+        if ( ! is_string( $id ) || ! preg_match( '/^p_\d{1,6}$/', $id ) || ! is_array( $preset ) ) {
+            continue;
+        }
+        $name = isset( $preset['name'] ) ? sanitize_text_field( (string) $preset['name'] ) : '';
+        if ( '' === $name ) {
+            continue;
+        }
+        $permissions = array_values( array_diff( explode( ',', yatoon_normalize_staff_portal_permissions( $preset['permissions'] ?? '' ) ), yatoon_staff_portal_explicit_permissions() ) );
+        $clean[ $id ] = array( 'name' => $name, 'permissions' => $permissions );
+    }
+    return $clean;
 }
 
 function yatoon_staff_portal_role_permissions( $role ) {
-    $staff = array(
-        'view_schedule',
-        'update_status',
-        'view_clients',
-        'send_messages',
-        'request_time_off',
-    );
-    $manager = array_merge($staff, array(
-        'view_all_schedules',
-        'create_booking',
-        'edit_booking',
-        'cancel_booking',
-        'manage_clients',
-        'checkout',
-        'approve_time_off',
-    ));
-
-    if ($role === 'owner') {
-        return array_values( array_diff( yatoon_staff_portal_permission_keys(), array( 'merge_clients' ) ) );
+    $builtin = yatoon_staff_portal_builtin_presets();
+    if ( isset( $builtin[ $role ] ) ) {
+        return $builtin[ $role ]['permissions'];
     }
-    return $role === 'manager' ? array_values(array_unique($manager)) : $staff;
+    $saved = yatoon_staff_portal_saved_presets();
+    if ( isset( $saved[ $role ] ) ) {
+        return $saved[ $role ]['permissions'];
+    }
+    return $builtin['staff']['permissions'];
 }
+
+/** 4.11.0: the Owner preset now means full access, loyalty and merging included. */
+function yatoon_staff_portal_owner_full_access_4105() {
+    if ( get_option( 'yatoon_staff_owner_full_4105' ) ) {
+        return;
+    }
+    global $wpdb;
+    $table = $wpdb->prefix . 'yatoon_staff';
+    if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table || ! yatoon_db_get_col( "SHOW COLUMNS FROM {$table} LIKE 'portal_role'" ) ) {
+        return;
+    }
+    $owner = yatoon_staff_portal_builtin_presets()['owner']['permissions'];
+    foreach ( (array) yatoon_db_get_results( "SELECT id, portal_permissions FROM {$table} WHERE portal_role = 'owner'" ) as $row ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $have = explode( ',', yatoon_normalize_staff_portal_permissions( $row->portal_permissions ) );
+        // Only owners still on the full preset; a hand-trimmed owner stays as set.
+        if ( array_diff( array_diff( $owner, yatoon_staff_portal_explicit_permissions() ), $have ) ) {
+            continue;
+        }
+        yatoon_db_update( $table, array( 'portal_permissions' => yatoon_normalize_staff_portal_permissions( array_merge( $have, $owner ) ) ), array( 'id' => (int) $row->id ), array( '%s' ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+    }
+    update_option( 'yatoon_staff_owner_full_4105', '1', false );
+}
+add_action( 'admin_init', 'yatoon_staff_portal_owner_full_access_4105' );
+
+function yatoon_staff_portal_role_label( $role ) {
+    $builtin = yatoon_staff_portal_builtin_presets();
+    if ( isset( $builtin[ $role ] ) ) {
+        return $builtin[ $role ]['label'];
+    }
+    $saved = yatoon_staff_portal_saved_presets();
+    if ( isset( $saved[ $role ] ) ) {
+        return $saved[ $role ]['name'];
+    }
+    return __( 'Custom', 'yatoon-booking-system' );
+}
+
+/**
+ * The preset an employee really has: the chosen preset when the ticked
+ * permissions still match it (loyalty and merge aside), otherwise "custom".
+ */
+function yatoon_staff_portal_resolve_role( $role, $permissions ) {
+    $role = sanitize_key( (string) $role );
+    if ( ! isset( yatoon_staff_portal_builtin_presets()[ $role ] ) && ! isset( yatoon_staff_portal_saved_presets()[ $role ] ) ) {
+        return 'custom';
+    }
+    $all      = explode( ',', yatoon_normalize_staff_portal_permissions( $permissions ) );
+    $explicit = yatoon_staff_portal_explicit_permissions();
+    $preset   = yatoon_staff_portal_role_permissions( $role );
+    // Loyalty and merge may be added to any preset, but one that includes them needs them.
+    if ( array_diff( array_intersect( $preset, $explicit ), $all ) ) {
+        return 'custom';
+    }
+    $have = array_values( array_diff( $all, $explicit ) );
+    $want = array_values( array_diff( $preset, $explicit ) );
+    sort( $have );
+    sort( $want );
+    return $have === $want ? $role : 'custom';
+}
+
+/** Everything the Staff screen needs to draw the preset picker. */
+function yatoon_staff_portal_presets_payload() {
+    $list = array();
+    foreach ( yatoon_staff_portal_builtin_presets() as $id => $preset ) {
+        $list[] = array( 'id' => $id, 'label' => $preset['label'], 'description' => $preset['description'], 'permissions' => $preset['permissions'], 'saved' => false );
+    }
+    foreach ( yatoon_staff_portal_saved_presets() as $id => $preset ) {
+        $list[] = array( 'id' => $id, 'label' => $preset['name'], 'description' => '', 'permissions' => $preset['permissions'], 'saved' => true );
+    }
+    return $list;
+}
+
+/** Give every employee on a saved preset its permissions, keeping their own loyalty and merge choices. */
+function yatoon_staff_portal_apply_saved_preset( $id ) {
+    global $wpdb;
+    $table = $wpdb->prefix . 'yatoon_staff';
+    $rows  = (array) yatoon_db_get_results( $wpdb->prepare( "SELECT id, portal_permissions FROM {$table} WHERE portal_role = %s", $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+    $base  = yatoon_staff_portal_role_permissions( $id );
+    foreach ( $rows as $row ) {
+        $keep = array_intersect( explode( ',', (string) $row->portal_permissions ), yatoon_staff_portal_explicit_permissions() );
+        yatoon_db_update( $table, array( 'portal_permissions' => yatoon_normalize_staff_portal_permissions( array_merge( $base, $keep ) ) ), array( 'id' => (int) $row->id ), array( '%s' ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+    }
+    return count( $rows );
+}
+
+add_action( 'wp_ajax_yatoon_save_staff_permission_preset', function () {
+    if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
+        wp_send_json_error( array( 'message' => __( 'Permission denied', 'yatoon-booking-system' ) ) );
+    }
+    check_ajax_referer( 'yatoon_admin_nonce', 'nonce' );
+    $presets = yatoon_staff_portal_saved_presets();
+    $id      = isset( $_POST['preset_id'] ) ? sanitize_key( wp_unslash( $_POST['preset_id'] ) ) : '';
+    $name    = isset( $_POST['name'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['name'] ) ) ) : '';
+    $name    = function_exists( 'mb_substr' ) ? mb_substr( $name, 0, 60 ) : substr( $name, 0, 60 );
+    $raw     = isset( $_POST['permissions'] ) ? sanitize_text_field( wp_unslash( $_POST['permissions'] ) ) : '';
+    $permissions = array_values( array_diff( explode( ',', yatoon_normalize_staff_portal_permissions( $raw ) ), yatoon_staff_portal_explicit_permissions() ) );
+
+    if ( '' !== $id ) {
+        if ( ! isset( $presets[ $id ] ) ) {
+            wp_send_json_error( array( 'message' => __( 'This preset no longer exists. Refresh the page.', 'yatoon-booking-system' ) ) );
+        }
+        if ( '' === $name ) {
+            $name = $presets[ $id ]['name'];
+        }
+    } else {
+        if ( '' === $name ) {
+            wp_send_json_error( array( 'message' => __( 'Give the preset a name.', 'yatoon-booking-system' ) ) );
+        }
+        if ( count( $presets ) >= 20 ) {
+            wp_send_json_error( array( 'message' => __( 'You can save up to 20 presets. Delete one first.', 'yatoon-booking-system' ) ) );
+        }
+        $next = 1;
+        foreach ( array_keys( $presets ) as $key ) {
+            $next = max( $next, (int) substr( $key, 2 ) + 1 );
+        }
+        $id = 'p_' . $next;
+    }
+    $lower = function_exists( 'mb_strtolower' ) ? 'mb_strtolower' : 'strtolower';
+    foreach ( yatoon_staff_portal_presets_payload() as $other ) {
+        if ( $other['id'] !== $id && $lower( $other['label'] ) === $lower( $name ) ) {
+            wp_send_json_error( array( 'message' => __( 'A preset with this name already exists.', 'yatoon-booking-system' ) ) );
+        }
+    }
+    $presets[ $id ] = array( 'name' => $name, 'permissions' => implode( ',', $permissions ) );
+    update_option( 'yatoon_staff_permission_presets', $presets, false );
+    $updated = yatoon_staff_portal_apply_saved_preset( $id );
+    wp_send_json_success( array(
+        'id'      => $id,
+        'presets' => yatoon_staff_portal_presets_payload(),
+        'updated' => $updated,
+        /* translators: %d: number of employees. */
+        'message' => $updated ? sprintf( _n( 'Preset saved and applied to %d employee.', 'Preset saved and applied to %d employees.', $updated, 'yatoon-booking-system' ), $updated ) : __( 'Preset saved.', 'yatoon-booking-system' ),
+    ) );
+} );
+
+add_action( 'wp_ajax_yatoon_delete_staff_permission_preset', function () {
+    if ( ! YATOON_Access::can( 'yatoon_manage_staff' ) ) {
+        wp_send_json_error( array( 'message' => __( 'Permission denied', 'yatoon-booking-system' ) ) );
+    }
+    check_ajax_referer( 'yatoon_admin_nonce', 'nonce' );
+    $id      = isset( $_POST['preset_id'] ) ? sanitize_key( wp_unslash( $_POST['preset_id'] ) ) : '';
+    $presets = yatoon_staff_portal_saved_presets();
+    if ( ! isset( $presets[ $id ] ) ) {
+        wp_send_json_error( array( 'message' => __( 'This preset no longer exists. Refresh the page.', 'yatoon-booking-system' ) ) );
+    }
+    unset( $presets[ $id ] );
+    update_option( 'yatoon_staff_permission_presets', $presets, false );
+    global $wpdb;
+    // Employees keep the permissions they had; they are now listed as Custom.
+    yatoon_db_update( $wpdb->prefix . 'yatoon_staff', array( 'portal_role' => 'custom' ), array( 'portal_role' => $id ), array( '%s' ), array( '%s' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+    wp_send_json_success( array(
+        'presets' => yatoon_staff_portal_presets_payload(),
+        'message' => __( 'Preset deleted. Employees who used it keep their permissions and are now listed as Custom.', 'yatoon-booking-system' ),
+    ) );
+} );
 
 function yatoon_normalize_staff_portal_permissions( $raw ) {
     $allowed = yatoon_staff_portal_permission_keys();
@@ -453,3 +676,35 @@ function yatoon_staff_portal_permissions_migration() {
         yatoon_db_query("ALTER TABLE {$table} ADD COLUMN calendar_color varchar(20) DEFAULT '' AFTER image_url"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
     }
 }
+
+/**
+ * 4.9.2: give existing Manager and Owner portal roles the new
+ * "override availability" permission once, so managers keep being able to
+ * book outside hours after the new Staff Portal checks. Runs one time only;
+ * after that the permission is managed per employee in Staff settings.
+ */
+function yatoon_grant_override_permission_492() {
+    if ( get_option( 'yatoon_staff_override_492' ) ) {
+        return;
+    }
+    global $wpdb;
+    $table = $wpdb->prefix . 'yatoon_staff';
+    if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+        return;
+    }
+    $has_role = yatoon_db_get_col( "SHOW COLUMNS FROM {$table} LIKE 'portal_role'" );
+    if ( empty( $has_role ) ) {
+        return;
+    }
+    $rows = (array) yatoon_db_get_results( "SELECT id, portal_permissions FROM {$table} WHERE portal_role IN ('manager','owner')" );
+    foreach ( $rows as $row ) {
+        $permissions = explode( ',', yatoon_normalize_staff_portal_permissions( $row->portal_permissions ) );
+        if ( in_array( 'override_availability', $permissions, true ) ) {
+            continue;
+        }
+        $permissions[] = 'override_availability';
+        yatoon_db_update( $table, array( 'portal_permissions' => implode( ',', $permissions ) ), array( 'id' => (int) $row->id ), array( '%s' ), array( '%d' ) );
+    }
+    update_option( 'yatoon_staff_override_492', '1', false );
+}
+add_action( 'admin_init', 'yatoon_grant_override_permission_492' );

@@ -83,6 +83,8 @@ class YATOON_AI_Concierge {
         add_action( 'wp_ajax_nopriv_yatoon_ai_concierge', array( $this, 'ajax_turn' ) );
         add_action( 'wp_ajax_yatoon_concierge_service_choices', array( $this, 'ajax_service_choices' ) );
         add_action( 'wp_ajax_nopriv_yatoon_concierge_service_choices', array( $this, 'ajax_service_choices' ) );
+        add_action( 'wp_ajax_yatoon_concierge_tokens', array( $this, 'ajax_tokens' ) );
+        add_action( 'wp_ajax_nopriv_yatoon_concierge_tokens', array( $this, 'ajax_tokens' ) );
         add_action( 'wp_enqueue_scripts', array( $this, 'enqueue' ), 20 );
         add_action( 'wp_footer', array( $this, 'render_widget' ), 20 );
         add_action( 'save_post', array( $this, 'flush_catalog_cache' ) );
@@ -92,6 +94,35 @@ class YATOON_AI_Concierge {
         add_action( 'customize_save_after', array( $this, 'flush_catalog_cache' ) );
         add_filter( 'option_yatoon_text_us_enabled', array( $this, 'suppress_text_us' ) );
         add_filter( 'yatoon_admin_search_index', array( $this, 'register_search_terms' ) );
+    }
+
+    /**
+     * Fresh request tokens for the chat widget.
+     *
+     * The widget's tokens are printed into the page, and ordinary pages that
+     * only carry the widget may be served from a full-page cache for days,
+     * long after WordPress nonces expire. When a request is refused with the
+     * standard "-1" nonce failure, the widget calls this once and retries.
+     * Nothing here identifies the visitor.
+     *
+     * @since 4.13.2
+     */
+    public function ajax_tokens() {
+        nocache_headers();
+        header( 'Cache-Control: no-store, private, max-age=0', true );
+        if ( class_exists( 'YATOON_Request_Guard' ) ) {
+            YATOON_Request_Guard::enforce( 'nonce_refresh', 60, 10 );
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- This endpoint issues the nonces.
+        $page_id = isset( $_POST['page_id'] ) ? absint( wp_unslash( $_POST['page_id'] ) ) : 0;
+        $tokens  = array(
+            'nonce'       => wp_create_nonce( 'yatoon_frontend_nonce' ),
+            'portalNonce' => wp_create_nonce( 'yatoon_portal_nonce' ),
+        );
+        if ( $page_id && self::page_is_in_scope( $page_id ) ) {
+            $tokens['pageToken'] = wp_create_nonce( self::page_scope_nonce_action( $page_id ) );
+        }
+        wp_send_json_success( $tokens );
     }
 
     /**

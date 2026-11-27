@@ -40,6 +40,55 @@ trait Yatoon_Manage_Tokens {
      * @param int|string $booking_id  DB row id
      * @return string  The generated token
      */
+    /**
+     * UTC expiry for a booking's self-service link.
+     *
+     * 4.9.1: the link used to expire a fixed number of days after it was
+     * emailed. A customer who booked three weeks ahead found the "Reschedule
+     * or cancel" link in their confirmation (and in the reminder, which reuses
+     * the same token) already dead when they needed it. The setting is now a
+     * minimum: the link always stays valid until the visit is over.
+     *
+     * NOTE: deliberately UTC. The value is read back with strtotime(), which
+     * also parses in PHP's default zone (UTC under WordPress).
+     *
+     * @param int $booking_id Booking row id.
+     * @return string 'Y-m-d H:i:s' UTC.
+     */
+    public static function manage_token_expiry_for( $booking_id ) {
+        global $wpdb;
+        $days = intval( get_option( 'yatoon_manage_token_days', 7 ) );
+        $days = ( $days >= 1 && $days <= 30 ) ? $days : 7;
+        $expires_ts = strtotime( "+{$days} days" );
+        $row = yatoon_db_get_row( $wpdb->prepare(
+            "SELECT end_time, booking_timezone, group_booking_id FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d LIMIT 1",
+            absint( $booking_id )
+        ) );
+        if ( $row ) {
+            $end_time = (string) $row->end_time;
+            if ( ! empty( $row->group_booking_id ) ) {
+                $group_end = (string) yatoon_db_get_var( $wpdb->prepare(
+                    "SELECT MAX(end_time) FROM {$wpdb->prefix}yatoon_bookings WHERE group_booking_id = %s",
+                    (string) $row->group_booking_id
+                ) );
+                if ( '' !== $group_end ) {
+                    $end_time = $group_end;
+                }
+            }
+            if ( '' !== $end_time ) {
+                try {
+                    $zone = ! empty( $row->booking_timezone ) ? new DateTimeZone( (string) $row->booking_timezone ) : yatoon_timezone();
+                    $visit_end = new DateTimeImmutable( $end_time, $zone );
+                    $expires_ts = max( $expires_ts, $visit_end->getTimestamp() + DAY_IN_SECONDS );
+                } catch ( Exception $exception ) {
+                    // Keep the configured minimum when the stored time is unreadable.
+                    unset( $exception );
+                }
+            }
+        }
+        return gmdate( 'Y-m-d H:i:s', $expires_ts );
+    }
+
     public static function create_token( $booking_id ) {
         // Generate manage token for all booking modes (local, Square, Vagaro)
         global $wpdb;
@@ -47,13 +96,7 @@ trait Yatoon_Manage_Tokens {
         // A blank settings submission can persist this option as 0 even
         // though the HTML field has min=1. Never create an immediately
         // expired link; keep the server-side contract within the UI limits.
-        $days    = intval( get_option( 'yatoon_manage_token_days', 7 ) );
-        $days    = ( $days >= 1 && $days <= 30 ) ? $days : 7;
-        // NOTE: deliberately UTC. This value is read back with strtotime()
-        // (line ~218), which also parses in PHP's default zone, so writing
-        // and reading agree. Switching only this side to site-local time
-        // would shift every manage-link expiry by the site's UTC offset.
-        $expires = gmdate( 'Y-m-d H:i:s', strtotime( "+{$days} days" ) );
+        $expires = self::manage_token_expiry_for( $booking_id );
 
         yatoon_db_update(
             $wpdb->prefix . 'yatoon_bookings',
@@ -67,6 +110,31 @@ trait Yatoon_Manage_Tokens {
         );
 
         return $token;
+    }
+
+    /**
+     * The booking's current manage link token, created only when it has none
+     * or it has expired.
+     *
+     * A repeated booking request (double tap, retry after a timeout) is the
+     * same booking. create_token() replaces the stored token, which would kill
+     * the link already shown to the customer or sent in the confirmation, so a
+     * replay must reuse the live token instead of rotating it.
+     */
+    public static function ensure_token( $booking_id ) {
+        global $wpdb;
+        $row = yatoon_db_get_row( $wpdb->prepare(
+            "SELECT manage_token, manage_token_expires FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d LIMIT 1",
+            absint( $booking_id )
+        ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $token = $row ? (string) $row->manage_token : '';
+        if ( preg_match( '/^[a-f0-9]{48}$/', $token ) ) {
+            $expires = ! empty( $row->manage_token_expires ) ? strtotime( (string) $row->manage_token_expires . ' UTC' ) : 0;
+            if ( $expires && $expires > time() ) {
+                return $token;
+            }
+        }
+        return self::create_token( $booking_id );
     }
 
     /**
@@ -164,7 +232,8 @@ trait Yatoon_Manage_Tokens {
      */
     private function get_booking_by_token( $token ) {
         global $wpdb;
-        if ( empty( $token ) || strlen( $token ) < 40 ) { return null;
+        if ( empty( $token ) || strlen( $token ) < 40 ) {
+            return null;
         }
 
         $token   = sanitize_text_field( $token );
@@ -188,10 +257,12 @@ trait Yatoon_Manage_Tokens {
             $token
         ) );
 
-        if ( ! $booking ) { return null;
+        if ( ! $booking ) {
+            return null;
         }
         $is_cancelled = $this->is_cancelled_status( $booking->status );
-        if ( ! $is_cancelled && $booking->manage_token_expires && strtotime( $booking->manage_token_expires ) < time() ) { return null;
+        if ( ! $is_cancelled && $booking->manage_token_expires && strtotime( $booking->manage_token_expires ) < time() ) {
+            return null;
         }
         // Already cancelled appointments stay viewable so customers are not left at a dead link.
         return $booking;

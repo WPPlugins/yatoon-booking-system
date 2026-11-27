@@ -15,7 +15,7 @@ $notif = new YATOON_Notifications();
 
 $reminder_enabled      = get_option( 'yatoon_reminder_enabled', '1' );
 $reminder_hours_before = get_option( 'yatoon_reminder_hours_before', 24 );
-$reminder_subject      = get_option( 'yatoon_reminder_subject', 'Reminder: Your appointment at {business_name} is tomorrow' );
+$reminder_subject      = get_option( 'yatoon_reminder_subject', 'Reminder: Your appointment at {business_name} on {date} at {time}' );
 $reminder_template     = get_option( 'yatoon_reminder_template', $notif->default_reminder_template() );
 
 $review_enabled        = get_option( 'yatoon_review_enabled', '1' );
@@ -69,6 +69,16 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
     <span style="font-size:24px;">🔔</span> <?php esc_html_e( 'Email Notifications', 'yatoon-booking-system' ); ?>
 </h1>
 <p style="color:#666;margin-top:0;"><?php esc_html_e( 'Configure appointment reminders and post-visit review request emails. Both are sent via your WordPress mail (wp_mail) - no paid SMS required.', 'yatoon-booking-system' ); ?></p>
+
+<?php if ( class_exists( 'YATOON_Web_Push' ) ) { YATOON_Web_Push::render_admin_card(); } ?>
+
+<?php $queue_status = YATOON_Job_Queue::notification_status(); ?>
+<div class="notice notice-<?php echo $queue_status['delayed'] || $queue_status['read_error'] ? 'warning' : 'info'; ?>" role="status">
+    <p><?php echo esc_html( $queue_status['read_error'] ? __( 'Notification queue could not be read. Open System Diagnostics to check the database.', 'yatoon-booking-system' ) : sprintf( /* translators: 1: waiting, 2: running, 3: failed */ __( 'Notification tasks: %1$d waiting · %2$d processing · %3$d failed.', 'yatoon-booking-system' ), $queue_status['waiting'], $queue_status['running'], $queue_status['failed'] ) ); ?></p>
+    <?php if ( $queue_status['delayed'] ) : ?><p><?php esc_html_e( 'Some notifications have waited over five minutes beyond their scheduled time. Check the background task runner in System Diagnostics.', 'yatoon-booking-system' ); ?></p><?php endif; ?>
+    <?php if ( $queue_status['wp_cron_disabled'] ) : ?><p><?php esc_html_e( 'Traffic-triggered WP-Cron is disabled. Scheduled notifications require your existing server cron runner.', 'yatoon-booking-system' ); ?></p><?php endif; ?>
+    <p><?php echo esc_html( ybs_is_pro() ? __( 'A completed background task is not proof of delivery. Check mail and SMS delivery records for provider results.', 'yatoon-booking-system' ) : __( 'A completed background task is not proof of delivery. Check your email provider delivery records for the final result.', 'yatoon-booking-system' ) ); ?></p>
+</div>
 
 <div id="yatoon-notif-msg" style="display:none;margin:10px 0;"></div>
 
@@ -151,7 +161,8 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
                     <strong><?php esc_html_e( 'Available variables:', 'yatoon-booking-system' ); ?></strong><br>
                     <code>{customer_name}</code> <code>{customer_first_name}</code> <code>{customer_email}</code> <code>{customer_phone}</code><br>
                     <code>{service_name}</code> <code>{staff_name}</code> <code>{date}</code> <code>{time}</code> <code>{end_time}</code><br>
-                    <code>{total_price}</code> <code>{notes}</code> <code>{business_name}</code> <code>{business_phone}</code> <code>{business_email}</code>
+                    <code>{total_price}</code> <code>{notes}</code> <code>{business_name}</code> <code>{business_phone}</code> <code>{business_email}</code><br>
+                    <code>{policy}</code> <span style="color:#6b7280;font-size:11px;"><?php esc_html_e( 'your cancellation / no-show policy, when the policy is turned on', 'yatoon-booking-system' ); ?></span>
                 </div>
             </div>
         </div>
@@ -190,7 +201,7 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
             <div style="flex:1;">
                 <input type="url" name="yatoon_review_google_link" value="<?php echo esc_attr( $review_google_link ); ?>" placeholder="https://g.page/r/YOUR_ID/review">
                 <div style="color:#888;font-size:12px;margin-top:4px;">
-                    Find your link: Google Maps -> your business -> "Get more reviews" -> <?php esc_html_e( 'copy the link.', 'yatoon-booking-system' ); ?><br>
+                    <?php esc_html_e( 'Find your link: Google Maps -> your business -> "Get more reviews" ->', 'yatoon-booking-system' ); ?> <?php esc_html_e( 'copy the link.', 'yatoon-booking-system' ); ?><br>
                     <?php esc_html_e( 'A feedback button will appear in the email linking here. Leave blank to omit the button.', 'yatoon-booking-system' ); ?>
                     <?php esc_html_e( 'Send the same optional invitation to every client; do not filter invitations by a customer rating.', 'yatoon-booking-system' ); ?>
                 </div>
@@ -268,6 +279,11 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
             </label>
         </div>
     </div>
+    <div class="yn-row" style="margin-top:12px;">
+        <input type="checkbox" id="rating_alert" name="yatoon_rating_alert" value="1" <?php checked( get_option( 'yatoon_rating_alert', '1' ), '1' ); ?>>
+        <label for="rating_alert" style="cursor:pointer;"><?php esc_html_e( 'Alert me right away when a rating is 3 stars or lower, and list it on Today until someone follows up', 'yatoon-booking-system' ); ?></label>
+    </div>
+    <p class="description" style="margin:6px 0 0;"><?php esc_html_e( 'Every customer sees the same thank-you page and Google link, whatever they rate. Asking only happy customers for public reviews breaks Google’s review policy.', 'yatoon-booking-system' ); ?></p>
     <div class="yn-row" style="flex-direction:column;align-items:flex-start;margin-top:12px;">
         <label style="font-weight:600;font-size:13px;margin-bottom:4px;"><?php esc_html_e( 'Email subject', 'yatoon-booking-system' ); ?></label>
         <input type="text" name="yatoon_rating_subject" value="<?php echo esc_attr(get_option('yatoon_rating_subject','How was your visit to {business_name}?')); ?>" style="width:100%;padding:6px 10px;border:1px solid #ddd;border-radius:5px;">
@@ -403,9 +419,11 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
     <h2><?php esc_html_e( 'Delivery activity', 'yatoon-booking-system' ); ?></h2>
     <p style="color:#666;font-size:13px;margin-top:-8px;">
         <?php esc_html_e( 'Recent Yatoon email outcomes are recorded here without storing message bodies. Failed emails retain a short-lived retry payload for up to three days. “Accepted” means the mail service took the message; it does not guarantee inbox delivery.', 'yatoon-booking-system' ); ?>
+        <?php if ( class_exists( 'YATOON_Operations' ) ) : ?>
         <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-operations&tab=reliability' ) ); ?>">
             <?php esc_html_e( 'Review background jobs →', 'yatoon-booking-system' ); ?>
         </a>
+        <?php endif; ?>
     </p>
     <nav class="yn-delivery-filters" aria-label="<?php esc_attr_e( 'Delivery status filters', 'yatoon-booking-system' ); ?>">
         <?php foreach ( array( 'all' => __( 'All', 'yatoon-booking-system' ), 'sent' => __( 'Accepted', 'yatoon-booking-system' ), 'failed' => __( 'Failed', 'yatoon-booking-system' ) ) as $delivery_filter => $delivery_filter_label ) : ?>
@@ -435,9 +453,9 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
             printf(
                 /* translators: 1: first visible record, 2: last visible record, 3: total matching records. */
                 esc_html__( 'Showing %1$d–%2$d of %3$d matching records.', 'yatoon-booking-system' ),
-                $delivery_total ? ( ( $delivery_page - 1 ) * $delivery_page_size ) + 1 : 0,
-                min( $delivery_page * $delivery_page_size, $delivery_total ),
-                $delivery_total
+                absint( $delivery_total ? ( ( $delivery_page - 1 ) * $delivery_page_size ) + 1 : 0 ),
+                absint( min( $delivery_page * $delivery_page_size, $delivery_total ) ),
+                absint( $delivery_total )
             );
             ?>
         </span>
@@ -465,7 +483,7 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
                             <td><?php echo esc_html( $delivery_log['time'] ?? '' ); ?></td>
                             <td><strong style="color:<?php echo 'sent' === $delivery_status_value ? '#2e7d32' : '#c62828'; ?>;">
                                 <?php echo esc_html( 'sent' === $delivery_status_value ? __( 'Accepted', 'yatoon-booking-system' ) : __( 'Failed', 'yatoon-booking-system' ) ); ?>
-                            </strong><?php if ( $delivery_retry_count ) : ?><div class="description"><?php printf( esc_html__( 'Retried %d×', 'yatoon-booking-system' ), $delivery_retry_count ); ?></div><?php endif; ?></td>
+                            </strong><?php if ( $delivery_retry_count ) : ?><div class="description"><?php printf( /* translators: %d: delivery retry count. */ esc_html__( 'Retried %d×', 'yatoon-booking-system' ), absint( $delivery_retry_count ) ); ?></div><?php endif; ?></td>
                             <td><?php echo esc_html( $delivery_log['to'] ?? '' ); ?></td>
                             <td><?php echo esc_html( $delivery_log['subject'] ?? '' ); ?></td>
                             <td><?php echo esc_html( $delivery_log['reason'] ?? '—' ); ?></td>
@@ -499,8 +517,8 @@ if ( class_exists( 'YATOON_Schema_Verifier' ) && YATOON_Schema_Verifier::tables_
                 printf(
                     /* translators: 1: current page, 2: total pages. */
                     esc_html__( 'Page %1$d of %2$d', 'yatoon-booking-system' ),
-                    $delivery_page,
-                    $delivery_pages
+                    absint( $delivery_page ),
+                    absint( $delivery_pages )
                 );
                 ?>
             </span>

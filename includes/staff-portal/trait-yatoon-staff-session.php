@@ -21,7 +21,7 @@ trait YATOON_Staff_Session {
             return yatoon_normalize_staff_portal_permissions( $raw );
         }
 
-        $allowed = array( 'view_schedule', 'view_all_schedules', 'update_status', 'create_booking', 'edit_booking', 'cancel_booking', 'view_clients', 'manage_clients', 'merge_clients', 'send_messages', 'checkout', 'request_time_off', 'approve_time_off' );
+        $allowed = array( 'view_schedule', 'view_all_schedules', 'update_status', 'create_booking', 'edit_booking', 'cancel_booking', 'view_clients', 'manage_clients', 'merge_clients', 'send_messages', 'checkout', 'use_loyalty_rewards', 'adjust_loyalty_points', 'request_time_off', 'approve_time_off', 'override_availability' );
         $parts   = is_array( $raw ) ? $raw : explode( ',', (string) $raw );
         $clean   = array( 'view_schedule' );
         foreach ( $parts as $part ) {
@@ -47,8 +47,11 @@ trait YATOON_Staff_Session {
             'merge_clients'      => in_array( 'merge_clients', $keys, true ),
             'send_messages'      => in_array( 'send_messages', $keys, true ),
             'checkout'           => in_array( 'checkout', $keys, true ),
+            'use_loyalty_rewards' => in_array( 'use_loyalty_rewards', $keys, true ),
+            'adjust_loyalty_points' => in_array( 'adjust_loyalty_points', $keys, true ),
             'request_time_off'   => in_array( 'request_time_off', $keys, true ),
             'approve_time_off'   => in_array( 'approve_time_off', $keys, true ),
+            'override_availability' => in_array( 'override_availability', $keys, true ),
         );
     }
 
@@ -77,13 +80,14 @@ trait YATOON_Staff_Session {
      */
     private static function sessions_table_ready() {
         global $wpdb;
-        static $ready = null;
-        if ( null !== $ready ) {
-            return $ready;
+        static $ready = array();
+        $site_id = get_current_blog_id();
+        if ( isset( $ready[ $site_id ] ) ) {
+            return $ready[ $site_id ];
         }
         $table = $wpdb->prefix . 'yatoon_staff_sessions';
-        $ready = ( $table === yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) );
-        return $ready;
+        $ready[ $site_id ] = ( $table === yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) );
+        return $ready[ $site_id ];
     }
 
     /**
@@ -209,9 +213,11 @@ trait YATOON_Staff_Session {
             "SELECT id,name,portal_role,portal_permissions FROM {$wpdb->prefix}yatoon_staff WHERE id=%d AND is_active=1 LIMIT 1",
             absint( $staff_id )
         ) );
-        if ( ! $staff ) { return new WP_Error( 'staff_not_available', __( 'This employee account is not available.', 'yatoon-booking-system' ) ); }
+        if ( ! $staff ) {
+            return new WP_Error( 'staff_not_available', __( 'This employee account is not available.', 'yatoon-booking-system' ) );
+        }
         return array(
-            'staff_id' => (int) $staff->id, 'name' => $staff->name,
+            'staff_id' => (int) $staff->id, 'name' => self::staff_display_name( $staff->name ),
             'portal_token' => self::create_staff_session( $staff->id ),
             'role' => $staff->portal_role ?: 'staff',
             'permissions' => self::permissions_payload( $staff->portal_permissions ?? '' ),
@@ -223,7 +229,9 @@ trait YATOON_Staff_Session {
         $handoff = sanitize_text_field( wp_unslash( $_POST['handoff'] ?? '' ) );
         $staff_id = class_exists( 'YATOON_Google_Identity' ) ? YATOON_Google_Identity::exchange_staff_handoff( $handoff ) : 0;
         $payload = $staff_id ? self::login_payload_for_staff( $staff_id ) : new WP_Error( 'handoff_expired', __( 'Google sign-in expired. Please try again.', 'yatoon-booking-system' ) );
-        if ( is_wp_error( $payload ) ) { wp_send_json_error( array( 'message' => $payload->get_error_message() ) ); }
+        if ( is_wp_error( $payload ) ) {
+            wp_send_json_error( array( 'message' => $payload->get_error_message(), 'code' => $payload->get_error_code() . ( $staff_id ? '' : ':' . ( class_exists( 'YATOON_Google_Identity' ) && YATOON_Google_Identity::$handoff_failure ? YATOON_Google_Identity::$handoff_failure : 'empty' ) ) ) );
+        }
         wp_send_json_success( $payload );
     }
 
@@ -334,12 +342,29 @@ trait YATOON_Staff_Session {
         return $staff_id;
     }
 
+    /** Public permission boundary for loyalty actions tied to an appointment. */
+    public static function authorize_booking_request( $booking_id, $permission = 'checkout' ) {
+        $staff = self::authorize_staff_request( $permission );
+        if ( is_wp_error( $staff ) ) {
+            return $staff;
+        }
+        if ( ! $booking_id || ! self::staff_can_manage_booking( $staff, $booking_id, $permission ) ) {
+            return new WP_Error( 'booking_permission', __( 'You do not have permission to manage this appointment.', 'yatoon-booking-system' ) );
+        }
+        return $staff;
+    }
+
     private static function send_staff_auth_error( $permission = '' ) {
         $authorized = self::authorize_staff_request( $permission );
         if ( is_wp_error( $authorized ) ) {
             wp_send_json_error( array( 'message' => $authorized->get_error_message() ) );
         }
         return $authorized;
+    }
+
+    /** Public check used by other features (e.g. push notifications) for the posted portal_token. */
+    public static function session_is_valid( $staff_id ) {
+        return (bool) self::validate_staff_session( $staff_id );
     }
 
     private static function staff_has_permission( $staff_id, $permission ) {
@@ -375,12 +400,17 @@ trait YATOON_Staff_Session {
         $locked_until  = max( (int) $ip_attempts['locked_until'], (int) $dev_attempts['locked_until'], (int) $global_attempts['locked_until'] );
         if ( $locked_until > $now ) {
             wp_send_json_error( array(
-                'message'      => sprintf( _n( 'Too many incorrect PIN attempts. Try again in %d minute.', 'Too many incorrect PIN attempts. Try again in %d minutes.', max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ), 'yatoon-booking-system' ), max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ) ),
+                'message'      => sprintf( /* translators: %d: number of minutes. */ _n( 'Too many incorrect PIN attempts. Try again in %d minute.', 'Too many incorrect PIN attempts. Try again in %d minutes.', max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ), 'yatoon-booking-system' ), max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ) ),
                 'locked_until' => $locked_until,
             ) );
         }
 
+        // Identity prompts do not consume a failed-PIN attempt, but every
+        // request still has a bounded public budget.
+        YATOON_Request_Guard::enforce( 'staff_pin_login', 30, 1 );
         $pin = isset( $_POST['pin'] ) ? preg_replace( '/\D/', '', sanitize_text_field( wp_unslash( $_POST['pin'] ) ) ) : '';
+        $identifier = isset( $_POST['staff_identifier'] ) && is_string( $_POST['staff_identifier'] )
+            ? mb_substr( trim( sanitize_text_field( wp_unslash( $_POST['staff_identifier'] ) ) ), 0, 255 ) : '';
         $pin_length = in_array( (int) get_option( 'yatoon_staff_pin_length', 6 ), array( 4, 6 ), true ) ? (int) get_option( 'yatoon_staff_pin_length', 6 ) : 6;
         if ( strlen( $pin ) !== $pin_length ) {
             wp_send_json_error( array( 'message' => __( 'Invalid PIN format.', 'yatoon-booking-system' ) ) );
@@ -407,14 +437,21 @@ trait YATOON_Staff_Session {
         // bounded-scan path below, which needs no new schema.
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         if ( $has_lookup ) {
+            $identity_where = '';
+            $lookup_args = array( $lookup );
+            if ( '' !== $identifier ) {
+                $identity_where = ' AND (email = %s OR name = %s)';
+                $lookup_args[] = $identifier;
+                $lookup_args[] = $identifier;
+            }
             $candidate = yatoon_db_get_row( $wpdb->prepare(
                 "SELECT id, name, portal_pin, portal_role, portal_permissions
                    FROM {$table}
                   WHERE is_active = 1
                     AND portal_pin <> '' AND portal_pin IS NOT NULL
-                    AND portal_pin_lookup = %s
+                    AND portal_pin_lookup = %s {$identity_where}
                   LIMIT 1",
-                $lookup
+                $lookup_args
             ) );
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         }
@@ -424,23 +461,42 @@ trait YATOON_Staff_Session {
         // staff still need to sign in, so fall back to a bounded scan of just
         // the un-migrated rows and backfill on success -- each staff member
         // pays this cost exactly once, and the slow path disappears as they
-        // sign in. The LIMIT caps worst-case CPU on a site that never migrates.
+        // sign in. Large legacy teams identify themselves before one hash is
+        // checked; no employee is excluded by an arbitrary first-25 window.
         if ( ! $candidate ) {
             $legacy_where = $has_lookup
                 ? "AND ( portal_pin_lookup = '' OR portal_pin_lookup IS NULL )"
                 : '';
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $legacy_where is one of two fixed literals.
+            $legacy_args = array();
+            $identity_where = '';
+            if ( '' !== $identifier ) {
+                $identity_where = ' AND (email = %s OR name = %s)';
+                $legacy_args = array( $identifier, $identifier );
+            }
+            // Read one extra row to detect overflow, without an unbounded
+            // password-hash scan. An ambiguous identity needs administrator help.
+            $legacy_args[] = '' !== $identifier ? 2 : 26;
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- predicates are fixed literals; identity values are prepared.
             $legacy = yatoon_db_get_results( $wpdb->prepare(
                 "SELECT id, name, portal_pin, portal_role, portal_permissions
                    FROM {$table}
                   WHERE is_active = 1
                     AND portal_pin <> '' AND portal_pin IS NOT NULL
-                    {$legacy_where}
+                    {$legacy_where} {$identity_where}
                   ORDER BY id ASC
                   LIMIT %d",
-                25
+                $legacy_args
             ) );
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            if ( '' === $identifier && count( (array) $legacy ) > 25 ) {
+                wp_send_json_error( array(
+                    'message' => __( 'Enter your full staff name or work email, then enter your PIN again.', 'yatoon-booking-system' ),
+                    'needs_identity' => true,
+                ) );
+            }
+            if ( '' !== $identifier && 1 !== count( (array) $legacy ) ) {
+                $legacy = array();
+            }
             foreach ( (array) $legacy as $row ) {
                 if ( wp_check_password( $pin, $row->portal_pin ) ) {
                     if ( $has_lookup ) {
@@ -478,12 +534,14 @@ trait YATOON_Staff_Session {
         $locked_until = max( (int) $ip_attempts['locked_until'], (int) $dev_attempts['locked_until'], (int) $global_attempts['locked_until'] );
         if ( $locked_until > $now ) {
             wp_send_json_error( array(
-                'message'      => sprintf( _n( 'Too many incorrect PIN attempts. Try again in %d minute.', 'Too many incorrect PIN attempts. Try again in %d minutes.', max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ), 'yatoon-booking-system' ), max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ) ),
+                'message'      => sprintf( /* translators: %d: number of minutes. */ _n( 'Too many incorrect PIN attempts. Try again in %d minute.', 'Too many incorrect PIN attempts. Try again in %d minutes.', max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ), 'yatoon-booking-system' ), max( 1, (int) ceil( ( $locked_until - $now ) / 60 ) ) ),
                 'locked_until' => $locked_until,
             ) );
         }
         wp_send_json_error( array(
-            'message'            => __( 'Incorrect PIN. Please try again.', 'yatoon-booking-system' ),
+            'message'            => '' !== $identifier
+                ? __( 'Incorrect PIN or staff details. Please try again, or ask your manager to check your staff profile.', 'yatoon-booking-system' )
+                : __( 'Incorrect PIN. Please try again.', 'yatoon-booking-system' ),
             'remaining_attempts' => max( 0, 6 - $count ),
         ) );
     }

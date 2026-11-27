@@ -96,7 +96,7 @@ function yatoon_catalog_settings_sel( $key, $val, $default = '' ) {
 <div class="ycs-panel">
     <div class="ycs-head">
         <h2><?php esc_html_e( '[yatoon_gallery] - Photo Gallery', 'yatoon-booking-system' ); ?></h2>
-        <p><?php esc_html_e( 'Auto-pulls images uploaded in each service\'s Gallery Images.', 'yatoon-booking-system' ); ?></p>
+        <p><?php esc_html_e( 'Shows the photos you add on the Gallery page.', 'yatoon-booking-system' ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=yatoon-gallery' ) ); ?>"><?php esc_html_e( 'Manage gallery photos', 'yatoon-booking-system' ); ?></a></p>
     </div>
     <div class="ycs-body">
         <div class="ycs-row">

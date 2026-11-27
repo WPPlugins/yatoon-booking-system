@@ -194,6 +194,9 @@ jQuery(document).ready(function($) {
             + '#sbs-staff-modal input.regular-text,#sbs-staff-modal textarea.large-text{width:100%;max-width:100%;box-sizing:border-box;}'
             + '.sbs-permission-list{display:grid;gap:8px;max-width:420px;}'
             + '.sbs-permission-list label{display:flex;align-items:center;gap:8px;font-weight:500;color:#1f2937;}'
+            + '.sbs-preset-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px;max-width:520px;}'
+            + '.sbs-preset-tools input[type="text"]{flex:1 1 220px;min-width:0;}'
+            + '#sbs-staff-preset-status{flex-basis:100%;font-size:12px;}'
             + '.sbs-staff-photo-preview{margin:0 0 10px;}'
             + '.sbs-timeoff-editor{display:flex;flex-direction:column;gap:10px;margin-bottom:10px;}'
             + '.sbs-timeoff-row{display:grid;grid-template-columns:minmax(160px,1fr) minmax(112px,.7fr) minmax(112px,.7fr) minmax(170px,1fr);gap:8px;align-items:center;padding:10px;border:1px solid #e5e7eb;border-radius:10px;background:#f9fafb;max-width:100%;box-sizing:border-box;}'
@@ -311,18 +314,155 @@ jQuery(document).ready(function($) {
         return values.join(',');
     }
 
-    const portalRolePermissions = {
-        staff: ['view_schedule', 'update_status', 'view_clients', 'send_messages', 'request_time_off'],
-        manager: ['view_schedule', 'update_status', 'view_clients', 'send_messages', 'request_time_off', 'view_all_schedules', 'create_booking', 'edit_booking', 'cancel_booking', 'manage_clients', 'checkout', 'approve_time_off'],
-        owner: ['view_schedule', 'view_all_schedules', 'update_status', 'create_booking', 'edit_booking', 'cancel_booking', 'view_clients', 'manage_clients', 'send_messages', 'checkout', 'request_time_off', 'approve_time_off']
-    };
+    // Presets come from PHP so built-in and saved presets share one list.
+    let permissionPresets = Array.isArray(yatoonStaffData.permissionPresets) ? yatoonStaffData.permissionPresets : [];
+    const explicitPermissions = Array.isArray(yatoonStaffData.explicitPermissions) ? yatoonStaffData.explicitPermissions : [];
+    const presetI18n = yatoonStaffData.presetI18n || {};
+    // The saved preset the current setup started from, so it can be updated.
+    let basePreset = '';
+
+    function findPreset(id) {
+        return permissionPresets.find(p => p.id === id) || null;
+    }
+
+    function tickedBasePermissions() {
+        const values = [];
+        $('.sbs-staff-permission').each(function() {
+            const value = $(this).val();
+            if ((value === 'view_schedule' || $(this).is(':checked')) && !explicitPermissions.includes(value) && !values.includes(value)) {
+                values.push(value);
+            }
+        });
+        return values.sort();
+    }
+
+    function presetMatches(preset) {
+        // Loyalty and merge may be added to any preset, but one that includes them needs them ticked.
+        const missingExplicit = preset.permissions.some(v => explicitPermissions.includes(v)
+            && $('.sbs-staff-permission[value="' + v + '"]').length && !$('.sbs-staff-permission[value="' + v + '"]').is(':checked'));
+        if (missingExplicit) { return false; }
+        const want = preset.permissions.filter(v => !explicitPermissions.includes(v)).slice().sort();
+        const have = tickedBasePermissions();
+        return want.length === have.length && want.every((v, i) => v === have[i]);
+    }
+
+    // The fitting preset that covers the most permissions (Owner over Manager
+    // when every loyalty box is ticked); on a tie keep the given one.
+    function matchingPreset(prefer) {
+        let best = null;
+        permissionPresets.forEach(p => {
+            if (!presetMatches(p)) { return; }
+            if (!best || p.permissions.length > best.permissions.length || (p.permissions.length === best.permissions.length && p.id === prefer)) { best = p; }
+        });
+        return best ? best.id : 'custom';
+    }
+
+    function renderPresetOptions(selected) {
+        const $select = $('#sbs-staff-portal-role');
+        const customLabel = $select.find('option[value="custom"]').text() || 'Custom';
+        $select.empty();
+        const $builtin = $('<optgroup>').attr('label', presetI18n.builtIn || 'Presets');
+        const $saved = $('<optgroup>').attr('label', presetI18n.savedPreset || 'Your presets');
+        permissionPresets.forEach(p => {
+            (p.saved ? $saved : $builtin).append($('<option>').val(p.id).text(p.label));
+        });
+        $select.append($builtin);
+        if ($saved.children().length) { $select.append($saved); }
+        $select.append($('<option>').val('custom').text(customLabel));
+        $select.val(selected && (selected === 'custom' || findPreset(selected)) ? selected : 'custom');
+    }
+
+    function refreshPresetUi() {
+        const role = $('#sbs-staff-portal-role').val();
+        const preset = findPreset(role);
+        if (preset && preset.saved) { basePreset = preset.id; }
+        const base = findPreset(basePreset);
+        let description = preset ? (preset.description || '') : (presetI18n.custom || '');
+        $('#sbs-staff-role-description').text(description).toggle(description !== '');
+        const canUpdate = !!(base && base.saved && role === 'custom');
+        $('#sbs-staff-preset-update').toggle(canUpdate).text(canUpdate ? String(presetI18n.update || 'Update "%s" with these permissions').replace('%s', base.label) : '');
+        $('#sbs-staff-preset-delete').toggle(!!(preset && preset.saved));
+    }
 
     function applyPortalRole(role) {
-        const selected = portalRolePermissions[role] || portalRolePermissions.staff;
+        const preset = findPreset(role);
+        if (!preset) { refreshPresetUi(); return; }
         $('.sbs-staff-permission').each(function() {
-            $(this).prop('checked', selected.includes($(this).val()));
+            const value = $(this).val();
+            // Loyalty and merge are only switched on by a preset that includes them (Owner);
+            // otherwise the employee's own choice stays.
+            if (explicitPermissions.includes(value)) {
+                if (preset.permissions.includes(value)) { $(this).prop('checked', true); }
+                return;
+            }
+            $(this).prop('checked', value === 'view_schedule' || preset.permissions.includes(value));
         });
+        refreshPresetUi();
     }
+
+    function presetStatus(text, ok) {
+        $('#sbs-staff-preset-status').empty().append($('<span>').css({color: ok ? '#047857' : '#dc2626', fontWeight: 600}).text(text || ''));
+    }
+
+    function savePreset(id, name) {
+        const $buttons = $('#sbs-staff-preset-save, #sbs-staff-preset-update').prop('disabled', true);
+        $.post(ajaxurl, {
+            action: 'yatoon_save_staff_permission_preset',
+            nonce: adminNonce,
+            preset_id: id || '',
+            name: name || '',
+            permissions: serializePortalPermissions()
+        }).done(function(resp) {
+            if (resp && resp.success) {
+                permissionPresets = resp.data.presets || permissionPresets;
+                basePreset = resp.data.id;
+                renderPresetOptions(resp.data.id);
+                $('#sbs-staff-preset-name').val('');
+                refreshPresetUi();
+                presetStatus(resp.data.message, true);
+            } else {
+                presetStatus(resp && resp.data && resp.data.message ? resp.data.message : presetI18n.error, false);
+            }
+        }).fail(function() {
+            presetStatus(presetI18n.error || 'Could not save. Try again.', false);
+        }).always(function() { $buttons.prop('disabled', false); });
+    }
+
+    $('#sbs-staff-preset-save').on('click', function() {
+        savePreset('', $('#sbs-staff-preset-name').val().trim());
+    });
+
+    $('#sbs-staff-preset-update').on('click', function() {
+        const base = findPreset(basePreset);
+        if (!base || !base.saved) { return; }
+        if (!window.confirm(String(presetI18n.confirmUpdate || 'Update "%s"?').replace('%s', base.label))) { return; }
+        savePreset(base.id, base.label);
+    });
+
+    $('#sbs-staff-preset-delete').on('click', function() {
+        const preset = findPreset($('#sbs-staff-portal-role').val());
+        if (!preset || !preset.saved) { return; }
+        if (!window.confirm(String(presetI18n.confirmDelete || 'Delete "%s"?').replace('%s', preset.label))) { return; }
+        $.post(ajaxurl, { action: 'yatoon_delete_staff_permission_preset', nonce: adminNonce, preset_id: preset.id }).done(function(resp) {
+            if (resp && resp.success) {
+                permissionPresets = resp.data.presets || permissionPresets;
+                basePreset = '';
+                renderPresetOptions(matchingPreset(''));
+                refreshPresetUi();
+                presetStatus(resp.data.message, true);
+            } else {
+                presetStatus(resp && resp.data && resp.data.message ? resp.data.message : presetI18n.error, false);
+            }
+        }).fail(function() { presetStatus(presetI18n.error || 'Could not save. Try again.', false); });
+    });
+
+    $(document).on('change', '.sbs-staff-permission', function() {
+        const current = $('#sbs-staff-portal-role').val();
+        $('#sbs-staff-portal-role').val(matchingPreset(current));
+        refreshPresetUi();
+    });
+
+    renderPresetOptions('staff');
 
     // -- Portal sign-in section inside the Edit Staff Member editor --------
     let portalAccessStaff = { id: 0, name: '', hasPin: false };
@@ -428,16 +568,26 @@ jQuery(document).ready(function($) {
         $('#sbs-staff-name').val(name || '');
         $('#sbs-staff-email').val(email || '');
         $('#sbs-staff-bio').val(bio || '');
+        $('#sbs-staff-gender').val((access && access.gender) || 'unspecified');
         $('#sbs-staff-sort-order').val(id ? Math.max(0, parseInt(sortOrder, 10) || 0) : '');
         setStaffImage(imageUrl || '');
         $('#sbs-staff-calendar-color').val(/^#[0-9a-f]{6}$/i.test(calendarColor || '') ? calendarColor : '#84cc16');
         $('#sbs-staff-active').prop('checked', parseInt(active, 10) !== 0);
         $('#sbs-staff-bookable').prop('checked', parseInt(bookable, 10) !== 0);
-        $('#sbs-staff-portal-role').val(role || 'staff');
+        basePreset = '';
+        $('#sbs-staff-preset-name').val('');
+        $('#sbs-staff-preset-status').empty();
         if (id) {
             setPortalPermissions(permissions || 'view_schedule');
+            // Show the stored preset only while the ticked boxes still match it.
+            const stored = findPreset(role || 'staff');
+            if (stored && stored.saved) { basePreset = stored.id; }
+            $('#sbs-staff-portal-role').val(matchingPreset(role || 'staff'));
+            refreshPresetUi();
         } else {
-            applyPortalRole(role || 'staff');
+            $('.sbs-staff-permission').prop('checked', false);
+            $('#sbs-staff-portal-role').val('staff');
+            applyPortalRole('staff');
         }
         renderTimeOffEditor(timeoff || '');
         renderWeeklyHours(access && access.weekly ? access.weekly : null, access);
@@ -463,7 +613,7 @@ jQuery(document).ready(function($) {
         // The sign-in state lives on the row's Edit button, so read it from
         // there rather than duplicating four data attributes on the <tr>.
         const access = $row.find('.sbs-edit-staff-btn').first().data() || {};
-        openStaffModal(d.id, d.name, d.email, d.bio, d.active, d.bookable, d.timeoff, d.image, d.permissions, d.color, d.role, d.sortOrder, access);
+        openStaffModal(d.id, d.name, d.email, d.bio, d.active, d.bookable, d.timeoff, d.image, d.permissions, d.color, d.role, d.sortOrder, Object.assign({}, access, {gender: d.gender}));
     });
 
     $('#sbs-staff-portal-role').on('change', function() {
@@ -533,6 +683,7 @@ jQuery(document).ready(function($) {
             name: $('#sbs-staff-name').val().trim(),
             email: $('#sbs-staff-email').val().trim(),
             bio: $('#sbs-staff-bio').val().trim(),
+            gender: $('#sbs-staff-gender').val() || 'unspecified',
             sort_order: $('#sbs-staff-sort-order').val(),
             image_url: $('#sbs-staff-image-url').val(),
             calendar_color: $('#sbs-staff-calendar-color').val(),
@@ -558,26 +709,6 @@ jQuery(document).ready(function($) {
         }).fail(function() {
             $btn.prop('disabled', false).text('Save');
             $('#sbs-staff-save-status').html('<span style="color:#dc2626;">Network error.</span>');
-        });
-    });
-
-    $('#sbs-save-assignment-strategy').on('click', function() {
-        const $btn = $(this).prop('disabled', true).text('Saving...');
-        const $status = $('#sbs-assignment-strategy-status').text('');
-        $.post(ajaxurl, {
-            action: 'yatoon_save_staff_assignment_strategy',
-            nonce: adminNonce,
-            assignment_strategy: $('#sbs-any-staff-strategy').val()
-        }, function(resp) {
-            if (resp && resp.success) {
-                $status.css('color', '#008a20').text('Saved.');
-            } else {
-                $status.css('color', '#b32d2e').text(resp && resp.data && resp.data.message ? resp.data.message : 'Could not save.');
-            }
-        }).fail(function() {
-            $status.css('color', '#b32d2e').text('Network error.');
-        }).always(function() {
-            $btn.prop('disabled', false).text('Save assignment rule');
         });
     });
 
@@ -1004,5 +1135,40 @@ jQuery(function($){
     $(document).on('keydown', '#ysp-pin-input', function(e) {
         if (e.key === 'Enter') $('#ysp-pin-save').trigger('click');
     });
+
+    // Preview the selected booking-facing title without saving the form.
+    const staffTitlePresets = {
+        professional: { singular: 'professional', plural: 'professionals', article: 'a' },
+        nail_technician: { singular: 'nail technician', plural: 'nail technicians', article: 'a' },
+        stylist: { singular: 'stylist', plural: 'stylists', article: 'a' },
+        barber: { singular: 'barber', plural: 'barbers', article: 'a' },
+        therapist: { singular: 'therapist', plural: 'therapists', article: 'a' },
+        esthetician: { singular: 'esthetician', plural: 'estheticians', article: 'an' },
+    };
+    const $staffTitleForm = $('.sbs-staff-terminology');
+    if ($staffTitleForm.length) {
+        const tr = text => window.wp && wp.i18n ? wp.i18n.__(text, 'yatoon-booking-system') : text;
+        const lowerFirst = value => String(value || '').trim().replace(/^./u, char => char.toLocaleLowerCase());
+        function updateStaffTitlePreview() {
+            const key = $staffTitleForm.find('[name="yatoon_staff_title"]:checked').val() || 'professional';
+            const custom = 'custom' === key;
+            const preset = staffTitlePresets[key] || staffTitlePresets.professional;
+            const singular = lowerFirst(custom ? $staffTitleForm.find('[name="yatoon_staff_title_singular"]').val() : tr(preset.singular));
+            const plural = lowerFirst(custom ? $staffTitleForm.find('[name="yatoon_staff_title_plural"]').val() : tr(preset.plural));
+            const article = custom ? $staffTitleForm.find('[name="yatoon_staff_title_article"]').val() : preset.article;
+            const $custom = $staffTitleForm.find('.sbs-staff-title-custom');
+            $custom.prop('hidden', !custom);
+            $custom.find('input').prop('disabled', !custom);
+            $custom.find('[name="yatoon_staff_title_singular"], [name="yatoon_staff_title_plural"]').prop('required', custom);
+            $custom.find('select').prop('disabled', !custom);
+            $('#sbs-staff-title-preview-heading').text(tr('Select %1$s %2$s').replace('%1$s', article || 'a').replace('%2$s', singular || tr('professional')));
+            $('#sbs-staff-title-preview-any').text(tr('Any available %s').replace('%s', singular || tr('professional')));
+            $('#sbs-staff-title-preview-note').text(tr('We’ll match you with any available %1$s, regardless of gender. Prefer a specific %2$s? Select one.').replace('%1$s', singular || tr('professional')).replace('%2$s', singular || tr('professional')));
+            $('#sbs-staff-title-preview-female').text(tr('Any available female %s').replace('%s', singular || tr('professional')));
+            $('#sbs-staff-title-preview-male').text(tr('Any available male %s').replace('%s', singular || tr('professional')));
+        }
+        $staffTitleForm.on('change input', '[name="yatoon_staff_title"], .sbs-staff-title-custom input, .sbs-staff-title-custom select', updateStaffTitlePreview);
+        updateStaffTitlePreview();
+    }
 
 });

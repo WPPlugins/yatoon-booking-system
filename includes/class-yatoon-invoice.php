@@ -78,8 +78,8 @@ class YATOON_Invoice {
         }
 
         $lock_key = 'yatoon_invoice_seq_' . md5( home_url() );
-        $got_lock = (int) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock_key, 5 ) );
-        if ( 1 !== $got_lock ) {
+        $got_lock = YATOON_Booking_Lock::get_lock( $lock_key, 5 );
+        if ( true !== $got_lock ) {
             return false;
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         }
@@ -119,7 +119,7 @@ class YATOON_Invoice {
 
             return ( false === $updated ) ? false : $number;
         } finally {
-            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_key ) );
+            YATOON_Booking_Lock::release_lock( $lock_key );
         }
     }
 
@@ -179,7 +179,7 @@ class YATOON_Invoice {
         // Either an administrator, or the customer holding a valid manage token
         // for THIS booking. Never a bare booking ID -- otherwise anyone could
         // walk the sequence and read every customer's name, email and spend.
-        $is_admin = current_user_can( 'manage_options' );
+        $is_admin = YATOON_Access::owner();
         $is_owner = ! $is_admin && self::token_matches_booking( $token, $booking );
 
         if ( ! $is_admin && ! $is_owner ) {
@@ -287,7 +287,7 @@ class YATOON_Invoice {
         $lines[] = sprintf( '%-42s %s', __( 'Total', 'yatoon-booking-system' ), YATOON_Tax::format_money( $gross ) );
         if ( (float) ( $booking->gift_card_amount ?? 0 ) > 0 ) {
             $lines[] = sprintf( '%-42s -%s', __( 'Gift card payment', 'yatoon-booking-system' ), YATOON_Tax::format_money( $booking->gift_card_amount ) );
-            $lines[] = sprintf( '%-42s %s', __( 'Amount due', 'yatoon-booking-system' ), YATOON_Tax::format_money( YATOON_Gift_Cards::amount_due( $booking ) ) );
+            $lines[] = sprintf( '%-42s %s', __( 'Amount due', 'yatoon-booking-system' ), YATOON_Tax::format_money( YATOON_Booking_Payment_History::amount_due( $booking ) ) );
         }
         $lines[] = '';
         $lines[] = __( 'Payment status', 'yatoon-booking-system' ) . ': ' . ( $booking->payment_status ?: 'unpaid' );

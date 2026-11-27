@@ -66,6 +66,17 @@
 .payment-refunded,.payment-waived{color:#6b7280;font-weight:600;}
 @media (max-width: 782px){.yc-stats-grid{grid-template-columns:repeat(2,1fr);}}
 
+/* Booking history is wider than the compact client profile modal. Keep its
+   columns readable and prevent the app-shell's generic status-pill styles
+   from turning a table cell into a tall badge. */
+#yc-history-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+#yc-history-wrap .yc-history-table{min-width:760px;}
+#yc-history-wrap .yc-history-table td:first-child,
+#yc-history-wrap .yc-history-table td:nth-child(4),
+#yc-history-wrap .yc-history-table td:nth-child(5),
+#yc-history-wrap .yc-history-table td:nth-child(6){white-space:nowrap;}
+#yc-history-wrap .yc-history-table td[class*="status-"]{background:transparent!important;border-radius:0!important;display:table-cell;padding:7px 10px!important;white-space:nowrap;}
+
 /* Unified customer wallet: a read-only view over existing benefit ledgers. */
 .yc-wallet{border:1px solid #dbe4ff;border-radius:12px;padding:16px;background:linear-gradient(-145deg,#f8faff,#fff);margin:0 0 20px;}
 .yc-wallet-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;}
@@ -107,3 +118,18 @@
 .yc-look-photo-picker{display:flex;align-items:center;gap:10px;}
 .yc-look-photo-picker img{width:52px;height:52px;object-fit:cover;border-radius:6px;border:1px solid #ddd;}
 .yc-look-form-actions{display:flex;align-items:center;gap:8px;}
+
+/* 4.9.0: client profile - signed forms and design photos. */
+.yc-records-section{margin:16px 0;padding-top:14px;border-top:1px solid #eee}
+.yc-records-section h3{margin:0 0 4px;font-size:15px}
+.yc-records-section .description{margin:0 0 10px}
+.yc-records-empty{color:#6b7280;font-size:13px;margin:0}
+.yc-record{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid #f3f4f6}
+.yc-record:last-child{border-bottom:none}
+.yc-record-photo{flex:0 0 64px}
+.yc-record-photo img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;display:block}
+.yc-record-body{font-size:13px;min-width:0}
+.yc-record-body span{color:#4b5563}
+.yc-record-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.yc-record-tag{background:#f3f4f6;color:#374151;border-radius:999px;padding:2px 9px;font-size:12px}
+.yc-record-tag.is-signed{background:#ecfdf5;color:#065f46}

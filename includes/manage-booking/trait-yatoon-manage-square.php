@@ -17,17 +17,20 @@ if ( ! defined( 'ABSPATH' ) ) {
 trait Yatoon_Manage_Square {
 
     private function square_staff_ids_for_variation( $variation_id ) {
-        if ( ! $variation_id || ! class_exists( 'YATOON_Square_API' ) ) { return null;
+        if ( ! $variation_id || ! class_exists( 'YATOON_Square_API' ) ) {
+            return null;
         }
         $api = new YATOON_Square_API();
         $response = $api->get_team_member_booking_profiles();
-        if ( is_wp_error( $response ) ) { return null;
+        if ( is_wp_error( $response ) ) {
+            return null;
         }
         $has_assignments = false;
         $allowed = array();
         foreach ( (array) ( $response['team_member_booking_profiles'] ?? array() ) as $profile ) {
             $ids = array_map( 'strval', (array) ( $profile['service_variation_ids'] ?? array() ) );
-            if ( ! $ids ) { continue;
+            if ( ! $ids ) {
+                continue;
             }
             $has_assignments = true;
             if ( in_array( (string) $variation_id, $ids, true ) && ! empty( $profile['team_member_id'] ) ) {
@@ -162,6 +165,50 @@ trait Yatoon_Manage_Square {
         return reset( $candidates );
     }
 
+    private function square_sorted_ids( $ids ) {
+        $ids = array_values( array_unique( array_filter( array_map( 'absint', (array) $ids ) ) ) );
+        sort( $ids, SORT_NUMERIC );
+        return $ids;
+    }
+
+    /**
+     * Split a Square booking's segments by local row, in order: each row's service segment
+     * followed by the segments of its add-ons that are separate Square services. Returns
+     * booking id => segments, or null when the segments do not line up with the local rows.
+     */
+    private function square_segment_slices( array $old_rows, array $current_segments ) {
+        global $wpdb;
+        $segments = array_values( $current_segments );
+        $cursor = 0;
+        $slices = array();
+        foreach ( array_values( $old_rows ) as $row ) {
+            if ( ! isset( $segments[ $cursor ] ) ) {
+                return null;
+            }
+            $booking_id = intval( $row->id );
+            $slice = array( $segments[ $cursor ] );
+            ++$cursor;
+            $addon_variations = array_map( 'strval', (array) yatoon_db_get_col( $wpdb->prepare(
+                "SELECT o.square_id FROM {$wpdb->prefix}yatoon_booking_options bo
+                 INNER JOIN {$wpdb->prefix}yatoon_service_options o ON o.id=bo.option_id
+                 WHERE bo.booking_id=%d AND o.group_name='Add-on' AND o.square_id!=''
+                 ORDER BY o.sort_order ASC, o.id ASC",
+                $booking_id
+            ) ) );
+            while ( $addon_variations && isset( $segments[ $cursor ] ) ) {
+                $position = array_search( (string) ( $segments[ $cursor ]['service_variation_id'] ?? '' ), $addon_variations, true );
+                if ( false === $position ) {
+                    break;
+                }
+                unset( $addon_variations[ $position ] );
+                $slice[] = $segments[ $cursor ];
+                ++$cursor;
+            }
+            $slices[ $booking_id ] = $slice;
+        }
+        return $cursor === count( $segments ) ? $slices : null;
+    }
+
     private function clean_square_segment_for_update( array $segment ) {
         $allowed = array(
             'duration_minutes'          => true,
@@ -268,7 +315,8 @@ trait Yatoon_Manage_Square {
 
     /** Final live Square conflict check, excluding every booking changed in this save. */
     private function square_staff_windows_free( $square_api, array $prepared, $current_square_booking_ids ) {
-        if ( empty( $prepared ) || ! method_exists( $square_api, 'list_bookings' ) ) { return true;
+        if ( empty( $prepared ) || ! method_exists( $square_api, 'list_bookings' ) ) {
+            return true;
         }
         $first = clone $prepared[0]['start'];
         $last = clone $prepared[ count( $prepared ) - 1 ]['end'];
@@ -299,12 +347,17 @@ trait Yatoon_Manage_Square {
         }
         $excluded_square_ids = array_fill_keys( array_filter( array_map( 'strval', (array) $current_square_booking_ids ) ), true );
         foreach ( $bookings as $booking ) {
-            if ( isset( $excluded_square_ids[ (string) ( $booking['id'] ?? '' ) ] ) ) { continue;
+            if ( isset( $excluded_square_ids[ (string) ( $booking['id'] ?? '' ) ] ) ) {
+                continue;
             }
-            if ( in_array( strtoupper( (string) ( $booking['status'] ?? '' ) ), array( 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SELLER', 'DECLINED', 'NO_SHOW' ), true ) || empty( $booking['start_at'] ) ) { continue;
+            if ( in_array( strtoupper( (string) ( $booking['status'] ?? '' ) ), array( 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SELLER', 'DECLINED', 'NO_SHOW' ), true ) || empty( $booking['start_at'] ) ) {
+                continue;
             }
-            try { $busy_start = new DateTime( $booking['start_at'] );
-} catch ( Exception $e ) { continue; }
+            try {
+                $busy_start = new DateTime( $booking['start_at'] );
+            } catch ( Exception $e ) {
+                continue;
+            }
             foreach ( (array) ( $booking['appointment_segments'] ?? array() ) as $segment ) {
                 $busy_end = ( clone $busy_start )->modify( '+' . max( 1, absint( $segment['duration_minutes'] ?? 0 ) ) . ' minutes' );
                 $staff_square_id = (string) ( $segment['team_member_id'] ?? '' );
@@ -327,6 +380,12 @@ trait Yatoon_Manage_Square {
             }
         }
 
+        $create_payload = $this->build_square_booking_payload_from_response( $current_booking, $new_segments, $start_dt );
+        $hours_check = $square_api->validate_booking_staff_hours( $create_payload );
+        if ( is_wp_error( $hours_check ) ) {
+            return $hours_check;
+        }
+
         $cancel_resp = $square_api->cancel_booking( $square_booking_id, $version );
         if ( is_wp_error( $cancel_resp ) ) {
             return new WP_Error( 'square_replace_cancel_failed', sprintf(
@@ -336,7 +395,6 @@ trait Yatoon_Manage_Square {
             ) );
         }
 
-        $create_payload = $this->build_square_booking_payload_from_response( $current_booking, $new_segments, $start_dt );
         $create_resp = $square_api->create_booking( $create_payload );
         if ( is_wp_error( $create_resp ) || empty( $create_resp['booking']['id'] ) ) {
             if ( ! empty( $old_segments ) ) {
@@ -357,6 +415,56 @@ trait Yatoon_Manage_Square {
             'square_booking_id' => (string) $create_resp['booking']['id'],
             'mode'              => 'recreated',
         );
+    }
+
+    /** Refresh only the recognised Yatoon-generated clause; keep merchant text intact. */
+    private function refresh_square_any_staff_note( $note, array $prepared, array $old_rows ) {
+        $note = (string) $note;
+        if ( 0 !== strpos( $note, 'Online booking by ' ) ) {
+            return $note;
+        }
+        $marker = '. Booked with any available staff: ';
+        $new_names = array();
+        foreach ( $prepared as $entry ) {
+            $entry_any = array_key_exists( 'is_any_staff', $entry )
+                ? ! empty( $entry['is_any_staff'] )
+                : ( isset( $entry['requested_staff_id'] ) && 0 === (int) $entry['requested_staff_id'] );
+            if ( $entry_any ) {
+                $new_names[] = (string) $entry['service']->name;
+            }
+        }
+        $replacement = $new_names ? $marker . implode( ', ', $new_names ) : '';
+        $offset = strpos( $note, $marker );
+        if ( false === $offset ) {
+            // Only extend a plain generated note, never arbitrary merchant prose.
+            $prefix = 'Online booking by ' . (string) ( $old_rows[0]->customer_name ?? '' );
+            if ( $replacement && $note === $prefix ) {
+                return $note . $replacement;
+            }
+            return $note;
+        }
+        $all_names = array();
+        $any_names = array();
+        foreach ( $old_rows as $row ) {
+            $name = (string) ( $row->service_name ?? '' );
+            if ( '' !== $name ) {
+                $all_names[] = $name;
+                if ( ! empty( $row->is_any_staff ) ) { $any_names[] = $name; }
+            }
+        }
+        $candidates = array_filter( array_unique( array(
+            implode( ', ', $all_names ), implode( ', ', $any_names ), implode( ', ', $new_names ),
+        ) ) );
+        usort( $candidates, static function ( $a, $b ) { return strlen( $b ) - strlen( $a ); } );
+        foreach ( $candidates as $names ) {
+            $old_clause = $marker . $names;
+            if ( substr( $note, $offset, strlen( $old_clause ) ) !== $old_clause ) { continue; }
+            $tail = substr( $note, $offset + strlen( $old_clause ) );
+            // A longer service name or a manually rewritten clause is not ours to erase.
+            if ( '' !== $tail && ! preg_match( '/^(?:\r|\n|\. |; )/', $tail ) ) { continue; }
+            return substr( $note, 0, $offset ) . $replacement . $tail;
+        }
+        return $note;
     }
 
     private function sync_square_changed_services( $square_booking_id, array $prepared, DateTime $start_dt, array $old_rows = array(), $execute = true, array $exclude_square_ids = array() ) {
@@ -387,8 +495,12 @@ trait Yatoon_Manage_Square {
             $old_by_id[ intval( $old_row->id ) ] = $old_row;
             $old_index_by_id[ intval( $old_row->id ) ] = $old_index;
         }
+        // Square segments that belong to each local row: its service, then any add-on that is
+        // booked as its own Square service. Rows that keep their service reuse them unchanged.
+        $old_slices = $this->square_segment_slices( $old_rows, $current_segments );
 
         $segments = array();
+        $staff_swapped = false;
         foreach ( $prepared as $entry ) {
             $service = $entry['service'];
             $staff   = $entry['staff'];
@@ -396,16 +508,37 @@ trait Yatoon_Manage_Square {
             if ( $booking_id && isset( $old_by_id[ $booking_id ], $old_index_by_id[ $booking_id ] ) ) {
                 $old_row = $old_by_id[ $booking_id ];
                 $old_index = $old_index_by_id[ $booking_id ];
+                $addons_kept = ! isset( $entry['addon_ids'] ) || ! class_exists( 'YATOON_Manage_Service_Catalog' )
+                    || YATOON_Manage_Service_Catalog::current_addon_ids( $booking_id ) === $this->square_sorted_ids( $entry['addon_ids'] );
+                $new_staff = intval( $old_row->staff_id ) !== intval( $staff->id );
                 if (
                     intval( $old_row->service_id ) === intval( $service->id )
-                    && intval( $old_row->staff_id ) === intval( $staff->id )
+                    && ( ! $new_staff || '' !== (string) ( $staff->square_id ?? '' ) )
                     && ( ! class_exists( 'YATOON_Manage_Service_Catalog' )
                         || YATOON_Manage_Service_Catalog::current_main_option_id( $booking_id ) === absint( $entry['option_id'] ?? 0 ) )
-                    && isset( $current_segments[ $old_index ] )
-                    && ! empty( $current_segments[ $old_index ]['service_variation_id'] )
+                    && $addons_kept
                 ) {
-                    $segments[] = $this->clean_square_segment_for_update( $current_segments[ $old_index ] );
-                    continue;
+                    // Same services: keep Square's own segments, minutes included (add-on time chosen
+                    // in Square stays). Another staff member only takes over those segments.
+                    $kept = null;
+                    if ( null !== $old_slices && ! empty( $old_slices[ $booking_id ] ) ) {
+                        $kept = $old_slices[ $booking_id ];
+                    } elseif ( null === $old_slices && count( $current_segments ) === count( $old_rows )
+                        && isset( $current_segments[ $old_index ] )
+                        && ! empty( $current_segments[ $old_index ]['service_variation_id'] ) ) {
+                        $kept = array( $current_segments[ $old_index ] );
+                    }
+                    if ( null !== $kept ) {
+                        foreach ( $kept as $kept_segment ) {
+                            $kept_segment = $this->clean_square_segment_for_update( $kept_segment );
+                            if ( $new_staff ) {
+                                $kept_segment['team_member_id'] = (string) $staff->square_id;
+                                $staff_swapped = true;
+                            }
+                            $segments[] = $kept_segment;
+                        }
+                        continue;
+                    }
                 }
             }
 
@@ -417,7 +550,12 @@ trait Yatoon_Manage_Square {
             )
                 ? (string) $current_segments[ $old_index_by_id[ $booking_id ] ]['service_variation_id']
                 : '' );
-            $variation = $this->get_square_variation_for_service( $service, $square_api, intval( $entry['booking_id'] ?? 0 ), (string) ( $staff->square_id ?? '' ), $preferred_variation_id );
+            // The service segment is the service alone; add-ons get their own segments below.
+            $variation_service = clone $service;
+            if ( isset( $service->main_duration_minutes ) ) {
+                $variation_service->duration_minutes = max( 1, (int) $service->main_duration_minutes );
+            }
+            $variation = $this->get_square_variation_for_service( $variation_service, $square_api, intval( $entry['booking_id'] ?? 0 ), (string) ( $staff->square_id ?? '' ), $preferred_variation_id );
             if ( is_wp_error( $variation ) ) {
                 return $variation;
             }
@@ -433,16 +571,56 @@ trait Yatoon_Manage_Square {
                 $segment['service_variation_version'] = intval( $variation['version'] );
             }
             $segments[] = $this->clean_square_segment_for_update( $segment );
+            // Add-ons follow their service: one made from a separate Square service gets its own
+            // segment, as on the booking page. One without a Square service adds no time in Square.
+            foreach ( (array) ( $service->selected_addons ?? array() ) as $addon ) {
+                $addon_segment = $square_api->booking_addon_segment( $addon, (string) $staff->square_id );
+                if ( is_wp_error( $addon_segment ) ) {
+                    return $addon_segment;
+                }
+                if ( $addon_segment ) {
+                    $segments[] = $this->clean_square_segment_for_update( $addon_segment );
+                }
+            }
         }
 
-        if ( empty( $exclude_square_ids ) ) { $exclude_square_ids = array( $square_booking_id );
+        if ( empty( $exclude_square_ids ) ) {
+            $exclude_square_ids = array( $square_booking_id );
         }
         $live_safety = $this->square_staff_windows_free( $square_api, $prepared, $exclude_square_ids );
-        if ( is_wp_error( $live_safety ) ) { return $live_safety;
+        if ( is_wp_error( $live_safety ) ) {
+            return $live_safety;
+        }
+        if ( $staff_swapped ) {
+            // Square's minutes can run longer than this site's (add-ons chosen in Square): check the
+            // new staff member is free for the segments exactly as Square will hold them.
+            $windows = array();
+            $cursor = clone $start_dt;
+            foreach ( $segments as $segment ) {
+                $end = ( clone $cursor )->modify( '+' . max( 1, (int) ( $segment['duration_minutes'] ?? 0 ) ) . ' minutes' );
+                $windows[] = array( 'start' => clone $cursor, 'end' => $end, 'staff' => (object) array( 'square_id' => (string) ( $segment['team_member_id'] ?? '' ) ) );
+                $cursor = $end;
+            }
+            $segment_safety = $this->square_staff_windows_free( $square_api, $windows, $exclude_square_ids );
+            if ( is_wp_error( $segment_safety ) ) {
+                return $segment_safety;
+            }
         }
 
+        $native_addons = yatoon_square_booking_has_native_addons( $sq_resp['booking'] ?? array() );
+        $drop_native = false;
+        $segments_unchanged = yatoon_square_segments_unchanged( $current_segments, $segments );
+        if ( $native_addons && ! $segments_unchanged && ! yatoon_square_segments_same_services( $current_segments, $segments ) ) {
+            // Square never discloses its own add-ons, so a changed service replaces them. Ask first.
+            if ( ! $this->square_addons_confirmed ) {
+                return new WP_Error( 'square_addons_confirm', yatoon_square_addons_confirm_message() );
+            }
+            $drop_native = true;
+            $this->square_addons_dropped = true;
+        }
         $start_utc = ( clone $start_dt )->setTimezone( new DateTimeZone( 'UTC' ) );
-        $idempotency_key = 'yatoon-change-' . substr( hash( 'sha256', $square_booking_id . '|' . $start_utc->format( 'c' ) . '|' . wp_json_encode( $segments ) ), 0, 48 );
+        $seller_note = $this->refresh_square_any_staff_note( $sq_resp['booking']['seller_note'] ?? '', $prepared, $old_rows );
+        $idempotency_key = 'yatoon-change-' . substr( hash( 'sha256', $square_booking_id . '|' . $start_utc->format( 'c' ) . '|' . wp_json_encode( $segments ) . '|' . $seller_note ), 0, 48 );
         $plan = array(
             'api'                   => $square_api,
             'square_booking_id'     => (string) $square_booking_id,
@@ -451,6 +629,10 @@ trait Yatoon_Manage_Square {
             'segments'              => $segments,
             'idempotency_key'       => $idempotency_key,
             'original_booking'      => $sq_resp['booking'],
+            'seller_note'           => $seller_note,
+            // Only an untouched set of segments is left out of the update; another staff member is sent.
+            'native_addons'         => $native_addons && $segments_unchanged,
+            'drop_native'           => $drop_native,
         );
         if ( ! $execute ) {
             return array( 'square_booking_id' => (string) $square_booking_id, 'mode' => 'prepared', 'plan' => $plan );
@@ -463,12 +645,14 @@ trait Yatoon_Manage_Square {
         $square_api = $plan['api'];
         $square_booking_id = (string) $plan['square_booking_id'];
         $segments = (array) $plan['segments'];
+        $update_data = array( 'start_at' => (string) $plan['start_at'], 'appointment_segments' => $segments );
+        if ( ! empty( $plan['native_addons'] ) ) { unset( $update_data['appointment_segments'] ); }
+        // The customer was told the add-ons chosen in Square go with this change.
+        if ( ! empty( $plan['drop_native'] ) ) { $update_data['_allow_native_addon_change'] = true; }
+        if ( array_key_exists( 'seller_note', $plan ) ) { $update_data['seller_note'] = $plan['seller_note']; }
         $update_resp = $square_api->update_booking(
             $square_booking_id,
-            array(
-                'start_at'             => (string) $plan['start_at'],
-                'appointment_segments' => $segments,
-            ),
+            $update_data,
             $plan['version'],
             (string) $plan['idempotency_key']
         );
@@ -514,22 +698,38 @@ trait Yatoon_Manage_Square {
         $original = (array) ( $plan['original_booking'] ?? array() );
         $original_segments = array();
         foreach ( (array) ( $original['appointment_segments'] ?? array() ) as $segment ) {
-            if ( is_array( $segment ) ) { $original_segments[] = $this->clean_square_segment_for_update( $segment );
+            if ( is_array( $segment ) ) {
+                $original_segments[] = $this->clean_square_segment_for_update( $segment );
             }
         }
-        if ( empty( $original['start_at'] ) || empty( $original_segments ) ) { return false;
+        if ( empty( $original['start_at'] ) || empty( $original_segments ) ) {
+            return false;
         }
 
         $current = $square_api->get_booking( $square_booking_id );
-        if ( is_wp_error( $current ) || empty( $current['booking'] ) ) { return false;
+        if ( is_wp_error( $current ) || empty( $current['booking'] ) ) {
+            return false;
         }
         $current_version = isset( $current['booking']['version'] ) ? intval( $current['booking']['version'] ) : null;
-        $idempotency_key = 'yatoon-rollback-' . substr( hash( 'sha256', $square_booking_id . '|' . $original['start_at'] . '|' . wp_json_encode( $original_segments ) ), 0, 46 );
+        $restore_note = (string) ( $current['booking']['seller_note'] ?? '' );
+        $sent_note = (string) ( $plan['seller_note'] ?? '' );
+        if ( array_key_exists( 'seller_note', $plan ) && $restore_note === $sent_note ) {
+            $restore_note = (string) ( $original['seller_note'] ?? '' );
+        } elseif ( '' !== $sent_note && 0 === strpos( $restore_note, $sent_note ) ) {
+            $tail = substr( $restore_note, strlen( $sent_note ) );
+            if ( preg_match( '/^(?:\r|\n|\. |; )/', $tail ) ) {
+                $restore_note = (string) ( $original['seller_note'] ?? '' ) . $tail;
+            }
+        }
+        $idempotency_key = 'yatoon-rollback-' . substr( hash( 'sha256', $square_booking_id . '|' . $original['start_at'] . '|' . wp_json_encode( $original_segments ) . '|' . $restore_note ), 0, 46 );
         $response = $square_api->update_booking(
             $square_booking_id,
-            array(
-                'start_at'             => (string) $original['start_at'],
-                'appointment_segments' => $original_segments,
+            array_merge(
+                array(
+                    'start_at'    => (string) $original['start_at'],
+                    'seller_note' => $restore_note,
+                ),
+                empty( $plan['native_addons'] ) ? array( 'appointment_segments' => $original_segments ) : array()
             ),
             $current_version,
             $idempotency_key

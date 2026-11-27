@@ -15,10 +15,18 @@ class YATOON_Service_Menu {
 
     public function __construct() {
         add_shortcode( 'yatoon_service_menu', array( $this, 'render' ) );
+        add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_brizy_preview' ), 20 );
 
         add_action( 'wp_ajax_yatoon_toggle_featured',    array( $this, 'ajax_toggle_featured' ) );
         add_action( 'wp_ajax_yatoon_save_menu_settings', array( $this, 'ajax_save_menu_settings' ) );
         add_action( 'wp_ajax_yatoon_save_cat_order',     array( $this, 'ajax_save_cat_order' ) );
+    }
+
+    /** Brizy renders shortcodes after the iframe's head has been printed. */
+    public function enqueue_brizy_preview() {
+        if ( isset( $_GET['is-editor-iframe'] ) && current_user_can( 'edit_posts' ) ) {
+            $this->enqueue();
+        }
     }
 
     /* -- Enqueue assets only when the shortcode is rendered ---------- */
@@ -29,13 +37,13 @@ class YATOON_Service_Menu {
             'yatoon-service-menu',
             SBS_PLUGIN_URL . 'assets/css/service-menu' . YATOON_ASSET_SUFFIX . '.css',
             array(),
-            SBS_VERSION
+            SBS_VERSION . '.width3'
         );
         wp_enqueue_style(
             'yatoon-apple-polish',
             SBS_PLUGIN_URL . 'assets/css/apple-polish' . YATOON_ASSET_SUFFIX . '.css',
             array( 'yatoon-service-menu' ),
-            SBS_VERSION
+            SBS_VERSION . '.feature-center2'
         );
         wp_enqueue_style(
             'yatoon-design-system',
@@ -48,7 +56,7 @@ class YATOON_Service_Menu {
             'yatoon-service-menu',
             SBS_PLUGIN_URL . 'assets/js/service-menu' . YATOON_ASSET_SUFFIX . '.js',
             array( 'jquery' ),
-            SBS_VERSION,
+            SBS_VERSION . '.width3',
             true
         );
         yatoon_set_script_i18n( 'yatoon-service-menu' );

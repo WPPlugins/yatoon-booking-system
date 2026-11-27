@@ -24,7 +24,12 @@ trait YATOON_Admin_Menu {
         $is_pro = function_exists('ybs_is_pro') ? ybs_is_pro() : false;
         $lock = $is_pro ? '' : ' Pro:';
         $show_advanced_menu = get_option('yatoon_show_advanced_menu', '0') === '1';
-        $advanced_parent = $show_advanced_menu ? 'yatoon-booking-system' : null;
+        // 4.9.1: hidden pages use '' rather than null; PHP 8.1+ reported a
+        // deprecation for every null parent on every admin request.
+        $advanced_parent = $show_advanced_menu ? 'yatoon-booking-system' : '';
+        if ( ! $show_advanced_menu && ! has_action( 'current_screen', array( __CLASS__, 'fill_hidden_page_title' ) ) ) {
+            add_action( 'current_screen', array( __CLASS__, 'fill_hidden_page_title' ) );
+        }
         $notification_menu_label = 'Notifications';
         if ( class_exists( 'YATOON_Notifications' ) && YATOON_Access::can( 'yatoon_manage_settings' ) ) {
             $failed_delivery_count = YATOON_Notifications::failed_delivery_count();
@@ -69,16 +74,15 @@ trait YATOON_Admin_Menu {
         add_submenu_page( 'yatoon-booking-system', 'Reports', 'Reports', 'yatoon_view_reports', 'yatoon-reports', array($this, 'display_reports_page') );
         if ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) ) { add_submenu_page( 'yatoon-booking-system', 'AI Assistant', 'AI Assistant', 'yatoon_manage_settings', 'yatoon-ai-assistant', array($this, 'display_ai_assistant_page') ); }
         add_submenu_page( 'yatoon-booking-system', 'Add-ons', 'Add-ons', 'yatoon_manage_settings', 'yatoon-addons', array($this, 'display_addons_page') );
-        add_submenu_page( 'yatoon-booking-system', 'Brand & Colors', 'Brand & Colors' . $lock, 'yatoon_manage_settings', 'sbs-brand', array($this, 'display_brand_page') );
+        add_submenu_page( 'yatoon-booking-system', 'Brand & Colors', 'Brand & Colors', 'yatoon_manage_settings', 'sbs-brand', array($this, 'display_brand_page') );
         add_submenu_page( 'yatoon-booking-system', 'Booking Channels', 'Booking Channels', 'yatoon_manage_settings', 'yatoon-booking-channels', array($this, 'display_booking_channels_page') );
 
         // -- Advanced/growth tools can be shown from Settings when needed.
         add_submenu_page( $advanced_parent, 'Messages', 'Messages', 'yatoon_manage_clients', 'sbs-messages', array($this, 'display_messages_page') );
         add_submenu_page( $advanced_parent, 'Waitlist', 'Waitlist', 'yatoon_manage_bookings', 'sbs-waitlist', array($this, 'display_waitlist_page') );
+        add_submenu_page( $advanced_parent, __( 'Gallery', 'yatoon-booking-system' ), __( 'Gallery', 'yatoon-booking-system' ), 'yatoon_manage_services', 'yatoon-gallery', array( 'YATOON_Gallery_Photos', 'render_page' ) );
         add_submenu_page( $advanced_parent, 'Catalog & Gallery', 'Catalog & Gallery', 'yatoon_manage_services', 'yatoon-catalog-settings', array($this, 'display_catalog_settings_page') );
         add_submenu_page( $advanced_parent, 'Service Menu', 'Service Menu', 'yatoon_manage_services', 'yatoon-service-menu', array($this, 'display_service_menu_page') );
-        add_submenu_page( $advanced_parent, 'Gift Cards', 'Gift Cards', 'yatoon_manage_commerce', 'yatoon-gift-cards', array($this, 'display_gift_cards_page') );
-        add_submenu_page( $advanced_parent, 'Service Packages', 'Packages' . $lock, 'yatoon_manage_commerce', 'yatoon-packages', array($this, 'display_packages_page') );
         add_submenu_page( $advanced_parent, 'Reviews', 'Reviews *', 'yatoon_manage_marketing', 'yatoon-reviews', array($this, 'display_reviews_page') );
         add_submenu_page( $advanced_parent, 'Recurring', 'Recurring', 'yatoon_manage_bookings', 'yatoon-recurring', array($this, 'display_recurring_page') );
         add_submenu_page( $advanced_parent, 'Closed Dates', 'Closed Dates', 'yatoon_manage_bookings', 'yatoon-closed-dates', array($this, 'display_closed_dates_page') );
@@ -93,8 +97,6 @@ trait YATOON_Admin_Menu {
         add_submenu_page( $advanced_parent, 'SMS Notifications',   'SMS Notifications' . $lock, 'yatoon_manage_settings', 'sbs-sms-pro',     array($this, 'display_sms_pro_page') );
         add_submenu_page( $advanced_parent, 'Google Calendar',     'Google Calendar' . $lock, 'yatoon_manage_settings', 'sbs-gcal-pro',    array($this, 'display_gcal_pro_page') );
         add_submenu_page( $advanced_parent, 'Deposit & Prepay',    'Deposit & Prepay' . $lock, 'yatoon_manage_settings', 'yatoon-deposit-pro',   array($this, 'display_deposit_pro_page') );
-        add_submenu_page( $advanced_parent, 'No-show Tracking',   'No-show Tracking' . $lock, 'yatoon_manage_bookings', 'yatoon-noshow-pro',    array($this, 'display_noshow_pro_page') );
-        add_submenu_page( $advanced_parent, 'Waitlist Auto-notify','Waitlist Auto-notify' . $lock, 'yatoon_manage_bookings', 'yatoon-waitlist-pro',  array($this, 'display_waitlist_pro_page') );
         // phpcs:enable WordPress.WP.Capabilities.Unknown
     }
 
@@ -203,7 +205,7 @@ trait YATOON_Admin_Menu {
                 'label' => __('Payments', 'yatoon-booking-system'),
                 'ok'    => $payments_ready,
                 'meta'  => $payments_ready ? __('Enabled', 'yatoon-booking-system') : __('Optional', 'yatoon-booking-system'),
-                'url'   => admin_url('admin.php?page=yatoon-booking-system&tab=payments'),
+                'url'   => admin_url('admin.php?page=yatoon-booking-system&tab=general&section=deposit'),
             ),
         );
         $setup_ready_count = count(array_filter($setup_checklist, function ( $item ) {
@@ -220,12 +222,12 @@ trait YATOON_Admin_Menu {
                     SUM(CASE WHEN status = 'arrived' THEN 1 ELSE 0 END) AS today_checked_in,
                     SUM(CASE WHEN status IN ('pending','confirmed','arrived','in_progress','ACCEPTED') THEN 1 ELSE 0 END) AS today_active,
                     SUM(CASE WHEN (payment_status IS NULL OR payment_status = 'unpaid')
-                                  AND status NOT LIKE 'cancelled%%'
-                                  AND status NOT LIKE 'CANCELLED%%'
+                                  AND LEFT(status,9) <> 'cancelled'
+                                  AND LEFT(status,9) <> 'CANCELLED'
                                   AND status != 'DECLINED' THEN 1 ELSE 0 END) AS today_unpaid,
-                    SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS today_revenue
+                    SUM(CASE WHEN LEFT(status,9) <> 'cancelled' AND LEFT(status,9) <> 'CANCELLED' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS today_revenue
              FROM " . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . '
-             WHERE start_time >= %s AND start_time < %s' . $dashboard_location_sql,
+             WHERE start_time >= %s AND start_time < %s' . $dashboard_location_sql, // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
             $dashboard_summary_args
         ));
 
@@ -233,7 +235,7 @@ trait YATOON_Admin_Menu {
         $mtd_summary = yatoon_db_get_row($wpdb->prepare(
             "SELECT COUNT(id) AS total_bookings,
                     SUM(CASE WHEN status = 'no_show' THEN 1 ELSE 0 END) AS no_show_count,
-                    SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' AND status != 'no_show' THEN total_price ELSE 0 END) AS revenue
+                    SUM(CASE WHEN LEFT(status,9) <> 'cancelled' AND LEFT(status,9) <> 'CANCELLED' AND status != 'DECLINED' AND status != 'no_show' THEN total_price ELSE 0 END) AS revenue
              FROM " . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . '
              WHERE start_time >= %s AND start_time < %s',
             $month_start . ' 00:00:00',
@@ -244,7 +246,7 @@ trait YATOON_Admin_Menu {
         $last_month_revenue = yatoon_db_get_var($wpdb->prepare(
             'SELECT SUM(total_price) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . "
              WHERE start_time >= %s AND start_time <= %s
-               AND status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' AND status != 'no_show'",
+               AND LEFT(status,9) <> 'cancelled' AND LEFT(status,9) <> 'CANCELLED' AND status != 'DECLINED' AND status != 'no_show'",
             $last_month_start . ' 00:00:00',
             $last_month_end . ' 23:59:59'
         ));
@@ -253,7 +255,7 @@ trait YATOON_Admin_Menu {
         $weekly_trend = yatoon_db_get_results($wpdb->prepare(
             "SELECT DATE(start_time) AS day,
                     COUNT(id) AS bookings,
-                    SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' AND status != 'no_show' THEN total_price ELSE 0 END) AS revenue
+                    SUM(CASE WHEN LEFT(status,9) <> 'cancelled' AND LEFT(status,9) <> 'CANCELLED' AND status != 'DECLINED' AND status != 'no_show' THEN total_price ELSE 0 END) AS revenue
              FROM " . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . '
              WHERE start_time >= DATE_SUB(%s, INTERVAL 6 DAY) AND start_time < DATE_ADD(%s, INTERVAL 1 DAY)
              GROUP BY DATE(start_time)
@@ -283,7 +285,7 @@ trait YATOON_Admin_Menu {
                 'SELECT DISTINCT b.staff_id, st.name
                  FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . ' b
                  INNER JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $staff_table . ' st ON b.staff_id = st.id
-                 WHERE b.start_time >= %s AND b.start_time < %s AND b.staff_id > 0' . ( $front_desk_location_id ? ' AND b.location_id = %d' : '' ) . '
+                 WHERE b.start_time >= %s AND b.start_time < %s AND b.staff_id > 0' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- fixed optional clause with its own placeholder. */ ( $front_desk_location_id ? ' AND b.location_id = %d' : '' ) . '
                  ORDER BY st.name ASC',
                 array_values( array_filter( array( $today_start, $today_end, $front_desk_location_id ?: null ), static function ( $value ) { return null !== $value; } ) )
             ) );
@@ -291,7 +293,7 @@ trait YATOON_Admin_Menu {
                 'SELECT COUNT(b.id) FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . ' b
                  LEFT JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $services_table . ' s ON b.service_id = s.id
                  WHERE b.start_time >= %s AND b.start_time < %s' . $front_desk_filter_sql;
-            $front_desk_total_bookings = (int) yatoon_db_get_var( $wpdb->prepare( $front_desk_total_query, array_merge( array( $today_start, $today_end ), $front_desk_filter_args ) ) );
+            $front_desk_total_bookings = (int) yatoon_db_get_var( $wpdb->prepare( $front_desk_total_query, array_merge( array( $today_start, $today_end ), $front_desk_filter_args ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
         }
 
         $today_bookings_query =
@@ -306,7 +308,7 @@ trait YATOON_Admin_Menu {
         if ( $front_desk_view ) {
             $today_bookings_args = array_merge( $today_bookings_args, $front_desk_filter_args );
         }
-        $today_bookings = yatoon_db_get_results( $wpdb->prepare( $today_bookings_query, $today_bookings_args ) );
+        $today_bookings = yatoon_db_get_results( $wpdb->prepare( $today_bookings_query, $today_bookings_args ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
         // The Front Desk retains its scoped service workflow. The owner's Today
         // list counts whole visits and keeps original rows for service actions.
         $today_booking_components = $today_bookings;
@@ -317,6 +319,15 @@ trait YATOON_Admin_Menu {
                 $dashboard_summary->today_checked_in = count( array_filter( $today_bookings, static fn( $row ) => $row->_has_arrived ) );
                 $dashboard_summary->today_active = count( array_filter( $today_bookings, static fn( $row ) => $row->_has_active ) );
                 $dashboard_summary->today_unpaid = count( array_filter( $today_bookings, static fn( $row ) => $row->_has_unpaid ) );
+                $dashboard_summary->today_zero_amount_count = count( array_filter( $today_bookings, static function ( $row ) {
+                    $amount = 0.0;
+                    foreach ( (array) ( $row->_appointment_rows ?? array( $row ) ) as $component ) {
+                        if ( 'cancelled' !== yatoon_booking_display_status( $component->status ?? '' ) ) {
+                            $amount += (float) ( $component->total_price ?? 0 );
+                        }
+                    }
+                    return ! empty( $row->_has_active ) && $amount <= 0.009;
+                } ) );
             }
         }
 
@@ -337,8 +348,8 @@ trait YATOON_Admin_Menu {
             'SELECT c.customer_name, c.customer_email, c.customer_phone, MAX(b.start_time) AS last_visit, COUNT(b.id) AS visit_count
              FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $clients_table . ' c
              INNER JOIN ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . " b ON (b.customer_phone = c.customer_phone OR b.customer_email = c.customer_email)
-             WHERE b.status NOT LIKE 'cancelled%%'
-               AND b.status NOT LIKE 'CANCELLED%%'
+             WHERE LEFT(b.status,9) <> 'cancelled'
+               AND LEFT(b.status,9) <> 'CANCELLED'
                AND b.status != 'DECLINED'
              GROUP BY c.id
              HAVING last_visit < %s
@@ -367,7 +378,7 @@ trait YATOON_Admin_Menu {
                      FROM {$payments_table} p INNER JOIN {$orders_table} o ON o.id = p.order_id
                      WHERE p.created_at >= %s AND p.created_at < %s
                      AND p.payment_type IN ('payment','refund')
-                     AND COALESCE(p.provider_status,'') IN ('','succeeded','completed','approved')
+                     AND COALESCE(p.provider_status,'') IN ('','succeeded','completed','approved','recorded')
                      GROUP BY o.currency",
                     $today_start, $today_end
                 ) );
@@ -457,7 +468,7 @@ trait YATOON_Admin_Menu {
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
         $yatoon_staff_limit     = class_exists( 'YATOON_License' ) ? YATOON_License::free_limit( 'staff' ) : 2;
         // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-        $yatoon_staff_at_limit  = ! $yatoon_staff_is_pro && count( $staff ) >= $yatoon_staff_limit;
+        $yatoon_staff_at_limit  = ! $yatoon_staff_is_pro && count( array_filter( (array) $staff, static function ( $member ) { return ! empty( $member->is_active ); } ) ) >= $yatoon_staff_limit;
 
         include SBS_PLUGIN_DIR . 'admin/views/staff.php';
     }
@@ -475,7 +486,7 @@ trait YATOON_Admin_Menu {
         // The shared method is rate-limited and only runs for connected Square
         // mode when booking sync is enabled.
         if ( class_exists( 'YATOON_Staff_Portal' ) && method_exists( 'YATOON_Staff_Portal', 'maybe_auto_sync_bookings' ) ) {
-            YATOON_Staff_Portal::maybe_auto_sync_bookings();
+            YATOON_Staff_Portal::maybe_auto_sync_bookings( true );
         }
 
         global $wpdb;
@@ -612,7 +623,7 @@ trait YATOON_Admin_Menu {
         }
 
         if ( class_exists( 'YATOON_Staff_Portal' ) && method_exists( 'YATOON_Staff_Portal', 'maybe_auto_sync_bookings' ) ) {
-            YATOON_Staff_Portal::maybe_auto_sync_bookings();
+            YATOON_Staff_Portal::maybe_auto_sync_bookings( true );
         }
 
         global $wpdb;
@@ -674,8 +685,9 @@ trait YATOON_Admin_Menu {
         if ( $calendar_location_id ) {
             $booking_args[] = $calendar_location_id;
         }
+        $service_color_select = yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM {$wpdb->prefix}yatoon_services LIKE %s", 'calendar_color' ) ) ? 's.calendar_color AS service_color,' : "'' AS service_color,";
         $bookings = yatoon_db_get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-            "SELECT b.*, s.name AS service_name, st.name AS staff_name, l.name AS location_name
+            "SELECT b.*, s.name AS service_name, {$service_color_select} st.name AS staff_name, l.name AS location_name
              FROM {$wpdb->prefix}yatoon_bookings b
              LEFT JOIN {$wpdb->prefix}yatoon_services s ON b.service_id = s.id
              LEFT JOIN {$wpdb->prefix}yatoon_staff st ON b.staff_id = st.id
@@ -696,6 +708,7 @@ trait YATOON_Admin_Menu {
                 $booking_tz = ! empty( $booking->booking_timezone )
                     ? new DateTimeZone( $booking->booking_timezone )
                     : $tz_obj;
+                $booking->_stored_start_time = $booking->start_time;
                 $booking_start = ( new DateTimeImmutable( $booking->start_time, $booking_tz ) )->setTimezone( $tz_obj );
                 $booking_end   = ( new DateTimeImmutable( $booking->end_time, $booking_tz ) )->setTimezone( $tz_obj );
                 if ( $booking_end <= $range_start || $booking_start >= $range_end ) {
@@ -710,6 +723,13 @@ trait YATOON_Admin_Menu {
             }
         }
         $bookings = $calendar_bookings;
+        // 4.9.0: mark each customer's first visit so the front desk can greet
+        // new clients and allow extra time.
+        $first_visits = YATOON_Client_Badges::first_visit_map( $bookings );
+        foreach ( $bookings as $booking ) {
+            $booking->is_new_client = ! empty( $first_visits[ (int) $booking->id ] );
+            $booking->service_color = YATOON_Client_Badges::color( $booking->service_color ?? '' );
+        }
 
         // One batch enriches calendar cards with selected variations/add-ons.
         if ($bookings) {
@@ -722,9 +742,16 @@ trait YATOON_Admin_Menu {
                 $booking_ids
             ));
             $option_labels = array();
-            foreach ((array) $selected_options as $selection) { $option_labels[(int) $selection->booking_id][] = $selection->name; }
+            foreach ((array) $selected_options as $selection) {
+                if ( yatoon_is_generic_option_name( $selection->name ) ) { continue; }
+                $option_labels[(int) $selection->booking_id][] = $selection->name;
+            }
+            $square_addon_map = function_exists( 'yatoon_square_addon_map' ) ? yatoon_square_addon_map( $bookings ) : array();
             foreach ($bookings as $booking) {
                 $booking->option_names = implode(', ', array_unique($option_labels[(int) $booking->id] ?? array()));
+                if ( ! empty( $square_addon_map[ (int) $booking->id ]['note'] ) ) {
+                    $booking->option_names = trim( $booking->option_names . ( '' !== $booking->option_names ? ' · ' : '' ) . $square_addon_map[ (int) $booking->id ]['note'] );
+                }
             }
         }
         $bookings = yatoon_calendar_group_staff_bookings($bookings);
@@ -807,10 +834,10 @@ trait YATOON_Admin_Menu {
                 SUM(CASE WHEN status IN ('completed','COMPLETED') THEN 1 ELSE 0 END) AS completed_count,
                 SUM(CASE WHEN status IN ('pending','confirmed','ACCEPTED') THEN 1 ELSE 0 END) AS upcoming_count,
                 SUM(CASE WHEN status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
-                SUM(CASE WHEN status LIKE 'cancelled%%' OR status LIKE 'CANCELLED%%' OR status = 'DECLINED' THEN 1 ELSE 0 END) AS cancelled_count,
+                SUM(CASE WHEN LEFT(status,9) = 'cancelled' OR LEFT(status,9) = 'CANCELLED' OR status = 'DECLINED' THEN 1 ELSE 0 END) AS cancelled_count,
                 SUM(CASE WHEN payment_status IS NULL OR payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
                 SUM(CASE WHEN payment_status = 'paid_square_pos' THEN total_price ELSE 0 END) AS paid_square_pos_total,
-                SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS scheduled_revenue
+                SUM(CASE WHEN LEFT(status,9) <> 'cancelled' AND LEFT(status,9) <> 'CANCELLED' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS scheduled_revenue
              FROM " . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . '
              WHERE start_time >= %s AND start_time < %s',
             $range_start_mysql, $range_end_mysql
@@ -825,7 +852,7 @@ trait YATOON_Admin_Menu {
                 SUM(CASE WHEN status IN ('pending','confirmed','ACCEPTED') THEN 1 ELSE 0 END) AS active_count,
                 SUM(CASE WHEN status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
                 SUM(CASE WHEN payment_status IS NULL OR payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
-                SUM(CASE WHEN status NOT LIKE 'cancelled%%' AND status NOT LIKE 'CANCELLED%%' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS scheduled_revenue
+                SUM(CASE WHEN LEFT(status,9) <> 'cancelled' AND LEFT(status,9) <> 'CANCELLED' AND status != 'DECLINED' THEN total_price ELSE 0 END) AS scheduled_revenue
              FROM " . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $bookings_table . '
              WHERE start_time >= %s AND start_time < %s',
             $today_start,
@@ -867,7 +894,7 @@ trait YATOON_Admin_Menu {
             "SELECT st.name,
                     COUNT(b.id) AS booking_count,
                     SUM(CASE
-                        WHEN b.status NOT LIKE 'cancelled%%' AND b.status NOT LIKE 'CANCELLED%%' AND b.status != 'DECLINED'
+                        WHEN LEFT(b.status,9) <> 'cancelled' AND LEFT(b.status,9) <> 'CANCELLED' AND b.status != 'DECLINED'
                         THEN TIMESTAMPDIFF(MINUTE, b.start_time, b.end_time)
                         ELSE 0
                     END) AS booked_minutes,
@@ -1067,33 +1094,12 @@ trait YATOON_Admin_Menu {
         include SBS_PLUGIN_DIR . 'admin/views/waitlist.php';
     }
 
-    public function display_gift_cards_page() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_commerce' ) ) { return;
-        }
-        global $wpdb;
-        include SBS_PLUGIN_DIR . 'admin/views/gift-cards.php';
-    }
-
     public function display_form_fields_page() {
         if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) { return;
         }
         global $wpdb;
         $fields = yatoon_db_get_results("SELECT * FROM {$wpdb->prefix}yatoon_form_fields ORDER BY sort_order ASC, id ASC");
         include SBS_PLUGIN_DIR . 'admin/views/form-fields.php';
-    }
-
-    public function display_packages_page() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_commerce' ) ) { return;
-        }
-        $is_pro = class_exists('YATOON_License') && YATOON_License::is_pro();
-        if (!$is_pro) {
-        self::render_pro_gate( __( 'Service Packages', 'yatoon-booking-system' ), __( 'Sell pre-paid session bundles (e.g. Buy 5 manicures, get 1 free). Clients redeem sessions at booking. Requires an active Pro license.', 'yatoon-booking-system' ) );
-            return;
-        }
-        global $wpdb;
-        $packages  = yatoon_db_get_results("SELECT p.*, s.name AS service_name FROM {$wpdb->prefix}yatoon_packages p LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id = p.service_id ORDER BY p.created_at DESC");
-        $services  = yatoon_db_get_results("SELECT id, name FROM {$wpdb->prefix}yatoon_services WHERE is_active = 1 ORDER BY sort_order ASC");
-        include SBS_PLUGIN_DIR . 'admin/views/packages.php';
     }
 
     public function display_catalog_settings_page() {
@@ -1145,11 +1151,22 @@ trait YATOON_Admin_Menu {
             $label     = isset($_POST['yatoon_closed_label']) ? sanitize_text_field(wp_unslash($_POST['yatoon_closed_label'])) : '';
             update_option('yatoon_closed_dates', $raw_dates);
             update_option('yatoon_closed_label', $label);
-            $saved_msg = 'Saved!';
+            $raw_special   = isset($_POST['yatoon_special_hours']) ? sanitize_textarea_field(wp_unslash($_POST['yatoon_special_hours'])) : '';
+            $special_lines = array_filter( array_map( 'trim', preg_split( '/\r\n|\r|\n/', $raw_special ) ) );
+            $special_saved = YATOON_Business_Hours::get_special_hours( $raw_special );
+            $special_text  = array();
+            foreach ( $special_saved as $special_date => $special_day ) { $special_text[] = $special_date . ' ' . $special_day['start'] . '-' . $special_day['end']; }
+            update_option('yatoon_special_hours', implode( "\n", $special_text ), true);
+            $special_skipped = count( $special_lines ) - count( $special_saved );
+            $saved_msg = $special_skipped > 0
+                /* translators: %d: number of lines that were not saved */
+                ? sprintf( _n( 'Saved. %d special hours line was not valid and was removed.', 'Saved. %d special hours lines were not valid and were removed.', $special_skipped, 'yatoon-booking-system' ), $special_skipped )
+                : __( 'Saved!', 'yatoon-booking-system' );
         }
 
         $closed_dates = get_option('yatoon_closed_dates', '');
         $closed_label = get_option('yatoon_closed_label', __( 'We are closed on this date.', 'yatoon-booking-system' ));
+        $special_hours = (string) get_option('yatoon_special_hours', '');
         include SBS_PLUGIN_DIR . 'admin/views/closed-dates.php';
     }
 
@@ -1194,7 +1211,7 @@ trait YATOON_Admin_Menu {
             update_option('yatoon_phone_lookup_enabled', isset($_POST['yatoon_phone_lookup_enabled']) ? '1' : '0');
             update_option('yatoon_phone_lookup_block_voip', isset($_POST['yatoon_phone_lookup_block_voip']) ? '1' : '0');
             if ($proxy_errors) {
-                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Other protection settings were saved, but trusted proxy settings were not changed. Invalid entries: %s', 'yatoon-booking-system'), implode(', ', $proxy_errors))) . '</p></div>';
+                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(/* translators: %s: error messages. */ __('Other protection settings were saved, but trusted proxy settings were not changed. Invalid entries: %s', 'yatoon-booking-system'), implode(', ', $proxy_errors))) . '</p></div>';
             } else {
                 echo '<div class="notice notice-success"><p>' . esc_html__('Blacklist and protection settings saved.', 'yatoon-booking-system') . '</p></div>';
             }
@@ -1283,7 +1300,7 @@ trait YATOON_Admin_Menu {
 
                 <h2 style="margin-top:28px;"><?php esc_html_e('Trusted proxy', 'yatoon-booking-system'); ?></h2>
                 <p class="description"><?php esc_html_e('Only enable this when WordPress is behind a proxy you control. Forwarded IP headers are ignored by default.', 'yatoon-booking-system'); ?></p>
-                <p><strong><?php esc_html_e('Current recognized visitor IP:', 'yatoon-booking-system'); ?></strong> <code><?php echo esc_html($recognized_client_ip ?: __('Unavailable', 'yatoon-booking-system')); ?></code><?php if ($remote_peer_ip && $remote_peer_ip !== $recognized_client_ip) : ?> <span class="description"><?php echo esc_html(sprintf(__('Direct connection peer: %s', 'yatoon-booking-system'), $remote_peer_ip)); ?></span><?php endif; ?></p>
+                <p><strong><?php esc_html_e('Current recognized visitor IP:', 'yatoon-booking-system'); ?></strong> <code><?php echo esc_html($recognized_client_ip ?: __('Unavailable', 'yatoon-booking-system')); ?></code><?php if ($remote_peer_ip && $remote_peer_ip !== $recognized_client_ip) : ?> <span class="description"><?php echo esc_html(sprintf(/* translators: %s: IP address. */ __('Direct connection peer: %s', 'yatoon-booking-system'), $remote_peer_ip)); ?></span><?php endif; ?></p>
                 <table class="form-table" style="max-width:800px;">
                     <tr><th scope="row"><?php esc_html_e('Enable', 'yatoon-booking-system'); ?></th><td><label><input type="checkbox" name="yatoon_trusted_proxy_enabled" value="1" <?php checked($trusted_proxy_enabled, true); ?>> <?php esc_html_e('Use forwarded client IPs only from the trusted proxy ranges below', 'yatoon-booking-system'); ?></label></td></tr>
                     <tr><th scope="row"><label for="yatoon_trusted_proxy_header"><?php esc_html_e('Client IP header', 'yatoon-booking-system'); ?></label></th><td><select id="yatoon_trusted_proxy_header" name="yatoon_trusted_proxy_header"><option value="auto" <?php selected($trusted_proxy_header, 'auto'); ?>><?php esc_html_e('Automatic', 'yatoon-booking-system'); ?></option><option value="cf_connecting_ip" <?php selected($trusted_proxy_header, 'cf_connecting_ip'); ?>>CF-Connecting-IP</option><option value="x_forwarded_for" <?php selected($trusted_proxy_header, 'x_forwarded_for'); ?>>X-Forwarded-For</option><option value="x_real_ip" <?php selected($trusted_proxy_header, 'x_real_ip'); ?>>X-Real-IP</option></select></td></tr>
@@ -1358,7 +1375,7 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
             <table style="border-collapse:collapse;max-width:680px;font-size:13px;">
                 <tr style="background:#f6f7f7;">
                     <td style="padding:10px 14px;border:1px solid #ddd;font-weight:600;white-space:nowrap;"><?php esc_html_e( 'Phone format', 'yatoon-booking-system' ); ?></td>
-                    <td style="padding:10px 14px;border:1px solid #ddd;"><?php esc_html_e( 'US mode accepts valid 10-digit numbers. International mode requires the country code, starting with +.', 'yatoon-booking-system' ); ?></td>
+                    <td style="padding:10px 14px;border:1px solid #ddd;"><?php esc_html_e( 'US mode accepts valid 10-digit numbers. Other countries accept the national number (the dial code is added) or a number starting with +.', 'yatoon-booking-system' ); ?></td>
                 </tr>
                 <tr>
                     <td style="padding:10px 14px;border:1px solid #ddd;font-weight:600;white-space:nowrap;"><?php esc_html_e( 'Blacklist', 'yatoon-booking-system' ); ?></td>
@@ -1389,32 +1406,6 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
         self::render_pro_gate(
             'Deposit & Prepay',
             __( 'Require customers to pay a deposit or full prepayment at booking time. Powered by Stripe. Requires an active Pro license.', 'yatoon-booking-system' )
-        );
-    }
-
-    public function display_noshow_pro_page() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) { return;
-        }
-        if (function_exists('ybs_is_pro') && ybs_is_pro()) {
-            include SBS_PLUGIN_DIR . 'admin/views/settings.php';
-            return;
-        }
-        self::render_pro_gate(
-            'No-show Tracking & Auto-deposit',
-            __( 'Automatically flag clients with 3+ no-shows and require a deposit on future bookings. Requires an active Pro license.', 'yatoon-booking-system' )
-        );
-    }
-
-    public function display_waitlist_pro_page() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_bookings' ) ) { return;
-        }
-        if (function_exists('ybs_is_pro') && ybs_is_pro()) {
-            include SBS_PLUGIN_DIR . 'admin/views/waitlist.php';
-            return;
-        }
-        self::render_pro_gate(
-            'Waitlist Auto-notify',
-            __( 'When a cancellation opens up, the plugin automatically emails the next person on the waitlist - no manual work. Requires an active Pro license.', 'yatoon-booking-system' )
         );
     }
 
@@ -1449,6 +1440,18 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
 
         $_GET['tab'] = 'calendar'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- internal tab override
         include SBS_PLUGIN_DIR . 'admin/views/settings.php';
+    }
+
+    /**
+     * 4.9.1: pages registered without a visible parent have no admin title, so
+     * WordPress passed null to strip_tags() while building the browser title.
+     */
+    public static function fill_hidden_page_title() {
+        global $title;
+        $page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        if ( null === $title && '' !== $page && ( 0 === strpos( $page, 'yatoon' ) || 0 === strpos( $page, 'sbs-' ) ) ) {
+            $title = __( 'Yatoon Booking', 'yatoon-booking-system' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+        }
     }
 
     public function display_staff_crud_pro_page() {
@@ -1486,7 +1489,7 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
 
                 <!-- Title -->
                 <h1 style="font-size:26px;font-weight:800;color:#111;margin:0 0 12px;">
-                    <?php echo esc_html( sprintf( __( '%s helps growing salons run fewer disconnected tools', 'yatoon-booking-system' ), $feature_name ) ); ?>
+                    <?php echo esc_html( sprintf( /* translators: %s: feature name. */ __( '%s helps growing salons run fewer disconnected tools', 'yatoon-booking-system' ), $feature_name ) ); ?>
                 </h1>
 
                 <?php if ($feature_desc) : ?>
@@ -1558,38 +1561,11 @@ disabled(!$twilio_ready); ?>> <?php esc_html_e( 'Also reject burner/VOIP numbers
         <?php
     }
 
-    /** Copy-ready, trackable booking links for business and social profiles. */
+    /** Copy-ready, trackable booking links, link-in-bio page and channel report. */
     public function display_booking_channels_page() {
-        if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) return;
-        $booking_url = esc_url_raw( (string) get_option( 'yatoon_book_new_url', '' ) );
-        if ( ! $booking_url ) {
-            $page_id = absint( get_option( 'yatoon_booking_page_id', 0 ) );
-            $booking_url = $page_id ? get_permalink( $page_id ) : '';
+        if ( class_exists( 'YATOON_Booking_Channels' ) ) {
+            YATOON_Booking_Channels::render_admin_page();
         }
-        if ( ! $booking_url ) {
-            $page = get_page_by_path( 'booking' );
-            $booking_url = $page ? get_permalink( $page->ID ) : home_url( '/booking/' );
-        }
-        $channels = array(
-            'google'    => array( 'Google Business Profile', 'https://business.google.com/' ),
-            'instagram' => array( 'Instagram', 'https://www.instagram.com/accounts/edit/' ),
-            'facebook'  => array( 'Facebook Page', 'https://business.facebook.com/' ),
-        );
-        ?>
-        <div class="wrap sbs-admin-page"><h1><?php esc_html_e( 'Booking Channels', 'yatoon-booking-system' ); ?></h1>
-        <p class="description"><?php esc_html_e( 'Use these trackable links for each profile’s Book Now button. They all open the same live Yatoon booking flow; UTM parameters keep channel reporting separate.', 'yatoon-booking-system' ); ?></p>
-        <div style="display:grid;gap:14px;max-width:900px;margin-top:20px;">
-        <?php foreach ( $channels as $channel => $channel_data ) :
-            $link = add_query_arg( array( 'utm_source' => $channel, 'utm_medium' => 'social', 'utm_campaign' => 'online_booking', 'yatoon_channel' => $channel ), $booking_url ); ?>
-            <section style="padding:18px;border:1px solid #dcdcde;border-radius:12px;background:#fff;">
-                <h2 style="margin:0 0 10px;"><?php echo esc_html( $channel_data[0] ); ?></h2>
-                <div style="display:flex;gap:8px;align-items:center;"><input class="regular-text yatoon-channel-link" style="flex:1;max-width:none;" readonly value="<?php echo esc_attr( $link ); ?>"><button type="button" class="button button-primary yatoon-copy-channel-link"><?php esc_html_e( 'Copy booking link', 'yatoon-booking-system' ); ?></button><a class="button" href="<?php echo esc_url( $channel_data[1] ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open profile settings', 'yatoon-booking-system' ); ?> ↗</a></div>
-            </section>
-        <?php endforeach; ?>
-        </div>
-        <div class="notice notice-info inline" style="margin-top:18px;max-width:860px;"><p><strong><?php esc_html_e( 'Google Reserve note:', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'A direct Book Now link works immediately. Native “Reserve with Google” inventory integration requires Google/partner approval and cannot be enabled by a WordPress plugin alone.', 'yatoon-booking-system' ); ?></p></div>
-        <script>document.addEventListener('click',function(e){var b=e.target.closest('.yatoon-copy-channel-link');if(!b)return;var i=b.parentNode.querySelector('.yatoon-channel-link');i.select();if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(i.value);}else{document.execCommand('copy');}var old=b.textContent;b.textContent='Copied';setTimeout(function(){b.textContent=old;},1200);});</script>
-        </div><?php
     }
 
     /**

@@ -13,6 +13,7 @@ final class YATOON_Remote_Bookings {
         $existing = self::read( $key );
         if ( $existing ) {
             if ( ! hash_equals( $existing['hash'], $hash ) ) { return new WP_Error( 'remote_changed', __( 'This save is already in progress. Reopen the editor before changing its details.', 'yatoon-booking-system' ) ); }
+            if ( 'complete' === $existing['phase'] ) { self::finish_events( $existing ); }
             return $existing;
         }
         $intent = array( 'key' => $key, 'reference' => substr( hash( 'sha256', $reference ), 0, 16 ), 'hash' => $hash, 'data' => $data, 'options' => $options, 'booking_id' => absint( $booking_id ), 'phase' => 'prepared', 'created' => time(), 'idempotency' => 'ybs-' . substr( hash( 'sha256', $reference ), 0, 40 ) );
@@ -47,22 +48,69 @@ final class YATOON_Remote_Bookings {
             ? $api->update_booking( $intent['remote_id'], $intent['payload'], $intent['version'], $intent['idempotency'] )
             : $api->create_booking( $intent['payload'], $intent['idempotency'] );
         if ( is_wp_error( $result ) || empty( $result['booking']['id'] ) ) {
-            $intent['error'] = 'provider_result_unconfirmed'; self::save( $intent );
-            return new WP_Error( 'square_result_unknown', __( 'The Square result is not confirmed. Recovery will check this save; do not create another appointment for the same time.', 'yatoon-booking-system' ) );
+            if ( is_wp_error( $result ) && self::definitely_rejected( $result ) ) {
+                // Square (or our own pre-check) refused the request, so nothing was applied. Drop the
+                // recovery record and show the real reason; the save can be corrected and tried again.
+                delete_option( $intent['key'] );
+                return $result;
+            }
+            $intent['error'] = 'provider_result_unconfirmed';
+            $intent['last_error'] = is_wp_error( $result ) ? substr( wp_strip_all_tags( $result->get_error_message() ), 0, 300 ) : 'Square returned no booking.';
+            self::save( $intent );
+            $unknown = __( 'The Square result is not confirmed. Recovery will check this save; do not create another appointment for the same time.', 'yatoon-booking-system' );
+            if ( ! empty( $intent['last_error'] ) ) { $unknown .= ' ' . sprintf( /* translators: %s: error text from Square or the site. */ __( 'Last answer: %s', 'yatoon-booking-system' ), $intent['last_error'] ); }
+            return new WP_Error( 'square_result_unknown', $unknown );
         }
         $intent['phase'] = 'accepted'; $intent['remote_id'] = $result['booking']['id']; $intent['result'] = $result['booking']; unset( $intent['error'] );
         if ( ! self::save( $intent ) ) { return new WP_Error( 'remote_storage', __( 'Square accepted the appointment. Its local confirmation needs recovery; do not create it again.', 'yatoon-booking-system' ) ); }
         return $result;
     }
+    /** True only when the request provably did not change anything: a 4xx answer (not a timeout or rate limit) or a refusal made before sending. */
+    private static function definitely_rejected( WP_Error $error ) {
+        $data = $error->get_error_data();
+        $status = is_array( $data ) ? (int) ( $data['status'] ?? 0 ) : 0;
+        if ( $status >= 400 && $status < 500 && ! in_array( $status, array( 408, 429 ), true ) ) { return true; }
+        return in_array( $error->get_error_code(), array( 'staff_hours_booking', 'staff_hours_unavailable', 'staff_hours_timezone', 'square_native_addons', 'square_booking_changed', 'no_token' ), true );
+    }
+
+    /** Admin decision for a save that cannot be confirmed: forget it after checking Square. Accepted saves are never discarded. */
+    public static function discard( $reference ) {
+        foreach ( self::pending() as $intent ) {
+            if ( (string) $intent['reference'] !== (string) $reference || 'accepted' === ( $intent['phase'] ?? '' ) ) { continue; }
+            $lock = YATOON_Reliability::lock( $intent['key'], 0 );
+            if ( is_wp_error( $lock ) ) { return false; }
+            try { delete_option( $intent['key'] ); return true; } finally { YATOON_Reliability::unlock( $lock ); }
+        }
+        return false;
+    }
+
     public static function apply( array &$intent ) {
         global $wpdb;
-        if ( 'complete' === $intent['phase'] ) { return absint( $intent['booking_id'] ); }
+        if ( 'complete' === $intent['phase'] ) { self::finish_events( $intent ); return absint( $intent['booking_id'] ); }
         $check = YATOON_Reliability::transactional( array( $wpdb->prefix . 'yatoon_bookings', $wpdb->prefix . 'yatoon_booking_options' ) );
         if ( is_wp_error( $check ) ) { return $check; }
         $data = $intent['data']; $id = absint( $intent['booking_id'] );
         $data['square_booking_id'] = $intent['remote_id']; $data['square_synced'] = 1;
+        if ( ! isset( $intent['event_before'] ) ) {
+            $previous = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE square_booking_id=%s" , $intent['remote_id'] ), ARRAY_A );
+            if ( $wpdb->last_error ) { return new WP_Error( 'event_snapshot', __( 'The appointment could not be prepared for local recovery.', 'yatoon-booking-system' ) ); }
+            $intent['event_before'] = array();
+            foreach ( (array) $previous as $row ) { $intent['event_before'][ (int) $row['id'] ] = YATOON_Booking_Events::snapshot( $row ); }
+            if ( $id && ! isset( $intent['event_before'][ $id ] ) ) {
+                $before = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id ), ARRAY_A );
+                if ( $before ) { $intent['event_before'][ $id ] = YATOON_Booking_Events::snapshot( $before ); }
+            }
+            if ( ! self::save( $intent ) ) { return new WP_Error( 'event_snapshot', __( 'The appointment recovery record could not be saved.', 'yatoon-booking-system' ) ); }
+        }
         if ( ! $id ) {
             $id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE square_booking_id=%s AND service_id=%d AND start_time=%s LIMIT 1", $intent['remote_id'], $data['service_id'], $data['start_time'] ) );
+        }
+        $sync_order = isset( $intent['event_before'][ $id ] ) && (float) $intent['event_before'][ $id ]['total_price'] !== (float) $data['total_price']
+            && yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix . 'yatoon_orders' ) ) );
+        if ( $sync_order ) {
+            if ( ! class_exists( 'YATOON_Commerce' ) && ! YATOON_Feature_Modules::ensure_loaded( 'commerce' ) ) { return new WP_Error( 'invoice_unavailable', __( 'The existing invoice needs recovery before this appointment can be updated.', 'yatoon-booking-system' ) ); }
+            $order_check = YATOON_Reliability::transactional( array( $wpdb->prefix . 'yatoon_orders', $wpdb->prefix . 'yatoon_order_items', $wpdb->prefix . 'yatoon_payments', $wpdb->prefix . 'yatoon_invoices' ) );
+            if ( is_wp_error( $order_check ) ) { return $order_check; }
         }
         if ( false === yatoon_db_query( 'START TRANSACTION' ) ) { return new WP_Error( 'transaction_failed', __( 'The appointment transaction could not start.', 'yatoon-booking-system' ) ); }
         try {
@@ -84,6 +132,9 @@ final class YATOON_Remote_Bookings {
                 if ( ! yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $id, 'option_id' => absint( $option_id ) ) ) ) { throw new RuntimeException( 'option_insert' ); }
             }
             if ( ! empty( $intent['result']['appointment_segments'] ) ) { yatoon_reconcile_square_booking_segments( $intent['result'], true ); }
+            if ( $sync_order && ! YATOON_Commerce::sync_staff_booking_order( $id ) ) { throw new RuntimeException( 'invoice_update' ); }
+            // Same price, but the visit now waits for (or no longer waits for) a confirmed price: refresh the invoice status.
+            if ( ! $sync_order && array_key_exists( 'square_price_pending', $data ) && ( class_exists( 'YATOON_Commerce' ) || ( class_exists( 'YATOON_Feature_Modules' ) && YATOON_Feature_Modules::ensure_loaded( 'commerce' ) ) ) && method_exists( 'YATOON_Commerce', 'refresh_booking_orders' ) ) { YATOON_Commerce::refresh_booking_orders( $id ); }
             if ( false === yatoon_db_query( 'COMMIT' ) ) { throw new RuntimeException( 'commit' ); }
         } catch ( Throwable $exception ) {
             yatoon_db_query( 'ROLLBACK' );
@@ -92,7 +143,22 @@ final class YATOON_Remote_Bookings {
         $intent['booking_id'] = $id; $intent['phase'] = 'complete'; unset( $intent['payload'], $intent['result'], $intent['options'], $intent['data'] );
         // Preserve the hash/reference so retries cannot create a second booking.
         if ( ! self::save( $intent ) ) { return new WP_Error( 'remote_storage', __( 'The appointment was saved. Recovery confirmation is pending; reload before trying again.', 'yatoon-booking-system' ) ); }
+        self::finish_events( $intent );
         return $id;
+    }
+
+    /** A completed receipt can finish its post-commit work on a safe retry. */
+    private static function finish_events( array &$intent ) {
+        if ( ! isset( $intent['event_before'] ) ) { return; }
+        global $wpdb;
+        $rows = $wpdb->get_results( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_bookings WHERE square_booking_id=%s ORDER BY id", $intent['remote_id'] ) );
+        if ( $wpdb->last_error ) { return; }
+        foreach ( (array) $rows as $row ) {
+            $before = $intent['event_before'][ (int) $row->id ] ?? null;
+            YATOON_Booking_Events::saved( (int) $row->id, $before, null === $before );
+        }
+        unset( $intent['event_before'] );
+        self::save( $intent );
     }
     public static function pending() {
         global $wpdb;
@@ -109,7 +175,7 @@ final class YATOON_Remote_Bookings {
         foreach ( self::pending() as $intent ) {
             if ( $intent['key'] === self::$own || $intent['created'] < time() - 600 ) { continue; }
             $data = $intent['data']; $rules = YATOON_Business_Hours::get_service_scheduling_rules( $data['service_id'] );
-            $holds[] = array( 'staff_id' => $data['staff_id'], 'start_time' => $data['start_time'], 'end_time' => $data['end_time'], 'service_id' => $data['service_id'], 'booking_timezone' => $data['booking_timezone'], 'pad_before' => $rules['buffer_before'], 'pad_after' => $rules['buffer_after'], 'location_id' => absint( $data['location_id'] ?? 0 ), 'resources' => self::resources( $data ), 'resource_end_time' => ( new DateTime( $data['end_time'], new DateTimeZone( $data['booking_timezone'] ) ) )->modify( '+' . (int) $rules['cleanup_time'] . ' minutes' )->format( 'Y-m-d H:i:s' ), 'staff_windows' => array( array( ( new DateTime( $data['start_time'], new DateTimeZone( $data['booking_timezone'] ) ) )->getTimestamp(), ( new DateTime( $data['end_time'], new DateTimeZone( $data['booking_timezone'] ) ) )->getTimestamp() ) ) );
+            $holds[] = array( 'booking_id' => absint( $intent['booking_id'] ?? 0 ), 'staff_id' => $data['staff_id'], 'start_time' => $data['start_time'], 'end_time' => $data['end_time'], 'service_id' => $data['service_id'], 'booking_timezone' => $data['booking_timezone'], 'pad_before' => $rules['buffer_before'], 'pad_after' => $rules['buffer_after'], 'location_id' => absint( $data['location_id'] ?? 0 ), 'resources' => self::resources( $data ), 'resource_end_time' => ( new DateTime( $data['end_time'], new DateTimeZone( $data['booking_timezone'] ) ) )->modify( '+' . (int) $rules['cleanup_time'] . ' minutes' )->format( 'Y-m-d H:i:s' ), 'staff_windows' => array( array( ( new DateTime( $data['start_time'], new DateTimeZone( $data['booking_timezone'] ) ) )->getTimestamp(), ( new DateTime( $data['end_time'], new DateTimeZone( $data['booking_timezone'] ) ) )->getTimestamp() ) ) );
         }
         return $holds;
     }
@@ -155,8 +221,9 @@ final class YATOON_Remote_Bookings {
                 $intent = self::read( $intent['key'] );
                 if ( ! $intent || 'complete' === $intent['phase'] ) { continue; }
                 $intent['erasure_hash'] = $hash;
-                $intent['data']['customer_name'] = __( 'Removed customer', 'yatoon-booking-system' );
-                $intent['data']['customer_email'] = ''; $intent['data']['customer_phone'] = ''; $intent['data']['notes'] = '';
+                $attachment_id = absint( $intent['data']['design_attachment_id'] ?? 0 );
+                if ( $attachment_id && get_post( $attachment_id ) && ! wp_delete_attachment( $attachment_id, true ) ) { return new WP_Error( 'remote_privacy_photo', __( 'A pending reference photo could not be removed. Please retry.', 'yatoon-booking-system' ) ); }
+                $intent['data'] = array_merge( $intent['data'], YATOON_Privacy::booking_personal_fields() );
                 if ( ! self::save( $intent ) ) { return new WP_Error( 'remote_privacy_storage', __( 'A pending Square save could not be anonymized. Retry erasure after recovery.', 'yatoon-booking-system' ) ); }
                 $retained = true;
             } finally { YATOON_Reliability::unlock( $lock ); }
@@ -168,11 +235,17 @@ final class YATOON_Remote_Bookings {
         $names = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s LIMIT 1000", $wpdb->esc_like( 'yatoon_remote_saved_' ) . '%' ) );
         foreach ( (array) $names as $name ) {
             $intent = self::read( $name );
+            if ( $intent && isset( $intent['event_before'] ) ) {
+                $lock = YATOON_Reliability::lock( $intent['key'], 0 );
+                if ( is_wp_error( $lock ) ) { continue; }
+                try { $intent = self::read( $name ); if ( $intent ) { self::finish_events( $intent ); } }
+                finally { YATOON_Reliability::unlock( $lock ); }
+            }
             if ( $intent && (int) ( $intent['created'] ?? 0 ) < time() - 90 * DAY_IN_SECONDS ) { delete_option( $name ); }
         }
     }
     public static function notice() {
-        if ( ! current_user_can( 'manage_options' ) ) { return; }
+        if ( ! YATOON_Access::owner() ) { return; }
         $pending = array_filter( self::pending(), static function( $intent ) { return $intent['created'] < time() - 900; } );
         if ( $pending ) {
             echo '<div class="notice notice-error"><p>' . esc_html__( 'Square appointment saves need recovery. Do not create replacements until these references have been reconciled:', 'yatoon-booking-system' ) . ' ' . esc_html( implode( ', ', array_column( $pending, 'reference' ) ) ) . ' <a class="button" href="' . esc_url( admin_url( 'admin.php?page=yatoon-checkout-recovery' ) ) . '">' . esc_html__( 'Review recovery', 'yatoon-booking-system' ) . '</a></p></div>';

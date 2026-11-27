@@ -36,7 +36,7 @@ jQuery(function($){
     // 4.6.2: tiny %d/%s filler so counted strings stay one translatable msgid
     // instead of being concatenated out of fragments no translator can reorder.
     function fmt(str, value) {
-        return String(str).replace(/%[ds]/, value);
+        return String(str).replace(/%[ds]/, value).replace(/%%/g, '%');
     }
 
     const nonce = yatoonClientsData.nonce;
@@ -104,7 +104,7 @@ jQuery(function($){
 		(wallet.memberships || []).forEach(membership => {
 			const expiry = walletDate(membership.expires_at);
 			const discount = parseFloat(membership.discount_percent || 0);
-			const detail = discount > 0 ? fmt(__('%s% booking discount'), discount.toFixed(discount % 1 ? 2 : 0)) : __('Active membership');
+			const detail = discount > 0 ? fmt(__('%s%% booking discount'), discount.toFixed(discount % 1 ? 2 : 0)) : __('Active membership');
 			assets.push('<div class="yc-wallet-asset"><span class="yc-wallet-icon">⭐</span><div><strong>' + escapeHtml(membership.name || __('Membership')) + '</strong><small>' + escapeHtml(expiry ? fmt(__('Expires %s'), expiry) : __('No expiry')) + '</small></div><b>' + escapeHtml(detail) + '</b></div>');
 		});
 
@@ -118,12 +118,24 @@ jQuery(function($){
         }
 
         $row.find('.yc-client-name-cell strong').text($('#yc-client-name').val().trim() || '-');
+        $row.find('.yc-client-email-cell').text($('#yc-client-email').val().trim() || '-');
+        $row.find('.yc-client-phone-cell').text($('#yc-client-phone').val().trim() || '-');
         $row.find('.yc-client-meta-cell').html(buildMetaPreview(
             $('#yc-client-tags').val(),
             $('#yc-client-allergies').val(),
             $('#yc-client-preferences').val(),
             $('#yc-client-notes').val()
         ));
+        const vipOverride = $('#yc-client-vip-override').val() || 'auto';
+        const spent = parseFloat(($row.children('td').eq(6).text() || '').replace(/[^0-9.-]/g, '')) || 0;
+        const threshold = Number(yatoonClientsData.vipThreshold || 0);
+        const isVip = vipOverride === 'vip' || (vipOverride === 'auto' && threshold > 0 && spent >= threshold);
+        const visits = parseInt($row.find('.yc-visits-btn').text(), 10) || 0;
+        const level = isVip ? 'VIP' : (visits >= 5 ? 'Regular' : '');
+        $row.find('.yc-client-name-cell small').remove();
+        if (level) $row.find('.yc-client-name-cell').append('<small>' + escapeHtml(level) + ' client</small>');
+        $row.find('.yc-signal.vip').remove();
+        if (isVip) $row.find('.yc-visits-btn').siblings('div').prepend('<span class="yc-signal vip">VIP</span> ');
     }
 
     // Open modal
@@ -152,14 +164,22 @@ jQuery(function($){
             $('#yc-client-notes').val(c.notes || '');
             $('#yc-client-allergies').val(c.allergies || '');
             $('#yc-client-preferences').val(c.preferences || '');
+            $('#yc-client-gender').val(['any', 'female', 'male'].includes(c.gender_preference) ? c.gender_preference : 'any');
             $('#yc-client-tags').val(c.tags || '');
+            $('#yc-client-vip-override').val(['auto', 'vip', 'not_vip'].includes(c.vip_override) ? c.vip_override : 'auto');
 
             $('#yc-stats-total').text(stats.total_bookings || 0);
             $('#yc-stats-spent').text('$' + parseFloat(stats.lifetime_value || 0).toFixed(0));
             $('#yc-stats-noshow').text(stats.no_show_count || 0);
             $('#yc-stats-unpaid').text(stats.unpaid_count || 0);
 			renderWallet(res.data.wallet || {});
+            const pointRows = res.data.points_history || [];
+            const pointsLabels = window.yatoonClientsData.pointsLabels;
+            let pointHtml = '<table class="widefat"><thead><tr>' + pointsLabels.columns.map(label => '<th>' + escapeHtml(label) + '</th>').join('') + '</tr></thead><tbody>';
+            pointRows.forEach(row => { pointHtml += '<tr><td>' + escapeHtml(row.time_label) + '</td><td>' + escapeHtml(row.source) + '</td><td>' + escapeHtml((Number(row.points_change) > 0 ? '+' : '') + row.points_change) + '</td><td>' + escapeHtml(row.balance_after === null ? pointsLabels.unknown : row.balance_after) + '</td></tr>'; });
+            $('#yc-points-history').html(res.data.points_history_error ? '<p role="status">' + escapeHtml(res.data.points_history_error) + '</p>' : pointRows.length ? pointHtml + '</tbody></table>' : '<p>' + escapeHtml(pointsLabels.empty) + '</p>');
 
+            renderRecords(res.data.records || []);
             renderLooks(res.data.looks || []);
             populateLookBookingSelect(bk || []);
             resetLookForm();
@@ -211,6 +231,28 @@ jQuery(function($){
             $('#yc-modal-loading').text(__('Network error. Please try again.'));
         });
     });
+
+    // ------------------------------------------------- Forms & design photos
+    function renderRecords(records) {
+        if (!records.length) {
+            $('#yc-records').html('<p class="yc-records-empty">' + escapeHtml(__('No signed forms or design photos yet.')) + '</p>');
+            return;
+        }
+        const html = records.map(r => {
+            const bits = [];
+            if (r.signature) {
+                bits.push('<span class="yc-record-tag is-signed">' + escapeHtml(fmt(__('Consent signed by %s'), r.signature)) + (r.signed_at ? ' · ' + escapeHtml(r.signed_at) : '') + '</span>');
+            }
+            if (r.intake) {
+                bits.push('<span class="yc-record-tag">' + escapeHtml(__('Pre-visit form completed')) + '</span>');
+            }
+            const photo = r.design_url
+                ? '<a class="yc-record-photo" href="' + escapeHtml(r.design_url) + '" target="_blank" rel="noopener noreferrer"><img src="' + escapeHtml(r.design_url) + '" alt="' + escapeHtml(__('Design reference photo')) + '" loading="lazy"></a>'
+                : '';
+            return '<div class="yc-record">' + photo + '<div class="yc-record-body"><strong>' + escapeHtml(r.date) + '</strong> <span>' + escapeHtml(r.service || '') + '</span><div class="yc-record-tags">' + bits.join('') + '</div></div></div>';
+        }).join('');
+        $('#yc-records').html(html);
+    }
 
     // ------------------------------------------------------------ Look history
     let currentLooks = [];
@@ -394,20 +436,30 @@ jQuery(function($){
             nonce,
             id,
             customer_name:   $('#yc-client-name').val(),
+            customer_email:  $('#yc-client-email').val(),
+            customer_phone:  $('#yc-client-phone').val(),
             notes:           $('#yc-client-notes').val(),
             allergies:       $('#yc-client-allergies').val(),
             preferences:     $('#yc-client-preferences').val(),
+            gender_preference: $('#yc-client-gender').val(),
             preferred_staff: $('#yc-client-staff').val(),
             tags:            $('#yc-client-tags').val(),
+            vip_override:   $('#yc-client-vip-override').val(),
         }, function(res){
             btn.prop('disabled', false).text('💾 ' + __('Save Profile'));
-            if (res.success) {
+            if (res && res.success) {
                 updateClientRowPreview(id);
                 $('#yc-save-msg').text(__('Saved!')).css('color','#2e7d32');
                 setTimeout(() => { $('#yc-save-msg').text(''); }, 3000);
             } else {
-                $('#yc-save-msg').text('❌ ' + __('Error saving.')).css('color','#c62828');
+                const message = res && res.data && res.data.message ? res.data.message : __('Error saving.');
+                $('#yc-save-msg').text('❌ ' + message).css('color','#c62828');
             }
+        }).fail(function(xhr){
+            btn.prop('disabled', false).text('💾 ' + __('Save Profile'));
+            const response = xhr.responseJSON;
+            const message = response && response.data && response.data.message ? response.data.message : __('Network error. Please try again.');
+            $('#yc-save-msg').text('❌ ' + message).css('color','#c62828');
         });
     });
 

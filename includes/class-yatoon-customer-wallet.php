@@ -15,12 +15,60 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class YATOON_Customer_Wallet {
 
-	/**
-	 * Build a wallet snapshot for a client record.
-	 *
-	 * @param object|array $client Client row or compatible identity array.
-	 * @return array
-	 */
+	/** Prefix a ledger note with the exact local balance transition, within the legacy column limit. */
+	public static function balance_note( $note, $before, $after ) {
+		$prefix = sprintf( 'Balance %d -> %d; ', (int) $before, (int) $after );
+		$note = sanitize_text_field( (string) $note );
+		$remaining = max( 0, 255 - strlen( $prefix ) );
+		if ( function_exists( 'mb_strcut' ) ) {
+			$note = mb_strcut( $note, 0, $remaining, 'UTF-8' );
+		} else {
+			$note = wp_check_invalid_utf8( substr( $note, 0, $remaining ) );
+		}
+		return $prefix . $note;
+	}
+
+    /** Read the latest existing points entries without inventing missing historical balances. */
+    public static function points_history( $client_id ) {
+        global $wpdb;
+        if ( ! $client_id || ! class_exists( 'YATOON_Loyalty' ) ) { return array(); }
+        $rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,created_at,points_change,reason,note FROM {$wpdb->prefix}yatoon_loyalty_ledger WHERE client_id=%d ORDER BY id DESC LIMIT 50", $client_id ), ARRAY_A );
+        if ( $wpdb->last_error ) { return new WP_Error( 'points_history_unavailable', __( 'Points activity could not be loaded. Please try again.', 'yatoon-booking-system' ) ); }
+        $sources = array(
+            'migrated' => __( 'Square import', 'yatoon-booking-system' ),
+            'square_reconcile' => __( 'Square balance reconciliation', 'yatoon-booking-system' ),
+            'square_payment' => __( 'Square payment', 'yatoon-booking-system' ),
+            'square_refund' => __( 'Square refund', 'yatoon-booking-system' ),
+            'square_loyalty' => __( 'Square activity', 'yatoon-booking-system' ),
+            'square_event' => __( 'Square activity', 'yatoon-booking-system' ),
+            'square_manual' => __( 'Adjustment sent to Square', 'yatoon-booking-system' ),
+            'square_export' => __( 'Transfer to Square', 'yatoon-booking-system' ),
+            'manual' => __( 'Local adjustment', 'yatoon-booking-system' ),
+            'manual_adjust' => __( 'Local adjustment', 'yatoon-booking-system' ),
+            'earned' => __( 'Paid appointment', 'yatoon-booking-system' ),
+            'redeemed' => __( 'Reward redemption', 'yatoon-booking-system' ),
+        );
+        foreach ( $rows as &$row ) {
+            $row['source'] = $sources[ $row['reason'] ] ?? $row['reason'];
+            $row['balance_after'] = null;
+            // New writers record the exact local transition in the note. Legacy
+            // entries without a recorded transition remain unknown by design.
+            $has_snapshot = preg_match( '/^Balance (-?\d+) -> (-?\d+); /', (string) $row['note'], $match );
+            // Legacy outbound notes describe the remote Square balance, not
+            // the local balance. Only the reconciliation writer recorded a
+            // trustworthy local transition before balance_note() was added.
+            if ( ! $has_snapshot && 'square_reconcile' === $row['reason'] ) {
+                $has_snapshot = preg_match( '/^(?:Admin \d+; )?live Square balance (-?\d+) -> (-?\d+);/', (string) $row['note'], $match );
+            }
+            if ( $has_snapshot && (int) $match[2] - (int) $match[1] === (int) $row['points_change'] ) {
+                $row['balance_after'] = (int) $match[2];
+            }
+            $row['time_label'] = mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $row['created_at'] );
+        }
+        unset( $row );
+        return $rows;
+    }
+
 	public static function snapshot( $client ) {
 		$client = (array) $client;
 		$email  = sanitize_email( $client['customer_email'] ?? '' );
@@ -31,7 +79,7 @@ class YATOON_Customer_Wallet {
 			'gift_card_formatted'=> self::format_money( 0 ),
 			'package_visits'     => 0,
 			'membership_count'   => 0,
-			'loyalty_points'     => max( 0, absint( $client['loyalty_points'] ?? 0 ) ),
+			'loyalty_points'     => (int) ( $client['loyalty_points'] ?? 0 ),
 			'gift_cards'         => array(),
 			'packages'           => array(),
 			'memberships'        => array(),
@@ -148,7 +196,7 @@ class YATOON_Customer_Wallet {
 			  AND (cp.expires_at IS NULL OR cp.expires_at = '0000-00-00' OR cp.expires_at >= %s)
 			  AND ({$identity['sql']})
 			ORDER BY cp.expires_at IS NULL ASC, cp.expires_at ASC, cp.id DESC";
-		$rows = yatoon_db_get_results( $wpdb->prepare( $sql, $args ) );
+		$rows = yatoon_db_get_results( $wpdb->prepare( $sql, $args ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
 
 		return array_map( static function ( $row ) {
 			return array(
@@ -191,7 +239,7 @@ class YATOON_Customer_Wallet {
 			  AND (cm.expires_at IS NULL OR cm.expires_at = '0000-00-00' OR cm.expires_at >= %s)
 			  AND ({$identity['sql']})
 			ORDER BY cm.expires_at IS NULL ASC, cm.expires_at ASC, cm.id DESC";
-		$rows = yatoon_db_get_results( $wpdb->prepare( $sql, $args ) );
+		$rows = yatoon_db_get_results( $wpdb->prepare( $sql, $args ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
 
 		return array_map( static function ( $row ) {
 			return array(

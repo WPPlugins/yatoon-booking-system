@@ -127,11 +127,11 @@ class YATOON_Backup_Migration {
 	private static function build_full_backup( $path ) {
 		global $wpdb;
 		if ( ! $path ) {
-			throw new RuntimeException( __( 'The backup file could not be created.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The backup file could not be created.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$zip = new ZipArchive();
 		if ( true !== $zip->open( $path, ZipArchive::OVERWRITE ) ) {
-			throw new RuntimeException( __( 'The backup ZIP could not be opened.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The backup ZIP could not be opened.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$temp_files = array();
 		$media_ids  = array();
@@ -151,7 +151,7 @@ class YATOON_Backup_Migration {
 			$short = substr( $table, strlen( $wpdb->prefix ) );
 			$file  = wp_tempnam( $short . '.csv' );
 			if ( ! $file ) {
-				throw new RuntimeException( __( 'A temporary backup file could not be created.', 'yatoon-booking-system' ) );
+				throw new RuntimeException( __( 'A temporary backup file could not be created.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 			}
 			$temp_files[] = $file;
 			$meta         = self::export_table( $table, $file, $media_ids );
@@ -205,7 +205,7 @@ class YATOON_Backup_Migration {
 			array_filter(
 				$tables,
 				function ( $table ) use ( $wpdb ) {
-					return 0 === strpos( $table, $wpdb->prefix . 'yatoon_' ) && (bool) preg_match( '/^[A-Za-z0-9_]+$/', $table );
+                    return $table !== $wpdb->prefix . 'yatoon_locks' && 0 === strpos( $table, $wpdb->prefix . 'yatoon_' ) && (bool) preg_match( '/^[A-Za-z0-9_]+$/', $table );
 				}
 			)
 		);
@@ -221,7 +221,7 @@ class YATOON_Backup_Migration {
 		$columns = yatoon_db_get_col( "SHOW COLUMNS FROM `{$table}`", 0 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$handle  = fopen( $path, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Direct stream handle is required for migration CSV I/O.
 		if ( ! $handle || empty( $columns ) ) {
-			throw new RuntimeException( __( 'A Yatoon table could not be exported.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'A Yatoon table could not be exported.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		fputcsv( $handle, $columns );
 		$sql_columns = '`' . implode( '`,`', $columns ) . '`';
@@ -274,7 +274,7 @@ class YATOON_Backup_Migration {
 	}
 
 	private static function is_secret_setting( $name ) {
-		return (bool) preg_match( '/(?:secret|password|private[_-]?key|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|signature[_-]?key|webhook[_-]?(?:key|token|secret)|license|portal[_-]?(?:otp|session|token)|feed[_-]?token)/i', (string) $name );
+		return (bool) preg_match( '/(?:secret|password|private[_-]?key|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|signature[_-]?key|webhook[_-]?(?:key|token|secret)|license|portal[_-]?(?:otp|session|token)|passkey_[oc]_|feed[_-]?token)/i', (string) $name );
 	}
 
 	private static function add_attachment_to_zip( $zip, $attachment_id ) {
@@ -302,21 +302,21 @@ class YATOON_Backup_Migration {
 		// Upload paths cannot be text-sanitized; the authenticated caller and the ZIP structure, size, path, and manifest checks below validate this array.
 		$file = isset( $_FILES['backup_file'] ) ? $_FILES['backup_file'] : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		if ( empty( $file['tmp_name'] ) || ! is_uploaded_file( $file['tmp_name'] ) ) {
-			throw new RuntimeException( __( 'Choose a Yatoon backup ZIP.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'Choose a Yatoon backup ZIP.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		if ( UPLOAD_ERR_OK !== (int) $file['error'] || (int) $file['size'] <= 0 || (int) $file['size'] > self::MAX_ARCHIVE_BYTES ) {
-			throw new RuntimeException( __( 'The backup ZIP could not be read or is larger than 256 MB.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The backup ZIP could not be read or is larger than 256 MB.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		if ( 'zip' !== strtolower( pathinfo( sanitize_file_name( $file['name'] ), PATHINFO_EXTENSION ) ) ) {
-			throw new RuntimeException( __( 'Only a .zip Yatoon backup is accepted.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'Only a .zip Yatoon backup is accepted.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$zip = new ZipArchive();
 		if ( true !== $zip->open( $file['tmp_name'] ) ) {
-			throw new RuntimeException( __( 'The backup ZIP is damaged or unreadable.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The backup ZIP is damaged or unreadable.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		if ( $zip->numFiles > self::MAX_ARCHIVE_ENTRIES ) {
 			$zip->close();
-			throw new RuntimeException( __( 'The backup ZIP contains too many files.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The backup ZIP contains too many files.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$total = 0;
 		for ( $i = 0; $i < $zip->numFiles; ++$i ) {
@@ -324,12 +324,12 @@ class YATOON_Backup_Migration {
 			$name = (string) ( $stat['name'] ?? '' );
 			if ( preg_match( '#(?:^|/)\.\.(?:/|$)#', str_replace( '\\', '/', $name ) ) || preg_match( '#^(?:/|[A-Za-z]:)#', $name ) ) {
 				$zip->close();
-				throw new RuntimeException( __( 'The backup ZIP contains an unsafe path.', 'yatoon-booking-system' ) );
+				throw new RuntimeException( __( 'The backup ZIP contains an unsafe path.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 			}
 			$total += (int) ( $stat['size'] ?? 0 );
 			if ( $total > self::MAX_UNCOMPRESSED_BYTES ) {
 				$zip->close();
-				throw new RuntimeException( __( 'The expanded backup is too large.', 'yatoon-booking-system' ) );
+				throw new RuntimeException( __( 'The expanded backup is too large.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 			}
 		}
 		$zip->close();
@@ -343,11 +343,11 @@ class YATOON_Backup_Migration {
 		$zip->close();
 		$manifest = json_decode( (string) $json, true );
 		if ( ! is_array( $manifest ) || 'yatoon-complete-backup' !== ( $manifest['format'] ?? '' ) || self::FORMAT_VERSION !== (int) ( $manifest['format_version'] ?? 0 ) || empty( $manifest['tables'] ) ) {
-			throw new RuntimeException( __( 'This is not a supported complete Yatoon backup.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'This is not a supported complete Yatoon backup.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		foreach ( $manifest['tables'] as $table ) {
 			if ( empty( $table['name'] ) || ! preg_match( '/^yatoon_[a-z0-9_]+$/', $table['name'] ) || empty( $table['entry'] ) || 0 !== strpos( $table['entry'], 'tables/' ) ) {
-				throw new RuntimeException( __( 'The backup manifest contains an invalid table.', 'yatoon-booking-system' ) );
+				throw new RuntimeException( __( 'The backup manifest contains an invalid table.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 			}
 		}
 		return $manifest;
@@ -358,7 +358,7 @@ class YATOON_Backup_Migration {
 		if ( class_exists( 'YATOON_Release_Safety' ) ) {
 			$snapshot = YATOON_Release_Safety::create_backup( 'pre-full-restore' );
 			if ( is_wp_error( $snapshot ) ) {
-				throw new RuntimeException( __( 'A safety snapshot could not be created, so Restore was stopped before changing data.', 'yatoon-booking-system' ) );
+				throw new RuntimeException( __( 'A safety snapshot could not be created, so Restore was stopped before changing data.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 			}
 		}
 		$zip       = new ZipArchive();
@@ -368,6 +368,7 @@ class YATOON_Backup_Migration {
 		$prepared  = array();
 		try {
 			foreach ( $manifest['tables'] as $table ) {
+                if ( 'yatoon_locks' === $table['name'] ) { continue; }
 				$file = wp_tempnam( $table['name'] . '.csv' );
 				$data = $zip->getFromName( $table['entry'] );
 				if ( false === $data || ! $file ) {
@@ -566,7 +567,7 @@ class YATOON_Backup_Migration {
 			if ( $data && false === yatoon_db_insert( $table, $data ) ) {
 				fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Direct stream handle is required for migration CSV/ZIP I/O.
 				/* translators: %s: Yatoon database table name. */
-				throw new RuntimeException( sprintf( __( 'Restore failed while writing %s.', 'yatoon-booking-system' ), $meta['name'] ) );
+				throw new RuntimeException( sprintf( __( 'Restore failed while writing %s.', 'yatoon-booking-system' ), $meta['name'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 			}
 			++$count;
 		}
@@ -577,7 +578,7 @@ class YATOON_Backup_Migration {
 	private static function build_target_package( $path, $target ) {
 		$zip = new ZipArchive();
 		if ( true !== $zip->open( $path, ZipArchive::OVERWRITE ) ) {
-			throw new RuntimeException( __( 'The migration ZIP could not be created.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The migration ZIP could not be created.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$temp = array();
 		if ( 'bookly' === $target ) {
@@ -719,7 +720,7 @@ class YATOON_Backup_Migration {
 
 	private static function send_file( $path, $filename ) {
 		if ( ! $path || ! is_readable( $path ) ) {
-			throw new RuntimeException( __( 'The download file could not be created.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The download file could not be created.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		while ( ob_get_level() ) {
 			ob_end_clean();

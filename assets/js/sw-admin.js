@@ -71,8 +71,8 @@ self.addEventListener('push', (event) => {
 
     const options = {
         body:    data.body    || 'A new appointment has been booked.',
-        icon:    data.icon    || '/yatoon-icon-192.png',
-        badge:   data.badge   || '/yatoon-icon-96.png',
+        icon:    data.icon    || undefined,
+        badge:   data.badge   || undefined,
         vibrate: [200, 100, 200],
         tag:     data.tag     || 'yatoon-booking',
         renotify: true,
@@ -104,7 +104,9 @@ self.addEventListener('notificationclick', (event) => {
         clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
             // Focus existing admin tab if open
             for (const client of windowClients) {
-                if (client.url.includes('yatoon-booking-system') && 'focus' in client) {
+                if (client.url.includes('/wp-admin/') && 'focus' in client) {
+                    // 4.9.0: open the day of the booking in the tab already open.
+                    if ('navigate' in client) { return client.focus().then(() => client.navigate(target)); }
                     return client.focus();
                 }
             }

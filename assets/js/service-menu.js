@@ -161,11 +161,14 @@ var __ = (function () {
     }
 
     function bindFeaturedArrows() {
-        $(document).on('click', '#yatoon-svc-wrap .ysm-feat-prev', function () {
-            $(TRACK_SEL).animate({ scrollLeft: $(TRACK_SEL).scrollLeft() - 340 }, 250);
-        });
-        $(document).on('click', '#yatoon-svc-wrap .ysm-feat-next', function () {
-            $(TRACK_SEL).animate({ scrollLeft: $(TRACK_SEL).scrollLeft() + 340 }, 250);
+        $(document).on('click', '#yatoon-svc-wrap .ysm-feat-prev, #yatoon-svc-wrap .ysm-feat-next', function () {
+            var track = $(this).closest('.ysm-featured-wrap').find('.ysm-featured-track')[0];
+            var card = track && track.querySelector('.ysm-feat-card');
+            if (!card) { return; }
+            var gap = parseFloat(window.getComputedStyle(track).columnGap) || 0;
+            var direction = $(this).hasClass('ysm-feat-next') ? 1 : -1;
+            if (window.getComputedStyle(track).direction === 'rtl') { direction *= -1; }
+            track.scrollBy({ left: direction * (card.getBoundingClientRect().width + gap), behavior: 'smooth' });
         });
     }
 

@@ -76,12 +76,12 @@ trait YATOON_Admin_Integrations {
 
         if ( ! YATOON_Access::can( 'yatoon_manage_settings' ) ) {
             wp_send_json_error(array('message' => __('Permission denied', 'yatoon-booking-system')));
-        // phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- intentional: the suppressed function is expected to fail/warn on some hosts (disabled ini setting or invalid input) and the failure is handled by the surrounding code, not hidden.
+        // phpcs:disable Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.PHP.NoSilencedErrors.Discouraged -- intentional: the suppressed function is expected to fail/warn on some hosts (disabled ini setting or invalid input) and the failure is handled by the surrounding code, not hidden.
         }
 
         // Extend execution time - Square API can be slow
         @set_time_limit(300);
-        // phpcs:enable WordPress.PHP.NoSilencedErrors.Discouraged
+        // phpcs:enable Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.PHP.NoSilencedErrors.Discouraged
         // phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- intentional: the suppressed function is expected to fail/warn on some hosts (disabled ini setting or invalid input) and the failure is handled by the surrounding code, not hidden.
         @ignore_user_abort(true);
         // phpcs:enable WordPress.PHP.NoSilencedErrors.Discouraged
@@ -117,7 +117,7 @@ trait YATOON_Admin_Integrations {
             }
         } catch ( \Throwable $e ) {
             yatoon_safe_log('SBS ajax_sync_now fatal: ' . $e->getMessage());
-            wp_send_json_error(array('message' => sprintf( __( 'Sync error: %s', 'yatoon-booking-system' ), $e->getMessage() )));
+            wp_send_json_error(array('message' => sprintf( /* translators: %s: error message. */ __( 'Sync error: %s', 'yatoon-booking-system' ), $e->getMessage() )));
         }
     }
 

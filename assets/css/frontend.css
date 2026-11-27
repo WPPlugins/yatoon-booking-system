@@ -140,12 +140,6 @@ html, body { overscroll-behavior-y: contain; }
     gap: 4px;
 }
 
-.sbs-summary-total {
-    margin-top: 4px;
-    padding-top: 14px;
-    border-top: 2px solid #eef0f3;
-}
-
 .sbs-summary-total strong {
     color: #111827;
     font-size: 15px;
@@ -184,19 +178,10 @@ html, body { overscroll-behavior-y: contain; }
     align-items: start;
 }
 
-.sbs-booking-main {
-    background: #fff;
-    border-radius: 10px;
-    padding: 26px;
-}
-
 .sbs-booking-sidebar {
     position: sticky;
     top: 20px;
-    background: #fff;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
-    padding: 30px;
 }
 
 @media (max-width: 1024px) {
@@ -225,7 +210,6 @@ html, body { overscroll-behavior-y: contain; }
     left: 20px;
     right: 20px;
     height: 2px;
-    background: #e5e7eb;
     z-index: 0;
     border-radius: 2px;
 }
@@ -253,11 +237,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-step-bubble {
-    width: 40px;
-    height: 40px;
     border-radius: 50%;
-    background: #fff;
-    border: 2px solid #e5e7eb;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -283,15 +263,6 @@ html, body { overscroll-behavior-y: contain; }
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color) 15%, transparent);
 }
 
-.sbs-step.active .sbs-step-number {
-    color: #fff;
-}
-
-.sbs-step.completed .sbs-step-bubble {
-    background: #10B981;
-    border-color: #10B981;
-}
-
 .sbs-step.completed .sbs-step-number {
     display: none;
 }
@@ -310,11 +281,6 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-step.active .sbs-step-title {
     color: var(--primary-color);
-    font-weight: 600;
-}
-
-.sbs-step.completed .sbs-step-title {
-    color: #10B981;
 }
 
 /* Form Steps */
@@ -340,9 +306,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-form-step h3 {
-    font-size: 24px;
-    font-weight: 700;
-    color: #1a1a1a;
     margin-bottom: 30px;
 }
 
@@ -357,7 +320,6 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-service-item:hover {
     background: #fff;
     border-color: var(--primary-color);
-    box-shadow: 0 6px 20px rgba(17, 24, 39, .08);
     transform: translateY(-1px);
 }
 
@@ -366,7 +328,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-service-item.selected {
-    background: #fafafa;
     border-color: var(--primary-color);
     box-shadow: 0 0 0 2px var(--primary-color), 0 6px 20px rgba(17, 24, 39, .08);
 }
@@ -374,12 +335,9 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-popular-badge {
     display: inline-block;
     font-size: 11px;
-    font-weight: 700;
     letter-spacing: .03em;
     padding: 2px 9px;
     border-radius: 20px;
-    background: #fdf2f8;
-    color: #9d174d;
     border: 1px solid #fbcfe8;
     margin-bottom: 10px;
     text-transform: uppercase;
@@ -400,7 +358,6 @@ html, body { overscroll-behavior-y: contain; }
     flex-shrink: 0;
     width: 80px;
     height: 80px;
-    border-radius: 10px;
     overflow: hidden;
     background: #f3f4f6;
 }
@@ -421,10 +378,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-service-name {
-    font-size: 18px;
-    font-weight: 800;
     color: var(--text-primary);
-    margin: 0 0 10px;
     line-height: 1.25;
 }
 
@@ -482,7 +436,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-service-duration {
-    display: block;
     white-space: nowrap;
 }
 
@@ -505,7 +458,6 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-read-more {
     color: var(--sbs-readmore, var(--primary-color));
     font-size: 12px;
-    font-weight: 500;
     text-decoration: none;
     white-space: nowrap;
     margin-left: 2px;
@@ -518,7 +470,6 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-service-price-row {
     font-size: 13px;
     color: var(--text-secondary);
-    margin-top: 8px;
 }
 
 .sbs-service-price {
@@ -574,9 +525,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-service-name {
-    font-size: 18px;
-    font-weight: 800;
-    color: #1a1a1a;
     margin: 0 0 8px 0;
 }
 
@@ -638,7 +586,6 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-option-item:hover {
     border-color: var(--primary-color);
-    background: #f9fafb;
 }
 
 .sbs-option-item.selected {
@@ -651,10 +598,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-option-name {
-    font-size: 16px;
-    font-weight: 600;
     color: #1a1a1a;
-    margin-bottom: 4px;
 }
 
 .sbs-option-description {
@@ -732,13 +676,11 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-staff-card:hover {
     border-color: var(--primary-color);
-    box-shadow: 0 6px 20px rgba(0,0,0,.08);
     transform: translateY(-2px);
 }
 
 .sbs-staff-card.selected {
     border-color: var(--primary-color);
-    border-width: 2px;
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 15%, transparent), 0 6px 20px rgba(0,0,0,.08);
 }
 
@@ -769,9 +711,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-staff-image {
-    width: 80px;
-    height: 80px;
-    border-radius: 50%;
     overflow: hidden;
     background: linear-gradient(135deg, #f3f4f6, #e5e7eb);
     display: flex;
@@ -789,14 +728,11 @@ html, body { overscroll-behavior-y: contain; }
     display: block;
 }
 
-.sbs-staff-initial {
-    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
+.sbs-staff-initial { /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     font-size: 26px;
 }
 
 .sbs-staff-name {
-    font-size: 15px;
-    font-weight: 600;
     color: #111827;
     margin-bottom: 4px;
     line-height: 1.3;
@@ -843,8 +779,6 @@ html, body { overscroll-behavior-y: contain; }
     font-weight: 700;
     padding: 2px 7px;
     border-radius: 20px;
-    background: #fdf2f8;
-    color: #9d174d;
     border: 1px solid #fbcfe8;
     text-transform: uppercase;
     letter-spacing: .03em;
@@ -868,13 +802,11 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-calendar-container {
     border: 1px solid var(--border-color);
     border-radius: 8px;
-    overflow: hidden;
     max-width: 100%;
 }
 
 /* View Toggle Buttons */
 .sbs-calendar-header {
-    display: flex;
     gap: 0;
     background: #fafafa;
     border-bottom: 1px solid var(--border-color);
@@ -882,14 +814,8 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-view-toggle {
     flex: 1;
-    padding: 12px 16px;
-    background: transparent;
-    border: none;
     border-right: 1px solid var(--border-color);
-    font-size: 14px;
-    font-weight: 500;
     color: var(--text-secondary);
-    cursor: pointer;
     transition: all 0.2s ease;
 }
 
@@ -936,9 +862,7 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-week-next {
     width: 44px;
     height: 44px;
-    background: #fff;
     border: 1px solid var(--border-color);
-    border-radius: 50%;
     font-size: 20px;
     color: var(--text-primary);
     cursor: pointer;
@@ -950,7 +874,6 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-week-prev:hover,
 .sbs-week-next:hover {
-    background: #fafafa;
     border-color: var(--primary-color);
 }
 
@@ -978,14 +901,12 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-day-button:hover:not(.disabled) {
-    background: #fafafa;
     border-color: var(--primary-color);
 }
 
 .sbs-day-button.selected {
     background: var(--primary-color);
     border-color: var(--primary-color);
-    color: #fff;
 }
 
 .sbs-day-button.disabled {
@@ -997,7 +918,6 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-day-button.today {
     border-color: var(--primary-color);
-    font-weight: 600;
 }
 
 .sbs-day-name {
@@ -1053,9 +973,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 .sbs-month-prev,
 .sbs-month-next {
-    background: #f3f4f6;
     border: none;
-    border-radius: 50%;
     width: 32px;
     height: 32px;
     font-size: 18px;
@@ -1063,10 +981,7 @@ html, body { overscroll-behavior-y: contain; }
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #374151;
 }
-.sbs-month-prev:hover,
-.sbs-month-next:hover { background: #e5e7eb; }
 
 /* 7-column grid */
 .sbs-month-grid {
@@ -1110,32 +1025,24 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-month-cell.today {
     border-color: var(--primary-color, #ec4899);
     color: var(--primary-color, #ec4899);
-    font-weight: 700;
 }
 .sbs-month-cell.selected,
 .sbs-month-cell.sbs-day-button.selected {
     background: var(--primary-color, #ec4899);
-    color: #fff !important;
     border-color: var(--primary-color, #ec4899);
 }
 .sbs-month-cell:not(.disabled):not(.empty):hover {
     border-color: var(--primary-color, #ec4899);
-    background: #fdf2f8;
 }
 
 .sbs-time-slots {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
     gap: 8px;
-    padding: 16px;
-    background: #f9fafb;
-    border-radius: 10px;
     min-height: 80px;
 }
 
 .sbs-slot-time {
-    font-size: 14px;
-    font-weight: 600;
     color: #111827;
     line-height: 1.2;
     display: block;
@@ -1177,7 +1084,6 @@ html, body { overscroll-behavior-y: contain; }
     border-color: var(--primary-color);
     background: color-mix(in srgb, var(--primary-color) 6%, #fff);
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0,0,0,.08);
 }
 
 .sbs-time-slot:not(.sbs-time-slot-unavail):not(.selected):hover .sbs-slot-check {
@@ -1190,15 +1096,6 @@ html, body { overscroll-behavior-y: contain; }
     background: var(--primary-color);
     transform: translateY(-1px);
     box-shadow: 0 4px 16px color-mix(in srgb, var(--primary-color) 35%, transparent);
-}
-
-.sbs-time-slot.selected .sbs-slot-time {
-    color: #fff;
-}
-
-.sbs-time-slot.selected .sbs-slot-check {
-    color: rgba(255,255,255,.9);
-    opacity: 1;
 }
 
 /* Unavailable - muted, not clickable */
@@ -1240,16 +1137,10 @@ html, body { overscroll-behavior-y: contain; }
 
 /* Customer Form */
 .sbs-booking-summary {
-    background: #f9fafb;
-    border: 2px solid #e5e7eb;
-    border-radius: 12px;
-    padding: 20px;
     margin-bottom: 30px;
 }
 
 .sbs-booking-summary h4 {
-    font-size: 18px;
-    font-weight: 700;
     margin-bottom: 15px;
 }
 
@@ -1265,19 +1156,12 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-summary-edit-btn {
     background: none;
     border: 1.5px solid #e5e7eb;
-    border-radius: 6px;
     padding: 4px 7px;
     cursor: pointer;
-    font-size: 12px;
-    color: #6b7280; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
+    font-size: 12px; /* 4.6.2: contrast - was #9ca3af (2.54:1 on white), under the 4.5:1 WCAG AA floor. #6b7280 = 4.83:1. */
     flex-shrink: 0;
     transition: all .15s;
     line-height: 1;
-}
-.sbs-summary-edit-btn:hover {
-    border-color: #ec4899;
-    background: #fff5f9;
-    color: #ec4899;
 }
 
 /* Keep empty summary rows non-interactive even when theme CSS overrides [hidden]. */
@@ -1290,8 +1174,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-summary-total {
-    font-size: 18px;
-    font-weight: 700;
     color: var(--primary-color);
     padding-top: 15px;
     margin-top: 10px;
@@ -1300,9 +1182,6 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-customer-form {
     background: #fff;
-    border: 2px solid #e5e7eb;
-    border-radius: 12px;
-    padding: 30px;
 }
 
 .sbs-form-group {
@@ -1312,8 +1191,6 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-form-group label {
     display: block;
-    font-size: 14px;
-    font-weight: 600;
     color: #1a1a1a;
     margin-bottom: 8px;
 }
@@ -1323,7 +1200,6 @@ html, body { overscroll-behavior-y: contain; }
     width: 100%;
     padding: 12px;
     border: 2px solid #e5e7eb;
-    border-radius: 8px;
     font-size: 16px;
     transition: all 0.3s ease;
 }
@@ -1341,10 +1217,7 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-guest-contact-card {
-    border: 1.5px solid #e5e7eb;
-    border-radius: 12px;
     padding: 14px;
-    background: #f9fafb;
 }
 
 .sbs-guest-contact-title {
@@ -1373,8 +1246,6 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-guest-contact-grid input {
     width: 100%;
     padding: 11px 12px;
-    border: 1.5px solid #e5e7eb;
-    border-radius: 10px;
     background: #fff;
     font-size: 15px;
 }
@@ -1386,20 +1257,10 @@ html, body { overscroll-behavior-y: contain; }
     margin-top: 30px;
 }
 
-.sbs-btn-back {
-    background: #f3f4f6;
-    color: #374151;
-}
-
-.sbs-btn-back:hover {
-    background: #e5e7eb;
-}
-
 .sbs-btn-next:hover,
 .sbs-btn-submit:hover {
     background: var(--primary-hover);
     transform: translateY(-1px);
-    box-shadow: 0 6px 16px rgba(0,0,0,.14);
 }
 
 .sbs-btn:active {
@@ -1408,7 +1269,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-btn-secondary {
-    background: #fff;
     color: var(--primary-color);
     border: 2px solid var(--primary-color);
 }
@@ -1486,27 +1346,18 @@ html, body { overscroll-behavior-y: contain; }
 /* Success Message */
 .sbs-success-message {
     text-align: center;
-    padding: 48px 24px 36px;
     max-width: 480px;
     margin: 0 auto;
 }
 
 .sbs-success-icon {
-    width: 72px;
-    height: 72px;
-    background: #10B981;
-    border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
     margin: 0 auto 24px;
-    box-shadow: 0 0 0 8px rgba(16, 185, 129, .12);
 }
 
 .sbs-success-message h3 {
-    font-size: 24px;
-    font-weight: 700;
-    color: #111827;
     margin-bottom: 8px;
 }
 
@@ -1614,12 +1465,6 @@ html, body { overscroll-behavior-y: contain; }
     gap: 10px;
     flex-wrap: wrap;
     margin: 24px auto 0;
-}
-
-.sbs-success-action-link.primary {
-    background: #111827;
-    border-color: #111827;
-    color: #fff;
 }
 
 .sbs-success-book-again {
@@ -1738,7 +1583,6 @@ html, body { overscroll-behavior-y: contain; }
     padding: 8px 10px;
     border: 1px solid #86efac;
     border-radius: 8px;
-    background: #fff;
     color: #111827;
     cursor: pointer;
     text-align: left;
@@ -1764,7 +1608,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-next-opening-chip:hover {
-    border-color: #16a34a;
     box-shadow: 0 10px 22px rgba(22, 163, 74, .12);
 }
 
@@ -1908,49 +1751,6 @@ html, body { overscroll-behavior-y: contain; }
         min-width: 0 !important;
         line-height: 1.3 !important;
     }
-
-    #sbs-guest-banner-cancel {
-        flex: 0 0 auto !important;
-        min-height: 36px !important;
-        padding: 0 8px !important;
-        text-transform: uppercase !important;
-    }
-
-    .sbs-staff-card-any,
-    body.sbs-booking-immersive .sbs-staff-card-any {
-        display: flex !important;
-        flex-direction: column !important;
-        align-items: center !important;
-        justify-content: center !important;
-        gap: 10px !important;
-        text-align: center !important;
-        min-height: 158px !important;
-        padding: 18px 16px !important;
-    }
-
-    .sbs-staff-card-any .sbs-staff-image,
-    body.sbs-booking-immersive .sbs-staff-card-any .sbs-staff-image {
-        margin: 0 auto !important;
-        width: 64px !important;
-        height: 64px !important;
-    }
-
-    .sbs-staff-card-any .sbs-staff-name,
-    body.sbs-booking-immersive .sbs-staff-card-any .sbs-staff-name {
-        width: 100% !important;
-        font-size: 18px !important;
-        line-height: 1.2 !important;
-        text-align: center !important;
-    }
-
-    .sbs-staff-card-any .sbs-staff-bio,
-    body.sbs-booking-immersive .sbs-staff-card-any .sbs-staff-bio {
-        width: 100% !important;
-        max-width: 280px !important;
-        margin: 0 auto !important;
-        line-height: 1.35 !important;
-        text-align: center !important;
-    }
 }
 
 /* 5.1.9 Fresha-inspired experience polish: quieter shell, sharper states, app-like mobile. */
@@ -1966,17 +1766,12 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-page-title {
     color: var(--sbs-ink);
     font-size: clamp(28px, 4vw, 44px);
-    line-height: 1.05;
-    letter-spacing: 0;
-    margin: 0 0 22px;
 }
 
 .sbs-category-tabs-wrap {
-    background: rgba(255, 255, 255, .94);
     backdrop-filter: blur(12px);
     border: 1px solid rgba(17, 24, 39, .08);
     border-radius: 8px;
-    box-shadow: 0 10px 30px rgba(15, 23, 42, .06);
 }
 
 .sbs-cat-tab,
@@ -2132,7 +1927,6 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-booking-sidebar {
     border-radius: 16px;
-    background: #ffffff;
 }
 
 /* ── 3. Progress steps ── */
@@ -2141,12 +1935,6 @@ html, body { overscroll-behavior-y: contain; }
     height: 36px;
     border: 1.5px solid #d1d5db;
     background: #ffffff;
-}
-
-.sbs-step.active .sbs-step-bubble {
-    background: #111827;
-    border-color: #111827;
-    box-shadow: 0 0 0 5px rgba(17, 24, 39, 0.10);
 }
 
 .sbs-step.completed .sbs-step-bubble {
@@ -2161,15 +1949,12 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-step-progress { background: #111827; }
 .sbs-step-track { background: #e5e7eb; }
-
-.sbs-step.active .sbs-step-title { color: #111827; }
 .sbs-step.completed .sbs-step-title { color: #111827; }
 
 /* ── 4. Section headings ── */
 .sbs-form-step h3 {
     font-size: 22px;
     font-weight: 700;
-    letter-spacing: -0.3px;
     color: #111827;
 }
 
@@ -2191,9 +1976,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 .sbs-service-name {
-    font-size: 16px;
-    font-weight: 600;
-    letter-spacing: -0.1px;
     color: #111827;
 }
 
@@ -2273,7 +2055,6 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-day-button.selected {
     background: #111827 !important;
     border-color: #111827 !important;
-    color: #ffffff;
 }
 
 .sbs-day-button.today {
@@ -2285,7 +2066,6 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-month-cell.today {
     border-color: #111827 !important;
     color: #111827 !important;
-    font-weight: 700;
 }
 
 .sbs-month-cell.selected,
@@ -2302,8 +2082,6 @@ html, body { overscroll-behavior-y: contain; }
 
 /* ── 11. Time slots ── */
 .sbs-time-slots {
-    background: #f9fafb;
-    border-radius: 14px;
     gap: 8px;
 }
 
@@ -2325,13 +2103,7 @@ html, body { overscroll-behavior-y: contain; }
 
 /* ── 12. Option / add-on items ── */
 .sbs-option-item:hover {
-    border-color: rgba(17, 24, 39, 0.26);
     background: #f9fafb;
-}
-
-.sbs-option-item.selected {
-    border-color: #111827;
-    background: #f8f9fb;
 }
 
 .sbs-option-main .sbs-option-checkbox:checked {
@@ -2350,7 +2122,6 @@ html, body { overscroll-behavior-y: contain; }
 
 .sbs-summary-total {
     color: #111827 !important;
-    border-top-color: rgba(17, 24, 39, 0.10) !important;
 }
 
 #sbs-summary-total { color: #111827 !important; }
@@ -2376,8 +2147,6 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-form-group input,
 .sbs-form-group textarea,
 .sbs-form-group select {
-    border: 1.5px solid rgba(17, 24, 39, 0.14);
-    border-radius: 10px;
     transition: border-color .18s, box-shadow .18s;
     background: #ffffff;
 }
@@ -2387,7 +2156,6 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-form-group select:focus {
     border-color: #111827 !important;
     box-shadow: 0 0 0 4px rgba(17, 24, 39, 0.08) !important;
-    outline: none;
 }
 
 .sbs-guest-contact-card {
@@ -2454,9 +2222,7 @@ html, body { overscroll-behavior-y: contain; }
 /* ── 16. Cart bar & mobile drawer ── */
 #sbs-mobile-cart-bar {
     background: #111827;
-    border: none;
     border-radius: 14px;
-    box-shadow: 0 8px 32px rgba(17, 24, 39, 0.28);
 }
 
 #sbs-cart-next-btn {
@@ -2522,10 +2288,6 @@ html, body { overscroll-behavior-y: contain; }
     box-shadow: none;
 }
 
-.sbs-prog-dot {
-    border-radius: 999px;
-}
-
 .sbs-prog-step.active .sbs-prog-dot,
 .sbs-prog-step.completed .sbs-prog-dot {
     background: var(--sbs-ink);
@@ -2563,17 +2325,6 @@ html, body { overscroll-behavior-y: contain; }
 }
 
 @media (max-width: 768px) {
-    .sbs-booking-container {
-        padding: 0;
-        background: #f7f8fa;
-    }
-
-    .sbs-booking-main {
-        border: 0;
-        border-radius: 0;
-        box-shadow: none;
-        padding: 16px 14px 104px;
-    }
 
     .sbs-page-title {
         font-size: 28px;
@@ -2585,35 +2336,13 @@ html, body { overscroll-behavior-y: contain; }
         margin-right: -4px;
     }
 
-    .sbs-service-item {
-        padding: 16px;
-        margin-bottom: 10px;
-    }
-
-    .sbs-service-name {
-        font-size: 16px;
-    }
-
-    .sbs-time-slot {
-        min-height: 48px;
-        font-weight: 700;
-    }
-
     #sbs-mobile-cart-bar {
-        left: 10px;
-        right: 10px;
-        bottom: 10px;
         border-radius: 8px;
         border: 1px solid rgba(17, 24, 39, .10);
-        box-shadow: 0 18px 46px rgba(15, 23, 42, .20);
     }
 
     #sbs-mobile-drawer {
-        left: 10px;
-        right: 10px;
-        border-radius: 8px 8px 0 0;
         border: 1px solid rgba(17, 24, 39, .10);
-        box-shadow: 0 -18px 46px rgba(15, 23, 42, .16);
     }
 }
 
@@ -2645,13 +2374,10 @@ html, body { overscroll-behavior-y: contain; }
 .sbs-loading {
     text-align: center;
     padding: 40px 20px;
-    color: #666;
 }
 
 .sbs-loading .spinner {
     display: inline-block;
-    width: 20px;
-    height: 20px;
     border: 3px solid #e5e7eb;
     border-top-color: var(--primary-color);
     border-radius: 50%;
@@ -2707,9 +2433,6 @@ html, body { overscroll-behavior-y: contain; }
     scroll-margin-top: 20px;
     border-top: 1px solid var(--border-color);
     padding-top: 16px;
-    color: #ec4899;
-    font-weight: 900;
-    font-size: 27px;
 }
 
 .sbs-category-title:first-child {
@@ -2719,12 +2442,10 @@ html, body { overscroll-behavior-y: contain; }
 
 /* Category Tabs (Square-style) */
 .sbs-category-tabs {
-    display: flex;
     gap: 0;
     margin-bottom: 30px;
     padding-bottom: 0;
     border-bottom: 1px solid var(--border-color);
-    overflow-x: auto;
     -webkit-overflow-scrolling: touch;
 }
 
@@ -2785,13 +2506,7 @@ details summary {
 
 /* Sticky category tab bar */
 .sbs-category-tabs-wrap {
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    background: #fff;
     border-bottom: 1px solid #e5e7eb;
-    margin-bottom: 8px;
-    padding: 10px 0 10px;
     box-shadow: 0 2px 0 #fff, 0 -8px 0 8px #fff;
 }
 .sbs-category-tabs {
@@ -2833,13 +2548,10 @@ details summary {
     box-shadow: 0 1px 3px rgba(0,0,0,.06), 0 1px 0 rgba(255,255,255,.9) inset;
     letter-spacing: -.01em;
 }
-.sbs-cat-tab:hover  { color: #111; border-color: #d1d5db; }
+.sbs-cat-tab:hover  { color: #111; }
 .sbs-cat-tab.active {
-    color: #fff;
     background: #050505;
     border-color: #050505;
-    font-weight: 800;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, .14);
 }
 
 /* Compact service search bar (below category tabs) */
@@ -2853,11 +2565,6 @@ details summary {
     clip: rect(0, 0, 0, 0) !important;
     white-space: nowrap !important;
     border: 0 !important;
-}
-
-.sbs-service-search-wrap {
-    position: relative;
-    margin: 2px 0 14px;
 }
 .sbs-service-search-wrap {
     position: relative !important;
@@ -2947,14 +2654,10 @@ details summary {
     border-radius: 10px;
     overflow: hidden;
     flex-shrink: 0;
-    background: #f3f4f6;
     border: 1px solid #f1f5f9;
 }
 .sbs-service-img-wrap img {
-    width: 100%;
-    height: 100%;
     object-fit: cover;
-    display: block;
 }
 
 /* Keep original .sbs-book-btn fully intact, just adjust when inside right-col */
@@ -3009,16 +2712,11 @@ details summary {
     -webkit-tap-highlight-color: transparent;
 }
 .sbs-prog-dot {
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
     background: #fff;
     border: 2px solid var(--border-color);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 12px;
-    font-weight: 700;
     color: #aaa;
     transition: all .2s;
 }
@@ -3028,8 +2726,6 @@ details summary {
     color: #fff;
 }
 .sbs-prog-step.completed .sbs-prog-dot {
-    background: #16a34a;
-    border-color: #16a34a;
     color: #fff;
 }
 .sbs-prog-step.completed .sbs-prog-dot::after {
@@ -3047,7 +2743,7 @@ details summary {
     text-transform: uppercase;
     letter-spacing: .4px;
 }
-.sbs-prog-step.active .sbs-prog-label  { color: #000; font-weight: 700; }
+.sbs-prog-step.active .sbs-prog-label  { color: #000; }
 .sbs-prog-step.completed .sbs-prog-label { color: #16a34a; }
 
 .sbs-prog-line {
@@ -3057,14 +2753,11 @@ details summary {
     margin-bottom: 16px; /* align with dots */
     transition: background .2s;
 }
-.sbs-prog-line.done { background: #16a34a; }
 
 /* Page title */
 .sbs-page-title {
     font-size: 26px;
-    font-weight: 700;
     margin: 10px 0 24px;
-    letter-spacing: -.3px;
 }
 
 /* Times hint text */
@@ -3077,9 +2770,6 @@ details summary {
 
 /* Category title heading */
 .sbs-category-title {
-    font-size: 20px;
-    font-weight: 700;
-    margin: 28px 0 8px;
     scroll-margin-top: 50px;
 }
 
@@ -3165,16 +2855,10 @@ details summary {
 @media (max-width: 768px) {
 
     .sbs-booking-container {
-        padding: 0;
         padding-bottom: 80px; /* space for bottom cart bar */
     }
     .sbs-booking-layout {
         display: block; /* single column */
-    }
-    .sbs-booking-main {
-        padding: 12px 14px 24px;
-        border-radius: 0;
-        box-shadow: none;
     }
     /* Desktop sidebar fully hidden on mobile */
     .sbs-booking-sidebar {
@@ -3222,48 +2906,33 @@ details summary {
     }
 
     /* Mobile and waitlist styles */
-    .sbs-category-title { font-size: 15px; margin: 18px 0 6px; }
 
     /* Mobile and waitlist styles */
-    .sbs-service-item  { padding: 16px 14px; margin-bottom: 12px; border-radius: 10px; }
-    .sbs-service-name  { font-size: 16px; font-weight: 800; margin-bottom: 8px; }
     .sbs-service-details,
     .sbs-service-price-row { font-size: 12px; }
-    .sbs-service-price { font-size: 13px; font-weight: 400; }
-    .sbs-service-img-wrap  { width: 74px; height: 74px; border-radius: 8px; }
-    .sbs-service-right-col { margin-left: 10px; gap: 6px; }
-    .sbs-service-right-col .sbs-book-btn {
-        width: 74px; font-size: 11px; padding: 7px 4px;
-    }
+    .sbs-service-right-col { gap: 6px; }
     .sbs-book-btn { font-size: 12px; padding: 7px 12px; }
 
     /* Mobile and waitlist styles */
     .sbs-form-step h2 { font-size: 16px; margin-bottom: 12px; }
 
     /* Mobile and waitlist styles */
-    .sbs-option-name  { font-size: 13px; }
-    .sbs-option-price { font-size: 13px; }
-    .sbs-option-item  { padding: 12px 14px; }
 
     /* Mobile and waitlist styles */
     .sbs-staff-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
     .sbs-staff-name { font-size: 13px; }
 
     /* Mobile and waitlist styles */
-    .sbs-day-button  { padding: 7px 2px; border-radius: 6px; }
-    .sbs-day-number  { font-size: 13px; }
-    .sbs-day-name    { font-size: 9px; margin-bottom: 2px; }
+    .sbs-day-name    { margin-bottom: 2px; }
     .sbs-week-days   { gap: 3px; }
     .sbs-times-grid  { grid-template-columns: repeat(3, 1fr); gap: 6px; }
-    .sbs-time-slot   { font-size: 12px; padding: 8px 4px; }
 
     /* Mobile and waitlist styles */
-    .sbs-form-group label    { font-size: 13px; }
     .sbs-form-group input,
-    .sbs-form-group textarea { font-size: 14px; padding: 10px 12px; }
+    .sbs-form-group textarea { padding: 10px 12px; }
 
     /* Mobile and waitlist styles */
-    .sbs-btn               { font-size: 14px; padding: 11px 16px; }
+    .sbs-btn               { font-size: 14px; }
     .sbs-navigation-buttons { gap: 10px; margin-top: 18px; }
 }
 
@@ -3282,16 +2951,11 @@ details summary {
     /* Mobile and waitlist styles */
     #sbs-mobile-cart-bar {
         display: none;
-        align-items: center;
         position: fixed;
         bottom: 0; left: 0; right: 0;
         z-index: 9990;
-        background: #fff;
-        border-top: 1px solid #e5e7eb;
-        box-shadow: 0 -18px 38px rgba(15, 23, 42, .12);
         padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
         gap: 12px;
-        min-height: 78px;
         cursor: pointer;
         user-select: none;
         -webkit-tap-highlight-color: rgba(236,72,153,.08);
@@ -3306,11 +2970,9 @@ details summary {
 
     /* Avatar circle */
     #sbs-cart-avatar {
-        width: 42px; height: 42px;
         background: #111827;
         border-radius: 50%;
-        display: flex; align-items: center; justify-content: center;
-        font-size: 14px; font-weight: 900; color: #fff;
+        display: flex; align-items: center; justify-content: center; color: #fff;
         flex-shrink: 0; overflow: hidden;
     }
     #sbs-cart-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -3321,20 +2983,17 @@ details summary {
         min-width: 0;
         padding-right: 2px;
     }
-    #sbs-cart-name {
-        font-size: 15px; font-weight: 900; color: #111827;
+    #sbs-cart-name { font-weight: 900;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     #sbs-cart-meta {
         margin-top: 2px;
-        font-size: 12px; color: #6b7280;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
 
     /* Expand button */
     #sbs-cart-expand-btn {
-        width: 34px; height: 34px;
-        background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 50%;
+        background: #f3f4f6; border: 1px solid #e5e7eb;
         font-size: 13px; cursor: pointer; flex-shrink: 0;
         color: #111827; transition: transform .25s, background-color .2s;
         display: flex; align-items: center; justify-content: center;
@@ -3343,28 +3002,22 @@ details summary {
 
     /* Next button */
     #sbs-cart-next-btn {
-        min-height: 48px;
         padding: 12px 18px;
         background: #16a34a; color: #fff;
-        border: none; border-radius: 999px;
-        font-size: 14px; font-weight: 900;
+        border: none;
+        font-size: 14px;
         cursor: pointer; flex-shrink: 0;
-        white-space: nowrap;
         box-shadow: 0 12px 28px rgba(22, 163, 74, .22);
     }
-    #sbs-cart-next-btn:disabled {
-        background: #e5e7eb;
-        color: #6b7280; /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
+    #sbs-cart-next-btn:disabled { /* 4.6.2: contrast - was #9ca3af on #e5e7eb = 2.05:1, effectively invisible.
            Disabled controls are WCAG-exempt, so this is legibility not compliance:
            #6b7280 reads at 3.9:1 and still looks plainly inactive next to the
            white-on-green enabled state. */
         cursor: default;
-        box-shadow: none;
     }
 
     #sbs-cart-back-btn {
         display: none;
-        min-height: 44px;
         padding: 10px 14px;
         border: 1px solid #d1d5db;
         border-radius: 999px;
@@ -3432,9 +3085,7 @@ details summary {
         position: fixed;
         bottom: var(--sbs-mobile-bar-height, 78px); left: 0; right: 0;
         z-index: 9989;
-        background: #fff;
         border-top: 1px solid #e5e7eb;
-        border-radius: 24px 24px 0 0;
         box-shadow: 0 -18px 46px rgba(15, 23, 42, .22);
         padding: 0;
         max-height: 75vh;
@@ -3583,13 +3234,11 @@ details summary {
     background: #ec4899;
     color: #fff;
     border: none;
-    border-radius: 28px;
     padding: 12px 20px;
     display: flex;
     align-items: center;
     gap: 8px;
     font-size: 14px;
-    font-weight: 600;
     cursor: pointer;
     box-shadow: 0 4px 16px rgba(236,72,153,.4);
     transition: transform .2s, box-shadow .2s, padding .4s cubic-bezier(.4,0,.2,1), border-radius .4s, width .4s, max-width .4s;
@@ -3957,13 +3606,8 @@ details summary {
 
 .sbs-category-title {
     color: #111827;
-    font-size: 24px;
     line-height: 1.2;
     text-shadow: none;
-}
-
-.sbs-calendar-container {
-    overflow: hidden;
 }
 
 .sbs-time-slots {
@@ -3972,8 +3616,6 @@ details summary {
 }
 
 .sbs-success-message {
-    background: #fff;
-    border: 1px solid #e5e7eb;
     box-shadow: var(--sbs-shadow-sm);
 }
 
@@ -3983,24 +3625,8 @@ details summary {
     }
 
     .sbs-booking-main {
-        padding: 18px 14px;
-        border-radius: 0;
         border-left: none;
         border-right: none;
-    }
-
-    .sbs-service-item {
-        padding: 16px 14px;
-        border-radius: 14px;
-        margin-bottom: 12px;
-    }
-
-    .sbs-service-name {
-        font-size: 17px;
-    }
-
-    .sbs-service-details {
-        font-size: 13px;
     }
 
     .sbs-navigation-buttons {
@@ -4187,7 +3813,6 @@ details summary {
 .sbs-option-name {
     margin-bottom: 3px;
     font-size: 15px;
-    font-weight: 800;
 }
 
 .sbs-option-check {
@@ -4467,7 +4092,6 @@ details summary {
     }
 
     .sbs-time-slot {
-        min-height: 46px;
         padding: 12px 6px;
         font-size: 13px;
         font-weight: 800;
@@ -4481,8 +4105,6 @@ details summary {
     #sbs-mobile-cart-bar {
         align-items: center;
         gap: 10px;
-        border-top: 1px solid #e5e7eb;
-        box-shadow: 0 -10px 30px rgba(15, 23, 42, .10);
     }
 
     #sbs-cart-name {
@@ -4500,7 +4122,6 @@ details summary {
     #sbs-cart-next-btn {
         min-height: 48px;
         border-radius: 999px;
-        font-weight: 900;
         white-space: nowrap;
     }
 }
@@ -4549,9 +4170,6 @@ details summary {
 }
 
 @media (max-width: 768px) {
-    .sbs-booking-container {
-        background: #f8fafc;
-    }
 
     .sbs-booking-main {
         background: #fff;
@@ -4745,12 +4363,10 @@ details summary {
     .sbs-option-name {
         font-size: 15px;
         font-weight: 900;
-        line-height: 1.25;
     }
 
     .sbs-option-price {
         color: #374151;
-        font-size: 14px;
         font-weight: 700;
     }
 
@@ -4817,7 +4433,6 @@ details summary {
     #sbs-mobile-cart-bar {
         min-height: 78px;
         padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
-        background: rgba(255, 255, 255, .96);
         backdrop-filter: blur(16px);
     }
 
@@ -4901,36 +4516,20 @@ details summary {
 
 #sbs-toast {
     position: fixed;
-    left: 50%;
     bottom: calc(92px + env(safe-area-inset-bottom, 0px));
     z-index: 100000;
     width: min(440px, calc(100vw - 28px));
-    padding: 13px 16px;
-    border-radius: 14px;
-    background: #111827;
     color: #fff;
-    font-size: 14px;
-    font-weight: 750;
-    line-height: 1.35;
     opacity: 0;
     pointer-events: none;
     transform: translate(-50%, 12px);
     transition: opacity .2s ease, transform .2s ease;
-    box-shadow: 0 18px 45px rgba(15, 23, 42, .24);
     white-space: pre-line;
 }
 
 #sbs-toast.show {
     opacity: 1;
     transform: translate(-50%, 0);
-}
-
-#sbs-toast.error {
-    background: #991b1b;
-}
-
-#sbs-toast.success {
-    background: #166534;
 }
 
 .sbs-loading {
@@ -4961,15 +4560,12 @@ details summary {
     align-items: center;
     justify-content: center;
     min-height: 230px;
-    padding: 34px 18px;
     border: 1px solid #e5e7eb;
     border-radius: 18px;
     background: linear-gradient(180deg, #fff, #f8fafc);
-    text-align: center;
 }
 
 .sbs-empty-icon {
-    display: flex;
     align-items: center;
     justify-content: center;
     width: 54px;
@@ -4983,38 +4579,18 @@ details summary {
 }
 
 .sbs-empty-title {
-    margin: 0 0 7px;
-    color: #111827;
-    font-size: 17px;
-    font-weight: 900;
     line-height: 1.28;
 }
 
-.sbs-empty-subtext {
-    margin: 0 0 20px;
-    color: #6b7280;
-    font-size: 14px;
-    line-height: 1.45;
-}
-
 .sbs-empty-actions {
-    display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
     gap: 10px;
 }
 
 .sbs-empty-actions button {
     min-height: 42px;
-    padding: 10px 16px;
     border: 1px solid #d1d5db;
-    border-radius: 999px;
-    background: #fff;
     color: #111827;
-    cursor: pointer;
-    font-size: 14px;
-    font-weight: 850;
 }
 
 .sbs-empty-actions .sbs-try-next-date {
@@ -5058,29 +4634,16 @@ details summary {
 .sbs-success-message {
     position: relative;
     overflow: hidden;
-    border: 1px solid #dcfce7;
-    background:
-        radial-gradient(circle at 50% -20%, rgba(22, 163, 74, .16), transparent 42%),
-        #fff;
     box-shadow: 0 18px 50px rgba(15, 23, 42, .10);
 }
 
 .sbs-success-icon {
-    box-shadow: 0 12px 30px rgba(16, 185, 129, .25);
     animation: sbsPulseSoft 2s ease-in-out infinite;
 }
 
 .sbs-success-message h3 {
     color: #111827;
-    font-size: 26px;
-    font-weight: 950;
     line-height: 1.15;
-}
-
-.sbs-success-message p {
-    color: #4b5563;
-    font-size: 15px;
-    line-height: 1.55;
 }
 
 @media (max-width: 768px) {
@@ -5295,20 +4858,8 @@ details summary {
         top: 0;
         z-index: 50;
         margin: -12px -12px 10px;
-        padding: 10px 12px;
         border: 0;
         border-bottom: 1px solid #eef2f7;
-        border-radius: 0;
-        box-shadow: 0 4px 16px rgba(15, 23, 42, .06);
-    }
-
-    body.sbs-booking-immersive .sbs-mobile-flow-header p {
-        display: none;
-    }
-
-    body.sbs-booking-immersive .sbs-mobile-flow-header strong {
-        font-size: 16px;
-        line-height: 1.15;
     }
 
     body.sbs-booking-immersive .sbs-mobile-flow-step {
@@ -5317,8 +4868,6 @@ details summary {
     }
 
     body.sbs-booking-immersive .sbs-mobile-flow-count {
-        padding: 6px 10px;
-        font-size: 12px;
         background: #111827;
     }
 
@@ -6910,13 +6459,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
   background: rgba(17,24,39,.92);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
-  border-radius: 14px;
-  box-shadow: 0 18px 45px rgba(15,23,42,.22), 0 1px 0 rgba(255,255,255,.1) inset;
-  font-weight: 700;
 }
-
-#sbs-toast.success { background: rgba(22,101,52,.92); }
-#sbs-toast.error   { background: rgba(153,27,27,.92); }
 
 /* ── Loading spinner ────────────────────────────────────────────── */
 .sbs-loading .spinner {
@@ -8059,29 +7602,6 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     gap: 3px;
     margin-bottom: 10px;
     position: relative;
-    padding-right: 32px;
-}
-
-.yatoon-ai-collapse {
-    position: absolute;
-    top: -4px;
-    right: -2px;
-    width: 28px;
-    height: 28px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: #64748b;
-    cursor: pointer;
-    font-size: 20px;
-    line-height: 1;
-}
-
-.yatoon-ai-collapse:hover,
-.yatoon-ai-collapse:focus {
-    background: #e2e8f0;
-    color: #0f172a;
-    outline: none;
 }
 
 .yatoon-ai-collapsible .yatoon-ai-helper-header {
@@ -8111,15 +7631,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
     outline: none;
 }
 
-.yatoon-ai-helper.is-collapsed {
-    padding: 12px 14px;
-}
-
 .yatoon-ai-helper.is-collapsed .yatoon-ai-helper-body {
-    display: none;
-}
-
-.yatoon-ai-helper.is-collapsed .yatoon-ai-collapse {
     display: none;
 }
 
@@ -8299,7 +7811,7 @@ body.sbs-booking-immersive #sbs-cart-next-btn.sbs-submitting {
 }
 
 /* AI assistant compact close button override */
-.yatoon-ai-collapse { position:absolute !important; top:-4px !important; right:-2px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; width:28px !important; height:28px !important; min-width:28px !important; max-width:28px !important; min-height:28px !important; padding:0 !important; margin:0 !important; border:0 !important; border-radius:999px !important; background:transparent !important; background-color:transparent !important; color:#64748b !important; box-shadow:none !important; font-size:20px !important; line-height:1 !important; text-align:center !important; cursor:pointer !important; appearance:none !important; -webkit-appearance:none !important; }
+.yatoon-ai-collapse { position:absolute !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; width:28px !important; height:28px !important; min-width:28px !important; max-width:28px !important; min-height:28px !important; padding:0 !important; margin:0 !important; border:0 !important; border-radius:999px !important; background:transparent !important; background-color:transparent !important; color:#64748b !important; box-shadow:none !important; font-size:20px !important; text-align:center !important; cursor:pointer !important; appearance:none !important; -webkit-appearance:none !important; }
 .yatoon-ai-collapse:hover, .yatoon-ai-collapse:focus { background:#e2e8f0 !important; background-color:#e2e8f0 !important; color:#0f172a !important; outline:none !important; }
 .yatoon-ai-helper.is-collapsed .yatoon-ai-collapse { display:none !important; }
 
@@ -9568,6 +9080,60 @@ body:has(.yatoon-booking-dialog[open]){overflow:hidden}
 }
 .sbs-booking-recovery:focus { outline: 3px solid #dc2626; outline-offset: 3px; }
 .sbs-booking-container .sbs-navigation-buttons { padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+
+/* Keep the marketing-consent checkbox compact when theme form rules target all inputs. */
+.sbs-booking-container .sbs-marketing-optin .sbs-marketing-optin-row {
+    display: flex !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+    margin: 0 !important;
+    font-weight: 400 !important;
+    cursor: pointer;
+}
+.sbs-booking-container .sbs-marketing-optin [hidden] { display: none !important; }
+.sbs-booking-container .sbs-marketing-optin { margin-bottom: 16px; }
+.sbs-booking-container .sbs-marketing-channel + .sbs-marketing-channel { margin-top: 8px; }
+.sbs-booking-container .sbs-marketing-subscribed {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+}
+.sbs-booking-container .sbs-marketing-subscribed a { font-size: 12px; text-decoration: underline; }
+.sbs-booking-container .sbs-marketing-optin .sbs-marketing-optin-row input[type="checkbox"] {
+    -webkit-appearance: checkbox !important;
+    appearance: auto !important;
+    box-sizing: border-box !important;
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    min-width: 16px !important;
+    max-width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+    max-height: 16px !important;
+    margin: 3px 0 0 !important;
+    padding: 0 !important;
+    border: 1px solid #94a3b8 !important;
+    border-radius: 3px !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    transition: none !important;
+    accent-color: var(--primary-color, #ec4899);
+}
+.sbs-booking-container .sbs-marketing-optin .sbs-marketing-optin-row span {
+    font-size: 13px;
+    line-height: 1.45;
+}
+.sbs-booking-container .sbs-marketing-optin .sbs-marketing-optin-note {
+    margin: 4px 0 0;
+    color: var(--sbs-muted, #667085);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
 @media (max-width: 640px) {
     .sbs-booking-container :is(.sbs-btn,.sbs-time-slot,.sbs-booking-recovery-actions button) { min-height: 44px; }
     body.yatoon-booking-keyboard-open #sbs-mobile-cart-bar { display: none !important; }
@@ -9688,3 +9254,76 @@ body:has(.yatoon-booking-dialog[open]){overflow:hidden}
 .yatoon-sparkle:nth-child(7) { --yatoon-sparkle-left: 96%; --yatoon-sparkle-size: 10px; --yatoon-sparkle-duration: 17s; --yatoon-sparkle-delay: -9s; }
 @keyframes yatoon-emerald-sparkle { 0% { transform: translate3d(0, -12px, 0) rotate(0deg); opacity: 0; } 18% { transform: translate3d(-24px, 15vh, 0) rotate(70deg); opacity: .78; } 44% { transform: translate3d(28px, 42vh, 0) rotate(165deg); opacity: .64; } 72% { transform: translate3d(-25px, 70vh, 0) rotate(255deg); opacity: .72; } 100% { transform: translate3d(18px, calc(100% + 26px), 0) rotate(360deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .yatoon-emerald-sparkles > .yatoon-sparkle-layer { display: none !important; } }
+.sbs-inline-staff-sel.sbs-staff-select-highlight { outline: 3px solid #d97706 !important; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(217, 119, 6, .18) !important; }
+
+
+/* 4.8.3: native checkbox geometry is independent of text-field dimensions. */
+.sbs-booking-container .sbs-customer-form input[type="checkbox"] {
+    appearance:auto !important; -webkit-appearance:checkbox !important;
+    box-sizing:border-box !important; width:16px !important; height:16px !important;
+    min-width:16px !important; max-width:16px !important; min-height:16px !important;
+    padding:0 !important; flex:0 0 16px !important; align-self:flex-start;
+    accent-color:var(--sbs-primary, var(--primary-color, #4f46e5));
+}
+.sbs-booking-container .sbs-marketing-optin-row { min-height:32px; align-items:center; }
+.sbs-booking-container .sbs-marketing-optin-row input[type="checkbox"] { align-self:center; }
+.sbs-booking-container details.sbs-optional-field { padding:0; border:0; margin:14px 0; }
+.sbs-booking-container details.sbs-optional-field > summary { cursor:pointer; min-height:36px; padding:8px 0; font-size:13px; font-weight:600; color:var(--sbs-muted, #475569); }
+.sbs-booking-container details.sbs-optional-field > summary:focus-visible { outline:2px solid var(--primary-color, #4f46e5); outline-offset:3px; border-radius:4px; }
+.sbs-booking-container details.sbs-optional-field[open] > summary { margin-bottom:6px; }
+.sbs-booking-container .sbs-field-error { line-height:1.5; overflow-wrap:anywhere; }
+
+/* 4.8.3: keep policy, consent and card-on-file headings compact on phones.
+   The generic step-heading rule above enlarges every h3 inside a step. */
+@media (max-width: 640px) {
+    .sbs-booking-container .sbs-form-step .sbs-policy-box h3,
+    .sbs-booking-container .sbs-form-step .sbs-consent-box h3 {
+        font-size: 16px !important;
+        line-height: 1.25 !important;
+    }
+    .sbs-booking-container .sbs-form-step .yatoon-cof-title {
+        font-size: 15px !important;
+        line-height: 1.3 !important;
+    }
+}
+
+/* 4.8.3: keep the mobile cart drawer attached to the bottom bar.
+   The drawer now runs to the screen edge and the bar overlays it, so a browser
+   toolbar that shows or hides (changing the safe-area inset and the bar height)
+   can never leave a gap with the page showing through. The selector is
+   deliberately specific: later stylesheets set `bottom` with !important. */
+@media (max-width: 768px) {
+    html body #sbs-mobile-drawer#sbs-mobile-drawer {
+        bottom: 0 !important;
+        box-sizing: border-box !important;
+        padding-bottom: var(--sbs-mobile-bar-height, 78px) !important;
+        max-height: calc(min(68vh, 620px) + var(--sbs-mobile-bar-height, 78px)) !important;
+        overscroll-behavior: contain;
+    }
+    #sbs-drawer-backdrop {
+        touch-action: none;
+        overscroll-behavior: contain;
+    }
+}
+
+/* 4.8.3: outline the date or time choices when "Pick a time" is tapped before a time is chosen. */
+.sbs-booking-container .sbs-step-4 .sbs-time-prompt {
+    border-radius: 14px;
+    outline: 3px solid var(--apple-pink, #ec4899);
+    outline-offset: 4px;
+    animation: sbsTimePromptPulse 1.1s ease-in-out 2;
+}
+@keyframes sbsTimePromptPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(236, 72, 153, 0); }
+    50% { box-shadow: 0 0 0 10px rgba(236, 72, 153, .22); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sbs-booking-container .sbs-step-4 .sbs-time-prompt { animation: none; }
+}
+
+/* Keep translated navigation labels on one line. */
+.sbs-step-2 .sbs-btn-back,.sbs-step-2 .sbs-btn-next{white-space:nowrap;min-width:80px;flex-shrink:0}
+
+/* Allow the option summary to share space without squeezing navigation labels. */
+@media (min-width:641px){.sbs-booking-container .sbs-step-2 .sbs-navigation-buttons{display:flex;flex-wrap:wrap;align-items:stretch}.sbs-booking-container .sbs-step-2 .sbs-option-action-summary{flex:1 1 260px;min-width:0}.sbs-booking-container .sbs-step-2 .sbs-navigation-buttons .sbs-btn{flex:0 0 auto;width:auto!important;min-width:max-content;white-space:nowrap}}
+.sbs-staff-card-any .sbs-staff-initial[data-long]{font-size:12px;line-height:1.1;text-align:center;padding:0 4px;overflow-wrap:anywhere;hyphens:auto}

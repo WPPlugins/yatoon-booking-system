@@ -103,6 +103,7 @@
             sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
                 version: 6,
                 savedAt: Date.now(),
+                lang: CFG.language || '',
                 state: state,
                 input: $input ? $input.value : '',
                 consent: !!($consentBox && $consentBox.checked),
@@ -113,7 +114,8 @@
     function restoreState() {
         try {
             var saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null');
-            if (!saved || saved.version !== 6 || !saved.state || !saved.savedAt || Date.now() - saved.savedAt > STORAGE_TTL) {
+            if (!saved || saved.version !== 6 || !saved.state || !saved.savedAt || Date.now() - saved.savedAt > STORAGE_TTL
+                || (saved.lang || '') !== (CFG.language || '')) {
                 sessionStorage.removeItem(STORAGE_KEY);
                 return null;
             }
@@ -131,10 +133,42 @@
      * Transport
      * ------------------------------------------------------------------ */
 
-    function post(action, data, nonceKey) {
+    // A page served from a full-page cache can be older than WordPress nonces
+    // last (about a day). A request refused with the standard "-1" nonce
+    // failure fetches fresh tokens once and is sent again.
+    var tokenRefresh = null;
+    function refreshTokens() {
+        if (!tokenRefresh) {
+            tokenRefresh = fetch(CFG.ajaxUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+                body: 'action=yatoon_concierge_tokens&page_id=' + encodeURIComponent(CFG.pageId || 0)
+            }).then(function (response) {
+                return response.json();
+            }).then(function (result) {
+                if (!result || !result.success || !result.data || !result.data.nonce) {
+                    throw new Error('token_refresh_failed');
+                }
+                CFG.nonce = result.data.nonce;
+                if (result.data.portalNonce) { CFG.portalNonce = result.data.portalNonce; }
+                if (result.data.pageToken) { CFG.pageToken = result.data.pageToken; }
+                tokenRefresh = null;
+            }).catch(function (error) {
+                tokenRefresh = null;
+                throw error;
+            });
+        }
+        return tokenRefresh;
+    }
+
+    function post(action, data, nonceKey, retried) {
+        var fields = data; // `data` is reused for the parsed response below.
         var body = new URLSearchParams();
         body.append('action', action);
         body.append('nonce', nonceKey === 'portal' ? CFG.portalNonce : CFG.nonce);
+        // Send the customer's chosen language so server messages come back in it.
+        if (CFG.language) { body.append('yatoon_booking_language', CFG.language); }
         Object.keys(data || {}).forEach(function (key) {
             var value = data[key];
             if (Array.isArray(value)) {
@@ -154,6 +188,12 @@
             // dead button; turn that response into a normal rejected request so
             // every caller can restore its controls and offer a retry.
             return response.text().then(function (raw) {
+                if (!retried && response.status === 403 && String(raw).trim() === '-1') {
+                    return refreshTokens().then(function () {
+                        if (fields && 'page_token' in fields) { fields.page_token = CFG.pageToken || ''; }
+                        return post(action, fields, nonceKey, true);
+                    });
+                }
                 var data = null;
                 try { data = raw ? JSON.parse(raw) : null; } catch (error) {
                     var parseError = new Error('invalid_response');
@@ -333,6 +373,55 @@
      * The turn loop
      * ------------------------------------------------------------------ */
 
+    /* 4.9.0: contact details are collected with real inputs, and the AI provider
+     * never sees an email address (it is redacted before the request leaves the
+     * server). So when a customer fixes their email or phone by typing it into
+     * the chat, the model could only answer "thanks for confirming" while the
+     * booking still carried the old, misspelled address. Read the corrected
+     * detail out of the message here, apply it to the booking, and show the
+     * summary again. */
+    var EMAIL_IN_TEXT = /[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i;
+
+    function contactFromText(text) {
+        var out = {};
+        var mail = String(text || '').match(EMAIL_IN_TEXT);
+        if (mail) { out.email = mail[0]; }
+        var rest = String(text || '').replace(EMAIL_IN_TEXT, ' ');
+        var phone = rest.match(/\+?\d[\d\s().\-]{8,}\d/);
+        if (phone) {
+            var digits = phone[0].replace(/\D/g, '');
+            if (digits.length >= 10 && digits.length <= 15) { out.phone = phone[0].trim(); }
+        }
+        return (out.email || out.phone) ? out : null;
+    }
+
+    // "yes" / "that's right" after "Did you mean name@gmail.com?" -- the answer
+    // contains no address, so without this the suggestion was never applied.
+    var AFFIRM = /^(?:yes|yeah|yep|yup|ok|okay|sure|correct|right|please|exactly|是的?|对|對|好的?|可以|嗯|sí|si|vale|claro|dạ|vâng|ừ)(?:[\s.!,，。！]|$)/i;
+    function isAffirmative(text) {
+        var t = String(text || '').trim();
+        return t.length <= 40 && AFFIRM.test(t);
+    }
+
+    function contactStageReached() {
+        var d = state.draft || {};
+        return !!(state.contactReview || (d.name && d.phone && d.email));
+    }
+
+    function applyContactEdit(edit) {
+        if (edit.email) { state.draft.email = edit.email; }
+        if (edit.phone) { state.draft.phone = edit.phone; }
+        state.contactReview = false;
+        state.contactSuggestion = null;
+        persistState();
+        say(T.contactUpdated || 'Thanks - I have updated your contact details.');
+        clearWidgets();
+        var d = state.draft;
+        var phoneOk = d.phone && String(d.phone).indexOf('@') === -1 && String(d.phone).replace(/\D/g, '').length >= 10;
+        if (d.name && phoneOk && EMAIL_IN_TEXT.test(String(d.email || ''))) { return showSummary(); }
+        return askContact();
+    }
+
     function sendMessage(text) {
         if (!text || sending) { return false; }
         // The consent box gates every typed message, including the ones this
@@ -354,6 +443,21 @@
         }
 
         if ($consentError) { $consentError.hidden = true; }
+
+        var contactEdit = contactFromText(text);
+        if (contactEdit && contactStageReached()) {
+            hear(text);
+            clearWidgets();
+            applyContactEdit(contactEdit);
+            return true;
+        }
+
+        if (state.contactSuggestion && isAffirmative(text)) {
+            hear(text);
+            clearWidgets();
+            applyContactEdit({ email: state.contactSuggestion });
+            return true;
+        }
 
         var localServiceQuery = additionalServiceQuery(text);
         if (localServiceQuery !== null) {
@@ -1699,6 +1803,8 @@
     function chooseTime(item) {
         state.draft.start_at = item.id;
         state.draft.time = item.time || null;
+        state.draft.time_label = item.label || null;
+        state.draft.time_label_for = item.id;
         state.selectedStaffMap = item.staffMap || null;
         hear(item.label);
         clearWidgets();
@@ -1776,6 +1882,7 @@
             var value = state.draft[field.key] || (state.knownCustomer && state.knownCustomer[field.key]) || '';
             value = String(value).trim();
             if (field.key === 'phone' && (value.indexOf('@') !== -1 || value.replace(/\D/g, '').length < 7)) { return ''; }
+            if (field.key === 'email' && state.contactSuggestion && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(state.contactSuggestion)) { return state.contactSuggestion; }
             if (field.key === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) { return ''; }
             if (field.key === 'name' && (value.indexOf('@') !== -1 || value.length < 2)) { return ''; }
             return value;
@@ -1803,17 +1910,27 @@
             var value = inputs.phone.value.trim();
             return value.indexOf('@') === -1 && value.replace(/\D/g, '').length >= 10;
         }
+        var phoneMessage = T.phoneInvalid || 'Please enter a valid phone number, including the area code.';
+        function clearPhoneError() {
+            if (error.textContent === phoneMessage) { error.hidden = true; }
+        }
         function showPhoneError() {
-            if (phoneIsValid() || !inputs.phone.value.trim()) { return true; }
-            error.textContent = T.phoneInvalid || 'Please enter a valid phone number, including the area code.';
+            if (phoneIsValid() || !inputs.phone.value.trim()) { clearPhoneError(); return true; }
+            error.textContent = phoneMessage;
             error.hidden = false;
             return false;
         }
         inputs.phone.inputMode = 'tel';
-        inputs.phone.placeholder = '(317) 800-7799';
+        // 4.9.0: this used to complain as soon as 7 digits were typed and then
+        // never take the message back, so a complete, valid number kept showing
+        // "enter a valid phone number". While typing, only a typed "@" (an email
+        // pasted into the phone box) is flagged; an incomplete number is judged
+        // when the customer leaves the field or presses Continue, and the message
+        // goes away the moment the number is complete.
         inputs.phone.addEventListener('input', function () {
-            if (this.value.indexOf('@') !== -1 || this.value.replace(/\D/g, '').length >= 7) { showPhoneError(); }
-            else if (error.textContent === (T.phoneInvalid || 'Please enter a valid phone number, including the area code.')) { error.hidden = true; }
+            if (phoneIsValid()) { clearPhoneError(); }
+            else if (this.value.indexOf('@') !== -1) { showPhoneError(); }
+            else { clearPhoneError(); }
         });
         inputs.phone.addEventListener('blur', showPhoneError);
 
@@ -1839,6 +1956,8 @@
             state.draft.name = name;
             state.draft.phone = phone;
             state.draft.email = email;
+            state.contactReview = false;
+            state.contactSuggestion = null;
             clearWidgets();
             showSummary();
         });
@@ -1909,6 +2028,19 @@
         }
         line(T.when, whenLabel());
         line(T.contact, [draft.name, draft.phone, draft.email].filter(Boolean).join(' · '));
+        // A wrong email or phone is the commonest reason to stop at this card, so
+        // the way back to those fields sits right under them instead of behind
+        // "Change something".
+        var contactRow = card.lastChild;
+        if (contactRow && contactRow.classList && contactRow.classList.contains('ycc-card-row')) {
+            var editContact = el('button', 'ycc-edit-contact', T.editContact || 'Edit contact details');
+            editContact.type = 'button';
+            editContact.addEventListener('click', function () {
+                clearWidgets();
+                askContact();
+            });
+            card.appendChild(editContact);
+        }
 
         var total = el('div', 'ycc-card-total');
         total.appendChild(el('span', null, T.total));
@@ -1935,11 +2067,14 @@
                 { label: T.changeStaff || T.professional, act: 'staff' },
                 { label: T.changeDate || T.when, act: 'date' },
                 { label: T.changeTime || T.pickTime, act: 'times' },
+                { label: T.changeContact || 'Contact details', act: 'contact' },
                 { label: T.keepBooking || 'Keep everything as is', act: 'keep' }
             ];
             chipRow(changeBox, choices, function (item) {
                 clearWidgets();
                 if (item.act === 'keep') { return showSummary(); }
+                // Fix a misspelled email or phone without touching the chosen time.
+                if (item.act === 'contact') { return askContact(); }
                 if (item.act === 'add') {
                     state.draft.cart_done = false;
                     state.draft.extras_asked = false;
@@ -2012,6 +2147,13 @@
         if (!state.draft.start_at) { return ''; }
         var when = new Date(state.draft.start_at);
         if (isNaN(when.getTime())) { return state.draft.date || ''; }
+        // Show the time the salon offered ("2:00 PM"), not the visitor's own
+        // time zone, so the summary matches the slot that was picked.
+        var ymd = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(state.draft.date || ''));
+        if (ymd && state.draft.time_label && state.draft.time_label_for === state.draft.start_at) {
+            return new Date(+ymd[1], +ymd[2] - 1, +ymd[3], 12).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
+                + ', ' + state.draft.time_label;
+        }
         return when.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
             + ', ' + when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     }
@@ -2127,6 +2269,8 @@
                 // A second booking in the same window needs its own dedupe key.
                 state.reference = 'YB-' + randomRef(12);
                 state.draft = freshState().draft;
+                state.contactReview = false;
+                state.contactSuggestion = null;
                 return;
             }
             button.disabled = false;
@@ -2135,6 +2279,12 @@
             if (bookingNeedsContactReview(response)) {
                 clearWidgets();
                 say(T.bookFailed + ' ' + message);
+                // "Did you mean name@gmail.com?" -- carry the suggestion into the
+                // form so fixing it is one tap on Continue, not a retype.
+                state.contactReview = true;
+                var suggested = (String(message).match(EMAIL_IN_TEXT) || [''])[0];
+                state.contactSuggestion = (suggested && suggested.toLowerCase() !== String(state.draft.email || '').toLowerCase()) ? suggested : null;
+                persistState();
                 return askContact();
             }
             if (response && response.data && response.data.recovery === 'review_options') {
@@ -2605,10 +2755,53 @@
         }, 0);
     }
 
+    // 4.9.0: the chat sits outside the booking container, so it never saw the
+    // theme colour (seasonal themes, colour schemes, a changed primary) and
+    // stayed on whatever accent PHP baked in. When the owner leaves "follow
+    // the booking theme" on and a booking form is on this page, read the live
+    // primary colour from it, nudge it darker if white text would be hard to
+    // read, and paint the chat with it.
+    function followTheme() {
+        if (!$launcher || $launcher.getAttribute('data-follow-theme') !== '1') { return; }
+        var host = document.querySelector('.sbs-booking-container');
+        if (!host || !window.getComputedStyle) { return; }
+        var raw = (window.getComputedStyle(host).getPropertyValue('--primary-color') || '').trim();
+        if (!raw) { return; }
+        var probe = document.createElement('span');
+        probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;color:' + raw;
+        document.body.appendChild(probe);
+        var computed = window.getComputedStyle(probe).color || '';
+        document.body.removeChild(probe);
+        var m = computed.match(/^rgba?\(\s*(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)/);
+        var rgb;
+        if (m) {
+            rgb = [Number(m[1]), Number(m[2]), Number(m[3])];
+        } else {
+            // color-mix() and friends compute to color(srgb r g b) with 0..1 channels.
+            var cs = computed.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
+            if (!cs) { return; }
+            rgb = [Number(cs[1]) * 255, Number(cs[2]) * 255, Number(cs[3]) * 255];
+        }
+        var lin = function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        var lum = function (c) { return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]); };
+        var guard = 0;
+        while (1.05 / (lum(rgb) + 0.05) < 4.5 && guard++ < 20) {
+            rgb = [rgb[0] * 0.92, rgb[1] * 0.92, rgb[2] * 0.92];
+        }
+        var accent = 'rgb(' + Math.round(rgb[0]) + ',' + Math.round(rgb[1]) + ',' + Math.round(rgb[2]) + ')';
+        var soft = 'color-mix(in srgb, ' + accent + ' 12%, #fff)';
+        var nodes = document.querySelectorAll('#yatoon-concierge-launcher, #yatoon-concierge-panel');
+        for (var i = 0; i < nodes.length; i++) {
+            nodes[i].style.setProperty('--ycc-accent', accent);
+            nodes[i].style.setProperty('--ycc-accent-soft', soft);
+        }
+    }
+
     function boot() {
         $panel = document.getElementById('yatoon-concierge-panel');
         $launcher = document.getElementById('yatoon-concierge-launcher');
         if (!$panel || !$launcher) { return; }
+        followTheme();
 
         // A customer often needs service advice while choosing services. When
         // the mobile cart is present, keep the concierge available as a compact

@@ -12,9 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-$yatoon_vagaro_file = 'pro' === ( defined( 'YATOON_PACKAGE_TIER' ) ? YATOON_PACKAGE_TIER : 'free' )
-    ? SBS_PLUGIN_DIR . 'includes/pro/class-yatoon-vagaro-api.php'
-    : SBS_PLUGIN_DIR . 'includes/free/class-yatoon-vagaro-api-stub.php';
+$yatoon_vagaro_file = SBS_PLUGIN_DIR . 'includes/free/class-yatoon-vagaro-api-stub.php';
 
 if ( file_exists( $yatoon_vagaro_file ) ) {
     require_once $yatoon_vagaro_file;

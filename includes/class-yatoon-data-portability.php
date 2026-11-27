@@ -25,7 +25,7 @@ class YATOON_Data_Portability {
 			'yatoon-booking-system',
 			__( 'Import & Migration', 'yatoon-booking-system' ),
 			__( 'Import & Migration', 'yatoon-booking-system' ),
-			'manage_options',
+			YATOON_Access::OWNER_CAP,
 			'yatoon-import',
 			array( __CLASS__, 'render_page' )
 		);
@@ -46,7 +46,7 @@ class YATOON_Data_Portability {
 	}
 
 	public static function render_page() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! YATOON_Access::owner() ) {
 			return;
 		}
 		$detected = self::detected_sources();
@@ -85,7 +85,7 @@ class YATOON_Data_Portability {
 			if ( ! class_exists( 'YATOON_Backup_Migration' ) && class_exists( 'YATOON_Feature_Modules' ) ) {
 				YATOON_Feature_Modules::ensure_loaded( 'data_tools' );
 			}
-			if ( class_exists( 'YATOON_Backup_Migration' ) ) {
+			if ( current_user_can( 'manage_options' ) && class_exists( 'YATOON_Backup_Migration' ) ) {
 				YATOON_Backup_Migration::render_controls();
 			}
 			?>
@@ -177,7 +177,7 @@ class YATOON_Data_Portability {
 	}
 
 	public static function handle_export() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! YATOON_Access::owner() ) {
 			wp_die( esc_html__( 'You do not have permission to export data.', 'yatoon-booking-system' ) );
 		}
 		check_admin_referer( 'yatoon_export_portable_data' );
@@ -275,7 +275,7 @@ class YATOON_Data_Portability {
 	}
 
 	public static function handle_import() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! YATOON_Access::owner() ) {
 			wp_die( esc_html__( 'You do not have permission to import data.', 'yatoon-booking-system' ) );
 		}
 		check_admin_referer( 'yatoon_run_import' );
@@ -368,26 +368,26 @@ class YATOON_Data_Portability {
 		// Upload paths cannot be text-sanitized; the authenticated caller and the structural, size, MIME, and CSV checks below validate this array.
 		$file = isset( $_FILES['import_file'] ) ? $_FILES['import_file'] : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		if ( empty( $file['tmp_name'] ) || ! is_uploaded_file( $file['tmp_name'] ) ) {
-			throw new RuntimeException( __( 'Choose a CSV file to continue.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'Choose a CSV file to continue.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		if ( UPLOAD_ERR_OK !== (int) $file['error'] || (int) $file['size'] > self::MAX_FILE_BYTES ) {
-			throw new RuntimeException( __( 'The CSV could not be read or is larger than 5 MB.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The CSV could not be read or is larger than 5 MB.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		if ( 'csv' !== strtolower( pathinfo( sanitize_file_name( $file['name'] ), PATHINFO_EXTENSION ) ) ) {
-			throw new RuntimeException( __( 'Only .csv files are accepted.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'Only .csv files are accepted.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$checked = wp_check_filetype_and_ext( $file['tmp_name'], sanitize_file_name( $file['name'] ), array( 'csv' => 'text/csv' ) );
 		if ( ! empty( $checked['ext'] ) && 'csv' !== $checked['ext'] ) {
-			throw new RuntimeException( __( 'The uploaded file is not a valid CSV.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The uploaded file is not a valid CSV.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$handle = fopen( $file['tmp_name'], 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		if ( ! $handle ) {
-			throw new RuntimeException( __( 'The CSV file could not be opened.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The CSV file could not be opened.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$headers = fgetcsv( $handle );
 		if ( ! is_array( $headers ) ) {
 			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-			throw new RuntimeException( __( 'The CSV has no header row.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'The CSV has no header row.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$headers = array_map( array( __CLASS__, 'normalize_header' ), $headers );
 		$rows    = array();
@@ -476,7 +476,7 @@ class YATOON_Data_Portability {
 
 	private static function import_rows( $source, $entity, $rows, $dry_run ) {
 		if ( ! in_array( $entity, array( 'services', 'staff', 'clients' ), true ) ) {
-			throw new RuntimeException( __( 'Choose services, staff, or clients.', 'yatoon-booking-system' ) );
+			throw new RuntimeException( __( 'Choose services, staff, or clients.', 'yatoon-booking-system' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
 		}
 		$result = array(
 			'checked' => 0,

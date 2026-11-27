@@ -44,6 +44,45 @@ class YATOON_Change_Service_Safety {
         return null;
     }
 
+    /**
+     * Payment states in which a customer may still change services online. A visit that is
+     * paid, waived, refunded or still settling is changed by the salon, so a paid amount can
+     * never end up above the new price without anyone noticing.
+     */
+    const SELF_SERVICE_PAYMENT_STATES = array( '', 'unpaid', 'pending', 'deposit_paid', 'payment_failed' );
+
+    /** Error when any part of a visit is paid in a way that blocks online service changes. */
+    public static function payment_change_error( array $rows ) {
+        foreach ( $rows as $row ) {
+            $status = sanitize_key( (string) ( $row->payment_status ?? '' ) );
+            if ( ! in_array( $status, self::SELF_SERVICE_PAYMENT_STATES, true ) ) {
+                return new WP_Error( 'payment_locked', __( 'This appointment has already been paid. Please contact the salon to change services.', 'yatoon-booking-system' ) );
+            }
+        }
+        return null;
+    }
+
+    /** Money already taken for these bookings (payments less successful refunds), from the order ledger. */
+    public static function net_paid_for_rows( array $rows ) {
+        global $wpdb;
+        $ids = array_values( array_filter( array_map( static function ( $row ) { return absint( $row->id ?? 0 ); }, $rows ) ) );
+        if ( ! $ids ) { return 0.0; }
+        $tables = array( $wpdb->prefix . 'yatoon_order_items', $wpdb->prefix . 'yatoon_payments' );
+        foreach ( $tables as $table ) {
+            if ( ! yatoon_db_get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) { return 0.0; }
+        }
+        $in = implode( ',', $ids );
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the IN list holds absint() ids only.
+        $order_ids = array_values( array_filter( array_map( 'absint', (array) yatoon_db_get_col( "SELECT DISTINCT order_id FROM {$wpdb->prefix}yatoon_order_items WHERE booking_id IN ({$in})" ) ) ) );
+        if ( ! $order_ids ) { return 0.0; }
+        $orders = implode( ',', $order_ids );
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the IN list holds absint() ids only.
+        $paid = (float) yatoon_db_get_var( "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id IN ({$orders}) AND payment_type='payment'" );
+        $refunded = abs( (float) yatoon_db_get_var( "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id IN ({$orders}) AND payment_type='refund' AND COALESCE(provider_status,'') IN ('','succeeded','completed','approved','recorded')" ) );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        return max( 0.0, round( $paid - $refunded, 2 ) );
+    }
+
     /** Fail before external writes if local booking/option writes cannot roll back. */
     public static function booking_storage_is_transactional() {
         global $wpdb;
@@ -56,16 +95,58 @@ class YATOON_Change_Service_Safety {
         return true;
     }
 
-    /** Keep a booking and its replacement option selection in one transaction. */
+    /**
+     * Keep a booking and its replacement option selection in one transaction.
+     *
+     * $option_id is the main option id, or the full list of option ids (main option and add-ons).
+     */
     public static function replace_booking_selection( $id, array $data, array $formats, $option_id ) {
         global $wpdb;
+        $option_ids = array_values( array_unique( array_filter( array_map( 'absint', is_array( $option_id ) ? $option_id : array( $option_id ) ) ) ) );
         if ( ! self::booking_storage_is_transactional() || false === yatoon_db_query( 'START TRANSACTION' ) ) return false;
         $committed = false;
+        $changed = true;
         try {
+            // The same service and options again (only the time changes) keeps the price already agreed.
+            if ( class_exists( 'YATOON_Service_Pricing' ) && isset( $data['service_id'], $data['total_price'] ) ) {
+                $before = YATOON_Service_Pricing::selection_signature( absint( $id ) );
+                $sorted = $option_ids;
+                sort( $sorted, SORT_NUMERIC );
+                $after = absint( $data['service_id'] ) . ':' . implode( ',', $sorted );
+                $changed = $before !== $after;
+                if ( ! $changed ) {
+                    // Keep the agreed price and the tax recorded with it.
+                    foreach ( array( 'total_price', 'tax_rate', 'tax_amount', 'net_amount', 'tax_inclusive' ) as $kept ) {
+                        $keys = array_keys( $data );
+                        $position = array_search( $kept, $keys, true );
+                        if ( false === $position ) { continue; }
+                        unset( $data[ $kept ] );
+                        array_splice( $formats, $position, 1 );
+                    }
+                } else {
+                    $price_state = YATOON_Service_Pricing::replacement_price_state( $data['service_id'], $option_ids );
+                    if ( YATOON_Service_Pricing::square_price_column_exists() ) {
+                        $data['square_price_pending'] = $price_state;
+                        $formats[] = '%d';
+                    } elseif ( 2 === $price_state ) {
+                        return false;
+                    }
+                }
+            }
             if ( false === yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', $data, array( 'id' => absint( $id ) ), $formats, array( '%d' ) ) ) return false;
             if ( false === yatoon_db_delete( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $id ) ), array( '%d' ) ) ) return false;
-            if ( $option_id && false === yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $id ), 'option_id' => absint( $option_id ) ), array( '%d', '%d' ) ) ) return false;
+            foreach ( $option_ids as $saved_option_id ) {
+                if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => absint( $id ), 'option_id' => $saved_option_id ), array( '%d', '%d' ) ) ) return false;
+            }
             $committed = false !== yatoon_db_query( 'COMMIT' );
+            if ( $committed ) {
+                if ( $changed && class_exists( 'YATOON_Commerce' ) && method_exists( 'YATOON_Commerce', 'sync_changed_services' ) ) {
+                    if ( method_exists( 'YATOON_Commerce', 'align_order_key' ) ) { YATOON_Commerce::align_order_key( absint( $id ) ); }
+                    if ( ! YATOON_Commerce::sync_changed_services( array( absint( $id ) ) ) ) {
+                        yatoon_safe_log( 'Yatoon: the order could not be updated after a customer changed services (booking ' . absint( $id ) . ').' );
+                    }
+                }
+            }
             return $committed;
         } catch ( Throwable $error ) {
             return false;
@@ -77,15 +158,23 @@ class YATOON_Change_Service_Safety {
     /** Create a booking and all its options, or leave neither behind. */
     public static function insert_booking_selection( array $data, array $option_ids, $before_commit = null ) {
         global $wpdb;
-        if ( ! self::booking_storage_is_transactional() || false === yatoon_db_query( 'START TRANSACTION' ) ) { return false; }
+        if ( ! self::booking_storage_is_transactional() || false === yatoon_db_query( 'START TRANSACTION' ) ) {
+            return false;
+        }
         $committed = false;
         try {
-            if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_bookings', $data ) ) { return false; }
+            if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_bookings', $data ) ) {
+                return false;
+            }
             $booking_id = (int) $wpdb->insert_id;
             foreach ( array_unique( array_filter( array_map( 'absint', $option_ids ) ) ) as $option_id ) {
-                if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $booking_id, 'option_id' => $option_id ) ) ) { return false; }
+                if ( false === yatoon_db_insert( $wpdb->prefix . 'yatoon_booking_options', array( 'booking_id' => $booking_id, 'option_id' => $option_id ) ) ) {
+                    return false;
+                }
             }
-            if ( $before_commit && false === call_user_func( $before_commit, $booking_id ) ) { return false; }
+            if ( $before_commit && false === call_user_func( $before_commit, $booking_id ) ) {
+                return false;
+            }
             $committed = false !== yatoon_db_query( 'COMMIT' );
             return $committed ? $booking_id : false;
         } finally {
@@ -103,7 +192,8 @@ class YATOON_Change_Service_Safety {
         usort( $order, static function ( $left, $right ) use ( $candidate_sets, $prepared ) {
             $left_explicit = ! empty( $prepared[ $left ]['requested_staff_id'] );
             $right_explicit = ! empty( $prepared[ $right ]['requested_staff_id'] );
-            if ( $left_explicit !== $right_explicit ) { return $left_explicit ? -1 : 1;
+            if ( $left_explicit !== $right_explicit ) {
+                return $left_explicit ? -1 : 1;
             }
             $by_count = count( $candidate_sets[ $left ] ) <=> count( $candidate_sets[ $right ] );
             return 0 !== $by_count ? $by_count : $left <=> $right;
@@ -111,7 +201,8 @@ class YATOON_Change_Service_Safety {
 
         $assigned = array();
         $search = function ( $position ) use ( &$search, &$assigned, $order, $candidate_sets, $prepared ) {
-            if ( $position >= count( $order ) ) { return true;
+            if ( $position >= count( $order ) ) {
+                return true;
             }
             $index = $order[ $position ];
             foreach ( $candidate_sets[ $index ] as $staff ) {
@@ -126,10 +217,12 @@ class YATOON_Change_Service_Safety {
                         break;
                     }
                 }
-                if ( $conflict ) { continue;
+                if ( $conflict ) {
+                    continue;
                 }
                 $assigned[ $index ] = $staff;
-                if ( $search( $position + 1 ) ) { return true;
+                if ( $search( $position + 1 ) ) {
+                    return true;
                 }
                 unset( $assigned[ $index ] );
             }
@@ -147,14 +240,12 @@ class YATOON_Change_Service_Safety {
     }
 
     public static function acquire( $name, $timeout = 3 ) {
-        global $wpdb;
-        return '1' === (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,%d)', $name, max( 0, absint( $timeout ) ) ) );
+        return true === YATOON_Booking_Lock::get_lock( $name, max( 0, absint( $timeout ) ) );
     }
 
     public static function release( $name ) {
-        global $wpdb;
         if ( $name ) {
-            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+            YATOON_Booking_Lock::release_lock( $name );
         }
     }
 
@@ -185,6 +276,9 @@ class YATOON_Change_Service_Safety {
         foreach ( $prepared as $entry ) {
             $service_id = absint( $entry['service']->id ?? 0 );
             $staff_id   = absint( $entry['staff']->id ?? 0 );
+            $preference=$entry['gender_preference'] ?? 'any';
+            foreach ($group_rows as $original_row) { if ((int)($entry['booking_id']??0)===(int)$original_row->id) { $preference=YATOON_Gender_Preference::row($original_row); break; } }
+            if (!YATOON_Gender_Preference::matches($staff_id,$preference)) { return new WP_Error('technician_preference_unavailable',YATOON_Gender_Preference::message()); }
             $start      = $entry['start'] ?? null;
             $end        = $entry['end'] ?? null;
             if ( ! $service_id || ! $staff_id || ! $start instanceof DateTime || ! $end instanceof DateTime ) {

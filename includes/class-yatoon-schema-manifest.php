@@ -46,7 +46,7 @@ final class YATOON_Schema_Manifest {
      * version so an unreleased build can correct the schema without forcing a
      * public version number.
      */
-    const REVISION = '18';
+    const REVISION = '26'; // Recheck the price-state column on existing installations.
 
     /** Tables that must exist. Suffixes, without the WordPress prefix. */
     public static function tables() {
@@ -103,8 +103,11 @@ final class YATOON_Schema_Manifest {
                 // Square / Google linkage and multi-service grouping.
                 'google_event_id'       => 'varchar(255) DEFAULT NULL',
                 'group_booking_id'      => 'varchar(36) DEFAULT NULL',
+                'square_price_pending'  => 'tinyint(1) DEFAULT NULL',
+                'varies_deposit'        => 'decimal(10,2) DEFAULT NULL',
                 'service_order'         => 'tinyint(3) DEFAULT 0',
                 'is_any_staff'          => 'tinyint(1) DEFAULT 0',
+                'gender_preference'     => "varchar(12) NOT NULL DEFAULT 'any'",
                 // Tax and invoicing (4.4.3). Nullable so historic rows keep
                 // whatever they were actually charged.
                 'tax_rate'              => 'decimal(6,3) DEFAULT NULL',
@@ -117,6 +120,10 @@ final class YATOON_Schema_Manifest {
                 'tip_amount'            => "decimal(10,2) NOT NULL DEFAULT 0.00 AFTER total_price",
                 'custom_field_values'   => 'longtext DEFAULT NULL AFTER notes',
                 'package_redemption_id' => 'bigint(20) unsigned DEFAULT NULL AFTER custom_field_values',
+                // 4.9.0: when the customer completed the pre-visit form.
+                'intake_completed_at'   => 'datetime DEFAULT NULL',
+                // 4.9.0: where an online booking came from (Instagram, Google...).
+                'booking_source'        => "varchar(40) NOT NULL DEFAULT ''",
             )
         );
 
@@ -136,6 +143,8 @@ final class YATOON_Schema_Manifest {
                 'image_url'           => "varchar(500) DEFAULT '' AFTER min_lead_time_min",
                 'estimated_cost'      => 'decimal(10,2) NOT NULL DEFAULT 0 AFTER price',
                 'is_featured'         => 'tinyint(1) NOT NULL DEFAULT 0',
+                // 4.9.0: optional colour for calendar cards ('' = none).
+                'calendar_color'      => "varchar(7) DEFAULT ''",
                 // NULL means "use the shop default rate". A stored 0 means the
                 // service is deliberately zero-rated.
                 'tax_rate'            => 'decimal(6,3) DEFAULT NULL',
@@ -145,6 +154,7 @@ final class YATOON_Schema_Manifest {
                 'badge_label' => "varchar(50) DEFAULT '' AFTER group_name",
             ),
             'yatoon_staff' => array(
+                'gender'             => "varchar(12) NOT NULL DEFAULT 'unspecified'",
                 'calendar_color'     => "varchar(20) DEFAULT '' AFTER image_url",
                 'portal_pin'         => "varchar(255) DEFAULT '' AFTER sort_order",
                 'portal_pin_lookup'  => "varchar(64) DEFAULT '' AFTER portal_pin",
@@ -159,6 +169,8 @@ final class YATOON_Schema_Manifest {
             'yatoon_clients' => array(
                 'preferences'    => 'text DEFAULT NULL AFTER allergies',
                 'loyalty_points' => 'int(11) NOT NULL DEFAULT 0',
+                'vip_override'   => "varchar(12) NOT NULL DEFAULT 'auto' AFTER tags",
+                'gender_preference' => "varchar(10) NOT NULL DEFAULT 'any' AFTER preferences", // 22: saved technician gender preference (4.11.0)
             ),
             'yatoon_waitlist' => array(
                 'location_id'      => 'bigint(20) NOT NULL DEFAULT 0 AFTER staff_id',
@@ -319,7 +331,9 @@ final class YATOON_Schema_Manifest {
         global $wpdb;
         foreach ( array( 'slot_guard', 'deposit_intent_id' ) as $name ) {
             $table = self::full( 'yatoon_bookings' );
-            if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name=%s AND Non_unique=0", $name ) ) ) { $missing['indexes'][] = $table . '.' . $name; }
+            if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name=%s AND Non_unique=0", $name ) ) ) {
+                $missing['indexes'][] = $table . '.' . $name;
+            }
         }
         return $missing;
     }

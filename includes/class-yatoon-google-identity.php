@@ -144,16 +144,22 @@ class YATOON_Google_Identity {
             'code' => $code, 'client_id' => self::client_id(), 'client_secret' => self::client_secret(),
             'redirect_uri' => self::callback_url(), 'grant_type' => 'authorization_code',
         ) ) );
-        if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) { self::redirect_error( $return_url, 'token_exchange' ); }
+        if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
+            // 4.11.0: say which step failed. Only Google's short error code is passed on (never the secret).
+            $google_error = is_wp_error( $response ) ? 'http_error' : (string) ( json_decode( wp_remote_retrieve_body( $response ), true )['error'] ?? 'http_' . wp_remote_retrieve_response_code( $response ) );
+            self::redirect_error( $return_url, 'token_exchange', $google_error );
+        }
         $body = json_decode( wp_remote_retrieve_body( $response ), true );
         $claims = self::validated_claims( $body['id_token'] ?? '', $pending['nonce'] ?? '' );
-        if ( is_wp_error( $claims ) ) { self::redirect_error( $return_url, $claims->get_error_code() ); }
+        if ( is_wp_error( $claims ) ) {
+            self::redirect_error( $return_url, $claims->get_error_code(), (string) $claims->get_error_message() );
+        }
         // Cross-check the assertion against Google's authenticated UserInfo
         // endpoint. The access token came directly from the code exchange.
         $userinfo_response = wp_remote_get( 'https://openidconnect.googleapis.com/v1/userinfo', array( 'timeout' => 15, 'headers' => array( 'Authorization' => 'Bearer ' . sanitize_text_field( $body['access_token'] ?? '' ) ) ) );
         $userinfo = ! is_wp_error( $userinfo_response ) && 200 === wp_remote_retrieve_response_code( $userinfo_response ) ? json_decode( wp_remote_retrieve_body( $userinfo_response ), true ) : null;
         if ( ! is_array( $userinfo ) || ! hash_equals( (string) $claims['sub'], (string) ( $userinfo['sub'] ?? '' ) ) || ! hash_equals( strtolower( (string) $claims['email'] ), strtolower( (string) ( $userinfo['email'] ?? '' ) ) ) ) {
-            self::redirect_error( $return_url, 'userinfo_mismatch' );
+            self::redirect_error( $return_url, 'userinfo_mismatch', is_array( $userinfo ) ? 'differs' : 'unavailable' );
         }
         $context = $pending['context'] ?? 'customer';
         if ( 'staff' === $context ) {
@@ -200,14 +206,16 @@ class YATOON_Google_Identity {
         if ( ! is_array( $payload ) ) { return new WP_Error( 'invalid_id_token' ); }
         $aud = $payload['aud'] ?? '';
         $issuer = $payload['iss'] ?? '';
-        if ( ! hash_equals( self::client_id(), (string) $aud )
-            || ! in_array( $issuer, array( 'https://accounts.google.com', 'accounts.google.com' ), true )
-            || (int) ( $payload['exp'] ?? 0 ) < time() - 30
-            || (int) ( $payload['iat'] ?? 0 ) > time() + 300
-            || ! hash_equals( (string) $expected_nonce, (string) ( $payload['nonce'] ?? '' ) )
-            || ! filter_var( $payload['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN )
-            || empty( $payload['sub'] ) || empty( $payload['email'] ) ) {
-            return new WP_Error( 'invalid_id_claims' );
+        $why = '';
+        if ( ! hash_equals( self::client_id(), (string) $aud ) ) { $why = 'aud'; }
+        elseif ( ! in_array( $issuer, array( 'https://accounts.google.com', 'accounts.google.com' ), true ) ) { $why = 'iss'; }
+        elseif ( (int) ( $payload['exp'] ?? 0 ) < time() - 30 ) { $why = 'exp'; }
+        elseif ( (int) ( $payload['iat'] ?? 0 ) > time() + 300 ) { $why = 'iat'; }
+        elseif ( ! hash_equals( (string) $expected_nonce, (string) ( $payload['nonce'] ?? '' ) ) ) { $why = 'nonce'; }
+        elseif ( ! filter_var( $payload['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN ) ) { $why = 'email_verified'; }
+        elseif ( empty( $payload['sub'] ) || empty( $payload['email'] ) ) { $why = 'missing_claim'; }
+        if ( '' !== $why ) {
+            return new WP_Error( 'invalid_id_claims', $why );
         }
         return array(
             'sub' => sanitize_text_field( $payload['sub'] ), 'email' => sanitize_email( $payload['email'] ),
@@ -235,11 +243,15 @@ class YATOON_Google_Identity {
         return (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE LOWER(email)=LOWER(%s) AND is_active=1 AND id IN ({$placeholders}) LIMIT 1", $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
+    /** Why the last staff hand-off exchange failed (shown to the person signing in). */
+    public static $handoff_failure = '';
+
     public static function exchange_staff_handoff( $handoff ) {
         $key = 'yatoon_staff_handoff_' . hash( 'sha256', (string) $handoff );
         $data = get_transient( $key );
         delete_transient( $key );
-        if ( ! is_array( $data ) || ! hash_equals( (string) ( $data['fingerprint'] ?? '' ), self::fingerprint() ) ) { return 0; }
+        if ( ! is_array( $data ) ) { self::$handoff_failure = 'missing'; return 0; }
+        if ( ! hash_equals( (string) ( $data['fingerprint'] ?? '' ), self::fingerprint() ) ) { self::$handoff_failure = 'browser_changed'; return 0; }
         return absint( $data['staff_id'] ?? 0 );
     }
 
@@ -263,7 +275,8 @@ class YATOON_Google_Identity {
         $customer = (array) YATOON_Customer_Portal::get_instance()->current_customer();
         if ( empty( $customer['google_sub'] ) ) { return; }
         $email = sanitize_email( $booking['customer_email'] ?? $customer['email'] ?? '' );
-        if ( ! $email || ! hash_equals( strtolower( (string) ( $customer['email'] ?? '' ) ), strtolower( $email ) ) ) { return; }
+        $identity = YATOON_Customer_Portal::get_instance()->current_verified_identity();
+        if ( ! $email || empty( $identity['email'] ) || ! hash_equals( strtolower( $identity['email'] ), strtolower( $email ) ) ) { return; }
         global $wpdb;
         $client_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 1", $email ) );
         if ( $client_id ) {
@@ -274,7 +287,8 @@ class YATOON_Google_Identity {
             $api = new YATOON_Square_API();
             $result = $api->get_booking( sanitize_text_field( $booking['square_booking_id'] ) );
             $square_customer_id = is_array( $result ) ? sanitize_text_field( $result['booking']['customer_id'] ?? '' ) : '';
-            if ( $square_customer_id ) {
+            $square_customer = $square_customer_id ? $api->get_customer( $square_customer_id ) : null;
+            if ( is_array( $square_customer ) && YATOON_Customer_Portal::get_instance()->external_customer_is_verified( $square_customer ) ) {
                 yatoon_db_update(
                     $wpdb->prefix . 'yatoon_identity_links',
                     array( 'external_account_id' => $square_customer_id ),
@@ -291,8 +305,10 @@ class YATOON_Google_Identity {
         return hash_hmac( 'sha256', $ua, wp_salt( 'nonce' ) );
     }
 
-    private static function redirect_error( $return_url, $code ) {
-        wp_safe_redirect( add_query_arg( 'yatoon_identity_error', sanitize_key( $code ), self::safe_return_url( $return_url ) ) );
+    private static function redirect_error( $return_url, $code, $detail = '' ) {
+        $args = array( 'yatoon_identity_error' => sanitize_key( $code ) );
+        if ( '' !== (string) $detail ) { $args['yatoon_identity_detail'] = substr( sanitize_key( $detail ), 0, 40 ); }
+        wp_safe_redirect( add_query_arg( $args, self::safe_return_url( $return_url ) ) );
         exit;
     }
 
@@ -446,6 +462,9 @@ class YATOON_Google_Identity {
         global $wpdb;
         $link = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_identity_links WHERE id=%d LIMIT 1", $id ) );
         if ( $link ) {
+            if ( 'customer' === $link->account_type && in_array( $link->provider, array( 'google', 'apple', 'facebook' ), true ) ) {
+                yatoon_db_delete( $wpdb->prefix . 'yatoon_identity_links', array( 'account_type' => 'customer', 'provider' => 'portal_contacts', 'provider_subject' => $link->provider . ':' . $link->provider_subject ), array( '%s', '%s', '%s' ) );
+            }
             yatoon_db_delete( $wpdb->prefix . 'yatoon_identity_links', array( 'id' => $id ), array( '%d' ) );
             if ( class_exists( 'YATOON_Insights' ) ) { YATOON_Insights::audit( 'identity_unlinked', $link->account_type . ' ' . $link->provider . ' identity unlinked', $link->account_type, absint( $link->account_id ) ); }
         }
@@ -458,7 +477,7 @@ class YATOON_Google_Identity {
         $staff = yatoon_db_get_results( "SELECT id,name,email,phone,is_active FROM {$wpdb->prefix}yatoon_staff ORDER BY name" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $google_ids = array_map( 'absint', (array) get_option( 'yatoon_staff_google_login_ids', array() ) );
         $otp_ids = array_map( 'absint', (array) get_option( 'yatoon_staff_otp_login_ids', array() ) );
-        $links = yatoon_db_get_results( "SELECT id,account_type,account_id,provider,verified_email,last_login_at FROM {$wpdb->prefix}yatoon_identity_links ORDER BY last_login_at DESC LIMIT 100" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $links = yatoon_db_get_results( "SELECT id,account_type,account_id,provider,verified_email,last_login_at FROM {$wpdb->prefix}yatoon_identity_links WHERE provider IN ('google','apple','facebook') ORDER BY last_login_at DESC LIMIT 100" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $google_ready = self::client_id() && self::client_secret();
         $apple_ready = class_exists( 'YATOON_Apple_Identity' ) && YATOON_Apple_Identity::ready();
         $facebook_ready = class_exists( 'YATOON_Facebook_Identity' ) && YATOON_Facebook_Identity::ready();

@@ -188,3 +188,13 @@
 .yatoon-admin-detail .yc-resource-badge{font-size:12px;color:#155e75;}
 
 .yatoon-admin-detail .yc-detail-controls.is-no-show .yc-no-show-tools{display:flex;}
+/* 4.9.0: service colours and first-visit badge. */
+#yatoon-calendar-wrap .yc-card.yc-has-service-color{background:color-mix(in srgb,var(--yc-service-color) 14%,#fff);border-color:color-mix(in srgb,var(--yc-service-color) 42%,#fff);border-inline-start-color:var(--yc-service-color);color:#111827;}
+#yatoon-calendar-wrap .yc-card.yc-has-service-color.yc-status-completed{border-inline-start-color:#16a34a;}
+#yatoon-calendar-wrap .yc-card.yc-has-service-color.yc-status-no_show{border-inline-start-color:#dc2626;}
+#yatoon-calendar-wrap .yc-card.yc-has-service-color.yc-status-cancelled{border-inline-start-color:#6b7280;}
+#yatoon-calendar-wrap .yc-card.yc-has-service-color.yc-status-in_progress{border-inline-start-color:#7c3aed;}
+#yatoon-calendar-wrap .yc-badge-new{display:inline-block;margin-inline-start:4px;padding:0 6px;border-radius:999px;background:#fce7f3;color:#9d174d;font-size:10px;font-weight:700;line-height:16px;letter-spacing:.02em;text-transform:uppercase;vertical-align:1px;white-space:nowrap;}
+#yatoon-calendar-wrap .yc-card.is-tiny .yc-badge-new{display:none;}
+#yatoon-calendar-wrap .yc-walkin-hold-block{position:absolute;inset-inline:3px;z-index:2;box-sizing:border-box;overflow:hidden;pointer-events:none;border:2px dashed #a5b4fc;border-radius:8px;background:rgba(238,242,255,.72);color:#3730a3;padding:3px 6px;font-size:11px;line-height:1.25;}#yatoon-calendar-wrap .yc-walkin-hold-block span{display:block;font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;}#yatoon-calendar-wrap .yc-walkin-hold-block strong{display:block;font-size:12px;}
+#yatoon-calendar-wrap .yc-walkin-hold-block a.yc-walkin-hold-link{display:inline-block;pointer-events:auto;color:inherit;font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;text-decoration:underline;}

@@ -38,7 +38,7 @@ final class YATOON_Client_Merge {
         update_option( 'yatoon_client_merge_schema', self::SCHEMA, false ); return true;
     }
     public static function ready() { return self::SCHEMA === get_option( 'yatoon_client_merge_schema', '' ); }
-    private static function fail( $message ) { return new WP_Error( 'client_merge', __( $message, 'yatoon-booking-system' ) ); }
+    private static function fail( $message ) { return new WP_Error( 'client_merge', __( $message, 'yatoon-booking-system' ) ); } // phpcs:ignore WordPress.WP.I18n.NonSingularStringLiteralText -- every caller in this class passes a literal English message.
     private static function authorize() {
         $action = sanitize_key( $_POST['action'] ?? '' );
         if ( 0 === strpos( $action, 'yatoon_admin_merge_' ) ) {
@@ -69,6 +69,83 @@ final class YATOON_Client_Merge {
         if ( '1' === $country && strlen( $digits ) === 10 ) { $digits = '1' . $digits; }
         return strlen( $digits ) >= 8 && strlen( $digits ) <= 15 ? $digits : '';
     }
+
+    /** Prepared SQL prefilter; PHP remains authoritative for strict phone matching. */
+    public static function contact_where( array $filter, $alias = '' ) {
+        global $wpdb;
+        if ( ! in_array( $alias, array( '', 'cm' ), true ) ) { return '0=1'; }
+        $prefix = $alias ? $alias . '.' : '';
+        $parts = array();
+        $country = (string) ( $filter['country'] ?? get_option( 'yatoon_loyalty_phone_country', '1' ) );
+        $merge = ! empty( $filter['merge'] );
+        $variants = array();
+        foreach ( (array) ( $filter['phones'] ?? array() ) as $phone ) {
+            $digits = ltrim( (string) $phone, '+' );
+            if ( ! preg_match( '/^[0-9]{8,15}$/D', $digits ) ) { continue; }
+            $candidates = array( $digits, '00' . $digits );
+            if ( '1' === $country && 11 === strlen( $digits ) && '1' === $digits[0] ) {
+                $candidates[] = substr( $digits, 1 );
+                $candidates[] = '00' . substr( $digits, 1 );
+            } elseif ( ! $merge && '' !== $country && 0 === strpos( $digits, $country ) ) {
+                $candidates[] = substr( $digits, strlen( $country ) );
+            }
+            foreach ( $candidates as $candidate ) {
+                if ( $merge && self::phone( $candidate ) !== $digits ) { continue; }
+                $variants[] = implode( '[^0-9]*', str_split( $candidate ) );
+            }
+        }
+        if ( $variants ) {
+            $pattern = '^[^0-9]*(' . implode( '|', array_unique( $variants ) ) . ')[^0-9]*$';
+            $parts[] = $wpdb->prepare( $prefix . 'customer_phone REGEXP %s', $pattern ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
+        }
+        $emails = array_values( array_filter( array_unique( array_map( static function ( $email ) { return strtolower( sanitize_email( $email ) ); }, (array) ( $filter['emails'] ?? array() ) ) ) ) );
+        if ( $emails ) {
+            $parts[] = $wpdb->prepare( 'LOWER(' . $prefix . 'customer_email) IN (' . implode( ',', array_fill( 0, count( $emails ), '%s' ) ) . ')', $emails ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
+        }
+        $ids = array_values( array_filter( array_map( 'absint', (array) ( $filter['ids'] ?? array() ) ) ) );
+        if ( $ids && '' === $alias ) {
+            $parts[] = $wpdb->prepare( 'id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', $ids );
+        }
+        return $parts ? '(' . implode( ' OR ', $parts ) . ')' : '0=1';
+    }
+    /**
+     * Find client rows with a PHP-side predicate without loading the whole table.
+     *
+     * Contact lookups pass a prepared SQL candidate filter so unrelated rows
+     * never cross the database boundary. PHP validates exact normalization.
+     *
+     * @param string[] $columns Whitelisted column names; `id` is always included.
+     * @param callable $match   function ( array $row ): bool
+     * @param int      $limit   Stop after this many matches (0 = no limit).
+     * @param int      $batch   Rows per query.
+     * @return array[]|null Matching rows, or null when the database reported an error.
+     */
+    public static function find_clients( array $columns, callable $match, $limit = 0, $batch = 1000, array $contacts = array() ) {
+        global $wpdb;
+        $allowed = array( 'customer_name', 'customer_email', 'customer_phone', 'loyalty_points' );
+        $select  = array( 'id' );
+        foreach ( $columns as $column ) {
+            if ( in_array( $column, $allowed, true ) ) { $select[] = $column; }
+        }
+        $select  = implode( ',', array_unique( $select ) );
+        $batch   = max( 100, (int) $batch );
+        $last_id = 0;
+        $found   = array();
+        $where   = $contacts ? self::contact_where( $contacts ) : '1=1';
+        do {
+            $cursor = $wpdb->prepare( 'id > %d ORDER BY id ASC LIMIT %d', $last_id, $batch );
+            $rows = $wpdb->get_results( "SELECT {$select} FROM {$wpdb->prefix}yatoon_clients WHERE {$where} AND {$cursor}", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- columns are whitelisted; predicates and cursor are prepared separately to preserve literal percent signs.
+            if ( $wpdb->last_error ) { return null; }
+            foreach ( (array) $rows as $row ) {
+                $last_id = (int) $row['id'];
+                if ( $match( $row ) ) {
+                    $found[] = $row;
+                    if ( $limit > 0 && count( $found ) >= $limit ) { return $found; }
+                }
+            }
+        } while ( is_array( $rows ) && count( $rows ) === $batch );
+        return $found;
+    }
     public static function canonical( $id ) {
         if ( ! self::ready() ) { return absint( $id ); }
         global $wpdb;
@@ -78,21 +155,85 @@ final class YATOON_Client_Merge {
     /** All exact identities and aliases must agree on one canonical profile. Email is authoritative. */
     public static function resolve( $email, $phone ) {
         if ( ! self::ready() ) { return null; }
-        global $wpdb;
         $email = strtolower( sanitize_email( $email ) );
-        $contacts = (array) $wpdb->get_results( "SELECT id,customer_email,customer_phone FROM {$wpdb->prefix}yatoon_clients", ARRAY_A );
-        if ( $wpdb->last_error ) { return 0; }
-        $aliases = (array) $wpdb->get_results( "SELECT source_id,target_id,customer_email,customer_phone FROM {$wpdb->prefix}yatoon_client_merges", ARRAY_A );
-        if ( $wpdb->last_error ) { return 0; }
-        $valid = array_fill_keys( array_column( $contacts, 'id' ), true );
-        foreach ( $aliases as $alias ) { if ( isset( $valid[$alias['target_id']] ) ) { $contacts[] = array( 'id'=>$alias['target_id'], 'customer_email'=>$alias['customer_email'], 'customer_phone'=>$alias['customer_phone'] ); } }
         if ( $email ) {
-            $ids = array(); foreach ( $contacts as $row ) { if ( strtolower( $row['customer_email'] ) === $email ) { $ids[] = (int) $row['id']; } }
-            $ids = array_unique( $ids ); if ( $ids ) { return count( $ids ) === 1 ? (int) reset( $ids ) : 0; }
+            $ids = self::identity_ids( array( 'emails' => array( $email ) ), static function ( $row ) use ( $email ) {
+                return strtolower( (string) $row['customer_email'] ) === $email;
+            } );
+            if ( null === $ids ) { return 0; }
+            if ( $ids ) { return count( $ids ) === 1 ? (int) reset( $ids ) : 0; }
         }
         $number = self::phone( $phone ); if ( ! $number ) { return 0; }
-        $ids = array(); foreach ( $contacts as $row ) { if ( self::phone( $row['customer_phone'] ) === $number ) { $ids[] = (int) $row['id']; } }
-        $ids = array_unique( $ids ); return count( $ids ) === 1 ? (int) reset( $ids ) : 0;
+        $filter = array( 'phones' => array( $number ), 'merge' => true );
+        $ids = self::identity_ids( $filter, static function ( $row ) use ( $number ) { return self::phone( $row['customer_phone'] ) === $number; } );
+        return null !== $ids && count( $ids ) === 1 ? (int) reset( $ids ) : 0;
+    }
+
+    /** Up to two exact canonical matches; SQL collation must never decide identity. */
+    private static function identity_ids( array $filter, callable $match ) {
+        global $wpdb;
+        $rows = self::find_clients( array( 'customer_email', 'customer_phone' ), $match, 2, 1000, $filter );
+        if ( null === $rows ) { return null; }
+        $ids = array_fill_keys( array_map( 'intval', array_column( $rows, 'id' ) ), true );
+        if ( count( $ids ) > 1 ) { return array_keys( $ids ); }
+        $where = self::contact_where( $filter, 'cm' );
+        $last = 0;
+        do {
+            $cursor = $wpdb->prepare( 'cm.source_id > %d ORDER BY cm.source_id ASC LIMIT 1000', $last );
+            $aliases = $wpdb->get_results( "SELECT cm.source_id,cm.target_id,cm.customer_email,cm.customer_phone FROM {$wpdb->prefix}yatoon_client_merges cm INNER JOIN {$wpdb->prefix}yatoon_clients c ON c.id=cm.target_id WHERE {$where} AND {$cursor}", ARRAY_A );
+            if ( $wpdb->last_error ) { return null; }
+            foreach ( (array) $aliases as $alias ) {
+                $last = (int) $alias['source_id'];
+                if ( $match( $alias ) ) { $ids[ (int) $alias['target_id'] ] = true; }
+                if ( count( $ids ) > 1 ) { return array_keys( $ids ); }
+            }
+        } while ( count( (array) $aliases ) === 1000 );
+        return array_keys( $ids );
+    }
+    /** Normalised phone digits, matching booking_match_sql(). */
+    private static function phone_key_sql( $field ) {
+        $digits = $field;
+        foreach ( array( '+', '(', ')', ' ', '-', '.' ) as $character ) { $digits = "REPLACE($digits,'$character','')"; }
+        $digits = "CASE WHEN SUBSTR($digits,1,2)='00' THEN SUBSTR($digits,3) ELSE $digits END";
+        return '1' === get_option( 'yatoon_loyalty_phone_country', '1' ) ? "(CASE WHEN LENGTH($digits)=11 AND SUBSTR($digits,1,1)='1' THEN SUBSTR($digits,2) ELSE $digits END)" : "($digits)";
+    }
+    /**
+     * Bookings with the customer each one belongs to (owner_id), using the
+     * same rules as booking_match_sql(): a booking e-mail owned by exactly one
+     * customer wins; an e-mail owned by several customers matches nobody; with
+     * no owned e-mail, a phone owned by exactly one customer decides.
+     *
+     * booking_match_sql() compares every booking with every customer, which is
+     * fine for one customer but takes tens of seconds for a whole list. This
+     * works out each booking's owner once, so a list can join on owner_id.
+     * Keys are cut to 191 / 20 characters so MySQL and MariaDB can index the
+     * key tables (longer keys made them compare every pair again).
+     *
+     * @param string[] $columns       Booking columns to carry through (aliased ob.<column>).
+     * @param string   $booking_where Fixed SQL filter on bookings alias b.
+     */
+    public static function owned_bookings_sql( $columns, $booking_where = '1=1' ) {
+        global $wpdb;
+        $clients  = "{$wpdb->prefix}yatoon_clients";
+        $merges   = "{$wpdb->prefix}yatoon_client_merges";
+        $bookings = "{$wpdb->prefix}yatoon_bookings";
+        $cols     = array();
+        foreach ( (array) $columns as $column ) {
+            if ( preg_match( '/^[a-z_]+$/', (string) $column ) ) { $cols[] = 'b.' . $column; }
+        }
+        $cols[] = 'LOWER(b.customer_email) AS yk_email';
+        $cols[] = self::phone_key_sql( 'b.customer_phone' ) . ' AS yk_phone';
+        $email_keys = "SELECT LOWER(c.customer_email) AS k, c.id AS cid FROM $clients c WHERE c.customer_email<>''";
+        $phone_keys = 'SELECT ' . self::phone_key_sql( 'c.customer_phone' ) . " AS k, c.id AS cid FROM $clients c";
+        if ( self::ready() ) {
+            $email_keys .= " UNION ALL SELECT LOWER(me.customer_email), me.target_id FROM $merges me INNER JOIN $clients t ON t.id=me.target_id WHERE me.customer_email<>''";
+            $phone_keys .= ' UNION ALL SELECT ' . self::phone_key_sql( 'mp.customer_phone' ) . ", mp.target_id FROM $merges mp INNER JOIN $clients t ON t.id=mp.target_id";
+        }
+        return 'SELECT ob.*, CASE WHEN ek.k IS NOT NULL THEN (CASE WHEN ek.n=1 THEN ek.cid ELSE NULL END)'
+            . ' WHEN LENGTH(ob.yk_phone) BETWEEN 8 AND 15 AND pk.n=1 THEN pk.cid ELSE NULL END AS owner_id'
+            . ' FROM (SELECT ' . implode( ', ', $cols ) . " FROM $bookings b WHERE $booking_where) ob"
+            . " LEFT JOIN (SELECT LEFT(ekx.k,191) AS k, MIN(ekx.cid) AS cid, COUNT(DISTINCT ekx.cid) AS n FROM ($email_keys) ekx GROUP BY LEFT(ekx.k,191)) ek ON ob.yk_email<>'' AND ek.k=ob.yk_email"
+            . " LEFT JOIN (SELECT LEFT(pkx.k,20) AS k, MIN(pkx.cid) AS cid, COUNT(DISTINCT pkx.cid) AS n FROM ($phone_keys) pkx WHERE LENGTH(pkx.k) BETWEEN 8 AND 15 GROUP BY LEFT(pkx.k,20)) pk ON pk.k=ob.yk_phone";
     }
     /** Preserve original booking contact details and include confirmed old identities in visit history. */
     public static function booking_match_sql( $client = 'c', $booking = 'b' ) {
@@ -121,15 +262,15 @@ final class YATOON_Client_Merge {
     private static function rows( $ids, $lock = false ) {
         global $wpdb;
         $list = implode( ',', self::ids($ids) ); if ( ! $list ) { return array(); }
-        $rows = (array) $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id IN ($list) ORDER BY id" . ($lock ? ' FOR UPDATE' : ''), ARRAY_A );
+        $rows = (array) $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id IN ($list) ORDER BY id" . ($lock ? ' FOR UPDATE' : ''), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
         return $wpdb->last_error ? self::fail('Customer records could not be read.') : $rows;
     }
     public static function candidates( $id, $term = '' ) {
         $base = self::rows(array($id)); if (is_wp_error($base)||!$base){return self::fail('Customer not found. Refresh the client list.');}
         global $wpdb;$client=$base[0];$like='%'.$wpdb->esc_like($term).'%';
         $sql="SELECT id,customer_name,customer_email,customer_phone FROM {$wpdb->prefix}yatoon_clients WHERE id<>%d";
-        if ($term) {$sql.=' AND (customer_name LIKE %s OR customer_email LIKE %s OR customer_phone LIKE %s)';$rows=$wpdb->get_results($wpdb->prepare($sql.' ORDER BY id LIMIT 50',$id,$like,$like,$like),ARRAY_A);}
-        else {$rows=$wpdb->get_results($wpdb->prepare($sql.' ORDER BY id',$id),ARRAY_A);}
+        if ($term) {$sql.=' AND (customer_name LIKE %s OR customer_email LIKE %s OR customer_phone LIKE %s)';$rows=$wpdb->get_results($wpdb->prepare($sql.' ORDER BY id LIMIT 50',$id,$like,$like,$like),ARRAY_A);} // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
+        else {$rows=$wpdb->get_results($wpdb->prepare($sql.' ORDER BY id',$id),ARRAY_A);} // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
         if($wpdb->last_error){return self::fail('Matching customers could not be read.');}
         $result=array();foreach((array)$rows as $row){
             $email=$client['customer_email'] && strtolower($client['customer_email'])===strtolower($row['customer_email']);
@@ -184,7 +325,7 @@ final class YATOON_Client_Merge {
         }
         if($balance<0||$balance>2147483647){return self::fail('The merged points balance exceeds the supported limit.');}
         $tables=self::related_tables();if(is_wp_error($tables)){return $tables;}
-        foreach($tables as $table){if(substr($table,-strlen('yatoon_loyalty_square_events'))==='yatoon_loyalty_square_events'||substr($table,-strlen('yatoon_loyalty_square_payments'))==='yatoon_loyalty_square_payments'){if($wpdb->get_var("SELECT COUNT(*) FROM $table WHERE client_id IN (".implode(',',$ids).") AND state IN ('pending','review')")){return self::fail('Resolve pending Square activity before merging.');}if($wpdb->last_error){return self::fail('Pending loyalty activity could not be checked.');}}}
+        foreach($tables as $table){if(substr($table,-strlen('yatoon_loyalty_square_events'))==='yatoon_loyalty_square_events'||substr($table,-strlen('yatoon_loyalty_square_payments'))==='yatoon_loyalty_square_payments'){if($wpdb->get_var("SELECT COUNT(*) FROM $table WHERE client_id IN (".implode(',',$ids).") AND state IN ('pending','review')")){return self::fail('Resolve pending Square activity before merging.');}if($wpdb->last_error){return self::fail('Pending loyalty activity could not be checked.');}}} // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
         $fingerprint=hash('sha256',wp_json_encode(array($ids,$target,$rows,$native,$account_id,$balance,$binding_key)));
         return array('ids'=>$ids,'target_id'=>$target,'clients'=>array_map(static function($r){return array_intersect_key($r,array_flip(array('id','customer_name','customer_email','customer_phone','loyalty_points','notes','allergies','preferences','tags')));},$rows),'balance'=>$balance,'points_mode'=>$native?'square':'local','points_note'=>$native?'One live Square balance; duplicated local balances are not added.':'Local balances will be combined.','fingerprint'=>$fingerprint,'binding_key'=>$binding_key,'customer_key'=>$customer_key,'tables'=>$tables);
     }

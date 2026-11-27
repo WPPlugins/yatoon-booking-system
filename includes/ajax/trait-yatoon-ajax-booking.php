@@ -87,12 +87,11 @@ trait YATOON_Ajax_Booking {
             return;
         }
 
-        global $wpdb;
         foreach ((array) $lock_keys as $lock_key) {
             if (!$lock_key) {
                 continue;
             }
-            yatoon_db_get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_key));
+            YATOON_Booking_Lock::release_lock((string) $lock_key);
         }
     }
 
@@ -211,7 +210,7 @@ trait YATOON_Ajax_Booking {
         require_once ABSPATH . 'wp-admin/includes/media.php';
         require_once ABSPATH . 'wp-admin/includes/image.php';
 
-        $private_directory = YATOON_Private_Designs::directory();
+        $private_directory = YATOON_Private_Designs::owned_directory();
         if ( is_wp_error( $private_directory ) ) { wp_send_json_error( array( 'message' => $private_directory->get_error_message() ) ); }
         $file['name'] = wp_generate_uuid4() . '.' . $checked['ext'];
         add_filter( 'upload_dir', array( 'YATOON_Private_Designs', 'upload_dir' ), 999 );
@@ -243,15 +242,17 @@ trait YATOON_Ajax_Booking {
             'post_content'   => '',
             'post_status'    => 'private',
         );
-        $attachment_id = wp_insert_attachment($attachment, $upload['file']);
-        if (is_wp_error($attachment_id) || !$attachment_id) {
+        $attachment_id = wp_insert_attachment($attachment);
+        if (is_wp_error($attachment_id) || !$attachment_id || ! update_attached_file( $attachment_id, wp_slash( $upload['file'] ) )) {
+            if ( $attachment_id && ! is_wp_error( $attachment_id ) ) { wp_delete_attachment( $attachment_id, true ); }
+            wp_delete_file( $upload['file'] );
             wp_send_json_error(array('message' => __('Design image could not be saved to the media library.', 'yatoon-booking-system')));
         }
         $upload_token = wp_generate_password(32, false, false);
         update_post_meta($attachment_id, '_yatoon_design_upload_token', $upload_token);
         update_post_meta($attachment_id, '_yatoon_design_pending_at', time());
         update_post_meta($attachment_id, '_yatoon_design_private', '1');
-        chmod( $upload['file'], 0600 );
+        chmod( $upload['file'], 0600 ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Restricts a private local upload; WP_Filesystem may request FTP credentials during AJAX requests.
 
         return array(
             'design_attachment_id' => absint($attachment_id),
@@ -339,51 +340,93 @@ trait YATOON_Ajax_Booking {
     }
 
     public function finalize_design_reference( $booking_data ) {
+        global $wpdb;
+        $start = (string) ( $booking_data['start_at'] ?? $booking_data['start_time'] ?? '' );
+        $booking_id = absint( $booking_data['booking_id'] ?? 0 );
+        if ( $booking_id ) {
+            $row = yatoon_db_get_row( $wpdb->prepare( "SELECT start_time FROM {$wpdb->prefix}yatoon_bookings WHERE id = %d", $booking_id ) );
+            if ( $row && ! empty( $row->start_time ) ) { $start = (string) $row->start_time; }
+        }
         $attachment_id = absint($booking_data['design_attachment_id'] ?? 0);
         if ($attachment_id) {
             delete_post_meta($attachment_id, '_yatoon_design_pending_at');
+            YATOON_Private_Designs::rename_attachment( $attachment_id, $booking_id, $start );
         }
         foreach ((array) ( $booking_data['design_references'] ?? array() ) as $design_reference) {
             $service_attachment_id = absint($design_reference['design_attachment_id'] ?? 0);
             if ($service_attachment_id) {
                 delete_post_meta($service_attachment_id, '_yatoon_design_pending_at');
+                YATOON_Private_Designs::rename_attachment( $service_attachment_id, $booking_id, $start );
             }
         }
     }
 
     public function cleanup_design_uploads() {
-        global $wpdb;
-        $cutoff = time() - ( 2 * DAY_IN_SECONDS );
-        // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-        $ids = get_posts(array(
-            'post_type' => 'attachment',
-            'post_status' => array( 'inherit', 'private' ),
-            'posts_per_page' => 200,
-            'fields' => 'ids',
-            'meta_query' => array(array(
-                'key' => '_yatoon_design_pending_at',
-                'value' => $cutoff,
-                'compare' => '<',
-                'type' => 'NUMERIC',
-            ),),
-        ));
-        if ( count( $ids ) === 200 && ! wp_next_scheduled( 'yatoon_design_cleanup_batch' ) ) { wp_schedule_single_event( time() + 60, 'yatoon_design_cleanup_batch' ); }
-        foreach ($ids as $attachment_id) {
-            $used = (int) yatoon_db_get_var($wpdb->prepare(
-                "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_bookings WHERE design_attachment_id = %d",
-                $attachment_id
-            ));
-            if (!$used) {
-                wp_delete_attachment($attachment_id, true);
-            } else {
-                delete_post_meta($attachment_id, '_yatoon_design_pending_at');
+        if ( YATOON_Reliability::maintenance_busy() ) {
+            return;
+        }
+        $lock = YATOON_Reliability::lock( 'design-pending-cleanup', 0 );
+        if ( is_wp_error( $lock ) ) {
+            return;
+        }
+        try {
+            global $wpdb;
+            $option = 'yatoon_design_pending_cleanup_cursor';
+            $cursor = (int) get_option( $option, 0 );
+            $cutoff = time() - 2 * DAY_IN_SECONDS;
+            $ids = (array) yatoon_db_get_col( $wpdb->prepare(
+                "SELECT p.ID FROM {$wpdb->posts} p
+                 WHERE p.ID > %d AND p.post_type = 'attachment' AND p.post_status IN ('inherit','private')
+                 AND EXISTS (SELECT 1 FROM {$wpdb->postmeta} m WHERE m.post_id = p.ID
+                     AND m.meta_key = '_yatoon_design_pending_at' AND CAST(m.meta_value AS SIGNED) < %d)
+                 ORDER BY p.ID LIMIT 200",
+                $cursor, $cutoff
+            ) );
+            if ( $wpdb->last_error ) {
+                return;
             }
+            foreach ( $ids as $id ) {
+                $id = (int) $id;
+                $used = yatoon_db_get_var( $wpdb->prepare(
+                    "SELECT 1 FROM {$wpdb->prefix}yatoon_bookings WHERE design_attachment_id = %d LIMIT 1",
+                    $id
+                ) );
+                if ( $wpdb->last_error ) {
+                    update_option( $option, $cursor, false );
+                    return;
+                }
+                if ( $used ) {
+                    delete_post_meta( $id, '_yatoon_design_pending_at' );
+                } else {
+                    wp_delete_attachment( $id, true ); // A failed deletion stays pending for the next daily pass.
+                }
+                $cursor = $id;
+            }
+            if ( count( $ids ) < 200 ) {
+                delete_option( $option );
+                return;
+            }
+            update_option( $option, $cursor, false );
+            if ( ! wp_next_scheduled( 'yatoon_design_cleanup_batch' ) ) {
+                wp_schedule_single_event( time() + 60, 'yatoon_design_cleanup_batch' );
+            }
+        } finally {
+            YATOON_Reliability::unlock( $lock );
         }
     }
 
     /**
      * Create booking
      */
+    public static function verify_square_checkout( array $snapshot ) {
+        $location = absint( $snapshot['yatoon_location_id'] ?? 0 );
+        $square_location = $location ? YATOON_Square_API::get_square_location_id_for( $location ) : '';
+        if ( $location && ! $square_location ) { return new WP_Error( 'square_location_missing', __( 'This location is not connected to Square.', 'yatoon-booking-system' ) ); }
+        $api = new YATOON_Square_API( $square_location );
+        $api->clear_availability_cache();
+        $creator = new YATOON_Booking_Creator( $api, array( 'square_segments_available_at' => static function ( ...$args ) use ( $api ) { return YATOON_Ajax::verify_square_segments( $api, ...$args ); } ) );
+        return $creator->verify_square_checkout_plan( $snapshot );
+    }
     public function create_booking() {
         $creator = new YATOON_Booking_Creator(
             $this->square_api,

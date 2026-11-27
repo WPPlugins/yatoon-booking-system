@@ -8,13 +8,18 @@ $phone_mode = get_option( 'yatoon_phone_mode', 'us_only' );
 $phone_country = get_option( 'yatoon_phone_preset_country', 'us' );
 $phone_value = $yatoon_identity_customer['phone'] ?? '';
 ?>
-<label for="<?php echo 'us_only' === $phone_mode ? 'sbs-customer-phone' : 'sbs-phone-display'; ?>"><?php esc_html_e( 'Phone', 'yatoon-booking-system' ); ?><?php echo $phone_required ? ' *' : ''; ?></label>
+<label for="<?php echo 'us_only' === $phone_mode ? 'sbs-customer-phone' : 'sbs-phone-display'; ?>"><?php echo esc_html( YATOON_Customer_Language::customer_text( 'Phone' ) ); ?><?php echo $phone_required ? ' *' : ''; ?></label>
 <?php if ( 'us_only' === $phone_mode ) : ?>
-    <input type="tel" id="sbs-customer-phone" name="customer_phone" autocomplete="tel" value="<?php echo esc_attr( $phone_value ); ?>" placeholder="<?php esc_attr_e( '10-digit US phone number', 'yatoon-booking-system' ); ?>" <?php echo $phone_required ? 'required' : ''; ?>>
+    <input type="tel" id="sbs-customer-phone" name="customer_phone" autocomplete="tel" value="<?php echo esc_attr( $phone_value ); ?>" placeholder="<?php echo esc_attr( YATOON_Customer_Language::customer_text( '10-digit US phone number' ) ); ?>" <?php echo $phone_required ? 'required' : ''; ?>>
 <?php else : ?>
     <input type="hidden" id="sbs-customer-phone" name="customer_phone" value="<?php echo esc_attr( $phone_value ); ?>">
-    <input type="tel" id="sbs-phone-display" autocomplete="tel" value="<?php echo esc_attr( $phone_value ); ?>" placeholder="+44 20 7946 0958" aria-describedby="sbs-phone-format-hint" <?php echo $phone_required ? 'required' : ''; ?>>
-    <p id="sbs-phone-format-hint" class="sbs-phone-format-hint"><?php esc_html_e( 'Include your country code, for example +44 20 7946 0958.', 'yatoon-booking-system' ); ?></p>
+    <input type="tel" id="sbs-phone-display" autocomplete="tel" value="<?php echo esc_attr( $phone_value ); ?>" placeholder="<?php echo esc_attr( 'intl_preset' === $phone_mode ? '+' . YATOON_Phone::dial_code() : '+44 20 7946 0958' ); ?>" aria-describedby="sbs-phone-format-hint" <?php echo $phone_required ? 'required' : ''; ?>>
+    <p id="sbs-phone-format-hint" class="sbs-phone-format-hint"><?php
+        echo esc_html( 'intl_preset' === $phone_mode
+            ? sprintf( YATOON_Customer_Language::customer_text( 'Enter your number. We add the +%s country code if you leave it out.' ), YATOON_Phone::dial_code() ) // phpcs:ignore WordPress.WP.I18n.NonSingularStringLiteralText -- Built-in label routed through the customer-language catalog.
+            : YATOON_Customer_Language::customer_text( 'Include your country code, for example +44 20 7946 0958.' )
+        );
+    ?></p>
     <script>
     (function() {
         function initializePhone() {

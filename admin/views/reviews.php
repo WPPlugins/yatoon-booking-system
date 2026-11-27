@@ -25,7 +25,7 @@ $nonce = wp_create_nonce('yatoon_admin_nonce');
 ?>
 <div class="wrap" id="yatoon-reviews-wrap">
 <h1 style="margin-bottom:4px;"><?php esc_html_e( 'Customer Reviews', 'yatoon-booking-system' ); ?></h1>
-<p style="color:#6b7280;margin-top:0;"><?php esc_html_e( 'Manage star ratings collected after appointments. Use', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( '[yatoon_reviews]', 'yatoon-booking-system' ); ?></code> to display them on your site <?php echo $is_pro ? '' : '(Pro)'; ?>.</p>
+<p style="color:#6b7280;margin-top:0;"><?php esc_html_e( 'Manage star ratings collected after appointments. Use', 'yatoon-booking-system' ); ?> <code><?php esc_html_e( '[yatoon_reviews]', 'yatoon-booking-system' ); ?></code> <?php esc_html_e( 'to display them on your site', 'yatoon-booking-system' ); ?> <?php echo $is_pro ? '' : '(Pro)'; ?>.</p>
 
 <style>
 #yatoon-reviews-wrap *{box-sizing:border-box;}

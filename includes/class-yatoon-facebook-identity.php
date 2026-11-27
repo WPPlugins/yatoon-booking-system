@@ -139,7 +139,8 @@ class YATOON_Facebook_Identity {
         $customer = $portal ? (array) $portal->current_customer() : array();
         if ( 'facebook' !== ( $customer['identity_provider'] ?? '' ) || empty( $customer['identity_sub'] ) ) { return; }
         $email = sanitize_email( $booking['customer_email'] ?? $customer['email'] ?? '' );
-        if ( ! $email ) { return; }
+        $identity = $portal->current_verified_identity();
+        if ( ! $email || empty( $identity['email'] ) || ! hash_equals( strtolower( $identity['email'] ), strtolower( $email ) ) ) { return; }
         global $wpdb;
         $client_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 1", $email ) );
         if ( $client_id ) { yatoon_db_update( $wpdb->prefix . 'yatoon_identity_links', array( 'account_id' => $client_id, 'verified_email' => $email ), array( 'account_type' => 'customer', 'provider' => 'facebook', 'provider_subject' => sanitize_text_field( $customer['identity_sub'] ) ) ); }

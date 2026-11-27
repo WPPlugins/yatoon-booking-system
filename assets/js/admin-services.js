@@ -732,7 +732,7 @@ jQuery(function($){
         const selectedRows = $('.sbs-svc-chk:checked').closest('tr.sbs-main-service-row');
         const oneSelected = checked === 1;
         $('#sbs-delete-selected-services').prop('disabled', checked === 0);
-        $('#sbs-edit-selected-service, #sbs-add-addon-selected-service, #sbs-option-groups-selected-service').prop('disabled', !oneSelected);
+        $('#sbs-edit-selected-service, #sbs-add-addon-selected-service').prop('disabled', !oneSelected);
         if (checked === 0) {
             $('#sbs-selected-services-summary').text('Select a service or click a row to edit.');
         } else if (oneSelected) {
@@ -792,13 +792,6 @@ jQuery(function($){
         row.find('.sbs-copy-addon-btn').first().trigger('click');
     });
 
-    $('#sbs-option-groups-selected-service').on('click', function() {
-        const row = $('.sbs-svc-chk:checked').closest('tr.sbs-main-service-row').first();
-        if (!row.length) {
-            return;
-        }
-        row.find('.yatoon-edit-option-groups').first().trigger('click');
-    });
     $(document).on('click', '#sbs-services-table tbody tr.sbs-main-service-row', function(e) {
         if ($(e.target).closest('input, button, select, textarea, a, .sbs-drag-handle, .yatoon-col-resizer, .sbs-switch, .sbs-slider, .sbs-status-toggle').length) {
             return;
@@ -1119,6 +1112,8 @@ jQuery(function($){
         $('#service-cleanup-time').val(0);
         $('#service-lead-time').val(0);
         $('#service-estimated-cost').val(0);
+        $('#service-color-enabled').prop('checked', false);
+        $('#service-calendar-color').val('#8b5cf6').prop('disabled', true);
         setCategoryField('');
         setServiceImage('', true);
         setServiceImageCrop(defaultServiceCrop);
@@ -1193,6 +1188,9 @@ jQuery(function($){
                 $('#service-allow-staff-select').prop('checked', s.allow_staff_select != 0);
                 $('#service-allow-design-upload').prop('checked', s.allow_design_upload == 1);
                 $('#service-is-featured').prop('checked', s.is_featured == 1);
+                const serviceColor = /^#[0-9a-f]{6}$/i.test(s.calendar_color || '') ? s.calendar_color : '';
+                $('#service-color-enabled').prop('checked', !!serviceColor);
+                $('#service-calendar-color').val(serviceColor || '#8b5cf6').prop('disabled', !serviceColor);
                 $('#service-buffer-before').val(s.buffer_before_min || 0);
                 $('#service-buffer-after').val(s.buffer_after_min || 0);
                 $('#service-processing-time').val(s.processing_time_min || 0);
@@ -1210,6 +1208,10 @@ jQuery(function($){
         });
     });
     
+    $(document).on('change', '#service-color-enabled', function() {
+        $('#service-calendar-color').prop('disabled', !this.checked);
+    });
+
     // Save Service (Add or Update)
     $('#sbs-service-form').on('submit', function(e) {
         e.preventDefault();
@@ -1235,6 +1237,7 @@ jQuery(function($){
             allow_staff_select: $('#service-allow-staff-select').is(':checked') ? 1 : 0,
             allow_design_upload: $('#service-allow-design-upload').is(':checked') ? 1 : 0,
             is_featured: $('#service-is-featured').is(':checked') ? 1 : 0,
+            calendar_color: $('#service-color-enabled').is(':checked') ? $('#service-calendar-color').val() : '',
             buffer_before_min: $('#service-buffer-before').val(),
             buffer_after_min: $('#service-buffer-after').val(),
             processing_time_min: $('#service-processing-time').val(),
@@ -1248,7 +1251,10 @@ jQuery(function($){
             if (resp.success) {
                 // Save gallery images then reload
                 const savedId = resp.data.service_id || parseInt($('#service-id').val()) || 0;
-                if (savedId && galleryImages.length > 0) {
+                // Gallery photos are managed on the Gallery page; only sync them when the old field is still on the screen.
+                if (!$('#service-gallery-grid').length) {
+                    location.reload();
+                } else if (savedId && galleryImages.length > 0) {
                     saveGalleryImages(savedId, function() { location.reload(); });
                 } else if (savedId && galleryImages.length === 0 && parseInt($('#service-id').val()) > 0) {
                     // Editing existing - still save (may be clearing images)

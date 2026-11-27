@@ -4,7 +4,7 @@
  * Caches portal shell for offline "You're offline" graceful message.
  */
 
-const CACHE = 'yatoon-staff-480-workflows-20261004-5';
+const CACHE = 'yatoon-staff-4120-1';
 const SHELL = []; // populated dynamically via install event
 
 self.addEventListener('install', (e) => {
@@ -59,5 +59,41 @@ self.addEventListener('fetch', (e) => {
                 { headers: { 'Content-Type': 'text/html' } }
             ))
         )
+    );
+});
+
+// 4.9.0: booking alerts sent by the site (new, moved or cancelled appointments).
+self.addEventListener('push', (event) => {
+    let data = {};
+    try {
+        data = event.data ? event.data.json() : {};
+    } catch (e) {
+        data = { body: event.data ? event.data.text() : '' };
+    }
+    const options = {
+        body: data.body || '',
+        icon: data.icon || undefined,
+        badge: data.badge || undefined,
+        tag: data.tag || 'yatoon-booking',
+        renotify: true,
+        vibrate: [180, 90, 180],
+        data: { url: data.url || self.registration.scope },
+    };
+    event.waitUntil(self.registration.showNotification(data.title || 'Booking update', options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const target = (event.notification.data && event.notification.data.url) || self.registration.scope;
+    event.waitUntil(
+        clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+            for (const client of list) {
+                if (client.url.indexOf(self.registration.scope) === 0 && 'focus' in client) {
+                    client.postMessage({ type: 'yatoon-push-open' });
+                    return client.focus();
+                }
+            }
+            return clients.openWindow ? clients.openWindow(target) : undefined;
+        })
     );
 });

@@ -27,10 +27,13 @@ final class YATOON_Service_Stages {
     public static function saved($booking_id) {
         if(get_option('yatoon_stage_schema','')!=='4804') return null;
         static $cache=array();
-        if(array_key_exists((int)$booking_id,$cache)) return $cache[(int)$booking_id];
+        $cache_key = get_current_blog_id() . ':' . absint( $booking_id );
+        if ( array_key_exists( $cache_key, $cache ) ) {
+            return $cache[ $cache_key ];
+        }
         global $wpdb;
         $json=$wpdb->get_var($wpdb->prepare("SELECT stages FROM {$wpdb->prefix}yatoon_booking_stages WHERE booking_id=%d",absint($booking_id)));
-        return $cache[(int)$booking_id]=$json ? json_decode($json,true) : null;
+        return $cache[ $cache_key ] = $json ? json_decode($json,true) : null;
     }
     /** Half-open intervals; waiting occupies the chair but releases the employee. */
     public static function intervals($start,$end,$config=null,$before=0,$after=0) {
@@ -57,7 +60,7 @@ final class YATOON_Service_Stages {
         if(get_option('yatoon_stage_schema','')!=='4804' || !$rows) return $rows;
         global $wpdb;$ids=array_values(array_unique(array_filter(array_map(static function($r){return absint($r->id??0);},$rows))));
         $saved=array();
-        if($ids) foreach((array)$wpdb->get_results("SELECT booking_id,stages FROM {$wpdb->prefix}yatoon_booking_stages WHERE booking_id IN (".implode(',',$ids).')') as $row) $saved[(int)$row->booking_id]=json_decode($row->stages,true);
+        if($ids) foreach((array)$wpdb->get_results("SELECT booking_id,stages FROM {$wpdb->prefix}yatoon_booking_stages WHERE booking_id IN (".implode(',',$ids).')') as $row) $saved[(int)$row->booking_id]=json_decode($row->stages,true); // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
         $result=array();
         foreach($rows as $row) {
             $config=$saved[(int)($row->id??0)]??null;
@@ -81,9 +84,9 @@ final class YATOON_Service_Stages {
             yatoon_db_insert($wpdb->prefix.'yatoon_booking_stages',array('booking_id'=>$row->id,'stages'=>wp_json_encode($config)));
         }
     }
-    public static function menu() { add_submenu_page('yatoon-booking-system','Service stages','Service stages','manage_options','yatoon-service-stages',array(__CLASS__,'render')); }
+    public static function menu() { add_submenu_page('yatoon-booking-system','Service stages','Service stages',YATOON_Access::OWNER_CAP,'yatoon-service-stages',array(__CLASS__,'render')); }
     public static function save() {
-        if(!current_user_can('manage_options')) wp_die('Forbidden');check_admin_referer('yatoon_save_stages');
+        if(!YATOON_Access::owner()) wp_die('Forbidden');check_admin_referer('yatoon_save_stages');
         $id=absint($_POST['service_id']??0);$initial=absint($_POST['initial']??0);$waiting=absint($_POST['waiting']??0);$final=absint($_POST['final']??0);
         $rules=YATOON_Business_Hours::get_service_scheduling_rules($id);$enabled=!empty($_POST['enabled']);
         if($enabled && (!$initial || !$waiting || !$final || $initial+$waiting+$final!==(int)$rules['duration'])) wp_die('Initial + waiting + final must equal the service duration, and every stage must be at least 1 minute.');
@@ -91,7 +94,7 @@ final class YATOON_Service_Stages {
         wp_safe_redirect(admin_url('admin.php?page=yatoon-service-stages'));exit;
     }
     public static function render() {
-        if(!current_user_can('manage_options')) return;global $wpdb;$all=(array)get_option('yatoon_service_stages',array());
+        if(!YATOON_Access::owner()) return;global $wpdb;$all=(array)get_option('yatoon_service_stages',array());
         $rows=$wpdb->get_results("SELECT id,name,duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE is_active=1 ORDER BY name");
         echo '<div class="wrap"><h1>Service stages</h1><p>Optional for the Local calendar. Initial work + unattended waiting + final work must equal the existing service duration. Employees can take another appointment during waiting; assigned chairs and resources remain occupied for the full visit. Cleaning is added after the visit. External booking platforms retain their own scheduling rules.</p><p>Settings apply to new bookings. Existing bookings keep their saved occupancy pattern. Shorter employee / option durations scale the hands-on stages while keeping waiting fixed; appointments too short for a safe split stay continuously occupied.</p>';
         foreach((array)$rows as $row) { $c=$all[$row->id]??array();echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'" style="padding:16px;margin:12px 0;background:white;border:1px solid #ddd">';wp_nonce_field('yatoon_save_stages');echo '<input type="hidden" name="action" value="yatoon_save_stages"><input type="hidden" name="service_id" value="'.absint($row->id).'"><strong>'.esc_html($row->name).' ('.absint($row->duration_minutes).' min)</strong> <label><input type="checkbox" name="enabled" value="1" '.checked(!empty($c['enabled']),true,false).'>Release employee during waiting</label> ';

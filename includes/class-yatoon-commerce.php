@@ -7,11 +7,104 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class YATOON_Commerce {
+    /**
+     * Orders are keyed 'booking:<id>', or 'group:<id>' once the appointment belongs to a group.
+     * An appointment that joined a group after its order was opened (a customer changing
+     * services gives it a group id) would no longer find that order, so staff and customer price
+     * changes never reached its invoice. Move the order under the group's key.
+     */
+    public static function align_order_key( $booking_id ) {
+        global $wpdb;
+        $row = yatoon_db_get_row( $wpdb->prepare( "SELECT id, group_booking_id FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", absint( $booking_id ) ) );
+        if ( ! $row || empty( $row->group_booking_id ) ) { return false; }
+        $group_key = 'group:' . $row->group_booking_id;
+        if ( yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_orders WHERE source_key=%s", $group_key ) ) ) { return false; }
+        $old = yatoon_db_get_row( $wpdb->prepare(
+            "SELECT o.id, o.source_key FROM {$wpdb->prefix}yatoon_order_items i INNER JOIN {$wpdb->prefix}yatoon_orders o ON o.id=i.order_id WHERE i.booking_id=%d ORDER BY o.id ASC LIMIT 1",
+            (int) $row->id
+        ) );
+        if ( ! $old || 0 !== strpos( (string) $old->source_key, 'booking:' ) ) { return false; }
+        return (bool) $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}yatoon_orders SET source_key=%s WHERE id=%d AND source_key=%s", $group_key, (int) $old->id, $old->source_key ) );
+    }
+
+    /** Update one existing invoice line inside the appointment's transaction. */
+    public static function sync_staff_booking_order( $booking_id ) {
+        global $wpdb;
+        self::align_order_key( $booking_id );
+        $row = yatoon_db_get_row( $wpdb->prepare( "SELECT b.*, s.name AS service_name FROM {$wpdb->prefix}yatoon_bookings b LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.id=%d", $booking_id ) );
+        if ( ! $row ) { return false; }
+        $key = ! empty( $row->group_booking_id ) ? 'group:' . $row->group_booking_id : 'booking:' . $booking_id;
+        $order = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_orders WHERE source_key=%s FOR UPDATE", $key ) );
+        if ( ! $order ) { return ! $wpdb->last_error; }
+        $item = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND booking_id=%d AND item_type='service' LIMIT 1 FOR UPDATE", $order->id, $booking_id ) );
+        if ( ! $item ) { return false; }
+        $line = max( 0, round( (float) $row->total_price - (float) ( $row->tip_amount ?? 0 ), 2 ) );
+        $delta = round( $line - (float) $item->line_total, 2 );
+        if ( false === yatoon_db_update( $wpdb->prefix . 'yatoon_order_items', array( 'name' => $row->service_name ?: 'Service', 'unit_price' => $line, 'line_total' => $line ), array( 'id' => $item->id ) ) ) { return false; }
+        if ( false === yatoon_db_update( $wpdb->prefix . 'yatoon_orders', array( 'subtotal' => max( 0, (float) $order->subtotal + $delta ), 'total' => max( 0, (float) $order->total + $delta ), 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $order->id ) ) ) { return false; }
+        if ( ! self::recalculate( $order->id ) ) { return false; }
+        $due = (float) yatoon_db_get_var( $wpdb->prepare( "SELECT balance_due FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order->id ) );
+        // Keep the collected money in the ledger. An increased quote must not
+        // remain hidden behind the old fully-paid flag in the staff schedule.
+        if ( $due > 0.009 && in_array( $row->payment_status, array( 'paid', 'paid_square_pos', 'paid_gift_card' ), true ) ) {
+            if ( false === yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', array( 'payment_status' => 'unpaid' ), array( 'id' => $booking_id ) ) ) { return false; }
+        }
+        return true;
+    }
+
+    /**
+     * Keep an existing order in step with a customer's change of services.
+     *
+     * The staff app updates its invoice line when a price changes; the customer
+     * "Change services" flow never did, so a dearer service left the order total,
+     * balance and invoice at the old price. This updates the lines of the given
+     * appointments (and adds a line for a new one) on the order they already belong
+     * to, then recalculates. Appointments with no order are left alone.
+     *
+     * @param int[] $booking_ids Every appointment row involved, kept, new or removed.
+     * @return bool False on a database failure.
+     */
+    public static function sync_changed_services( array $booking_ids ) {
+        global $wpdb;
+        $ids = array_values( array_filter( array_unique( array_map( 'absint', $booking_ids ) ) ) );
+        if ( ! $ids ) { return true; }
+        $in = implode( ',', $ids ); // Integers only (absint above).
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list holds only absint() IDs; table names are internal.
+        $order_id = (int) yatoon_db_get_var( "SELECT order_id FROM {$wpdb->prefix}yatoon_order_items WHERE booking_id IN ({$in}) ORDER BY id ASC LIMIT 1" );
+        if ( ! $order_id ) { return true; }
+        $rows = (array) yatoon_db_get_results( "SELECT b.*, s.name AS service_name FROM {$wpdb->prefix}yatoon_bookings b LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id WHERE b.id IN ({$in}) ORDER BY b.id ASC" );
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        if ( $wpdb->last_error || ! $rows ) { return false; }
+        foreach ( $rows as $row ) {
+            $line = max( 0, round( (float) $row->total_price - (float) ( $row->tip_amount ?? 0 ), 2 ) );
+            $data = array( 'order_id' => $order_id, 'booking_id' => (int) $row->id, 'item_type' => 'service', 'name' => $row->service_name ?: 'Service', 'quantity' => 1, 'unit_price' => $line, 'line_total' => $line );
+            $item_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND booking_id=%d AND item_type='service' LIMIT 1", $order_id, $row->id ) );
+            $saved = $item_id ? yatoon_db_update( $wpdb->prefix . 'yatoon_order_items', $data, array( 'id' => $item_id ) ) : yatoon_db_insert( $wpdb->prefix . 'yatoon_order_items', $data );
+            if ( false === $saved || ( ! $item_id && ! $saved ) ) { return false; }
+        }
+        $order = yatoon_db_get_row( $wpdb->prepare( "SELECT tax_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
+        $total = round( (float) yatoon_db_get_var( $wpdb->prepare( "SELECT COALESCE(SUM(line_total),0) FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d", $order_id ) ), 2 );
+        $tip   = round( (float) yatoon_db_get_var( $wpdb->prepare( "SELECT COALESCE(SUM(line_total),0) FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND item_type='tip'", $order_id ) ), 2 );
+        $tax   = $order ? (float) ( $order->tax_total ?? 0 ) : 0.0;
+        if ( false === yatoon_db_update( $wpdb->prefix . 'yatoon_orders', array( 'subtotal' => max( 0, round( $total - $tax - $tip, 2 ) ), 'tip_total' => $tip, 'total' => $total, 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $order_id ) ) ) { return false; }
+        if ( false === self::recalculate( $order_id ) ) { return false; }
+        // A dearer service must not stay hidden behind an old fully-paid flag.
+        $due = (float) yatoon_db_get_var( $wpdb->prepare( "SELECT balance_due FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
+        if ( $due > 0.009 ) {
+            foreach ( $rows as $row ) {
+                if ( in_array( (string) $row->payment_status, array( 'paid', 'paid_square_pos', 'paid_gift_card' ), true )
+                    && false === yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', array( 'payment_status' => 'unpaid' ), array( 'id' => (int) $row->id ) ) ) { return false; }
+            }
+        }
+        return true;
+    }
+
     /** Gift settlement calls this inside its transaction, before committing. */
     public static function sync_gift_order( $booking_id ) {
         global $wpdb;
         $row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
         if ( ! $row ) { return false; }
+        self::align_order_key( $booking_id );
         $key = ! empty( $row->group_booking_id ) ? 'group:' . $row->group_booking_id : 'booking:' . $booking_id;
         // The unique source key serializes parallel services of the same cart.
         $order = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_orders WHERE source_key=%s FOR UPDATE", $key ) );
@@ -56,6 +149,8 @@ class YATOON_Commerce {
         self::install_schema();
         add_action( 'yatoon_booking_created', array( __CLASS__, 'create_for_booking' ), 70, 1 );
         add_action( 'yatoon_payment_status_changed', array( __CLASS__, 'sync_payment_status' ), 20, 4 );
+        // 4.10.2: after the cancellation refund (priority 20) so the order shows what is really owed.
+        add_action( 'yatoon_booking_status_changed', array( __CLASS__, 'booking_status_changed' ), 30, 3 );
         add_action( 'admin_menu', array( __CLASS__, 'add_menu' ), 23 );
         add_action( 'admin_post_yatoon_record_order_payment', array( __CLASS__, 'record_payment' ) );
         add_action( 'admin_post_yatoon_record_order_refund', array( __CLASS__, 'record_refund' ) );
@@ -64,7 +159,7 @@ class YATOON_Commerce {
 
     public static function install_schema() {
 
-        $schema_revision = YATOON_DB_VERSION . '-refunds-v2';
+        $schema_revision = YATOON_DB_VERSION . '-refunds-v3';
 if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) {
             return;
         }
@@ -137,6 +232,7 @@ if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) 
             provider_reference varchar(255) DEFAULT '',
             parent_payment_id bigint(20) DEFAULT NULL,
             provider_status varchar(40) DEFAULT '',
+            refund_next_check_at datetime NULL,
             idempotency_key varchar(100) DEFAULT NULL,
             note text DEFAULT NULL,
             created_by bigint(20) DEFAULT NULL,
@@ -146,9 +242,11 @@ if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) 
             KEY booking_id (booking_id),
             KEY provider_reference (provider_reference),
             KEY parent_payment_id (parent_payment_id),
+            KEY refund_due (provider,payment_type,refund_next_check_at),
             UNIQUE KEY idempotency_key (idempotency_key)
         ) {$charset};" );
-        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_orders', 'yatoon_order_items', 'yatoon_invoices', 'yatoon_payments' ) ) ) {
+        if ( YATOON_Schema_Verifier::tables_exist( array( 'yatoon_orders', 'yatoon_order_items', 'yatoon_invoices', 'yatoon_payments' ) )
+            && in_array( 'refund_next_check_at', $wpdb->get_col( "SHOW COLUMNS FROM {$wpdb->prefix}yatoon_payments" ), true ) ) {
             update_option( 'yatoon_commerce_schema', YATOON_DB_VERSION, false );
             update_option( 'yatoon_commerce_schema_revision', $schema_revision, false );
         }
@@ -198,12 +296,17 @@ if ( get_option( 'yatoon_commerce_schema_revision', '' ) === $schema_revision ) 
             if ( ! self::sync_gift_order( $booking_id ) || false === yatoon_db_query( 'COMMIT' ) ) { yatoon_db_query( 'ROLLBACK' ); }
             return;
         }
+        // An order opened before the appointment joined a group is reused, never duplicated.
+        self::align_order_key( $booking_id );
         $source_key = ! empty( $row->group_booking_id ) ? 'group:' . $row->group_booking_id : 'booking:' . $booking_id;
         $existing = (int) yatoon_db_get_var( $wpdb->prepare(
             "SELECT id FROM {$wpdb->prefix}yatoon_orders WHERE source_key=%s",
             $source_key
         ) );
         if ( $existing ) {
+            if ( ! empty( $row->group_booking_id ) ) {
+                self::append_group_bookings( $existing, $row->group_booking_id );
+            }
             return;
         }
         $bookings = ! empty( $row->group_booking_id )
@@ -280,12 +383,8 @@ $total = max( 0, $subtotal + $tip );
                 'issued_at' => current_time( 'mysql' ),
             )
         );
-        if ( in_array( $row->payment_status, array( 'deposit_paid', 'paid' ), true ) && (float) $row->deposit_amount > 0 ) {
-            $deposit_ref      = (string) ( $row->deposit_intent_id ?? '' );
-            $deposit_provider = strpos( $deposit_ref, 'square:' ) === 0 ? 'square' : ( strpos( $deposit_ref, 'paypal:' ) === 0 ? 'paypal' : 'stripe' );
-$deposit_note     = ucfirst( $deposit_provider ) . ' payment captured before booking confirmation.';
-self::insert_payment( $order_id, $booking_id, 'payment', (float) $row->deposit_amount, 'paid' === $row->payment_status ? 'full_payment' : 'deposit', $deposit_provider, $deposit_ref, $deposit_note );
-        }
+        // Read fresh payment state: a bank webhook can clear while the order is being built.
+        self::record_online_payment( $booking_id );
         self::recalculate( $order_id );
     }
 
@@ -372,6 +471,187 @@ self::insert_payment( $order_id, $booking_id, 'payment', (float) $row->deposit_a
         return (int) $payment_id;
     }
 
+    /** In-person payment methods the checkout screens can record. */
+    public static function checkout_methods() {
+        return array(
+            'cash'      => __( 'Cash', 'yatoon-booking-system' ),
+            'card'      => __( 'Card', 'yatoon-booking-system' ),
+            'gift_card' => __( 'Gift card', 'yatoon-booking-system' ),
+            'other'     => __( 'Other', 'yatoon-booking-system' ),
+        );
+    }
+
+    /**
+     * Record an in-person checkout: an optional tip and one or more payments
+     * (cash plus card, for example) against the visit's order.
+     *
+     * Every payment row carries an idempotency key built from the request
+     * key, so a double tap or a retried request records the money once.
+     *
+     * @param int    $booking_id  Booking being checked out.
+     * @param array  $tenders     List of array( 'method' => key, 'amount' => float ).
+     * @param float  $tip         Tip added at checkout (0 for none).
+     * @param string $request_key Client-generated key for this checkout attempt.
+     * @param string $note        Who recorded it.
+     * @return array|WP_Error { order_id, paid_total, balance_due, status, tip_total }
+     */
+    public static function record_checkout( $booking_id, array $tenders, $tip, $request_key, $note = '' ) {
+        global $wpdb;
+        $booking_id  = absint( $booking_id );
+        $tip         = round( max( 0, (float) $tip ), 2 );
+        $request_key = substr( preg_replace( '/[^A-Za-z0-9_-]/', '', (string) $request_key ), 0, 40 );
+        if ( ! $booking_id || strlen( $request_key ) < 8 ) {
+            return new WP_Error( 'yatoon_checkout_request', __( 'Refresh this visit and try again.', 'yatoon-booking-system' ) );
+        }
+        $methods = self::checkout_methods();
+        $clean   = array();
+        foreach ( array_slice( $tenders, 0, 4 ) as $tender ) {
+            $method = sanitize_key( $tender['method'] ?? '' );
+            $amount = round( (float) ( $tender['amount'] ?? 0 ), 2 );
+            if ( isset( $methods[ $method ] ) && $amount > 0 ) {
+                $clean[] = array( 'method' => $method, 'amount' => $amount );
+            }
+        }
+        if ( ! $clean ) {
+            return new WP_Error( 'yatoon_checkout_amount', __( 'Enter the amount you collected.', 'yatoon-booking-system' ) );
+        }
+        $booking = yatoon_db_get_row( $wpdb->prepare( "SELECT id, group_booking_id FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
+        if ( ! $booking ) {
+            return new WP_Error( 'yatoon_checkout_order', __( 'Booking not found.', 'yatoon-booking-system' ) );
+        }
+        // Different services in one visit must share the same lock, including
+        // the first checkout when a lean profile has not created an order yet.
+        self::align_order_key( $booking_id );
+        $source_key = ! empty( $booking->group_booking_id ) ? 'group:' . $booking->group_booking_id : 'booking:' . $booking_id;
+        $lock = YATOON_Reliability::lock( 'checkout:' . $source_key );
+        if ( is_wp_error( $lock ) ) {
+            return $lock;
+        }
+        $transaction = false;
+        try {
+            $current_booking = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
+            if ( ! $current_booking || (string) $current_booking->group_booking_id !== (string) $booking->group_booking_id ) {
+                return new WP_Error( 'yatoon_checkout_order', __( 'Refresh this visit and try again.', 'yatoon-booking-system' ) );
+            }
+            if ( class_exists( 'YATOON_Service_Pricing' ) && YATOON_Service_Pricing::visit_needs_price_review( $current_booking ) ) {
+                return YATOON_Service_Pricing::price_confirmation_error();
+            }
+            $order_sql = "SELECT o.* FROM {$wpdb->prefix}yatoon_orders o INNER JOIN {$wpdb->prefix}yatoon_order_items i ON i.order_id=o.id WHERE i.booking_id=%d LIMIT 1";
+            $order     = yatoon_db_get_row( $wpdb->prepare( $order_sql, $booking_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+            if ( ! $order ) {
+                self::create_for_booking( array( 'booking_id' => $booking_id ) );
+                $order = yatoon_db_get_row( $wpdb->prepare( $order_sql, $booking_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+            }
+            if ( ! $order ) {
+                return new WP_Error( 'yatoon_checkout_order', __( 'This visit has no order yet. Ask a manager to check the payment ledger.', 'yatoon-booking-system' ) );
+            }
+            $order_id = (int) $order->id;
+            $tables = array_map( static function ( $name ) use ( $wpdb ) { return $wpdb->prefix . $name; }, array( 'yatoon_orders', 'yatoon_order_items', 'yatoon_payments', 'yatoon_invoices' ) );
+            $ready = YATOON_Reliability::transactional( $tables );
+            if ( is_wp_error( $ready ) ) {
+                return $ready;
+            }
+            if ( false === yatoon_db_query( 'START TRANSACTION' ) ) {
+                return new WP_Error( 'yatoon_checkout_db', __( 'Payment could not be saved. Please try again.', 'yatoon-booking-system' ) );
+            }
+            $transaction = true;
+            // Read the balance again under the order row lock. A UI request key
+            // only deduplicates retries; it cannot serialize two different tills.
+            $order = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_orders WHERE id=%d FOR UPDATE", $order_id ) );
+            if ( ! $order ) {
+                return new WP_Error( 'yatoon_checkout_db', __( 'Payment could not be saved. Please try again.', 'yatoon-booking-system' ) );
+            }
+            $replay   = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND idempotency_key LIKE %s", $order_id, $wpdb->esc_like( 'checkout:' . $request_key . ':' ) . '%' ) );
+            if ( ! $replay ) {
+                $due = max( 0, (float) $order->balance_due ) + $tip;
+                $sum = array_sum( wp_list_pluck( $clean, 'amount' ) );
+                if ( $sum > $due + 0.009 ) {
+                    return new WP_Error( 'yatoon_checkout_over', sprintf(
+                        /* translators: %s: amount still due including the tip. */
+                        __( 'That is more than the %s due. Give change in cash and record only what the visit costs.', 'yatoon-booking-system' ),
+                        number_format_i18n( $due, 2 )
+                    ) );
+                }
+                $ok = true;
+                if ( $tip > 0 ) {
+                    $tip_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND item_type='tip' AND booking_id=%d LIMIT 1", $order_id, $booking_id ) );
+                    if ( $tip_id ) {
+                        $ok = false !== yatoon_db_query( $wpdb->prepare( "UPDATE {$wpdb->prefix}yatoon_order_items SET unit_price=unit_price+%f, line_total=line_total+%f WHERE id=%d", $tip, $tip, $tip_id ) );
+                    } else {
+                        $ok = false !== yatoon_db_insert( $wpdb->prefix . 'yatoon_order_items', array( 'order_id' => $order_id, 'booking_id' => $booking_id, 'item_type' => 'tip', 'name' => 'Tip', 'quantity' => 1, 'unit_price' => $tip, 'line_total' => $tip ) );
+                    }
+                    if ( $ok ) {
+                        $ok = false !== yatoon_db_query( $wpdb->prepare( "UPDATE {$wpdb->prefix}yatoon_orders SET tip_total=tip_total+%f, total=total+%f, updated_at=%s WHERE id=%d", $tip, $tip, current_time( 'mysql' ), $order_id ) );
+                    }
+                }
+                foreach ( $clean as $index => $tender ) {
+                    if ( ! $ok ) {
+                        break;
+                    }
+                    $ok = (bool) self::insert_payment( $order_id, $booking_id, 'payment', $tender['amount'], $tender['method'], 'in_person', '', $note, 0, 'succeeded', 'checkout:' . $request_key . ':' . $index );
+                }
+                if ( ! $ok || false === self::recalculate( $order_id ) ) {
+                    return new WP_Error( 'yatoon_checkout_db', __( 'Payment could not be saved. Please try again.', 'yatoon-booking-system' ) );
+                }
+            }
+            $order = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
+            if ( ! $order || false === yatoon_db_query( 'COMMIT' ) ) {
+                return new WP_Error( 'yatoon_checkout_db', __( 'Payment could not be saved. Please try again.', 'yatoon-booking-system' ) );
+            }
+            $transaction = false;
+            if ( ! $replay ) {
+                /**
+                 * A checkout payment (and any tip) was saved for a visit.
+                 *
+                 * @since 4.13.0
+                 * @param int $booking_id Booking checked out.
+                 * @param int $order_id   Order the payment belongs to.
+                 */
+                do_action( 'yatoon_checkout_recorded', $booking_id, $order_id );
+            }
+            return array(
+                'order_id'    => $order_id,
+                'paid_total'  => (float) $order->paid_total,
+                'balance_due' => (float) $order->balance_due,
+                'tip_total'   => (float) $order->tip_total,
+                'status'      => (string) $order->status,
+                'replayed'    => $replay > 0,
+            );
+        } finally {
+            if ( $transaction ) {
+                yatoon_db_query( 'ROLLBACK' );
+            }
+            YATOON_Reliability::unlock( $lock );
+        }
+    }
+
+    /**
+     * Tips per team member for reports: tips recorded at checkout belong to
+     * the visit they were added on; online tips belong to the order's first
+     * appointment.
+     *
+     * @return array<object{name:string,tips:float,visits:int}>
+     */
+    public static function tips_by_staff( $range_start, $range_end ) {
+        global $wpdb;
+        if ( ! YATOON_Schema_Verifier::tables_exist( array( 'yatoon_orders', 'yatoon_order_items' ) ) ) {
+            return array();
+        }
+        return (array) yatoon_db_get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+            "SELECT COALESCE(st.name,'—') AS name, SUM(i.line_total) AS tips, COUNT(DISTINCT o.id) AS visits
+             FROM {$wpdb->prefix}yatoon_order_items i
+             INNER JOIN {$wpdb->prefix}yatoon_orders o ON o.id = i.order_id
+             INNER JOIN {$wpdb->prefix}yatoon_bookings b ON b.id = COALESCE(i.booking_id, o.primary_booking_id)
+             LEFT JOIN {$wpdb->prefix}yatoon_staff st ON st.id = b.staff_id
+             WHERE i.item_type = 'tip' AND i.line_total > 0 AND o.status IN ('paid','partial')
+               AND b.start_time >= %s AND b.start_time < %s
+             GROUP BY b.staff_id, st.name
+             ORDER BY tips DESC",
+            $range_start,
+            $range_end
+        ) );
+    }
+
     private static function insert_payment( $order_id, $booking_id, $type, $amount, $method, $provider, $reference, $note, $parent_payment_id = 0, $provider_status = '', $idempotency_key = '' ) {
 
         global $wpdb;
@@ -407,12 +687,31 @@ return false === $saved ? 0 : (int) $wpdb->insert_id;
             $order_id
         ) );
         $refunds = abs( (float) yatoon_db_get_var( $wpdb->prepare(
-            "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund' AND COALESCE(provider_status,'') IN ('','succeeded','completed','approved')",
+            "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund' AND COALESCE(provider_status,'') IN ('','succeeded','completed','approved','recorded')",
             $order_id
         ) ) );
         $net_paid = max( 0, $paid - $refunds );
-        $balance = max( 0, (float) $order->total - $net_paid );
-        $status = $refunds >= $paid && $paid > 0 ? 'refunded' : ( $balance <= 0 ? 'paid' : ( $net_paid > 0 ? 'partial' : 'open' ) );
+        // 4.10.2: a cancelled appointment is no longer owed. Its line stays on the
+        // order for the record, but it does not count toward the balance due. When
+        // every appointment is cancelled nothing is owed (a tip line included) and
+        // the order is marked cancelled; money kept or refunded stays in the ledger.
+        $lines = yatoon_db_get_row( $wpdb->prepare(
+            "SELECT COUNT(i.booking_id) AS booked,
+                    COALESCE(SUM(CASE WHEN LOWER(b.status) IN ('cancelled','canceled','cancelled_by_customer','cancelled_by_seller','declined') THEN 1 ELSE 0 END),0) AS voided,
+                    COALESCE(SUM(CASE WHEN LOWER(b.status) IN ('cancelled','canceled','cancelled_by_customer','cancelled_by_seller','declined') THEN i.line_total ELSE 0 END),0) AS voided_total
+             FROM {$wpdb->prefix}yatoon_order_items i
+             LEFT JOIN {$wpdb->prefix}yatoon_bookings b ON b.id=i.booking_id
+             WHERE i.order_id=%d",
+            $order_id
+        ) );
+        $all_cancelled = $lines && (int) $lines->booked > 0 && (int) $lines->voided >= (int) $lines->booked;
+        $owed = $all_cancelled ? 0.0 : max( 0, (float) $order->total - ( $lines ? (float) $lines->voided_total : 0 ) );
+        $balance = max( 0, round( $owed - $net_paid, 2 ) );
+        $status = $refunds >= $paid && $paid > 0 ? 'refunded' : ( $all_cancelled ? 'cancelled' : ( $balance <= 0 ? 'paid' : ( $net_paid > 0 ? 'partial' : 'open' ) ) );
+        // A "price varies" service whose price nobody has confirmed: the visit is not settled yet.
+        if ( 'paid' === $status && self::order_has_price_to_confirm( $order_id ) ) {
+            $status = $net_paid > 0 ? 'partial' : 'open';
+        }
         $saved_order = yatoon_db_update(
             $wpdb->prefix . 'yatoon_orders',
             array( 'paid_total' => $paid, 'refunded_total' => $refunds, 'balance_due' => $balance, 'status' => $status, 'updated_at' => current_time( 'mysql' ) ),
@@ -424,6 +723,48 @@ return false === $saved ? 0 : (int) $wpdb->insert_id;
             array( 'order_id' => $order_id )
         );
         return false !== $saved_order && false !== $saved_invoice;
+    }
+
+    private static function order_has_price_to_confirm( $order_id ) {
+        if ( ! class_exists( 'YATOON_Service_Pricing' ) ) { return false; }
+        global $wpdb;
+        $rows = yatoon_db_get_results( $wpdb->prepare(
+            "SELECT b.* FROM {$wpdb->prefix}yatoon_order_items i INNER JOIN {$wpdb->prefix}yatoon_bookings b ON b.id=i.booking_id WHERE i.order_id=%d",
+            $order_id
+        ) );
+        foreach ( (array) $rows as $row ) {
+            if ( YATOON_Service_Pricing::square_price_requires_confirmation( $row ) ) { return true; }
+        }
+        return false;
+    }
+
+    /** Recalculate the orders of one appointment, e.g. after its price was marked or confirmed. */
+    public static function refresh_booking_orders( $booking_id ) {
+        global $wpdb;
+        if ( ! YATOON_Schema_Verifier::tables_exist( array( 'yatoon_orders', 'yatoon_order_items' ) ) ) { return; }
+        $order_ids = array_map( 'absint', (array) yatoon_db_get_col( $wpdb->prepare(
+            "SELECT DISTINCT order_id FROM {$wpdb->prefix}yatoon_order_items WHERE booking_id=%d",
+            absint( $booking_id )
+        ) ) );
+        foreach ( array_filter( $order_ids ) as $order_id ) {
+            self::recalculate( $order_id );
+        }
+    }
+
+    /** 4.10.2: refresh the order balance when one of its appointments is cancelled or restored. */
+    public static function booking_status_changed( $booking_id, $new_status = '', $old_status = '' ) {
+        global $wpdb;
+        $booking_id = absint( $booking_id );
+        if ( ! $booking_id || (string) $new_status === (string) $old_status ) {
+            return;
+        }
+        $order_ids = array_map( 'absint', (array) yatoon_db_get_col( $wpdb->prepare(
+            "SELECT DISTINCT order_id FROM {$wpdb->prefix}yatoon_order_items WHERE booking_id=%d",
+            $booking_id
+        ) ) );
+        foreach ( array_filter( $order_ids ) as $order_id ) {
+            self::recalculate( $order_id );
+        }
     }
 
     private static function next_number( $prefix ) {
@@ -496,25 +837,150 @@ exit;
         global $wpdb;
 $order = yatoon_db_get_row( $wpdb->prepare( "SELECT paid_total,refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
 $pending = abs( (float) yatoon_db_get_var( $wpdb->prepare(
-    "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund' AND COALESCE(provider_status,'') NOT IN ('','succeeded','completed','approved','failed','canceled','cancelled','rejected')", $order_id
+    "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='refund' AND COALESCE(provider_status,'') NOT IN ('','succeeded','completed','approved','recorded','failed','canceled','cancelled','rejected')", $order_id
 ) ) );
 return $order ? max( 0, (float) $order->paid_total - (float) $order->refunded_total - $pending ) : 0.0;
 }
 
-    private static function sync_booking_refund_status( $order_id, $reason = '' ) {
-
+    /** What is still refundable on one provider payment (pending refunds count). */
+    public static function payment_refundable( $payment ) {
         global $wpdb;
-if ( (float) yatoon_db_get_var( $wpdb->prepare( "SELECT refunded_total FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) ) <= 0 ) { return; }
-$order_status = (string) yatoon_db_get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}yatoon_orders WHERE id=%d", $order_id ) );
-$booking_payment_status = 'refunded' === $order_status ? 'refunded' : 'partially_refunded';
-$booking_ids = array_map( 'absint', (array) yatoon_db_get_col( $wpdb->prepare( "SELECT DISTINCT booking_id FROM {$wpdb->prefix}yatoon_order_items WHERE order_id=%d AND booking_id IS NOT NULL", $order_id ) ) );
-foreach ( $booking_ids as $booking_id ) {
-            $old_payment_status = (string) yatoon_db_get_var( $wpdb->prepare( "SELECT payment_status FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id ) );
-yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', array( 'payment_status' => $booking_payment_status, 'payment_updated_at' => current_time( 'mysql' ) ), array( 'id' => $booking_id ) );
-if ( $old_payment_status !== $booking_payment_status ) { do_action( 'yatoon_payment_status_changed', $booking_id, $booking_payment_status, $old_payment_status, $reason );
+        $refunded = abs( (float) yatoon_db_get_var( $wpdb->prepare(
+            "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE parent_payment_id=%d AND payment_type='refund' AND COALESCE(provider_status,'') NOT IN ('failed','canceled','cancelled','rejected')",
+            (int) $payment->id
+        ) ) );
+        return max( 0, round( (float) $payment->amount - $refunded, 2 ) );
+    }
+
+    /** Online provider payments recorded for these bookings. */
+    public static function online_payments_for_bookings( array $booking_ids ) {
+        global $wpdb;
+        $booking_ids = array_values( array_filter( array_map( 'absint', $booking_ids ) ) );
+        if ( ! $booking_ids ) {
+            return array();
         }
+        $placeholders = implode( ',', array_fill( 0, count( $booking_ids ), '%d' ) );
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders built from a fixed fragment.
+        return (array) yatoon_db_get_results( $wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}yatoon_payments WHERE payment_type='payment' AND provider IN ('stripe','square','paypal') AND provider_reference<>'' AND booking_id IN ({$placeholders}) ORDER BY id ASC",
+            $booking_ids
+        ) );
+    }
+
+    /**
+     * Record a booking's online payment in its order once.
+     *
+     * 4.10.2: used when a delayed (bank) payment clears after the booking was
+     * saved, and for cart appointments added to an existing group order.
+     */
+    public static function record_online_payment( $booking_id ) {
+        global $wpdb;
+        $row = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", absint( $booking_id ) ) );
+        if ( ! $row ) { return false; }
+        if ( ! in_array( (string) $row->payment_status, array( 'deposit_paid', 'paid' ), true ) || (float) $row->deposit_amount <= 0 || '' === (string) $row->deposit_intent_id ) { return true; }
+        $order_id = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT order_id FROM {$wpdb->prefix}yatoon_order_items WHERE booking_id=%d LIMIT 1", (int) $row->id ) );
+        if ( ! $order_id ) { return false; }
+        $reference = (string) $row->deposit_intent_id;
+        $exists_sql = $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='payment' AND provider_reference=%s LIMIT 1", $order_id, $reference );
+        $exists = yatoon_db_get_var( $exists_sql );
+        if ( $wpdb->last_error ) { return false; }
+        if ( ! $exists ) {
+            $provider = 0 === strpos( $reference, 'square:' ) ? 'square' : ( 0 === strpos( $reference, 'paypal:' ) ? 'paypal' : 'stripe' );
+            // Shared with gift-card order creation: the UNIQUE idempotency key
+            // makes simultaneous webhook/cron/order writes one ledger entry.
+            $saved = self::insert_payment( $order_id, (int) $row->id, 'payment', (float) $row->deposit_amount, 'paid' === $row->payment_status ? 'full_payment' : 'deposit', $provider, $reference, ucfirst( $provider ) . ' payment captured before booking confirmation.', 0, 'succeeded', 'deposit:' . $reference );
+            if ( ! $saved && ! yatoon_db_get_var( $exists_sql ) ) { return false; }
+        }
+        return false !== self::recalculate( $order_id );
+    }
+
+    /**
+     * Add cart appointments that joined an existing group order.
+     *
+     * 4.10.2: every appointment in one cart shares a group id, so only the
+     * first created the order and later appointments (their prices and online
+     * payments) were never added to it.
+     */
+    private static function append_group_bookings( $order_id, $group_id ) {
+        global $wpdb;
+        $missing = (array) yatoon_db_get_results( $wpdb->prepare(
+            "SELECT b.*, s.name service_name FROM {$wpdb->prefix}yatoon_bookings b
+             LEFT JOIN {$wpdb->prefix}yatoon_services s ON s.id=b.service_id
+             LEFT JOIN {$wpdb->prefix}yatoon_order_items i ON i.booking_id=b.id AND i.order_id=%d
+             WHERE b.group_booking_id=%s AND i.id IS NULL ORDER BY b.start_time ASC",
+            (int) $order_id,
+            (string) $group_id
+        ) );
+        if ( ! $missing ) {
+            return;
+        }
+        $subtotal = 0.0;
+        $tip      = 0.0;
+        foreach ( $missing as $item ) {
+            $line = max( 0, (float) $item->total_price - (float) ( $item->tip_amount ?? 0 ) );
+            $subtotal += $line;
+            $tip      += (float) ( $item->tip_amount ?? 0 );
+            yatoon_db_insert( $wpdb->prefix . 'yatoon_order_items', array( 'order_id' => $order_id, 'booking_id' => (int) $item->id, 'item_type' => 'service', 'name' => $item->service_name ?: 'Service', 'quantity' => 1, 'unit_price' => $line, 'line_total' => $line ) );
+        }
+        if ( $tip > 0 ) {
+            yatoon_db_insert( $wpdb->prefix . 'yatoon_order_items', array( 'order_id' => $order_id, 'item_type' => 'tip', 'name' => 'Tip', 'quantity' => 1, 'unit_price' => $tip, 'line_total' => $tip ) );
+        }
+        yatoon_db_query( $wpdb->prepare(
+            "UPDATE {$wpdb->prefix}yatoon_orders SET subtotal=subtotal+%f, tip_total=tip_total+%f, total=total+%f, updated_at=%s WHERE id=%d",
+            $subtotal, $tip, $subtotal + $tip, current_time( 'mysql' ), (int) $order_id
+        ) );
+        foreach ( $missing as $item ) {
+            self::record_online_payment( (int) $item->id );
+        }
+        self::recalculate( $order_id );
+    }
+
+    /** Update only the appointment paid by this payment, not every cart item. */
+    private static function sync_booking_refund_status( $order_id, $reason = '', $source_payment_id = 0 ) {
+        global $wpdb;
+        $source = yatoon_db_get_row( $wpdb->prepare(
+            "SELECT booking_id FROM {$wpdb->prefix}yatoon_payments WHERE id=%d AND order_id=%d AND payment_type='payment'",
+            $source_payment_id, $order_id
+        ) );
+        if ( ! $source || empty( $source->booking_id ) ) { return; }
+        $booking = yatoon_db_get_row( $wpdb->prepare(
+            "SELECT id,client_reference FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $source->booking_id
+        ) );
+        if ( ! $booking ) { return; }
+        // client_reference identifies one appointment's service segments.
+        // group_booking_id identifies the whole cart and must not be used here.
+        $booking_ids = array( absint( $booking->id ) );
+        if ( ! empty( $booking->client_reference ) ) {
+            $booking_ids = array_map( 'absint', (array) yatoon_db_get_col( $wpdb->prepare(
+                "SELECT DISTINCT b.id FROM {$wpdb->prefix}yatoon_bookings b INNER JOIN {$wpdb->prefix}yatoon_order_items i ON i.booking_id=b.id WHERE i.order_id=%d AND b.client_reference=%s",
+                $order_id, $booking->client_reference
+            ) ) );
+        }
+        $booking_ids = array_values( array_filter( array_unique( $booking_ids ) ) );
+        if ( ! $booking_ids ) { return; }
+        $ids = implode( ',', $booking_ids );
+        // The IN list contains only database IDs converted with absint above.
+        $paid = (float) yatoon_db_get_var( $wpdb->prepare(
+            "SELECT COALESCE(SUM(amount),0) FROM {$wpdb->prefix}yatoon_payments WHERE order_id=%d AND payment_type='payment' AND booking_id IN ({$ids})", $order_id
+        ) );
+        $refunded = abs( (float) yatoon_db_get_var( $wpdb->prepare(
+            "SELECT COALESCE(SUM(r.amount),0) FROM {$wpdb->prefix}yatoon_payments r INNER JOIN {$wpdb->prefix}yatoon_payments p ON p.id=r.parent_payment_id WHERE r.order_id=%d AND r.payment_type='refund' AND p.payment_type='payment' AND p.booking_id IN ({$ids}) AND COALESCE(r.provider_status,'') IN ('','succeeded','completed','approved','recorded')", $order_id
+        ) ) );
+        if ( $paid <= 0 || $refunded <= 0 ) { return; }
+        $new_status = $refunded + 0.00001 >= $paid ? 'refunded' : 'partially_refunded';
+        foreach ( $booking_ids as $booking_id ) {
+            $old_status = (string) yatoon_db_get_var( $wpdb->prepare(
+                "SELECT payment_status FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $booking_id
+            ) );
+            $saved = yatoon_db_update( $wpdb->prefix . 'yatoon_bookings', array(
+                'payment_status' => $new_status, 'payment_updated_at' => current_time( 'mysql' ),
+            ), array( 'id' => $booking_id ) );
+            if ( false !== $saved && $old_status !== $new_status ) {
+                do_action( 'yatoon_payment_status_changed', $booking_id, $new_status, $old_status, $reason );
+            }
         }
     }
+
 
     /** Reconcile a provider/dashboard refund received through a signed webhook. */
     public static function reconcile_provider_refund( $provider, $payment_reference, $refund_reference, $amount, $provider_status = '' ) {
@@ -524,7 +990,7 @@ $provider = sanitize_key( $provider );
 $payment_reference = sanitize_text_field( $payment_reference );
 $refund_reference = sanitize_text_field( $refund_reference );
 $amount = round( max( 0, (float) $amount ), 2 );
-if ( ! in_array( $provider, array( 'square', 'stripe' ), true ) || ! $payment_reference || ! $refund_reference || $amount <= 0 ) { return new WP_Error( 'invalid_refund_event', __( 'Refund webhook data is invalid.', 'yatoon-booking-system' ) );
+if ( ! in_array( $provider, array( 'square', 'stripe', 'paypal' ), true ) || ! $payment_reference || ! $refund_reference || $amount <= 0 ) { return new WP_Error( 'invalid_refund_event', __( 'Refund webhook data is invalid.', 'yatoon-booking-system' ) );
         }
         $references = 'square' === $provider ? array( $payment_reference, 'square:' . preg_replace( '/^square:/', '', $payment_reference ) ) : array( $payment_reference );
 $placeholders = implode( ',', array_fill( 0, count( $references ), '%s' ) );
@@ -534,7 +1000,7 @@ $source = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoo
 if ( ! $source ) { return new WP_Error( 'refund_source_missing', __( 'Refund payment could not be matched to a Yatoon order.', 'yatoon-booking-system' ) );
         }
         $lock_name = 'yatoon_refund_' . absint( $source->order_id );
-        if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock_name ) ) ) {
+        if ( true !== YATOON_Booking_Lock::get_lock( $lock_name, 8 ) ) {
             return new WP_Error( 'refund_busy', 'Refund reconciliation is busy; retry this event.' );
         }
         try {
@@ -550,7 +1016,7 @@ if ( ! $source ) { return new WP_Error( 'refund_source_missing', __( 'Refund pay
                     }
                 }
                 if ( false === self::recalculate( $source->order_id ) ) { return new WP_Error( 'refund_save_failed', 'Unable to update refund totals.' ); }
-                self::sync_booking_refund_status( $source->order_id );
+                self::sync_booking_refund_status( $source->order_id, '', $source->id );
                 return array( 'status' => 'duplicate', 'payment_id' => (int) $existing->id );
             }
             if ( false === self::recalculate( $source->order_id ) ) { return new WP_Error( 'refund_save_failed', 'Unable to update refund totals.' ); }
@@ -562,11 +1028,11 @@ if ( ! $source ) { return new WP_Error( 'refund_source_missing', __( 'Refund pay
             $payment_id = self::insert_payment( $source->order_id, 0, 'refund', -$amount, $provider, $provider, $refund_reference, __( 'Reconciled from signed provider webhook.', 'yatoon-booking-system' ), $source->id, $provider_status, $idempotency );
             if ( ! $payment_id ) { return new WP_Error( 'refund_save_failed', 'Unable to save refund.' ); }
             if ( false === self::recalculate( $source->order_id ) ) { return new WP_Error( 'refund_save_failed', 'Unable to update refund totals.' ); }
-            self::sync_booking_refund_status( $source->order_id, __( 'Provider webhook refund reconciliation.', 'yatoon-booking-system' ) );
+            self::sync_booking_refund_status( $source->order_id, __( 'Provider webhook refund reconciliation.', 'yatoon-booking-system' ), $source->id );
             YATOON_Activity_Log::record( 'refund_reconciled', __( 'Provider refund reconciled from webhook.', 'yatoon-booking-system' ), array( 'order_id' => $source->order_id, 'provider' => $provider, 'refund_id' => $refund_reference, 'amount' => $amount ) );
             return array( 'status' => in_array( $provider_status, $terminal, true ) ? 'reconciled' : 'pending', 'payment_id' => $payment_id );
         } finally {
-            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+            YATOON_Booking_Lock::release_lock( $lock_name );
         }
 }
 
@@ -577,7 +1043,7 @@ if ( ! $source ) { return new WP_Error( 'refund_source_missing', __( 'Refund pay
      *
      * @return array|WP_Error
      */
-    public static function process_provider_refund( $order_id, $amount, $provider, $reason = '' ) {
+    public static function process_provider_refund( $order_id, $amount, $provider, $reason = '', $source_payment_id = 0 ) {
 
         global $wpdb;
 $order_id = absint( $order_id );
@@ -587,7 +1053,7 @@ if ( ! $order_id || $amount <= 0 || ! in_array( $provider, array( 'square', 'str
             return new WP_Error( 'invalid_refund', __( 'Refund request is invalid.', 'yatoon-booking-system' ) );
 }
         $lock_name = 'yatoon_refund_' . $order_id;
-if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 8)', $lock_name ) ) ) {
+if ( true !== YATOON_Booking_Lock::get_lock( $lock_name, 8 ) ) {
             return new WP_Error( 'refund_busy', __( 'Another refund is being processed for this order. Please try again.', 'yatoon-booking-system' ) );
 }
         try {
@@ -601,7 +1067,13 @@ $payments = yatoon_db_get_results( $wpdb->prepare(
                 $order_id
             ) );
 $source = null;
+$source_payment_id = absint( $source_payment_id );
 foreach ( $payments as $payment ) {
+                // 4.10.2: a cart can hold one online payment per appointment;
+                // a cancellation refunds the payment of that appointment only.
+                if ( $source_payment_id && (int) $payment->id !== $source_payment_id ) {
+                    continue;
+                }
                 $reference = (string) $payment->provider_reference;
 if ( 'square' === $provider && ( 'square' === $payment->provider || 0 === strpos( $reference, 'square:' ) ) ) {
                     $source = $payment;
@@ -619,6 +1091,9 @@ break;
             if ( ! $source ) {
                 return new WP_Error( 'payment_reference_missing', __( 'No refundable provider payment reference was found for this order.', 'yatoon-booking-system' ) );
 }
+            if ( $source_payment_id && $amount > self::payment_refundable( $source ) + 0.00001 ) {
+                return new WP_Error( 'refund_too_large', __( 'Refund amount exceeds the remaining paid amount.', 'yatoon-booking-system' ) );
+            }
             $reference = preg_replace( '/^square:/', '', (string) $source->provider_reference );
 if ( 'paypal' === $provider ) {
                 $reference_parts = explode( ':', $reference );
@@ -672,11 +1147,11 @@ return $response;
             $saved_refund = self::insert_payment( $order_id, 0, 'refund', -$amount, $provider, $provider, $refund_id, $reason, $source->id, $status, $idempotency );
             if ( ! $saved_refund ) { return new WP_Error( 'refund_save_failed', 'Provider accepted the refund but local recording failed. Retry with the same request.' ); }
 self::recalculate( $order_id );
-self::sync_booking_refund_status( $order_id, $reason );
+self::sync_booking_refund_status( $order_id, $reason, $source->id );
 YATOON_Activity_Log::record( 'refund_created', __( 'Provider refund created.', 'yatoon-booking-system' ), array( 'order_id' => $order_id, 'provider' => $provider, 'refund_id' => $refund_id, 'amount' => $amount ) );
 return array( 'id' => $refund_id, 'status' => $status, 'provider' => $provider );
 } finally {
-            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+            YATOON_Booking_Lock::release_lock( $lock_name );
         }
     }
     public static function render_admin() {

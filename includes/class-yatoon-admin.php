@@ -13,7 +13,6 @@ require_once __DIR__ . '/admin/trait-yatoon-admin-catalog.php';
 require_once __DIR__ . '/admin/trait-yatoon-admin-bookings.php';
 require_once __DIR__ . '/admin/trait-yatoon-admin-clients.php';
 require_once __DIR__ . '/admin/trait-yatoon-admin-exports.php';
-require_once __DIR__ . '/admin/trait-yatoon-admin-giftcards.php';
 require_once __DIR__ . '/admin/trait-yatoon-admin-forms.php';
 require_once __DIR__ . '/admin/trait-yatoon-admin-integrations.php';
 require_once __DIR__ . '/admin/trait-yatoon-admin-assets.php';
@@ -22,7 +21,7 @@ class YATOON_Admin {
 
     // Domain-grouped method sets. See includes/admin/ -- behaviour is identical
     // to having these methods written out here; the split is for readability.
-    use YATOON_Admin_Menu, YATOON_Admin_Settings, YATOON_Admin_Onboarding, YATOON_Admin_Catalog, YATOON_Admin_Bookings, YATOON_Admin_Clients, YATOON_Admin_Exports, YATOON_Admin_Giftcards, YATOON_Admin_Forms, YATOON_Admin_Integrations, YATOON_Admin_Assets;
+    use YATOON_Admin_Menu, YATOON_Admin_Settings, YATOON_Admin_Onboarding, YATOON_Admin_Catalog, YATOON_Admin_Bookings, YATOON_Admin_Clients, YATOON_Admin_Exports, YATOON_Admin_Forms, YATOON_Admin_Integrations, YATOON_Admin_Assets;
 
     private $square_api;
 
@@ -37,6 +36,7 @@ class YATOON_Admin {
         add_action('admin_post_yatoon_wizard_save',    array($this, 'handle_wizard_save'));
         add_action('admin_post_yatoon_dismiss_wizard', array($this, 'handle_wizard_dismiss'));
         add_action('admin_post_yatoon_start_test_booking', array($this, 'handle_start_test_booking'));
+        add_action('admin_post_yatoon_wizard_square_sync', array($this, 'handle_wizard_square_sync'));
         add_action('admin_post_yatoon_notification_test', array($this, 'handle_notification_test'));
         add_action('admin_notices', array($this, 'show_wizard_notice'));
         add_action( 'admin_notices', array( $this, 'maybe_render_plugin_review_invitation' ) );
@@ -95,16 +95,10 @@ class YATOON_Admin {
         add_action('wp_ajax_yatoon_delete_form_field',  array($this, 'ajax_delete_form_field'));
         add_action('wp_ajax_yatoon_toggle_form_field',  array($this, 'ajax_toggle_form_field'));
         add_action('wp_ajax_yatoon_reorder_form_fields',array($this, 'ajax_reorder_form_fields'));
-        add_action('wp_ajax_yatoon_save_package',       array($this, 'ajax_save_package'));
-        add_action('wp_ajax_yatoon_delete_package',     array($this, 'ajax_delete_package'));
         add_action('wp_ajax_yatoon_toggle_package',     array($this, 'ajax_toggle_package'));
-        add_action('wp_ajax_yatoon_create_gift_card',        array($this, 'ajax_create_gift_card'));
-        add_action('wp_ajax_yatoon_void_gift_card',          array($this, 'ajax_void_gift_card'));
-        add_action('wp_ajax_yatoon_get_gift_card_history',   array($this, 'ajax_get_gift_card_history'));
-        add_action('wp_ajax_yatoon_validate_gift_card',      array($this, 'ajax_validate_gift_card'));
-        add_action('wp_ajax_nopriv_yatoon_validate_gift_card', array($this, 'ajax_validate_gift_card'));
         add_action('wp_ajax_yatoon_toggle_service', array($this, 'ajax_toggle_service'));
         add_action('wp_ajax_yatoon_update_booking_status', array($this, 'ajax_update_booking_status'));
+        add_action('wp_ajax_yatoon_admin_set_booking_price', array($this, 'ajax_set_booking_price'));
         add_action('wp_ajax_yatoon_update_payment_status', array($this, 'ajax_update_payment_status'));
         add_action('wp_ajax_yatoon_front_desk_load_more', array($this, 'ajax_front_desk_load_more'));
         add_action('wp_ajax_yatoon_get_admin_reschedule_slots', array($this, 'ajax_get_admin_reschedule_slots'));
@@ -118,6 +112,7 @@ class YATOON_Admin {
         add_action('wp_ajax_yatoon_twilio_test', array($this, 'ajax_twilio_test'));
         add_action('wp_ajax_yatoon_whatsapp_test', array($this, 'ajax_whatsapp_test'));
         add_action('wp_ajax_yatoon_save_client_notes', array($this, 'ajax_save_client_notes'));
+        add_action('admin_post_yatoon_save_client_vip_threshold', array($this, 'handle_save_client_vip_threshold'));
         add_action('wp_ajax_yatoon_delete_clients', array($this, 'ajax_delete_clients'));
         add_action('wp_ajax_yatoon_toggle_addon_setting', array($this, 'ajax_toggle_addon_setting'));
         add_action('wp_ajax_yatoon_get_client',        array($this, 'ajax_get_client'));

@@ -460,7 +460,7 @@
 .sbs-booking-container .sbs-checkout-actions { flex-wrap: wrap; }
 .sbs-booking-container .sbs-summary-item > div { min-width: 0; }
 .sbs-booking-container .sbs-summary-item { overflow-wrap: anywhere; }
-.sbs-booking-container .sbs-step-accordion-summary { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.45; }
+.sbs-booking-container .sbs-step-accordion-summary { text-overflow: clip; }
 .sbs-booking-container .sbs-load-error { border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 16px; padding: 22px; text-align: center; color: #334155; }
 .sbs-booking-container .sbs-load-error p { color: #647084; font-size: 14px; margin: 8px 0 16px; }
 .sbs-booking-container .sbs-retry-load { min-height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 18px; background: #fff; color: #172033; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -712,7 +712,9 @@ body #sbs-pending-services-banner .sbs-banner-service-count {
     line-height: 1.45 !important;
     font-weight: 500 !important;
     text-align: end;
-    white-space: nowrap;
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+    overflow-wrap: normal !important;
 }
 body #sbs-pending-services-banner .sbs-banner-preview {
     grid-column: 1;
@@ -791,9 +793,9 @@ body #sbs-pending-services-banner .sbs-banner-heading:focus-visible { outline: 2
 .sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-helper-body,
 .sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-toggle { display: none !important; }
 .sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-toggle { display: flex !important; align-items: center !important; justify-content: space-between !important; width: 100% !important; min-height: 44px !important; margin: 0 !important; box-sizing: border-box !important; }
-.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header { display: flex !important; align-items: flex-start !important; gap: 8px !important; position: relative !important; padding: 0 0 0 36px !important; }
-.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header strong { display: block !important; min-width: 0 !important; }
-.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse { position: absolute !important; top: 0 !important; left: 0 !important; right: auto !important; width: 28px !important; height: 28px !important; min-width: 28px !important; padding: 0 !important; border: 0 !important; border-radius: 999px !important; background: transparent !important; box-shadow: none !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header { align-items: flex-start !important; gap: 8px !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header strong { min-width: 0 !important; }
+.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse { position: absolute !important; }
 @media (max-width: 782px) {
   .sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-toggle { padding: 11px 14px !important; border-radius: 14px !important; }
   .sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header { align-items: flex-start !important; }
@@ -805,7 +807,7 @@ body #sbs-pending-services-banner .sbs-banner-heading:focus-visible { outline: 2
 .sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse { display: inline-flex !important; align-items: center !important; justify-content: center !important; top: 0 !important; left: 0 !important; right: auto !important; width: 30px !important; height: 30px !important; min-width: 30px !important; padding: 0 !important; border: 1px solid #e2e8f0 !important; border-radius: 10px !important; background: #f8fafc !important; color: #64748b !important; box-shadow: 0 2px 6px rgba(15,23,42,.06) !important; font-size: 0 !important; line-height: 1 !important; }
 .sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse::before { content: "⌃"; font-size: 18px !important; font-weight: 700 !important; line-height: 1 !important; }
 .sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse:hover { border-color: #cbd5e1 !important; background: #eef2f7 !important; color: #334155 !important; }
-.sbs-booking-container .sbs-services-list { margin-top: 28px !important; }
+.sbs-booking-container .sbs-services-list { margin-top: 14px !important; }
 
 /* Explicit mobile actions: gaps are inert, each visible button owns its hit area. */
 /* Compact shortcuts; the complete time list remains the source of selection. */
@@ -1202,4 +1204,42 @@ body #sbs-next-openings .sbs-next-opening-chip strong { margin: 0 !important; fo
  .sbs-booking-container .sbs-appt-type-card { padding:12px!important; gap:10px; }
  .sbs-booking-container .sbs-appt-type-text { display:flex!important; flex-direction:column!important; gap:4px; }
  .sbs-booking-container :is(.sbs-appt-type-title,.sbs-appt-type-sub) { line-height:1.4; }
+}
+
+/* 4.8.3: even rhythm around the category bar. The space between the
+   Appointment type block and the category tabs now equals the space between
+   the tabs and the first category heading (28px desktop, 22px mobile). */
+.sbs-booking-container { --sbs-cat-gap: 37px; }
+@media (max-width: 782px) {
+    .sbs-booking-container { --sbs-cat-gap: 29px; }
+}
+html body .sbs-booking-container.sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-appt-type-wrap:has(+ .sbs-category-tabs-wrap) {
+    margin-bottom: var(--sbs-cat-gap) !important;
+}
+html body .sbs-booking-container.sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-appt-type-wrap + .sbs-category-tabs-wrap {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
+}
+html body .sbs-booking-container.sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-category-tabs-wrap {
+    margin-bottom: 0 !important;
+    padding-bottom: 0 !important;
+}
+html body .sbs-booking-container.sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-service-search-wrap {
+    margin-top: var(--sbs-cat-gap) !important;
+    margin-bottom: 0 !important;
+}
+html body .sbs-booking-container.sbs-booking-container .sbs-form-step.sbs-step-1 .sbs-services-list {
+    margin-top: 0 !important;
+}
+html body .sbs-booking-container.sbs-booking-container .sbs-form-step.sbs-step-1 .sbs-category-title {
+    margin-top: calc(var(--sbs-cat-gap) - 4px) !important;
+}
+html body .sbs-booking-container.sbs-booking-container .sbs-form-step.sbs-step-1 > .sbs-category-tabs-wrap > .sbs-category-tabs {
+    margin-bottom: 0 !important;
+}
+html body .sbs-booking-container.sbs-booking-container .sbs-flow-prev {
+    margin-bottom: 0 !important;
+}
+html body .sbs-booking-container.sbs-booking-container .sbs-form-step.sbs-step-1 {
+    padding-top: var(--sbs-cat-gap) !important;
 }

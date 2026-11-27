@@ -48,6 +48,7 @@ class YATOON_Crypto {
 			'yatoon_square_oauth_client_secret',
             'yatoon_vagaro_api_key',
             'yatoon_vagaro_client_secret',
+            'yatoon_vagaro_verification_token',
             'yatoon_deposit_stripe_secret',
             'yatoon_stripe_webhook_secret',
             'yatoon_paypal_client_secret',
@@ -274,6 +275,46 @@ class YATOON_Crypto {
     }
 
     /**
+     * Services whose saved credentials are stored encrypted but can no longer
+     * be decrypted. That happens when the WordPress security salts changed or
+     * the site was moved, and it is the only case that needs an admin to act.
+     *
+     * @return string[] Service names, for example "Square" or "Twilio".
+     */
+    public static function unreadable_services() {
+        static $cache = null;
+        if ( null !== $cache ) {
+            return $cache;
+        }
+        $cache = array();
+        if ( ! self::encryption_available() ) {
+            return $cache; // The "cannot store credentials" notice covers this.
+        }
+        $services = array(
+            'square' => 'Square', 'vagaro' => 'Vagaro', 'stripe' => 'Stripe', 'paypal' => 'PayPal', 'twilio' => 'Twilio',
+            'whatsapp' => 'WhatsApp', 'webhook' => 'Webhooks', 'zoom' => 'Zoom', 'google_cal' => 'Google Calendar',
+            'apple' => 'Apple', 'ms_graph' => 'Microsoft 365', 'turnstile' => 'Cloudflare Turnstile',
+        );
+        foreach ( array_unique( self::sensitive_keys() ) as $option ) {
+            $stored = (string) get_option( $option, '' );
+            if ( '' === $stored || ( 0 !== strpos( $stored, self::PREFIX_V2 ) && 0 !== strpos( $stored, self::PREFIX_V1 ) ) ) {
+                continue;
+            }
+            if ( '' !== self::decrypt( $stored ) ) {
+                continue;
+            }
+            foreach ( $services as $needle => $label ) {
+                if ( false !== strpos( $option, $needle ) ) {
+                    $cache[ $label ] = $label;
+                    break;
+                }
+            }
+        }
+        $cache = array_values( $cache );
+        return $cache;
+    }
+
+    /**
      * Convenience: true if $option is one of the known sensitive keys.
      */
     public static function is_sensitive( $option ) {
@@ -299,6 +340,16 @@ add_action( 'admin_init', array( 'YATOON_Crypto', 'migrate_plaintext_options' ),
  * Two separate problems, two separate notices. Both used to be silent, which
  * is how a site could run for months believing its API keys were encrypted.
  */
+add_action( 'admin_post_yatoon_dismiss_salt_notice', function () {
+    if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'yatoon_manage_settings' ) ) { // phpcs:ignore WordPress.WP.Capabilities.Unknown
+        wp_die( esc_html__( 'You are not allowed to do that.', 'yatoon-booking-system' ), '', array( 'response' => 403 ) );
+    }
+    check_admin_referer( 'yatoon_dismiss_salt_notice' );
+    yatoon_update_user_setting( get_current_user_id(), 'yatoon_salt_notice_dismissed', '1' );
+    wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url( 'admin.php?page=yatoon-booking-system' ) );
+    exit;
+} );
+
 add_action( 'admin_notices', function () {
     if ( ! current_user_can( 'manage_options' ) ) {
         return;
@@ -313,8 +364,43 @@ add_action( 'admin_notices', function () {
         return;
     }
 
+    // 4.11.0: warn only when a saved credential really cannot be read any more,
+    // instead of showing the same salts reminder on every settings screen.
+    $yatoon_screen = isset( $_GET['page'] ) ? sanitize_key( (string) wp_unslash( $_GET['page'] ) ) : '';
+    if ( 0 === strpos( $yatoon_screen, 'yatoon' ) || 0 === strpos( $yatoon_screen, 'sbs-' ) ) {
+        $unreadable = YATOON_Crypto::unreadable_services();
+        if ( $unreadable ) {
+            echo '<div class="notice notice-error"><p><strong>' .
+                esc_html__( 'Yatoon: some saved credentials can no longer be read.', 'yatoon-booking-system' ) .
+                '</strong> ' .
+                esc_html( sprintf(
+                    /* translators: %s: comma-separated service names, for example Square, Twilio. */
+                    __( 'They were saved with different WordPress security keys (salts), usually because the salts were changed or the site was moved. Re-enter and test them in Settings: %s.', 'yatoon-booking-system' ),
+                    implode( ', ', $unreadable )
+                ) ) .
+                '</p></div>';
+        }
+    }
+
     if ( ! YATOON_Crypto::salts_are_configured() ) {
-        $dismissed = '1' === (string) get_user_meta( get_current_user_id(), 'yatoon_salt_notice_dismissed', true );
+        // 4.9.1: only relevant once a credential is actually stored, and only
+        // on Yatoon screens. It used to greet every new install on the main
+        // WordPress Dashboard and Plugins pages before anything was saved.
+        $yatoon_page = isset( $_GET['page'] ) ? sanitize_key( (string) wp_unslash( $_GET['page'] ) ) : '';
+        if ( 0 !== strpos( $yatoon_page, 'yatoon' ) && 0 !== strpos( $yatoon_page, 'sbs-' ) ) {
+            return;
+        }
+        $has_credential = false;
+        foreach ( YATOON_Crypto::sensitive_keys() as $sensitive_option ) {
+            if ( '' !== (string) get_option( $sensitive_option, '' ) ) {
+                $has_credential = true;
+                break;
+            }
+        }
+        if ( ! $has_credential ) {
+            return;
+        }
+        $dismissed = '1' === (string) yatoon_get_user_setting( get_current_user_id(), 'yatoon_salt_notice_dismissed' );
         if ( $dismissed ) {
             return;
         }
@@ -322,6 +408,8 @@ add_action( 'admin_notices', function () {
             esc_html__( 'Yatoon: your encryption keys live in the database.', 'yatoon-booking-system' ) .
             '</strong> ' .
             esc_html__( 'wp-config.php does not define AUTH_KEY / SECURE_AUTH_KEY, so WordPress generated them and stored them in wp_options. Yatoon derives its credential-encryption key from those salts, which means a database dump would contain both the encrypted API keys and the key that unlocks them. Generate salts at api.wordpress.org/secret-key/1.1/salt/ and paste them into wp-config.php.', 'yatoon-booking-system' ) .
-            '</p></div>';
+            '</p><p><a class="button button-small" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=yatoon_dismiss_salt_notice' ), 'yatoon_dismiss_salt_notice' ) ) . '">' .
+            esc_html__( 'Dismiss', 'yatoon-booking-system' ) .
+            '</a></p></div>';
     }
 } );

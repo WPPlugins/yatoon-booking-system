@@ -3,7 +3,9 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-// Shared font options
+// Shared font options. This view is included from a class method, so declare
+// the list global explicitly; sbs_btn_row() reads it with `global`.
+global $sbs_font_options;
 $sbs_font_options = array(
     'system'        => 'System Default',
     'inter'         => 'Inter - Clean Modern',
@@ -123,7 +125,7 @@ foreach ( $yatoon_brand_custom_themes as $yatoon_brand_custom_theme ) {
 ?>
 <section class="sbs-card" id="yatoon-brand-custom-theme-library" data-nonce="<?php echo esc_attr( wp_create_nonce( 'yatoon_admin_nonce' ) ); ?>" data-draft-key="yatoon-brand-custom-theme-draft" data-theme-limit="<?php echo esc_attr( $yatoon_brand_custom_theme_limit ); ?>" data-active-theme-id="<?php echo esc_attr( $yatoon_brand_active_custom_theme_id ); ?>" data-active-theme-name="<?php echo esc_attr( $yatoon_brand_active_custom_theme_name ); ?>">
     <h2><?php esc_html_e( 'Custom theme library', 'yatoon-booking-system' ); ?></h2>
-    <p class="description"><?php echo esc_html( ybs_is_pro() ? __( 'Save up to 5 named custom themes. Each one includes the colours, skin, typography, and button styling below.', 'yatoon-booking-system' ) : __( 'Free includes one named custom theme. It includes the colours, skin, typography, and button styling below.', 'yatoon-booking-system' ) ); ?></p>
+    <p class="description"><?php echo esc_html( ybs_is_pro() ? __( 'Save up to 5 named custom themes. Each one includes the colours, skin, typography, button styling, and Booking Header display options below.', 'yatoon-booking-system' ) : __( 'Free includes one named custom theme. It includes the colours, skin, typography, button styling, and Booking Header display options below.', 'yatoon-booking-system' ) ); ?></p>
     <?php if ( $yatoon_brand_custom_theme_pending ) : ?>
         <div class="notice notice-warning inline"><p><strong><?php esc_html_e( 'Your saved Brand changes are active as Custom.', 'yatoon-booking-system' ); ?></strong> <?php esc_html_e( 'Name and save this version below to keep it in your library.', 'yatoon-booking-system' ); ?></p></div>
     <?php endif; ?>
@@ -202,6 +204,8 @@ $logo_id  = get_option('yatoon_business_logo_id', 0);
 </div>
 </td>
 </tr>
+
+<?php YATOON_Booking_Header::settings_rows(); ?>
 
 <tr><th colspan="2"><h2 class="sbs-section-head">&#127912; Colours</h2></th></tr>
 
@@ -457,6 +461,14 @@ foreach ($sbs_font_options as $val => $lbl) {
 </tr>
 
 <tr>
+<th><label for="yatoon_any_staff_note"><?php esc_html_e( 'Any Professional Note', 'yatoon-booking-system' ); ?></label></th>
+<td>
+<textarea name="yatoon_any_staff_note" id="yatoon_any_staff_note" rows="3" class="large-text" style="max-width:520px;"><?php echo esc_textarea( YATOON_Gender_Preference::note() ); ?></textarea>
+<p class="description"><?php esc_html_e( 'Shown after a preference-specific sentence: any technician, female technician, or male technician. This field is the optional follow-up line; the sentence above it updates when the guest changes preference.', 'yatoon-booking-system' ); ?></p>
+</td>
+</tr>
+
+<tr>
 <th><label><?php esc_html_e( 'Category Order &amp; Names', 'yatoon-booking-system' ); ?></label></th>
 <td>
 <p class="description"><?php esc_html_e( 'Category order and display names are managed in Services. Changes apply to the booking form, service menu and catalog.', 'yatoon-booking-system' ); ?></p>
@@ -564,7 +576,14 @@ jQuery(document).ready(function($) {
                 $brandForm.find(':input').filter(function() {
                     return this.name === key;
                 }).each(function() {
-                    $(this).val(settings[key]).trigger('input').trigger('change');
+                    if (this.type === 'checkbox') {
+                        $(this).prop('checked', String(settings[key]) === '1');
+                    } else if (this.type === 'radio') {
+                        $(this).prop('checked', this.value === String(settings[key]));
+                    } else {
+                        $(this).val(settings[key]);
+                    }
+                    $(this).trigger('input').trigger('change');
                 });
             });
         }
@@ -636,7 +655,7 @@ jQuery(document).ready(function($) {
         // Business identity and category labels are not part of a reusable
         // storefront theme. Visual controls are: colours, typography, skin,
         // and every button row.
-        $brandForm.on('input change', 'input[type="color"], input[type="number"], input[type="range"], select, input[name$="_label"]', showDraft);
+        $brandForm.on('input change', 'input[type="color"], input[type="number"], input[type="range"], select, input[name$="_label"], input[type="checkbox"][name^="yatoon_booking_header_"], input[type="radio"][name="yatoon_booking_header_login_style"], input[type="checkbox"][name="yatoon_show_portal_banner"]', showDraft);
         $brandForm.on('submit', function() {
             if (!$customDraft.prop('hidden')) {
                 try { window.sessionStorage.setItem(draftStorageKey, '1'); } catch (ignore) {}

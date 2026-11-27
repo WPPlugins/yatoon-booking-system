@@ -52,7 +52,7 @@ trait YATOON_Ajax_Availability {
         // Check if this service has specific staff assigned
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
         $service_staff = yatoon_db_get_results($wpdb->prepare("
-            SELECT DISTINCT s.id, s.name, s.bio, s.image_url, s.square_id, s.is_active, s.is_bookable, s.sort_order, ss.duration_minutes AS staff_duration_override, ss.price_override, ss.option_duration_overrides
+            SELECT DISTINCT s.id, s.gender, s.name, s.bio, s.image_url, s.square_id, s.is_active, s.is_bookable, s.sort_order, ss.duration_minutes AS staff_duration_override, ss.price_override, ss.option_duration_overrides
             FROM $table_staff s
             INNER JOIN $table_staff_services ss ON s.id = ss.staff_id
             WHERE s.is_active = 1
@@ -69,7 +69,7 @@ trait YATOON_Ajax_Availability {
             // Service has no staff assignment - show all bookable staff (fallback)
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $staff = yatoon_db_get_results("
-                SELECT id, name, bio, image_url, square_id, is_active, is_bookable FROM $table_staff
+                SELECT id, gender, name, bio, image_url, square_id, is_active, is_bookable FROM $table_staff
                 WHERE is_active = 1 AND is_bookable = 1
                 ORDER BY sort_order ASC, name ASC
             ");
@@ -94,6 +94,8 @@ trait YATOON_Ajax_Availability {
         if ( class_exists( 'YATOON_Staff_Locations' ) ) {
             $staff = YATOON_Staff_Locations::filter_staff( (array) $staff, $service_id, $requested_location_id );
         }
+
+        $staff = YATOON_Gender_Preference::filter_staff( (array) $staff, YATOON_Gender_Preference::request() );
 
         // Only add "Any staff" option when there are 2+ staff members
         if (count($staff) >= 2) {
@@ -143,34 +145,90 @@ trait YATOON_Ajax_Availability {
     }
 
     /**
-     * Get available time slots
+     * Get available time slots.
+     *
+     * The work is split by platform and by step; each step is a private
+     * availability_* method below. They all share one context array built by
+     * availability_parse_request(). Every step either answers the request
+     * (wp_send_json_* ends it) or hands the context to the next step.
+     *
+     * 4.7.1 note: a step that touches $wpdb must declare `global $wpdb;` itself.
+     * When this was one function, a missing declaration in one branch turned the
+     * "no times for any staff member" lookup into a fatal error on PHP 8.
      */
     public function get_available_times() {
-        // 4.7.1: this was the "no available times for any staff member" bug.
-        //
-        // $wpdb was only pulled into scope inside two branches further down
-        // (the Vagaro block and the multi-staff intersection block). The
-        // staff/location filter near the end of local mode then evaluated
-        // `$wpdb->prepare(...)` at function level, where $wpdb did not exist:
-        //
-        //     $duration_for_rule = $total_duration_hint > 0
-        //         ? $total_duration_hint
-        //         : absint( yatoon_db_get_var( $wpdb->prepare( ... ) ) );
-        //
-        // PHP 8 turns that into "Call to a member function prepare() on null",
-        // so admin-ajax returned a 500 and the booking form, which can only
-        // read JSON, rendered it as "no available times". It fired only when a
-        // named staff member was chosen (staff_id 0 skipped the block) and only
-        // when the request carried no total_duration (the ternary short-circuits
-        // otherwise) -- which is exactly the first request the form makes after
-        // a customer picks a technician.
-        global $wpdb;
-
         check_ajax_referer('yatoon_frontend_nonce', 'nonce');
         if ( function_exists( 'yatoon_public_rate_limit' ) ) {
             yatoon_public_rate_limit( 'available_times', 60, 1 );
         }
 
+        $ctx = $this->availability_parse_request();
+        if ( null === $ctx ) {
+            return;
+        }
+
+        $platform = $ctx['platform'];
+        if ( 'vagaro' === $platform ) {
+            $this->availability_respond_vagaro( $ctx );
+        }
+        if ( 'local' === $platform ) {
+            $this->availability_respond_local( $ctx );
+        }
+
+        $this->availability_respond_square( $ctx );
+    }
+
+    /**
+     * Square: multi-service search when several employees are selected, otherwise the single-service search.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     */
+    private function availability_respond_square( array $ctx ) {
+        // -- SQUARE MODE - local business hours are NOT consulted --------
+        // Square's availability search (team member schedules) decides which
+        // days have times. Location business hours only word the "no times"
+        // message; they never skip the search, so a day with staff shifts
+        // stays bookable even if the location hours do not list it.
+
+        // ------------------------------------------------------------
+        // MULTI-STAFF INTERSECTION MODE (including Any Staff expansion)
+        //
+        // A) All staff are named -> find times ALL are free simultaneously.
+        // B) Some staff = "Any staff" (id=0) -> expand to all eligible staff and
+        //    find an assignment where every service can be covered in order.
+        //    Square handles sequential booking natively, but "Any staff" must be
+        //    resolved to a real employee with enough time, not just whoever
+        //    Square returns for "null".
+        // When neither path can answer, the request falls through to the
+        // single-service query below.
+        // ------------------------------------------------------------
+        if ( ! empty( $ctx['all_staff_ids'] ) && count( $ctx['all_staff_ids'] ) > 1 ) {
+            $ctx = $this->availability_square_multi_prepare( $ctx );
+            if ( ! $ctx['has_any_staff'] ) {
+                $ctx = $this->availability_square_multi_named( $ctx );
+            } else {
+                $ctx = $this->availability_square_multi_mixed_positions( $ctx );
+                $ctx = $this->availability_square_multi_mixed_search( $ctx );
+                $ctx = $this->availability_square_multi_mixed_confirm( $ctx );
+            }
+        }
+
+        // -- Real-time Square API availability query for one service -----
+        $ctx = $this->availability_square_resolve_service( $ctx );
+        $ctx = $this->availability_square_resolve_staff( $ctx );
+        $ctx = $this->availability_square_collect_slots( $ctx );
+        $ctx = $this->availability_square_build_times( $ctx );
+        $ctx = $this->availability_square_filter_full_duration( $ctx );
+        $ctx = $this->availability_square_apply_walkin_holds( $ctx );
+        $this->availability_square_respond( $ctx );
+    }
+    /**
+     * Read and validate the request, then build the shared context used by every platform path.
+     *
+     * @return array|null Shared context, or null when the request was already answered.
+     */
+    private function availability_parse_request() {
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- get_available_times() verifies the nonce before calling this method.
         $service_id    = isset($_POST['service_id']) ? intval($_POST['service_id'])        : 0;
         $staff_id      = isset($_POST['staff_id'])   ? intval($_POST['staff_id'])          : 0;
         $date          = isset($_POST['date'])        ? sanitize_text_field( wp_unslash( $_POST['date'] ) ) : '';
@@ -191,7 +249,7 @@ trait YATOON_Ajax_Availability {
                     'message' => $closed_label,
                     'closed'  => true,
                 ));
-                return;
+                return null;
             }
         }
         // -- End closed dates ---------------------------------------------------
@@ -284,6 +342,13 @@ trait YATOON_Ajax_Availability {
 
         // Guest labels distinguish sequential services for one guest from
         // simultaneous services for guests booking together.
+        $gender_preference = YATOON_Gender_Preference::request();
+        $all_gender_preferences = YATOON_Gender_Preference::request_list( max( 1, count( $all_staff_ids ) ) );
+        foreach ( $all_staff_ids ?: array( $staff_id ) as $gi => $gender_staff_id ) {
+            if ( $gender_staff_id > 0 && ! YATOON_Gender_Preference::matches( $gender_staff_id, $all_gender_preferences[ $gi ] ) ) {
+                wp_send_json_error( array( 'message' => YATOON_Gender_Preference::message(), 'no_availability' => true ) );
+            }
+        }
         $all_guest_labels_raw = isset($_POST['all_guest_labels']) ? stripslashes($_POST['all_guest_labels']) : '';
         $all_guest_labels_arr = array();
         if (!empty($all_guest_labels_raw)) {
@@ -419,183 +484,414 @@ trait YATOON_Ajax_Availability {
             return $message;
         };
 
-        // -- VAGARO MODE -------------------------------------------------------
-        if ($platform === 'vagaro') {
-            if (!class_exists('YATOON_Vagaro_API')) {
-                require_once SBS_PLUGIN_DIR . 'includes/class-yatoon-vagaro-api.php';
+        // Raw request values that later steps need are read here, once, after the nonce check above.
+        $cart_visits_raw = ! empty( $_POST['cart_visits'] ) ? wp_unslash( $_POST['cart_visits'] ) : '';
+        $option_ids_raw  = ! empty( $_POST['option_ids'] ) ? stripslashes( $_POST['option_ids'] ) : '';
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
+        return array(
+            'platform' => $platform,
+            'date' => $date,
+            'timezone' => $timezone,
+            'requested_location_id' => $requested_location_id,
+            'cart_busy_windows' => $cart_busy_windows,
+            'all_staff_ids' => $all_staff_ids,
+            'all_option_ids_arr' => $all_option_ids_arr,
+            'all_service_ids_arr' => $all_service_ids_arr,
+            'service_id' => $service_id,
+            'all_guest_labels_arr' => $all_guest_labels_arr,
+            'all_durations_arr' => $all_durations_arr,
+            'external_closed_day_message' => $external_closed_day_message,
+            'apply_cutoff' => $apply_cutoff,
+            'total_duration_hint' => $total_duration_hint,
+            'all_gender_preferences' => $all_gender_preferences,
+            'addon_duration' => $addon_duration,
+            'staff_id' => $staff_id,
+            'gender_preference' => $gender_preference,
+            'selected_option_ids' => $selected_option_ids,
+            'addon_option_ids' => $addon_option_ids,
+            'is_staff_cart_busy' => $is_staff_cart_busy,
+            'cart_visits_raw' => $cart_visits_raw,
+            'option_ids_raw' => $option_ids_raw,
+        );
+    }
+
+    /**
+     * Vagaro: look the service/employee up and return normalised times. Always ends the request.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     */
+    private function availability_respond_vagaro( array $ctx ) {
+        global $wpdb;
+        if ( ! method_exists( 'YATOON_Vagaro_API', 'calendar_day' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Vagaro availability is unavailable. Please contact the salon.', 'yatoon-booking-system' ) ) );
+        }
+        $service_id = $ctx['service_id'];
+        $location_id = $ctx['requested_location_id'];
+        $external = yatoon_db_get_var( $wpdb->prepare( "SELECT square_id FROM {$wpdb->prefix}yatoon_services WHERE id=%d", $service_id ) );
+        $staff = YATOON_Vagaro_API::candidate_staff( $service_id, $ctx['staff_id'], $ctx['gender_preference'], $location_id );
+        $times = $external ? ( new YATOON_Vagaro_API() )->calendar_day( $external, $service_id, $staff, $ctx['date'], $location_id ) : array();
+        if ( is_wp_error( $times ) ) {
+            wp_send_json_error( array( 'message' => __( 'Vagaro availability could not be verified. Please try again shortly.', 'yatoon-booking-system' ), 'error_code' => 'vagaro_availability_unverified' ) );
+        }
+        if ( ! $times ) {
+            $closed = $ctx['external_closed_day_message'];
+            wp_send_json_error( array(
+                'message' => $closed() ?: __( 'No available times on this date.', 'yatoon-booking-system' ),
+                'no_availability' => true,
+            ) );
+        }
+        wp_send_json_success( array(
+            'times' => $times,
+            'count' => count( $times ),
+            'mode' => 'vagaro',
+            'timezone' => yatoon_timezone_string( $location_id ?: null, 'vagaro' ),
+        ) );
+    }
+
+    /**
+     * Local scheduling: plan each candidate start with YATOON_Business_Hours. Always ends the request.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     */
+    private function availability_respond_local( array $ctx ) {
+        $all_service_ids_arr = $ctx['all_service_ids_arr'];
+        $all_staff_ids = $ctx['all_staff_ids'];
+        $all_option_ids_arr = $ctx['all_option_ids_arr'];
+        $all_gender_preferences = $ctx['all_gender_preferences'];
+        $all_guest_labels_arr = $ctx['all_guest_labels_arr'];
+        $service_id = $ctx['service_id'];
+        $staff_id = $ctx['staff_id'];
+        $gender_preference = $ctx['gender_preference'];
+        $selected_option_ids = $ctx['selected_option_ids'];
+        $addon_option_ids = $ctx['addon_option_ids'];
+        $date = $ctx['date'];
+        $requested_location_id = $ctx['requested_location_id'];
+        $cart_busy_windows = $ctx['cart_busy_windows'];
+        $cart_visits_raw = $ctx['cart_visits_raw'];
+
+        $active_rows = array();
+        if ( count( $all_service_ids_arr ) > 1 ) {
+            if ( count( $all_service_ids_arr ) !== count( $all_staff_ids ) || count( $all_service_ids_arr ) > 20 ) {
+                wp_send_json_error( array( 'message' => __( 'Please review your selected services.', 'yatoon-booking-system' ) ) );
             }
-            $vagaro = new YATOON_Vagaro_API();
+            foreach ( $all_service_ids_arr as $idx => $sid ) {
+                $opts = $all_option_ids_arr[ $idx ] ?? array();
+                if ( is_string( $opts ) ) { $opts = json_decode( $opts, true ); }
+                $active_rows[] = array( 'service_id' => absint( $sid ), 'staff_id' => absint( $all_staff_ids[ $idx ] ), 'gender_preference' => $all_gender_preferences[ $idx ], 'option_ids' => (array) $opts, 'guest_label' => 'active:' . ( $all_guest_labels_arr[ $idx ] ?? 'Me' ) );
+            }
+        } else {
+            $active_rows[] = array( 'service_id' => $service_id, 'staff_id' => $staff_id, 'gender_preference' => $gender_preference, 'option_ids' => array_values( array_unique( array_merge( $selected_option_ids, $addon_option_ids ) ) ), 'guest_label' => 'active:Me' );
+        }
+        $first = $active_rows[0];
+        $catalog = YATOON_Business_Hours::service_catalog_duration( $first['service_id'], $first['option_ids'] );
+        if ( false === $catalog ) { wp_send_json_error( array( 'message' => __( 'Please review your service options.', 'yatoon-booking-system' ) ) ); }
+        $candidates = YATOON_Business_Hours::generate_slots( $date, $first['service_id'], $first['staff_id'], $catalog, $requested_location_id, $first['option_ids'], $first['gender_preference'] );
+        $cart_rows = array();
+        $cart_indexes = array();
+        $posted_cart = ! empty( $cart_visits_raw ) ? json_decode( $cart_visits_raw, true ) : array();
+        if ( ! is_array( $posted_cart ) || count( $posted_cart ) > 20 ) { wp_send_json_error( array( 'message' => __( 'Please review your appointment cart.', 'yatoon-booking-system' ) ) ); }
+        foreach ( $posted_cart as $ci => $visit ) {
+            if ( ! is_array( $visit ) || empty( $visit['start_at'] ) || ! is_array( $visit['services'] ?? null ) ) { continue; }
+            foreach ( $visit['services'] as $si => $row ) {
+                if ( ! is_array( $row ) ) { continue; }
+                $cart_indexes[ count( $cart_rows ) ] = array( $ci, $si );
+                $cart_rows[] = array( 'service_id' => absint( $row['service_id'] ?? 0 ), 'staff_id' => absint( $row['staff_id'] ?? 0 ), 'gender_preference' => YATOON_Gender_Preference::row( $row ), 'option_ids' => (array) ( $row['option_ids'] ?? array() ), 'guest_label' => 'cart:' . $ci . ':' . sanitize_text_field( $row['guest_label'] ?? 'Me' ), 'start_at' => sanitize_text_field( $visit['start_at'] ) );
+            }
+        }
+        $times = array();
+        $diagnostics = array();
+        foreach ( $candidates as $slot ) {
+            $rows = array_merge( $cart_rows, $active_rows );
+            // Whole-cart planning supersedes legacy busy windows (which cannot
+            // represent an unresolved Any-employee appointment).
+            $plan = YATOON_Business_Hours::plan_local_visit( $slot['start_at'], $rows, $requested_location_id, $cart_rows ? array() : $cart_busy_windows, $diagnostics );
+            if ( false === $plan ) { continue; }
+            $slot['local_staff_map'] = array();
+            $slot['planned_services'] = array();
+            $slot['cart_local_staff_maps'] = array();
+            foreach ( $plan as $idx => $segment ) {
+                if ( $idx < count( $cart_rows ) ) {
+                    list( $ci, $si ) = $cart_indexes[ $idx ];
+                    $slot['cart_local_staff_maps'][ $ci ][ $si ] = $segment['staff_id'];
+                } else {
+                    $si = $idx - count( $cart_rows );
+                    $slot['local_staff_map'][ $si ] = $segment['staff_id'];
+                    $slot['planned_services'][ $si ] = array( 'staff_id' => $segment['staff_id'], 'duration' => $segment['duration'], 'offset' => $segment['offset'] );
+                }
+            }
+            $times[] = $slot;
+        }
+        if ( ! $times ) {
+            if ( ! $candidates ) { $diagnostics['first_service_no_slots'] = 1; }
+            if ( class_exists( 'YATOON_Insights' ) ) {
+                $diagnostic_key = 'yatoon_av_empty_' . md5( $date . '|' . $requested_location_id . '|' . wp_json_encode( $active_rows ) );
+                if ( ! get_transient( $diagnostic_key ) ) {
+                    YATOON_Insights::audit( 'availability_empty', 'No complete visit was available; see scheduling reasons.', 'service', $service_id, array( 'date' => $date, 'location_id' => $requested_location_id, 'reasons' => $diagnostics ) );
+                    set_transient( $diagnostic_key, 1, 5 * MINUTE_IN_SECONDS );
+                }
+            }
+            wp_send_json_error( array( 'message' => __( 'No available times for the complete appointment. Try another date or employee, or join the waitlist.', 'yatoon-booking-system' ), 'no_availability' => true ) );
+        }
+        wp_send_json_success( array( 'times' => $times, 'count' => count( $times ), 'mode' => 'local' ) );
+    }
 
-            // Get the Vagaro service_id and employee_id for this booking
-            global $wpdb;
-            $svc = yatoon_db_get_row($wpdb->prepare(
-                "SELECT square_id FROM {$wpdb->prefix}yatoon_services WHERE id = %d", $service_id
-            )); // square_id column stores the external platform ID for all platforms
-            $vagaro_service_id = $svc ? $svc->square_id : '';
+    /**
+     * Square multi-service: shared lookups and cart-busy windows for the named and mixed paths.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_multi_prepare( array $ctx ) {
+        $requested_location_id = $ctx['requested_location_id'];
+        $date = $ctx['date'];
+        $cart_busy_windows = $ctx['cart_busy_windows'];
+        $all_staff_ids = $ctx['all_staff_ids'];
 
-            $vagaro_employee_id = null;
-            if ($staff_id) {
-                $stf = yatoon_db_get_row($wpdb->prepare(
-                    "SELECT square_id FROM {$wpdb->prefix}yatoon_staff WHERE id = %d", $staff_id
+        global $wpdb;
+        $table_staff_ms    = $wpdb->prefix . 'yatoon_staff';
+        $table_options_ms  = $wpdb->prefix . 'yatoon_service_options';
+        $table_ss_ms       = $wpdb->prefix . 'yatoon_staff_services';
+
+        $timezone_ms   = yatoon_timezone_string( $requested_location_id ?: null );
+        $tz_obj_ms     = new DateTimeZone($timezone_ms);
+        $date_start_ms = ( new DateTime($date . ' 00:00:00', $tz_obj_ms) )->format('c');
+        $date_end_ms   = ( new DateTime($date . ' 23:59:59', $tz_obj_ms) )->format('c');
+
+        // -- Helper: fetch Square slots for one staff + one variation list -
+        $get_staff_slots = function ( $sq_staff_id, $variations, $date_s, $date_e ) use ( $tz_obj_ms ) {
+            $slots = array();
+            foreach ($variations as $var_id) {
+                $resp = $this->square_api->search_availability($var_id, $date_s, $date_e, $sq_staff_id);
+                if (is_wp_error($resp) || !isset($resp['availabilities'])) { continue;
+                }
+                foreach ($resp['availabilities'] as $av) {
+                    if (empty($av['start_at'])) { continue;
+                    }
+                    $t = new DateTime($av['start_at']);
+                    $t->setTimezone($tz_obj_ms);
+                    $key = $t->format('H:i');
+                    if (!isset($slots[ $key ])) { $slots[ $key ] = $av['start_at'];
+                    }
+                }
+                if (!empty($slots)) { break;
+                }
+            }
+            return $slots;
+        };
+
+        // -- Helper: get variation square_ids for a list of option DB IDs -
+        $get_variations = function ( $opt_ids, $fallback_service_id ) use ( $wpdb, $table_options_ms ) {
+            $vars = array();
+            if (!empty($opt_ids)) {
+                $clean = array_map('intval', (array) $opt_ids);
+                $ph    = implode(',', array_fill(0, count($clean), '%d'));
+                // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- 
+                $rows  = yatoon_db_get_results(
+                    $wpdb->prepare("SELECT square_id FROM $table_options_ms WHERE id IN ($ph) AND square_id != ''", ...$clean)
+                );
+                // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+                foreach ($rows as $r) { $vars[] = $r->square_id;
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+                }
+            }
+            if (empty($vars) && $fallback_service_id) {
+                $rows = yatoon_db_get_results($wpdb->prepare(
+                    "SELECT square_id FROM $table_options_ms WHERE service_id = %d AND square_id != '' LIMIT 3",
+                    $fallback_service_id
                 ));
-                if ($stf) { $vagaro_employee_id = $stf->square_id;
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                foreach ($rows as $r) { $vars[] = $r->square_id;
+                }
+            }
+            return $vars;
+        };
+
+        // -- Helper: get all active bookable staff who can do a service ----
+        // First tries yatoon_staff_services for precise assignment; if the table has no
+        // entries for this service (e.g. after a sync that missed some services),
+        // falls back to ALL active bookable staff so availability is never blocked by
+        // a missing DB row - Square's own availability API is the true gatekeeper.
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        $get_eligible_staff = function ( $svc_id ) use ( $wpdb, $table_staff_ms, $table_ss_ms ) {
+            $assigned = yatoon_db_get_results($wpdb->prepare("
+                    SELECT s.id, s.square_id, s.name
+                    FROM $table_staff_ms s
+                    INNER JOIN $table_ss_ms ss ON s.id = ss.staff_id
+                    WHERE s.is_active = 1 AND s.is_bookable = 1 AND ss.service_id = %d
+                    ORDER BY s.sort_order ASC, s.name ASC
+                ", $svc_id));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            if (!empty($assigned)) { return $assigned;
+            }
+            // Fallback: yatoon_staff_services has no rows for this service.
+            // Return all bookable staff - Square's availability API will filter
+            // to only those who actually have the service in their booking profile.
+            yatoon_safe_log("SBS get_eligible_staff: yatoon_staff_services empty for service_id=$svc_id - falling back to all bookable staff");
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            return yatoon_db_get_results(
+                "SELECT id, square_id, name FROM $table_staff_ms WHERE is_active=1 AND is_bookable=1 ORDER BY sort_order ASC, name ASC"
+            );
+        };
+
+        $get_position_duration = function ( $opt_ids, $fallback_service_id ) use ( $wpdb ) {
+            $opt_ids = is_array($opt_ids) ? $opt_ids : array();
+            if (!empty($opt_ids)) {
+                $opt_dur = yatoon_db_get_var($wpdb->prepare(
+                    "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_service_options WHERE id = %d LIMIT 1",
+                    intval($opt_ids[0])
+                ));
+                if ($opt_dur) {
+                    return max(1, intval($opt_dur));
                 }
             }
 
-            if (empty($vagaro_service_id)) {
-                wp_send_json_error(array(
-                    'message'         => __('Unable to check availability for this service. Please call us to book.', 'yatoon-booking-system'),
-                    'no_availability' => true,
-                ));
-            }
-
-            $resp = $vagaro->get_availability($vagaro_service_id, $vagaro_employee_id, $date);
-
-            if (is_wp_error($resp)) {
-                wp_send_json_error(array(
-                    'message'         => ( $external_closed_day_message() ?: __('No available times on this date.', 'yatoon-booking-system') ),
-                    'no_availability' => true,
-                ));
-            }
-
-            // Vagaro returns times in response - normalise to our format
-            $timezone   = yatoon_timezone_string( $requested_location_id ?: null );
-            $times      = array();
-            $slots_raw  = $resp['slots'] ?? $resp['availabilities'] ?? $resp['times'] ?? array();
-
-            foreach ($slots_raw as $slot) {
-                $time_str = $slot['startTime'] ?? $slot['start_at'] ?? $slot['time'] ?? '';
-                if (!$time_str) { continue;
-                }
-                try {
-                    $t = new DateTime($time_str);
-                    $t->setTimezone(new DateTimeZone($timezone));
-                    $times[] = array(
-                        'time'     => $t->format('H:i'),
-                        'display'  => $t->format('g:i A'),
-                        'start_at' => $time_str,
-                    );
-                } catch (Exception $e) {}
-            }
-
-            if (empty($times)) {
-                wp_send_json_error(array(
-                    'message'         => ( $external_closed_day_message() ?: __('No available times on this date.', 'yatoon-booking-system') ),
-                    'no_availability' => true,
-                ));
-            }
-
-            wp_send_json_success(array(
-                'times' => $times,
-                'count' => count($times),
-                'mode'  => 'vagaro',
+            $svc_dur = yatoon_db_get_var($wpdb->prepare(
+                "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d LIMIT 1",
+                intval($fallback_service_id)
             ));
+
+            return $svc_dur ? max(1, intval($svc_dur)) : 60;
+        };
+
+        // 4.9.1: staff already used by appointments waiting in the customer's cart are busy for this
+        // search too (the one-service path already did this; group and multi-service searches did not,
+        // so a time could be offered that no free professional could actually take).
+        $cart_busy_by_local = array(); // local staff id => [[startMinute, endMinute], ...] on $date
+        $cart_busy_by_sq    = array(); // Square team member id => same
+        if (!empty($cart_busy_windows)) {
+            $day_midnight = ( new DateTime($date . ' 00:00:00', $tz_obj_ms) )->getTimestamp();
+            foreach ($cart_busy_windows as $busy_local_id => $busy_list) {
+                foreach ($busy_list as $iv) {
+                    $cart_busy_by_local[ $busy_local_id ][] = array(
+                        intdiv($iv['startTs'] - $day_midnight, 60),
+                        intdiv($iv['endTs'] - $day_midnight + 59, 60),
+                    );
+                }
+            }
+            foreach ((array) yatoon_db_get_results("SELECT id, square_id FROM $table_staff_ms WHERE square_id <> ''") as $busy_row) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                if (isset($cart_busy_by_local[ (int) $busy_row->id ])) {
+                    $cart_busy_by_sq[ (string) $busy_row->square_id ] = $cart_busy_by_local[ (int) $busy_row->id ];
+                }
+            }
         }
 
-        // Local requests always use catalog options and a candidate-specific visit plan.
-        if ( $platform === 'local' ) {
-            $active_rows = array();
-            if ( count( $all_service_ids_arr ) > 1 ) {
-                if ( count( $all_service_ids_arr ) !== count( $all_staff_ids ) || count( $all_service_ids_arr ) > 20 ) {
-                    wp_send_json_error( array( 'message' => __( 'Please review your selected services.', 'yatoon-booking-system' ) ) );
-                }
-                foreach ( $all_service_ids_arr as $idx => $sid ) {
-                    $opts = $all_option_ids_arr[ $idx ] ?? array();
-                    if ( is_string( $opts ) ) { $opts = json_decode( $opts, true ); }
-                    $active_rows[] = array( 'service_id' => absint( $sid ), 'staff_id' => absint( $all_staff_ids[ $idx ] ), 'option_ids' => (array) $opts, 'guest_label' => 'active:' . ( $all_guest_labels_arr[ $idx ] ?? 'Me' ) );
-                }
-            } else {
-                $active_rows[] = array( 'service_id' => $service_id, 'staff_id' => $staff_id, 'option_ids' => array_values( array_unique( array_merge( $selected_option_ids, $addon_option_ids ) ) ), 'guest_label' => 'active:Me' );
+        // -- Check if any staff_id = 0 (Any staff) in the list -------------
+        $has_any_staff = in_array(0, $all_staff_ids, true);
+        return array_merge(
+            $ctx,
+            array(
+                'table_staff_ms' => $table_staff_ms,
+                'get_variations' => $get_variations,
+                'get_position_duration' => $get_position_duration,
+                'date_start_ms' => $date_start_ms,
+                'date_end_ms' => $date_end_ms,
+                'tz_obj_ms' => $tz_obj_ms,
+                'cart_busy_by_local' => $cart_busy_by_local,
+                'get_eligible_staff' => $get_eligible_staff,
+                'cart_busy_by_sq' => $cart_busy_by_sq,
+                'has_any_staff' => $has_any_staff,
+            )
+        );
+    }
+
+    /**
+     * Square multi-service, every employee named: intersect each employee's Square times.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_multi_named( array $ctx ) {
+        global $wpdb;
+        $all_staff_ids = $ctx['all_staff_ids'];
+        $table_staff_ms = $ctx['table_staff_ms'];
+        $all_option_ids_arr = $ctx['all_option_ids_arr'];
+        $all_service_ids_arr = $ctx['all_service_ids_arr'];
+        $service_id = $ctx['service_id'];
+        $get_variations = $ctx['get_variations'];
+        $all_guest_labels_arr = $ctx['all_guest_labels_arr'];
+        $all_durations_arr = $ctx['all_durations_arr'];
+        $get_position_duration = $ctx['get_position_duration'];
+        $date_start_ms = $ctx['date_start_ms'];
+        $date_end_ms = $ctx['date_end_ms'];
+        $tz_obj_ms = $ctx['tz_obj_ms'];
+        $cart_busy_by_local = $ctx['cart_busy_by_local'];
+        $external_closed_day_message = $ctx['external_closed_day_message'];
+        $apply_cutoff = $ctx['apply_cutoff'];
+        $total_duration_hint = $ctx['total_duration_hint'];
+        $date = $ctx['date'];
+
+        // -------------------------------------------------------------
+        // CASE A: All staff are explicitly named.
+        // Group services by staff member, then query each staff with ALL
+        // their services as one multi-segment request so Square validates
+        // the combined duration (e.g. Staff: 40min + 30min = 70min)
+        // against her actual availability window in a single API call.
+        // -------------------------------------------------------------
+
+        // Build per-guest segment lists. Each guest's services are sequential,
+        // while separate guests must share the same appointment start time.
+        $guest_segments = array(); // guest_label => [segment, ...]
+        $guest_offsets  = array();
+        $staff_windows  = array();
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
+        foreach ($all_staff_ids as $s_idx => $s_id) {
+            $s_row = yatoon_db_get_row($wpdb->prepare("SELECT square_id FROM $table_staff_ms WHERE id = %d", $s_id));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            if (!$s_row || empty($s_row->square_id)) { continue;
             }
-            $first = $active_rows[0];
-            $catalog = YATOON_Business_Hours::service_catalog_duration( $first['service_id'], $first['option_ids'] );
-            if ( false === $catalog ) { wp_send_json_error( array( 'message' => __( 'Please review your service options.', 'yatoon-booking-system' ) ) ); }
-            $candidates = YATOON_Business_Hours::generate_slots( $date, $first['service_id'], $first['staff_id'], $catalog, $requested_location_id, $first['option_ids'] );
-            $cart_rows = array();
-            $cart_indexes = array();
-            $posted_cart = ! empty( $_POST['cart_visits'] ) ? json_decode( wp_unslash( $_POST['cart_visits'] ), true ) : array();
-            if ( ! is_array( $posted_cart ) || count( $posted_cart ) > 20 ) { wp_send_json_error( array( 'message' => __( 'Please review your appointment cart.', 'yatoon-booking-system' ) ) ); }
-            foreach ( $posted_cart as $ci => $visit ) {
-                if ( ! is_array( $visit ) || empty( $visit['start_at'] ) || ! is_array( $visit['services'] ?? null ) ) { continue; }
-                foreach ( $visit['services'] as $si => $row ) {
-                    if ( ! is_array( $row ) ) { continue; }
-                    $cart_indexes[ count( $cart_rows ) ] = array( $ci, $si );
-                    $cart_rows[] = array( 'service_id' => absint( $row['service_id'] ?? 0 ), 'staff_id' => absint( $row['staff_id'] ?? 0 ), 'option_ids' => (array) ( $row['option_ids'] ?? array() ), 'guest_label' => 'cart:' . $ci . ':' . sanitize_text_field( $row['guest_label'] ?? 'Me' ), 'start_at' => sanitize_text_field( $visit['start_at'] ) );
+            $s_opts = isset($all_option_ids_arr[ $s_idx ]) ? (array) $all_option_ids_arr[ $s_idx ] : array();
+            $s_fallback_svc = isset($all_service_ids_arr[ $s_idx ]) && $all_service_ids_arr[ $s_idx ] > 0
+                ? $all_service_ids_arr[ $s_idx ]
+                : $service_id;
+            $s_vars = $get_variations($s_opts, $s_fallback_svc);
+            if (empty($s_vars)) { continue;
+            }
+
+            $guest_label = isset($all_guest_labels_arr[ $s_idx ]) && $all_guest_labels_arr[ $s_idx ] !== ''
+                ? $all_guest_labels_arr[ $s_idx ]
+                : 'Me';
+            if (!isset($guest_offsets[ $guest_label ])) {
+                $guest_offsets[ $guest_label ] = 0;
+            }
+            $pos_offset   = intval($guest_offsets[ $guest_label ]);
+            $pos_duration = isset($all_durations_arr[ $s_idx ]) && intval($all_durations_arr[ $s_idx ]) > 0
+                ? max(1, intval($all_durations_arr[ $s_idx ]))
+                : $get_position_duration($s_opts, $s_fallback_svc);
+            $guest_offsets[ $guest_label ] += $pos_duration;
+
+            if (!isset($staff_windows[ $s_id ])) {
+                $staff_windows[ $s_id ] = array();
+            }
+            foreach ($staff_windows[ $s_id ] as $window) {
+                if ($pos_offset < $window['end'] && ( $pos_offset + $pos_duration ) > $window['start']) {
+                    wp_send_json_error(array(
+                        'message'         => __('One staff member cannot serve multiple guests at the same start time. Please choose different staff or Any staff.', 'yatoon-booking-system'),
+                        'no_availability' => true,
+                    ));
                 }
             }
-            $times = array();
-            $diagnostics = array();
-            foreach ( $candidates as $slot ) {
-                $rows = array_merge( $cart_rows, $active_rows );
-                // Whole-cart planning supersedes legacy busy windows (which cannot
-                // represent an unresolved Any-employee appointment).
-                $plan = YATOON_Business_Hours::plan_local_visit( $slot['start_at'], $rows, $requested_location_id, $cart_rows ? array() : $cart_busy_windows, $diagnostics );
-                if ( false === $plan ) { continue; }
-                $slot['local_staff_map'] = array();
-                $slot['planned_services'] = array();
-                $slot['cart_local_staff_maps'] = array();
-                foreach ( $plan as $idx => $segment ) {
-                    if ( $idx < count( $cart_rows ) ) {
-                        list( $ci, $si ) = $cart_indexes[ $idx ];
-                        $slot['cart_local_staff_maps'][ $ci ][ $si ] = $segment['staff_id'];
-                    } else {
-                        $si = $idx - count( $cart_rows );
-                        $slot['local_staff_map'][ $si ] = $segment['staff_id'];
-                        $slot['planned_services'][ $si ] = array( 'staff_id' => $segment['staff_id'], 'duration' => $segment['duration'], 'offset' => $segment['offset'] );
-                    }
-                }
-                $times[] = $slot;
+            $staff_windows[ $s_id ][] = array(
+                'start' => $pos_offset,
+                'end'   => $pos_offset + $pos_duration,
+            );
+
+            if (!isset($guest_segments[ $guest_label ])) {
+                $guest_segments[ $guest_label ] = array();
             }
-            if ( ! $times ) {
-                if ( ! $candidates ) { $diagnostics['first_service_no_slots'] = 1; }
-                if ( class_exists( 'YATOON_Insights' ) ) {
-                    $diagnostic_key = 'yatoon_av_empty_' . md5( $date . '|' . $requested_location_id . '|' . wp_json_encode( $active_rows ) );
-                    if ( ! get_transient( $diagnostic_key ) ) {
-                        YATOON_Insights::audit( 'availability_empty', 'No complete visit was available; see scheduling reasons.', 'service', $service_id, array( 'date' => $date, 'location_id' => $requested_location_id, 'reasons' => $diagnostics ) );
-                        set_transient( $diagnostic_key, 1, 5 * MINUTE_IN_SECONDS );
-                    }
-                }
-                wp_send_json_error( array( 'message' => __( 'No available times for the complete appointment. Try another date or employee, or join the waitlist.', 'yatoon-booking-system' ), 'no_availability' => true ) );
+            foreach ($s_vars as $v) {
+                $guest_segments[ $guest_label ][] = array(
+                    'variation_id'   => $v,
+                    'team_member_id' => $s_row->square_id,
+                );
             }
-            wp_send_json_success( array( 'times' => $times, 'count' => count( $times ), 'mode' => 'local' ) );
         }
 
-        // -- SQUARE MODE below - local business hours are NOT consulted --------
-
-        // ------------------------------------------------------------
-        // MULTI-STAFF INTERSECTION MODE (including Any Staff expansion)
-        //
-        // Handles two scenarios:
-        // A) All staff are named -> find times ALL are free simultaneously
-        // B) Some staff = "Any staff" (id=0) -> expand to all eligible staff,
-        //    find a valid assignment where all services can be covered at once.
-        //    e.g. Staff A is booked for svc1, "Any staff" for svc2:
-        //    -> check if that staff (or any other available staff) can cover svc2
-        //      at the same start time AFTER finishing svc1.
-        //    Square handles sequential booking natively - if the staff has a slot
-        //    at T that's long enough for BOTH services, Square will show it.
-        //    But if the staff is only free for svc1's duration, the slot won't appear
-        //    for svc2 - so "Any staff" must be resolved to a real staff member
-        //    who has enough time, not just whoever Square returns for "null".
-        // ------------------------------------------------------------
-        if (!empty($all_staff_ids) && count($all_staff_ids) > 1) {
-            global $wpdb;
-            $table_staff_ms    = $wpdb->prefix . 'yatoon_staff';
-            $table_options_ms  = $wpdb->prefix . 'yatoon_service_options';
-            $table_ss_ms       = $wpdb->prefix . 'yatoon_staff_services';
-
-            $timezone_ms   = yatoon_timezone_string( $requested_location_id ?: null );
-            $tz_obj_ms     = new DateTimeZone($timezone_ms);
-            $date_start_ms = ( new DateTime($date . ' 00:00:00', $tz_obj_ms) )->format('c');
-            $date_end_ms   = ( new DateTime($date . ' 23:59:59', $tz_obj_ms) )->format('c');
-
-            // -- Helper: fetch Square slots for one staff + one variation list -
-            $get_staff_slots = function ( $sq_staff_id, $variations, $date_s, $date_e ) use ( $tz_obj_ms ) {
+        if (!empty($guest_segments)) {
+            $times_per_guest = array();
+            foreach ($guest_segments as $guest_label => $segments) {
+                $resp  = $this->square_api->search_availability_multi_segment($segments, $date_start_ms, $date_end_ms);
                 $slots = array();
-                foreach ($variations as $var_id) {
-                    $resp = $this->square_api->search_availability($var_id, $date_s, $date_e, $sq_staff_id);
-                    if (is_wp_error($resp) || !isset($resp['availabilities'])) { continue;
-                    }
+                if (!is_wp_error($resp) && isset($resp['availabilities'])) {
                     foreach ($resp['availabilities'] as $av) {
                         if (empty($av['start_at'])) { continue;
                         }
@@ -605,490 +901,616 @@ trait YATOON_Ajax_Availability {
                         if (!isset($slots[ $key ])) { $slots[ $key ] = $av['start_at'];
                         }
                     }
-                    if (!empty($slots)) { break;
-                    }
                 }
-                return $slots;
-            };
-
-            // -- Helper: get variation square_ids for a list of option DB IDs -
-            $get_variations = function ( $opt_ids, $fallback_service_id ) use ( $wpdb, $table_options_ms ) {
-                $vars = array();
-                if (!empty($opt_ids)) {
-                    $clean = array_map('intval', (array) $opt_ids);
-                    $ph    = implode(',', array_fill(0, count($clean), '%d'));
-                    // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- 
-                    $rows  = yatoon_db_get_results(
-                        $wpdb->prepare("SELECT square_id FROM $table_options_ms WHERE id IN ($ph) AND square_id != ''", ...$clean)
-                    );
-                    // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
-                    foreach ($rows as $r) { $vars[] = $r->square_id;
-                    // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-                    }
-                }
-                if (empty($vars) && $fallback_service_id) {
-                    $rows = yatoon_db_get_results($wpdb->prepare(
-                        "SELECT square_id FROM $table_options_ms WHERE service_id = %d AND square_id != '' LIMIT 3",
-                        $fallback_service_id
-                    ));
-                    // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    foreach ($rows as $r) { $vars[] = $r->square_id;
-                    }
-                }
-                return $vars;
-            };
-
-            // -- Helper: get all active bookable staff who can do a service ----
-            // First tries yatoon_staff_services for precise assignment; if the table has no
-            // entries for this service (e.g. after a sync that missed some services),
-            // falls back to ALL active bookable staff so availability is never blocked by
-            // a missing DB row - Square's own availability API is the true gatekeeper.
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-            $get_eligible_staff = function ( $svc_id ) use ( $wpdb, $table_staff_ms, $table_ss_ms ) {
-                $assigned = yatoon_db_get_results($wpdb->prepare("
-                    SELECT s.id, s.square_id, s.name
-                    FROM $table_staff_ms s
-                    INNER JOIN $table_ss_ms ss ON s.id = ss.staff_id
-                    WHERE s.is_active = 1 AND s.is_bookable = 1 AND ss.service_id = %d
-                    ORDER BY s.sort_order ASC, s.name ASC
-                ", $svc_id));
-            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                if (!empty($assigned)) { return $assigned;
-                }
-                // Fallback: yatoon_staff_services has no rows for this service.
-                // Return all bookable staff - Square's availability API will filter
-                // to only those who actually have the service in their booking profile.
-                yatoon_safe_log("SBS get_eligible_staff: yatoon_staff_services empty for service_id=$svc_id - falling back to all bookable staff");
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                return yatoon_db_get_results(
-                    "SELECT id, square_id, name FROM $table_staff_ms WHERE is_active=1 AND is_bookable=1 ORDER BY sort_order ASC, name ASC"
-                );
-            };
-
-            $get_position_duration = function ( $opt_ids, $fallback_service_id ) use ( $wpdb ) {
-                $opt_ids = is_array($opt_ids) ? $opt_ids : array();
-                if (!empty($opt_ids)) {
-                    $opt_dur = yatoon_db_get_var($wpdb->prepare(
-                        "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_service_options WHERE id = %d LIMIT 1",
-                        intval($opt_ids[0])
-                    ));
-                    if ($opt_dur) {
-                        return max(1, intval($opt_dur));
-                    }
-                }
-
-                $svc_dur = yatoon_db_get_var($wpdb->prepare(
-                    "SELECT duration_minutes FROM {$wpdb->prefix}yatoon_services WHERE id = %d LIMIT 1",
-                    intval($fallback_service_id)
-                ));
-
-                return $svc_dur ? max(1, intval($svc_dur)) : 60;
-            };
-
-            // -- Check if any staff_id = 0 (Any staff) in the list -------------
-            $has_any_staff = in_array(0, $all_staff_ids, true);
-
-            if (!$has_any_staff) {
-                // -------------------------------------------------------------
-                // CASE A: All staff are explicitly named.
-                // Group services by staff member, then query each staff with ALL
-                // their services as one multi-segment request so Square validates
-                // the combined duration (e.g. Staff: 40min + 30min = 70min)
-                // against her actual availability window in a single API call.
-                // -------------------------------------------------------------
-
-                // Build per-guest segment lists. Each guest's services are sequential,
-                // while separate guests must share the same appointment start time.
-                $guest_segments = array(); // guest_label => [segment, ...]
-                $guest_offsets  = array();
-                $staff_windows  = array();
-                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-                foreach ($all_staff_ids as $s_idx => $s_id) {
-                    $s_row = yatoon_db_get_row($wpdb->prepare("SELECT square_id FROM $table_staff_ms WHERE id = %d", $s_id));
-                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    if (!$s_row || empty($s_row->square_id)) { continue;
-                    }
-                    $s_opts = isset($all_option_ids_arr[ $s_idx ]) ? (array) $all_option_ids_arr[ $s_idx ] : array();
-                    $s_fallback_svc = isset($all_service_ids_arr[ $s_idx ]) && $all_service_ids_arr[ $s_idx ] > 0
-                        ? $all_service_ids_arr[ $s_idx ]
-                        : $service_id;
-                    $s_vars = $get_variations($s_opts, $s_fallback_svc);
-                    if (empty($s_vars)) { continue;
-                    }
-
-                    $guest_label = isset($all_guest_labels_arr[ $s_idx ]) && $all_guest_labels_arr[ $s_idx ] !== ''
-                        ? $all_guest_labels_arr[ $s_idx ]
-                        : 'Me';
-                    if (!isset($guest_offsets[ $guest_label ])) {
-                        $guest_offsets[ $guest_label ] = 0;
-                    }
-                    $pos_offset   = intval($guest_offsets[ $guest_label ]);
-                    $pos_duration = isset($all_durations_arr[ $s_idx ]) && intval($all_durations_arr[ $s_idx ]) > 0
-                        ? max(1, intval($all_durations_arr[ $s_idx ]))
-                        : $get_position_duration($s_opts, $s_fallback_svc);
-                    $guest_offsets[ $guest_label ] += $pos_duration;
-
-                    if (!isset($staff_windows[ $s_id ])) {
-                        $staff_windows[ $s_id ] = array();
-                    }
-                    foreach ($staff_windows[ $s_id ] as $window) {
-                        if ($pos_offset < $window['end'] && ( $pos_offset + $pos_duration ) > $window['start']) {
-                            wp_send_json_error(array(
-                                'message'         => __('One staff member cannot serve multiple guests at the same start time. Please choose different staff or Any staff.', 'yatoon-booking-system'),
-                                'no_availability' => true,
-                            ));
-                        }
-                    }
-                    $staff_windows[ $s_id ][] = array(
-                        'start' => $pos_offset,
-                        'end'   => $pos_offset + $pos_duration,
-                    );
-
-                    if (!isset($guest_segments[ $guest_label ])) {
-                        $guest_segments[ $guest_label ] = array();
-                    }
-                    foreach ($s_vars as $v) {
-                        $guest_segments[ $guest_label ][] = array(
-                            'variation_id'   => $v,
-                            'team_member_id' => $s_row->square_id,
-                        );
-                    }
-                }
-
-                if (!empty($guest_segments)) {
-                    $times_per_guest = array();
-                    foreach ($guest_segments as $guest_label => $segments) {
-                        $resp  = $this->square_api->search_availability_multi_segment($segments, $date_start_ms, $date_end_ms);
-                        $slots = array();
-                        if (!is_wp_error($resp) && isset($resp['availabilities'])) {
-                            foreach ($resp['availabilities'] as $av) {
-                                if (empty($av['start_at'])) { continue;
-                                }
-                                $t = new DateTime($av['start_at']);
-                                $t->setTimezone($tz_obj_ms);
-                                $key = $t->format('H:i');
-                                if (!isset($slots[ $key ])) { $slots[ $key ] = $av['start_at'];
-                                }
-                            }
-                        }
-                        yatoon_safe_log("SBS Multi-Guest(A multi-seg) - guest=$guest_label segs=" . count($segments) . ' slots=' . count($slots));
-                        $times_per_guest[ $guest_label ] = $slots;
-                    }
-
-                    // Intersect across guests so every guest can begin together.
-                    $intersection = reset($times_per_guest);
-                    foreach ($times_per_guest as $slots) {
-                        $intersection = array_intersect_key($intersection, $slots);
-                    }
-                    ksort($intersection);
-
-                    if (empty($intersection)) {
-                        wp_send_json_error(array(
-                            'message'         => ( $external_closed_day_message() ?: __('We could not find a time when all selected staff are available together.', 'yatoon-booking-system') ),
-                            'no_availability' => true,
-                        ));
-                    }
-
-                    $final_times = array();
-                    foreach ($intersection as $key => $start_at) {
-                        $t = new DateTime($start_at);
-                        $t->setTimezone($tz_obj_ms);
-                        $final_times[] = array('time' => $key, 'display' => $t->format('g:i A'), 'start_at' => $start_at);
-                    }
-                    $final_times = $apply_cutoff($final_times, $total_duration_hint, $date);
-                    if (empty($final_times)) {
-                        wp_send_json_error(array('message' => __('No available times - all remaining slots would end after our closing time.', 'yatoon-booking-system'), 'no_availability' => true));
-                    }
-                    wp_send_json_success(array('times' => $final_times, 'count' => count($final_times), 'mode' => 'square_multi_staff'));
-                }
-                // fall through to single-staff query if no staff_segments
-
-            } else {
-                // -------------------------------------------------------------
-                // CASE B: Mixed - some staff named, at least one is "Any staff"
-                //
-                // SEQUENTIAL MODEL (mirrors Square's own logic):
-                // Services run one after another in booking order. For booking
-                // start time T:
-                //   - Position 0 runs  T -> T+dur0          (staffA)
-                //   - Position 1 runs  T+dur0 -> T+dur0+dur1 (staffB or staffA)
-                //   - etc.
-                //
-                // For "Any staff" positions we enumerate all eligible staff
-                // combinations and use Square's multi-segment API with the FULL
-                // ordered segment list (named + any, in position order). Square
-                // validates each staff's window at the correct sequential offset.
-                //
-                // This is exactly how Square's widget works - e.g. Dipping Powder
-                // 11:15 (Staff A, 35 min) + Acrylic Fill-in 12:00 (Staff B, 40 min) ->
-                // shows 11:15 as a valid slot.
-                // -------------------------------------------------------------
-
-                // Step 1: Parse each position - named vs any-staff
-                // ordered_positions[s_idx] = ['type' => 'named'|'any', 'staff_id'=>...,
-                //   'sq_id'=>..., 'variations'=>[...], 'duration'=>..., 'candidates'=>...]
-                $ordered_positions = array();
-                $has_named = false;
-
-                foreach ($all_staff_ids as $s_idx => $s_id) {
-                    $s_opts = isset($all_option_ids_arr[ $s_idx ]) ? (array) $all_option_ids_arr[ $s_idx ] : array();
-                    $s_fallback_svc = isset($all_service_ids_arr[ $s_idx ]) && $all_service_ids_arr[ $s_idx ] > 0
-                        ? $all_service_ids_arr[ $s_idx ]
-                        : $service_id;
-                    $s_vars = $get_variations($s_opts, $s_fallback_svc);
-                    $pos_duration = isset($all_durations_arr[ $s_idx ]) && intval($all_durations_arr[ $s_idx ]) > 0
-                        ? max(1, intval($all_durations_arr[ $s_idx ]))
-                        : $get_position_duration($s_opts, $s_fallback_svc);
-
-                    if ($s_id === 0) {
-                        // Any staff position
-                        $svc_for_any = $s_fallback_svc;
-                        if (!empty($s_opts)) {
-                            $opt_svc = yatoon_db_get_var($wpdb->prepare(
-                                "SELECT service_id FROM {$wpdb->prefix}yatoon_service_options WHERE id = %d LIMIT 1",
-                                intval($s_opts[0])
-                            ));
-                            if ($opt_svc) { $svc_for_any = intval($opt_svc);
-                            }
-                        }
-                        $candidates = $get_eligible_staff($svc_for_any);
-                        $ordered_positions[ $s_idx ] = array(
-                            'type'       => 'any',
-                            'variations' => $s_vars,
-                            'duration'   => $pos_duration,
-                            'candidates' => $candidates,
-                            'service_id' => $svc_for_any,
-                        );
-                    } else {
-                        // Named staff position
-                        $s_row = yatoon_db_get_row($wpdb->prepare(
-                            "SELECT id, square_id, name FROM {$wpdb->prefix}yatoon_staff WHERE id = %d", $s_id
-                        ));
-                        if (!$s_row || empty($s_row->square_id) || empty($s_vars)) { continue;
-                        }
-                        $has_named = true;
-                        $ordered_positions[ $s_idx ] = array(
-                            'type'      => 'named',
-                            'staff_id'  => $s_id,
-                            'sq_id'     => $s_row->square_id,
-                            'name'      => $s_row->name,
-                            'variations' => $s_vars,
-                            'duration'  => $pos_duration,
-                        );
-                    }
-                }
-
-                if (empty($ordered_positions)) {
-                    wp_send_json_error(array('message' => __('No valid services found.', 'yatoon-booking-system'), 'no_availability' => true));
-                }
-
-                // Step 2: Pre-compute start times for each position.
-                // Same guest = sequential services. Different guests = same start time.
-                // and filter out candidates who have DB conflicts at their actual time window.
-                $guest_offsets = array();
-                foreach ($ordered_positions as $s_idx => $pos) {
-                    if ($pos['type'] === 'any') {
-                        // We don't know exact start until user picks a time, so we use
-                        // the DB check only at booking time (Pass2). At Step 4 we trust Square.
-                        // The key fix is: don't allow same staff twice in simultaneous positions.
-                        // For sequential (non-overlapping) positions, same staff is OK.
-                    }
-                    $guest_label = isset($all_guest_labels_arr[ $s_idx ]) && $all_guest_labels_arr[ $s_idx ] !== ''
-                        ? $all_guest_labels_arr[ $s_idx ]
-                        : 'Me';
-                    if (!isset($guest_offsets[ $guest_label ])) {
-                        $guest_offsets[ $guest_label ] = 0;
-                    }
-                    $ordered_positions[ $s_idx ]['guest_label'] = $guest_label;
-                    $ordered_positions[ $s_idx ]['cum_offset']  = intval($guest_offsets[ $guest_label ]);
-                    $guest_offsets[ $guest_label ] += intval($pos['duration'] ?? 60);
-                }
-
-                // Build all candidate combinations to query
-                // For named positions, the staff is fixed.
-                // For any-positions, enumerate candidates.
-                // Separate into any-positions array (ordered by s_idx)
-                $any_idxs = array();
-                foreach ($ordered_positions as $s_idx => $pos) {
-                    if ($pos['type'] === 'any') { $any_idxs[] = $s_idx;
-                    }
-                }
-
-                // Build combination arrays for any-positions
-                // Each combination: [s_idx => candidate_object, ...]
-                $combinations = array(array()); // start with one empty combination
-                foreach ($any_idxs as $s_idx) {
-                    $pos = $ordered_positions[ $s_idx ];
-                    $pos_offset = $pos['cum_offset'] ?? 0;
-                    $new_combos = array();
-                    foreach ($combinations as $combo) {
-                        foreach ($pos['candidates'] as $cand) {
-                            if (empty($cand->square_id)) { continue;
-                            }
-                            // For two any-positions at the SAME offset (simultaneous),
-                            // do NOT allow the same staff twice.
-                            // For sequential positions (different offsets), same staff is OK.
-                            $conflict_with_same_offset = false;
-                            foreach ($combo as $prev_idx => $prev_cand) {
-                                $prev_offset = $ordered_positions[ $prev_idx ]['cum_offset'] ?? -1;
-                                if ($prev_offset === $pos_offset && $prev_cand->square_id === $cand->square_id) {
-                                    $conflict_with_same_offset = true;
-                                    break;
-                                }
-                            }
-                            if ($conflict_with_same_offset) { continue;
-                            }
-                            $new_combo = $combo;
-                            $new_combo[ $s_idx ] = $cand;
-                            $new_combos[] = $new_combo;
-                        }
-                    }
-                    $combinations = $new_combos;
-                }
-
-                // Deduplicate combinations that would produce identical API queries
-                // (same staff assignment for all positions in same order)
-                $combo_keys_seen = array();
-                $unique_combos = array();
-                foreach ($combinations as $combo) {
-                    $key_parts = array();
-                    foreach ($ordered_positions as $s_idx => $pos) {
-                        if ($pos['type'] === 'named') {
-                            $key_parts[] = 'n' . $pos['sq_id'];
-                        } else {
-                            $cand = isset($combo[ $s_idx ]) ? $combo[ $s_idx ] : null;
-                            $key_parts[] = 'a' . ( $cand ? $cand->square_id : '?' );
-                        }
-                    }
-                    $ckey = implode('|', $key_parts);
-                    if (!isset($combo_keys_seen[ $ckey ])) {
-                        $combo_keys_seen[ $ckey ] = true;
-                        $unique_combos[] = $combo;
-                    }
-                }
-
-                // Step 3: For each unique combination, query Square per guest.
-                // Each guest's services are sequential; different guests start together.
-                $valid_slots           = array(); // 'H:i' => start_at
-                $valid_slots_staff_map = array(); // 'H:i' => [s_idx => sq_staff_id]
-
-                foreach ($unique_combos as $combo) {
-                    $guest_segments = array();
-                    $staff_windows  = array();
-                    $slot_staff     = array();
-                    $valid_combo    = true;
-
-                    foreach ($ordered_positions as $s_idx => $pos) {
-                        if (empty($pos['variations'])) {
-                            $valid_combo = false;
-break;
-                        }
-                        if ($pos['type'] === 'named') {
-                            $sq_staff_id = $pos['sq_id'];
-                        } else {
-                            $cand = isset($combo[ $s_idx ]) ? $combo[ $s_idx ] : null;
-                            if (!$cand || empty($cand->square_id)) { $valid_combo = false;
-break; }
-                            $sq_staff_id = $cand->square_id;
-                        }
-
-                        $offset   = intval($pos['cum_offset'] ?? 0);
-                        $duration = intval($pos['duration'] ?? 60);
-                        if (!isset($staff_windows[ $sq_staff_id ])) {
-                            $staff_windows[ $sq_staff_id ] = array();
-                        }
-                        foreach ($staff_windows[ $sq_staff_id ] as $window) {
-                            if ($offset < $window['end'] && ( $offset + $duration ) > $window['start']) {
-                                $valid_combo = false;
-                                break 2;
-                            }
-                        }
-                        $staff_windows[ $sq_staff_id ][] = array('start' => $offset, 'end' => $offset + $duration);
-
-                        $guest_label = isset($pos['guest_label']) && $pos['guest_label'] !== '' ? $pos['guest_label'] : 'Me';
-                        if (!isset($guest_segments[ $guest_label ])) {
-                            $guest_segments[ $guest_label ] = array();
-                        }
-                        foreach ($pos['variations'] as $variation_id) {
-                            $guest_segments[ $guest_label ][] = array(
-                                'variation_id'   => $variation_id,
-                                'team_member_id' => $sq_staff_id,
-                            );
-                        }
-                        $slot_staff[ $s_idx ] = $sq_staff_id;
-                    }
-
-                    if (!$valid_combo || empty($guest_segments)) { continue;
-                    }
-
-                    $combo_intersection = null;
-                    foreach ($guest_segments as $guest_label => $segments) {
-                        $resp = $this->square_api->search_availability_multi_segment($segments, $date_start_ms, $date_end_ms);
-                        if (is_wp_error($resp) || !isset($resp['availabilities'])) {
-                            $combo_intersection = array();
-                            break;
-                        }
-
-                        $guest_slots = array();
-                        foreach ($resp['availabilities'] as $av) {
-                            if (empty($av['start_at'])) { continue;
-                            }
-                            $t = new DateTime($av['start_at']);
-                            $t->setTimezone($tz_obj_ms);
-                            $guest_slots[ $t->format('H:i') ] = $av['start_at'];
-                        }
-
-                        $combo_intersection = ( $combo_intersection === null )
-                            ? $guest_slots
-                            : array_intersect_key($combo_intersection, $guest_slots);
-                        if (empty($combo_intersection)) { break;
-                        }
-                    }
-
-                    if (empty($combo_intersection)) { continue;
-                    }
-
-                    foreach ($combo_intersection as $key => $start_at) {
-                        // Always record this slot (from all combos) so ALL valid times are shown.
-                        if (!isset($valid_slots[ $key ])) {
-                            $valid_slots[ $key ] = $start_at;
-                        }
-                        if (!isset($valid_slots_staff_map[ $key ])) {
-                            $valid_slots_staff_map[ $key ] = $slot_staff;
-                        }
-                    }
-                }
-
-                ksort($valid_slots);
-                yatoon_safe_log('SBS Multi-Staff(B sequential) - combos=' . count($unique_combos) . ' valid slots=' . count($valid_slots));
-
-                if (empty($valid_slots)) {
-                    wp_send_json_error(array(
-                        'message'         => ( $external_closed_day_message() ?: __('We could not find a time when all selected staff are available together.', 'yatoon-booking-system') ),
-                        'no_availability' => true,
-                    ));
-                }
-
-                $final_times = array();
-                foreach ($valid_slots as $key => $start_at) {
-                    $t = new DateTime($start_at);
-                    $t->setTimezone($tz_obj_ms);
-                    $entry = array('time' => $key, 'display' => $t->format('g:i A'), 'start_at' => $start_at);
-                    if (isset($valid_slots_staff_map[ $key ])) {
-                        $entry['staff_map'] = $valid_slots_staff_map[ $key ];
-                    }
-                    $final_times[] = $entry;
-                }
-                $final_times = $apply_cutoff($final_times, $total_duration_hint, $date);
-                if (empty($final_times)) {
-                    wp_send_json_error(array('message' => __('No available times - all remaining slots would end after our closing time.', 'yatoon-booking-system'), 'no_availability' => true));
-                }
-                wp_send_json_success(array('times' => $final_times, 'count' => count($final_times), 'mode' => 'square_any_staff'));
+                yatoon_safe_log("SBS Multi-Guest(A multi-seg) - guest=$guest_label segs=" . count($segments) . ' slots=' . count($slots));
+                $times_per_guest[ $guest_label ] = $slots;
             }
-            // fall through to single-staff query if no valid data
+
+            // Intersect across guests so every guest can begin together.
+            $intersection = reset($times_per_guest);
+            foreach ($times_per_guest as $slots) {
+                $intersection = array_intersect_key($intersection, $slots);
+            }
+            ksort($intersection);
+
+            if ($cart_busy_by_local) {
+                foreach ($intersection as $key => $unused_start) {
+                    $key_parts = explode(':', $key);
+                    $slot_min_of_day = intval($key_parts[0]) * 60 + intval($key_parts[1] ?? 0);
+                    foreach ($staff_windows as $win_staff_id => $win_list) {
+                        foreach (isset($cart_busy_by_local[ $win_staff_id ]) ? $cart_busy_by_local[ $win_staff_id ] : array() as $cw) {
+                            foreach ($win_list as $w) {
+                                if ($slot_min_of_day + $w['start'] < $cw[1] && $slot_min_of_day + $w['end'] > $cw[0]) {
+                                    unset($intersection[ $key ]);
+                                    continue 4;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (empty($intersection)) {
+                wp_send_json_error(array(
+                    'message'         => ( $external_closed_day_message() ?: __('We could not find a time when all selected staff are available together.', 'yatoon-booking-system') ),
+                    'no_availability' => true,
+                ));
+            }
+
+            $final_times = array();
+            foreach ($intersection as $key => $start_at) {
+                $t = new DateTime($start_at);
+                $t->setTimezone($tz_obj_ms);
+                $final_times[] = array('time' => $key, 'display' => $t->format(( class_exists( 'YATOON_Customer_Language' ) ? YATOON_Customer_Language::slot_time_format() : 'g:i A' )), 'start_at' => $start_at);
+            }
+            $final_times = $apply_cutoff($final_times, $total_duration_hint, $date);
+            if (empty($final_times)) {
+                wp_send_json_error(array('message' => __('No available times - all remaining slots would end after our closing time.', 'yatoon-booking-system'), 'no_availability' => true));
+            }
+            wp_send_json_success(array('times' => $final_times, 'count' => count($final_times), 'mode' => 'square_multi_staff'));
+        }
+        // fall through to single-staff query if no staff_segments
+
+        return $ctx;
+    }
+
+    /**
+     * Square multi-service with "Any staff": read the cache, then list each position (named or any) with its variations and start offset.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_multi_mixed_positions( array $ctx ) {
+        global $wpdb;
+        $date = $ctx['date'];
+        $requested_location_id = $ctx['requested_location_id'];
+        $service_id = $ctx['service_id'];
+        $all_staff_ids = $ctx['all_staff_ids'];
+        $all_option_ids_arr = $ctx['all_option_ids_arr'];
+        $all_service_ids_arr = $ctx['all_service_ids_arr'];
+        $all_guest_labels_arr = $ctx['all_guest_labels_arr'];
+        $all_durations_arr = $ctx['all_durations_arr'];
+        $total_duration_hint = $ctx['total_duration_hint'];
+        $cart_busy_by_local = $ctx['cart_busy_by_local'];
+        $get_variations = $ctx['get_variations'];
+        $get_position_duration = $ctx['get_position_duration'];
+        $get_eligible_staff = $ctx['get_eligible_staff'];
+        $all_gender_preferences = $ctx['all_gender_preferences'];
+
+        // -------------------------------------------------------------
+        // CASE B: Mixed - some staff named, at least one is "Any staff"
+        //
+        // SEQUENTIAL MODEL (mirrors Square's own logic):
+        // Services run one after another in booking order. For booking
+        // start time T:
+        //   - Position 0 runs  T -> T+dur0          (staffA)
+        //   - Position 1 runs  T+dur0 -> T+dur0+dur1 (staffB or staffA)
+        //   - etc.
+        //
+        // For "Any staff" positions we enumerate all eligible staff
+        // combinations and use Square's multi-segment API with the FULL
+        // ordered segment list (named + any, in position order). Square
+        // validates each staff's window at the correct sequential offset.
+        //
+        // This is exactly how Square's widget works - e.g. Dipping Powder
+        // 11:15 (Staff A, 35 min) + Acrylic Fill-in 12:00 (Staff B, 40 min) ->
+        // shows 11:15 as a valid slot.
+        // -------------------------------------------------------------
+
+        // Step 1: Parse each position - named vs any-staff
+        // ordered_positions[s_idx] = ['type' => 'named'|'any', 'staff_id'=>...,
+        //   'sq_id'=>..., 'variations'=>[...], 'duration'=>..., 'candidates'=>...]
+        // 4.9.0: the calendar pre-checks every visible day in the background with the same
+        // request; keep each answer for 90 seconds so tapping that day shows times at once.
+        // A new booking bumps yatoon_avail_gen, so its time disappears immediately.
+        $b_cache_key = 'yatoon_avb_' . md5(wp_json_encode(array(
+            $date, $requested_location_id, $service_id, $all_staff_ids, $all_option_ids_arr, $all_service_ids_arr,
+            $all_guest_labels_arr, $all_durations_arr, $total_duration_hint,
+            (string) get_option('yatoon_square_location_id', ''), intval(get_option('yatoon_avail_gen', 0)), $cart_busy_by_local,
+        )));
+        $b_cached = get_transient($b_cache_key);
+        if (is_array($b_cached) && isset($b_cached['success'], $b_cached['data'])) {
+            if ($b_cached['success']) {
+                wp_send_json_success($b_cached['data']);
+            }
+            wp_send_json_error($b_cached['data']);
         }
 
-        // -- Real-time Square API availability query -----------------------------
+        $ordered_positions = array();
+        $has_named = false;
+
+        foreach ($all_staff_ids as $s_idx => $s_id) {
+            $s_opts = isset($all_option_ids_arr[ $s_idx ]) ? (array) $all_option_ids_arr[ $s_idx ] : array();
+            $s_fallback_svc = isset($all_service_ids_arr[ $s_idx ]) && $all_service_ids_arr[ $s_idx ] > 0
+                ? $all_service_ids_arr[ $s_idx ]
+                : $service_id;
+            $s_vars = $get_variations($s_opts, $s_fallback_svc);
+            $pos_duration = isset($all_durations_arr[ $s_idx ]) && intval($all_durations_arr[ $s_idx ]) > 0
+                ? max(1, intval($all_durations_arr[ $s_idx ]))
+                : $get_position_duration($s_opts, $s_fallback_svc);
+
+            if ($s_id === 0) {
+                // Any staff position
+                $svc_for_any = $s_fallback_svc;
+                if (!empty($s_opts)) {
+                    $opt_svc = yatoon_db_get_var($wpdb->prepare(
+                        "SELECT service_id FROM {$wpdb->prefix}yatoon_service_options WHERE id = %d LIMIT 1",
+                        intval($s_opts[0])
+                    ));
+                    if ($opt_svc) { $svc_for_any = intval($opt_svc);
+                    }
+                }
+                $candidates = YATOON_Gender_Preference::filter_staff( (array) $get_eligible_staff($svc_for_any), $all_gender_preferences[ $s_idx ] );
+                $ordered_positions[ $s_idx ] = array(
+                    'type'       => 'any',
+                    'variations' => $s_vars,
+                    'duration'   => $pos_duration,
+                    'candidates' => $candidates,
+                    'service_id' => $svc_for_any,
+                );
+            } else {
+                // Named staff position
+                $s_row = yatoon_db_get_row($wpdb->prepare(
+                    "SELECT id, square_id, name FROM {$wpdb->prefix}yatoon_staff WHERE id = %d", $s_id
+                ));
+                if (!$s_row || empty($s_row->square_id) || empty($s_vars)) { continue;
+                }
+                $has_named = true;
+                $ordered_positions[ $s_idx ] = array(
+                    'type'      => 'named',
+                    'staff_id'  => $s_id,
+                    'sq_id'     => $s_row->square_id,
+                    'name'      => $s_row->name,
+                    'variations' => $s_vars,
+                    'duration'  => $pos_duration,
+                );
+            }
+        }
+
+        if (empty($ordered_positions)) {
+            wp_send_json_error(array('message' => __('No valid services found.', 'yatoon-booking-system'), 'no_availability' => true));
+        }
+
+        // Step 2: Pre-compute start times for each position.
+        // Same guest = sequential services. Different guests = same start time.
+        // and filter out candidates who have DB conflicts at their actual time window.
+        $guest_offsets = array();
+        foreach ($ordered_positions as $s_idx => $pos) {
+            if ($pos['type'] === 'any') {
+                // We don't know exact start until user picks a time, so we use
+                // the DB check only at booking time (Pass2). At Step 4 we trust Square.
+                // The key fix is: don't allow same staff twice in simultaneous positions.
+                // For sequential (non-overlapping) positions, same staff is OK.
+            }
+            $guest_label = isset($all_guest_labels_arr[ $s_idx ]) && $all_guest_labels_arr[ $s_idx ] !== ''
+                ? $all_guest_labels_arr[ $s_idx ]
+                : 'Me';
+            if (!isset($guest_offsets[ $guest_label ])) {
+                $guest_offsets[ $guest_label ] = 0;
+            }
+            $ordered_positions[ $s_idx ]['guest_label'] = $guest_label;
+            $ordered_positions[ $s_idx ]['cum_offset']  = intval($guest_offsets[ $guest_label ]);
+            $guest_offsets[ $guest_label ] += intval($pos['duration'] ?? 60);
+        }
+
+        return array_merge(
+            $ctx,
+            array(
+                'ordered_positions' => $ordered_positions,
+                'b_cache_key' => $b_cache_key,
+            )
+        );
+    }
+
+    /**
+     * Square multi-service with "Any staff", phases 1-2: ask Square when each eligible employee can do each position, then build the assignments that fit the timeline.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_multi_mixed_search( array $ctx ) {
+        $date_start_ms = $ctx['date_start_ms'];
+        $date_end_ms = $ctx['date_end_ms'];
+        $ordered_positions = $ctx['ordered_positions'];
+        $tz_obj_ms = $ctx['tz_obj_ms'];
+        $cart_busy_by_sq = $ctx['cart_busy_by_sq'];
+
+        // 4.9.0 "ANY PROFESSIONAL" SEARCH
+        // The old approach asked Square once for every possible staff combination, one
+        // request after another (5 staff x 3 services = 125 requests), which timed out.
+        // Asking Square to mix staff itself (one "any of" request) does not find mixed
+        // teams such as "Yoyo does Acrylic, Zula does the manicure".
+        //   Phase 1: in parallel, ask Square when EACH eligible staff member can do EACH
+        //            position (exact per-staff answers).
+        //   Phase 2: combine those answers locally into staff assignments that fit the
+        //            sequential timeline (same staff may do back-to-back services, never
+        //            two things at once).
+        //   Phase 3: in parallel, ask Square to confirm the best assignments with every
+        //            segment pinned to its staff member. Only Square-confirmed times are
+        //            shown, so every listed time can really be booked.
+        $b_started    = microtime(true);
+        $b_deadline   = $b_started + 17; // 4.9.1: no new Square request starts after 17s and every request is cut off at 19s, so the whole search ends inside the browser's wait (22s). Fast answers are shown at once; this only limits slow ones.
+        if ( function_exists( 'set_time_limit' ) ) { @set_time_limit( 40 ); } // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,Squiz.PHP.DiscouragedFunctions.Discouraged -- a long search must not hit a short PHP limit.
+        $b_soft_errors = 0; // timeouts / rate limits / server errors (not "staff cannot do it")
+        $b_is_soft_error = function ($resp) {
+            if (!is_wp_error($resp)) { return false; }
+            if ($resp->get_error_code() !== 'api_error') { return true; }
+            $err_data = $resp->get_error_data();
+            $status   = is_array($err_data) && isset($err_data['status']) ? intval($err_data['status']) : 0;
+            return $status === 0 || $status >= 429;
+        };
+        $b_batch = function ($queries) use ($date_start_ms, $date_end_ms, &$b_deadline) {
+            if (empty($queries)) { return array(); }
+            if (method_exists($this->square_api, 'search_availability_multi_segment_batch')) {
+                return $this->square_api->search_availability_multi_segment_batch($queries, $date_start_ms, $date_end_ms, $b_deadline);
+            }
+            $out = array();
+            foreach ($queries as $qk => $segs) {
+                $out[ $qk ] = microtime(true) > $b_deadline
+                    ? new WP_Error('availability_deadline', 'Availability search ran out of time.')
+                    : $this->square_api->search_availability_multi_segment($segs, $date_start_ms, $date_end_ms);
+            }
+            return $out;
+        };
+
+        // Staff that may serve each position (named = that one person).
+        $staff_lists = array();
+        foreach ($ordered_positions as $s_idx => $pos) {
+            $ids = array();
+            if ($pos['type'] === 'any') {
+                foreach ((array) $pos['candidates'] as $cand) {
+                    if (!empty($cand->square_id)) { $ids[] = (string) $cand->square_id; }
+                }
+            } elseif (!empty($pos['sq_id'])) {
+                $ids[] = (string) $pos['sq_id'];
+            }
+            $staff_lists[ $s_idx ] = array_values(array_unique($ids));
+        }
+
+        // Phase 1: per position + staff member, when can they do it today?
+        $p1_queries = array();
+        $p1_keys    = array(); // s_idx => [sq_id => query key]
+        foreach ($ordered_positions as $s_idx => $pos) {
+            if (empty($pos['variations'])) { continue; }
+            foreach ($staff_lists[ $s_idx ] as $sq) {
+                $segs = array();
+                foreach ($pos['variations'] as $variation_id) {
+                    $segs[] = array('variation_id' => $variation_id, 'team_member_id' => $sq);
+                }
+                $qk = md5(wp_json_encode($segs));
+                $p1_queries[ $qk ] = $segs;
+                $p1_keys[ $s_idx ][ $sq ] = $qk;
+            }
+        }
+        $p1_results = $b_batch($p1_queries);
+
+        $slot_min = array(); // s_idx => sq_id => [minute_of_day => true]
+        $grid     = 0;
+        foreach ($p1_keys as $s_idx => $by_staff) {
+            foreach ($by_staff as $sq => $qk) {
+                $resp = isset($p1_results[ $qk ]) ? $p1_results[ $qk ] : new WP_Error('missing', 'missing');
+                if (is_wp_error($resp) || !is_array($resp) || !isset($resp['availabilities'])) {
+                    if ($b_is_soft_error($resp)) { $b_soft_errors++; }
+                    continue;
+                }
+                $mins = array();
+                foreach ($resp['availabilities'] as $av) {
+                    if (empty($av['start_at'])) { continue; }
+                    $t = new DateTime($av['start_at']);
+                    $t->setTimezone($tz_obj_ms);
+                    $mins[ intval($t->format('G')) * 60 + intval($t->format('i')) ] = true;
+                }
+                if (empty($mins)) { continue; }
+                $slot_min[ $s_idx ][ $sq ] = $mins;
+                $sorted = array_keys($mins);
+                sort($sorted);
+                for ($i = 1, $n = count($sorted); $i < $n; $i++) {
+                    $diff = $sorted[ $i ] - $sorted[ $i - 1 ];
+                    if ($diff > 0 && ( $grid === 0 || $diff < $grid )) { $grid = $diff; }
+                }
+            }
+        }
+        if ($grid <= 0 || $grid > 60) { $grid = 15; }
+
+        // Phase 2: build staff assignments that fit the timeline.
+        // strict  = the staff member is free for the whole service at that minute
+        //           (an opening at that minute, or openings on both sides of it);
+        // relaxed = an opening within one booking interval (Square makes the final call).
+        $can_serve = function ($s_idx, $sq, $minute, $relaxed) use (&$slot_min, $grid) {
+            if (!isset($slot_min[ $s_idx ][ $sq ])) { return false; }
+            $set = $slot_min[ $s_idx ][ $sq ];
+            if (isset($set[ $minute ])) { return true; }
+            $floor = $minute - ( $minute % $grid );
+            return $relaxed
+                ? ( isset($set[ $floor ]) || isset($set[ $floor + $grid ]) )
+                : ( isset($set[ $floor ]) && isset($set[ $floor + $grid ]) );
+        };
+        $pos_order  = array_keys($ordered_positions);
+        $first_idx  = $pos_order ? $pos_order[0] : null;
+        $start_mins = array();
+        if (null !== $first_idx && !empty($slot_min[ $first_idx ])) {
+            foreach ($slot_min[ $first_idx ] as $mins) {
+                foreach ($mins as $minute => $unused) { $start_mins[ $minute ] = true; }
+            }
+        }
+        ksort($start_mins);
+
+        $combos   = array(); // json(map) => ['map' => [s_idx => sq_id], 'hits' => int, 'strict' => bool]
+        $by_start = array(); // start minute => [json(map), ...] assignments that fit that start
+        foreach (array(false, true) as $relaxed) {
+            $node_budget = 30000;
+            foreach (array_keys($start_mins) as $T) {
+                // The relaxed pass only looks at start times the strict pass could not place.
+                if ($relaxed && !empty($by_start[ $T ])) { continue; }
+                $assign  = array();
+                $windows = array();
+                $found   = 0;
+                $search  = function ($k) use (&$search, &$assign, &$windows, &$found, &$combos, &$by_start, &$node_budget, $pos_order, $ordered_positions, $staff_lists, $can_serve, $cart_busy_by_sq, $T, $relaxed) {
+                    if ($found >= 3 || $node_budget <= 0) { return; }
+                    if ($k >= count($pos_order)) {
+                        $ck = wp_json_encode($assign);
+                        if (!isset($combos[ $ck ])) {
+                            $combos[ $ck ] = array('map' => $assign, 'hits' => 0, 'strict' => !$relaxed);
+                        }
+                        $combos[ $ck ]['hits']++;
+                        $by_start[ $T ][] = $ck;
+                        $found++;
+                        return;
+                    }
+                    $s_idx = $pos_order[ $k ];
+                    $pos   = $ordered_positions[ $s_idx ];
+                    $start = $T + intval($pos['cum_offset'] ?? 0);
+                    $end   = $start + max(1, intval($pos['duration'] ?? 60));
+                    $order = $staff_lists[ $s_idx ];
+                    // Prefer the person who did this guest's previous service.
+                    if ($k > 0) {
+                        $prev_idx = $pos_order[ $k - 1 ];
+                        if (isset($assign[ $prev_idx ]) && ( $ordered_positions[ $prev_idx ]['guest_label'] ?? 'Me' ) === ( $pos['guest_label'] ?? 'Me' ) && in_array($assign[ $prev_idx ], $order, true)) {
+                            $order = array_values(array_unique(array_merge(array($assign[ $prev_idx ]), $order)));
+                        }
+                    }
+                    foreach ($order as $sq) {
+                        $node_budget--;
+                        if (!$can_serve($s_idx, $sq, $start, $relaxed)) { continue; }
+                        $clash = false;
+                        foreach (isset($windows[ $sq ]) ? $windows[ $sq ] : array() as $w) {
+                            if ($start < $w[1] && $end > $w[0]) { $clash = true; break; }
+                        }
+                        if (!$clash && isset($cart_busy_by_sq[ $sq ])) {
+                            foreach ($cart_busy_by_sq[ $sq ] as $w) {
+                                if ($start < $w[1] && $end > $w[0]) { $clash = true; break; }
+                            }
+                        }
+                        if ($clash) { continue; }
+                        $assign[ $s_idx ]  = $sq;
+                        $windows[ $sq ][]  = array($start, $end);
+                        $search($k + 1);
+                        array_pop($windows[ $sq ]);
+                        unset($assign[ $s_idx ]);
+                        if ($found >= 3 || $node_budget <= 0) { return; }
+                    }
+                };
+                $search(0);
+                if ($node_budget <= 0) { break; }
+            }
+        }
+        ksort($by_start);
+
+        // 4.9.1: Square must confirm an assignment for EVERY start time, not just the most
+        // common few. The old code kept only the 12 busiest assignments, so a time that only
+        // one rarer team could cover (for example when three guests all pick "Any") was never
+        // checked and the customer was told nothing was free. Pick a small set that covers
+        // every start time (assignments shared by many start times first), then ask Square.
+        $chosen = array();
+        foreach ($by_start as $T => $cks) {
+            $covered = false;
+            foreach ($cks as $ck) {
+                if (isset($chosen[ $ck ])) { $covered = true; break; }
+            }
+            if ($covered) { continue; }
+            $best = $cks[0];
+            foreach ($cks as $ck) {
+                if ($combos[ $ck ]['hits'] > $combos[ $best ]['hits']) { $best = $ck; }
+            }
+            $chosen[ $best ] = true;
+        }
+        $tried  = $chosen;
+        $chosen = array_intersect_key($combos, $chosen);
+        // Strict matches first, then the ones covering the most start times.
+        uasort($chosen, function ($a, $b) {
+            if ($a['strict'] !== $b['strict']) { return $a['strict'] ? -1 : 1; }
+            return $b['hits'] <=> $a['hits'];
+        });
+
+        return array_merge(
+            $ctx,
+            array(
+                'b_soft_errors' => $b_soft_errors,
+                'b_batch' => $b_batch,
+                'b_is_soft_error' => $b_is_soft_error,
+                'chosen' => $chosen,
+                'b_deadline' => $b_deadline,
+                'by_start' => $by_start,
+                'tried' => $tried,
+                'combos' => $combos,
+                'p1_queries' => $p1_queries,
+                'b_started' => $b_started,
+            )
+        );
+    }
+
+    /**
+     * Square multi-service with "Any staff", phase 3: have Square confirm the best assignments, then send the response.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_multi_mixed_confirm( array $ctx ) {
+        $b_soft_errors = $ctx['b_soft_errors'];
+        $ordered_positions = $ctx['ordered_positions'];
+        $b_batch = $ctx['b_batch'];
+        $b_is_soft_error = $ctx['b_is_soft_error'];
+        $tz_obj_ms = $ctx['tz_obj_ms'];
+        $cart_busy_by_sq = $ctx['cart_busy_by_sq'];
+        $chosen = $ctx['chosen'];
+        $b_deadline = $ctx['b_deadline'];
+        $by_start = $ctx['by_start'];
+        $tried = $ctx['tried'];
+        $combos = $ctx['combos'];
+        $p1_queries = $ctx['p1_queries'];
+        $b_started = $ctx['b_started'];
+        $external_closed_day_message = $ctx['external_closed_day_message'];
+        $b_cache_key = $ctx['b_cache_key'];
+        $apply_cutoff = $ctx['apply_cutoff'];
+        $total_duration_hint = $ctx['total_duration_hint'];
+        $date = $ctx['date'];
+
+        // Phase 3: Square confirms each assignment exactly (per guest, every segment pinned).
+        $valid_slots           = array(); // 'H:i' => start_at
+        $valid_slots_staff_map = array(); // 'H:i' => [s_idx => sq_staff_id]
+        $p3_count              = 0;
+        $run_confirm = function (array $set) use (&$valid_slots, &$valid_slots_staff_map, &$b_soft_errors, &$p3_count, $ordered_positions, $b_batch, $b_is_soft_error, $tz_obj_ms, $cart_busy_by_sq) {
+            $p3_queries = array();
+            $p3_meta    = array(); // combo key => [guest => query key]
+            foreach ($set as $ck => $combo) {
+                $guest_segments = array();
+                foreach ($ordered_positions as $s_idx => $pos) {
+                    $guest_label = isset($pos['guest_label']) && $pos['guest_label'] !== '' ? $pos['guest_label'] : 'Me';
+                    foreach ($pos['variations'] as $variation_id) {
+                        $guest_segments[ $guest_label ][] = array('variation_id' => $variation_id, 'team_member_id' => $combo['map'][ $s_idx ]);
+                    }
+                }
+                foreach ($guest_segments as $guest_label => $segs) {
+                    $qk = md5(wp_json_encode($segs));
+                    $p3_queries[ $qk ] = $segs;
+                    $p3_meta[ $ck ][ $guest_label ] = $qk;
+                }
+            }
+            $p3_count += count($p3_queries);
+            $p3_results = $b_batch($p3_queries);
+            foreach ($set as $ck => $combo) {
+                $combo_intersection = null;
+                foreach ($p3_meta[ $ck ] as $guest_label => $qk) {
+                    $resp = isset($p3_results[ $qk ]) ? $p3_results[ $qk ] : new WP_Error('missing', 'missing');
+                    if (is_wp_error($resp) || !is_array($resp) || !isset($resp['availabilities'])) {
+                        if ($b_is_soft_error($resp)) { $b_soft_errors++; }
+                        $combo_intersection = array();
+                        break;
+                    }
+                    $guest_slots = array();
+                    foreach ($resp['availabilities'] as $av) {
+                        if (empty($av['start_at'])) { continue; }
+                        $t = new DateTime($av['start_at']);
+                        $t->setTimezone($tz_obj_ms);
+                        $guest_slots[ $t->format('H:i') ] = $av['start_at'];
+                    }
+                    $combo_intersection = ( $combo_intersection === null )
+                        ? $guest_slots
+                        : array_intersect_key($combo_intersection, $guest_slots);
+                    if (empty($combo_intersection)) { break; }
+                }
+                foreach ((array) $combo_intersection as $key => $start_at) {
+                    // Square confirms this team for every time it is free, including times when one of
+                    // them is already used by an appointment in the customer's cart.
+                    if ($cart_busy_by_sq) {
+                        $key_parts = explode(':', $key);
+                        $key_min   = intval($key_parts[0]) * 60 + intval($key_parts[1] ?? 0);
+                        $blocked   = false;
+                        foreach ($ordered_positions as $s_idx => $pos) {
+                            $sq = isset($combo['map'][ $s_idx ]) ? $combo['map'][ $s_idx ] : '';
+                            if (!isset($cart_busy_by_sq[ $sq ])) { continue; }
+                            $pos_start = $key_min + intval($pos['cum_offset'] ?? 0);
+                            $pos_end   = $pos_start + max(1, intval($pos['duration'] ?? 60));
+                            foreach ($cart_busy_by_sq[ $sq ] as $w) {
+                                if ($pos_start < $w[1] && $pos_end > $w[0]) { $blocked = true; break 2; }
+                            }
+                        }
+                        if ($blocked) { continue; }
+                    }
+                    if (!isset($valid_slots[ $key ])) {
+                        $valid_slots[ $key ]           = $start_at;
+                        $valid_slots_staff_map[ $key ] = $combo['map'];
+                    }
+                }
+            }
+        };
+        $run_confirm($chosen);
+
+        // Second look: a start time whose chosen assignment Square did not confirm gets its next
+        // best assignment (only when there is time left before the browser gives up).
+        if (microtime(true) < $b_deadline - 3) {
+            $retry = array();
+            foreach ($by_start as $T => $cks) {
+                $key = sprintf('%02d:%02d', intdiv($T, 60), $T % 60);
+                if (isset($valid_slots[ $key ])) { continue; }
+                foreach ($cks as $ck) {
+                    if (!isset($tried[ $ck ])) { $retry[ $ck ] = $combos[ $ck ]; $tried[ $ck ] = true; break; }
+                }
+                if (count($retry) >= 16) { break; }
+            }
+            if ($retry) { $run_confirm($retry); }
+        }
+
+        ksort($valid_slots);
+        yatoon_safe_log(sprintf(
+            'SBS Any-staff search - positions=%d phase1=%d combos=%d phase3=%d slots=%d soft_errors=%d time=%.2fs',
+            count($ordered_positions), count($p1_queries), count($chosen), $p3_count, count($valid_slots), $b_soft_errors, microtime(true) - $b_started
+        ));
+
+        if (empty($valid_slots)) {
+            if ($b_soft_errors > 0) {
+                // Square was slow or busy: say so instead of claiming the day is full, and do not cache.
+                wp_send_json_error(array(
+                    'message' => __('We could not check every professional just now. Please try again in a moment.', 'yatoon-booking-system'),
+                ));
+            }
+            $no_times = array(
+                'message'         => ( $external_closed_day_message() ?: __('We could not find a time when all selected staff are available together.', 'yatoon-booking-system') ),
+                'no_availability' => true,
+            );
+            set_transient($b_cache_key, array('success' => false, 'data' => $no_times), 90);
+            wp_send_json_error($no_times);
+        }
+
+        $final_times = array();
+        foreach ($valid_slots as $key => $start_at) {
+            $t = new DateTime($start_at);
+            $t->setTimezone($tz_obj_ms);
+            $entry = array('time' => $key, 'display' => $t->format(( class_exists( 'YATOON_Customer_Language' ) ? YATOON_Customer_Language::slot_time_format() : 'g:i A' )), 'start_at' => $start_at);
+            if (isset($valid_slots_staff_map[ $key ])) {
+                $entry['staff_map'] = $valid_slots_staff_map[ $key ];
+            }
+            $final_times[] = $entry;
+        }
+        $final_times = $apply_cutoff($final_times, $total_duration_hint, $date);
+        if (empty($final_times)) {
+            $late = array('message' => __('No available times - all remaining slots would end after our closing time.', 'yatoon-booking-system'), 'no_availability' => true);
+            set_transient($b_cache_key, array('success' => false, 'data' => $late), 90);
+            wp_send_json_error($late);
+        }
+        $b_payload = array('times' => $final_times, 'count' => count($final_times), 'mode' => 'square_any_staff');
+        if ($b_soft_errors === 0) {
+            set_transient($b_cache_key, array('success' => true, 'data' => $b_payload), 90);
+        }
+        wp_send_json_success($b_payload);
+        return $ctx;
+    }
+
+    /**
+     * Square single service: load the service, resolve its Square variation(s) and the day window.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_resolve_service( array $ctx ) {
+        $service_id = $ctx['service_id'];
+        $addon_duration = $ctx['addon_duration'];
+        $date = $ctx['date'];
+        $staff_id = $ctx['staff_id'];
+        $requested_location_id = $ctx['requested_location_id'];
+        $option_ids_raw = $ctx['option_ids_raw'];
+        $all_variations = null;
+
         global $wpdb;
         $table_services = $wpdb->prefix . 'yatoon_services';
         $table_staff    = $wpdb->prefix . 'yatoon_staff';
@@ -1106,8 +1528,8 @@ break; }
 
         // Parse the user-selected option IDs (sent from frontend Step 2)
         $selected_option_ids = array();
-        if (!empty($_POST['option_ids'])) {
-            $raw = json_decode(stripslashes($_POST['option_ids']), true);
+        if (!empty($option_ids_raw)) {
+            $raw = json_decode($option_ids_raw, true);
             if (is_array($raw)) {
                 $selected_option_ids = array_map('intval', $raw);
             }
@@ -1203,6 +1625,35 @@ break; }
         $date_end   = new DateTime($date . ' 23:59:59', $tz_obj);
         $start_date = $date_start->format('c');
         $end_date   = $date_end->format('c');
+        return array_merge(
+            $ctx,
+            array(
+                'table_staff' => $table_staff,
+                'start_date' => $start_date,
+                'end_date' => $end_date,
+                'all_variations' => $all_variations,
+                'selected_option_ids' => $selected_option_ids,
+                'addon_duration' => $addon_duration,
+                'timezone' => $timezone,
+            )
+        );
+    }
+
+    /**
+     * Square single service: choose which Square team members to query.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_resolve_staff( array $ctx ) {
+        global $wpdb;
+        $staff_id = $ctx['staff_id'];
+        $table_staff = $ctx['table_staff'];
+        $service_id = $ctx['service_id'];
+        $gender_preference = $ctx['gender_preference'];
+        $requested_location_id = $ctx['requested_location_id'];
+        $start_date = $ctx['start_date'];
+        $end_date = $ctx['end_date'];
 
         // Build the list of Square team member IDs to query.
         // staff_id > 0  -> one specific staff member.
@@ -1248,6 +1699,7 @@ break; }
                 ORDER BY st.sort_order ASC, st.name ASC
             ", $service_id));
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $eligible = YATOON_Gender_Preference::filter_staff( (array) $eligible, $gender_preference );
             if (!empty($eligible)) {
                 foreach ($eligible as $e) {
                     if ( class_exists( 'YATOON_Staff_Locations' ) && ! YATOON_Staff_Locations::is_assigned( $e->id, $service_id, $requested_location_id ) ) { continue;
@@ -1270,6 +1722,9 @@ break; }
             // show availability - doing a fallback to ALL staff would include staff who
             // cannot perform this service, showing their free slots incorrectly.
             // Instead, return an error prompting the admin to rebuild service assignments.
+            if (empty($staff_square_ids_to_query) && 'any' !== $gender_preference) {
+                wp_send_json_error( array( 'message' => YATOON_Gender_Preference::message(), 'no_availability' => true ) );
+            }
             if (empty($staff_square_ids_to_query)) {
                 wp_send_json_error(array(
                     'message'         => __('Staff-service assignments not configured. Please go to WP Admin -> Square Booking -> Staff and click "Rebuild Service Assignments" to fix availability.', 'yatoon-booking-system'),
@@ -1286,6 +1741,36 @@ break; }
         }
 
         yatoon_safe_log("SBS Availability Debug - start: $start_date  end: $end_date");
+        return array_merge(
+            $ctx,
+            array(
+                'staff_square_ids_to_query' => $staff_square_ids_to_query,
+                'sq_to_local_id' => $sq_to_local_id,
+            )
+        );
+    }
+
+    /**
+     * Square single service: query Square and record which employees are free at each start time.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_collect_slots( array $ctx ) {
+        global $wpdb;
+        $all_variations = $ctx['all_variations'] ?? null;
+        $staff_id = $ctx['staff_id'];
+        $selected_option_ids = $ctx['selected_option_ids'];
+        $addon_option_ids = $ctx['addon_option_ids'];
+        $staff_square_ids_to_query = $ctx['staff_square_ids_to_query'];
+        $sq_to_local_id = $ctx['sq_to_local_id'];
+        $service_id = $ctx['service_id'];
+        $addon_duration = $ctx['addon_duration'];
+        $table_staff = $ctx['table_staff'];
+        $start_date = $ctx['start_date'];
+        $end_date = $ctx['end_date'];
+        $timezone = $ctx['timezone'];
+        $is_staff_cart_busy = $ctx['is_staff_cart_busy'];
 
         // -- REVISED ANY-STAFF SLOT LOGIC -------------------------------------
         // For "Any staff" (staff_id = 0), a time slot is only available if AT LEAST
@@ -1588,6 +2073,31 @@ break; }
                 }
             }
         }
+        return array_merge(
+            $ctx,
+            array(
+                'slot_start_at' => $slot_start_at,
+                'slot_free_staff' => $slot_free_staff,
+                'slot_free_staff_ids' => $slot_free_staff_ids,
+                'slot_dur' => $slot_dur,
+                'staff_required_durations' => $staff_required_durations,
+                'square_coverage_by_staff' => $square_coverage_by_staff,
+            )
+        );
+    }
+
+    /**
+     * Square single service: turn the per-start employee map into a sorted times list.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_build_times( array $ctx ) {
+        $slot_start_at = $ctx['slot_start_at'];
+        $slot_free_staff = $ctx['slot_free_staff'];
+        $timezone = $ctx['timezone'];
+        $slot_free_staff_ids = $ctx['slot_free_staff_ids'];
+        $staff_id = $ctx['staff_id'];
 
         // Build final available_times: only include slots where at least 1 staff is free
         $available_times = array();
@@ -1598,7 +2108,7 @@ break; }
                 $free_staff_ids = array_values(array_unique($slot_free_staff_ids[ $slot_key ] ?? array()));
                 $available_time = array(
                     'time'          => $slot_key,
-                    'display'       => $t->format('g:i A'),
+                    'display'       => $t->format(( class_exists( 'YATOON_Customer_Language' ) ? YATOON_Customer_Language::slot_time_format() : 'g:i A' )),
                     'start_at'      => $start_at,
                     'free_staff_ids' => $free_staff_ids,
                 );
@@ -1616,6 +2126,94 @@ break; }
         usort($available_times, function ( $a, $b ) {
  return strcmp($a['time'], $b['time']);
 });
+        return array_merge(
+            $ctx,
+            array(
+                'available_times' => $available_times,
+            )
+        );
+    }
+
+    /**
+     * Square single service: drop starts that fall inside time the walk-in line is holding
+     * for a team member (or a walk-in in service). Square cannot see walk-ins, so without this
+     * a held time would still be offered online.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context with available_times filtered.
+     */
+    private function availability_square_apply_walkin_holds( array $ctx ) {
+        $available_times = $ctx['available_times'] ?? array();
+        if ( empty( $available_times ) || ! class_exists( 'YATOON_Walkins' ) || ! method_exists( 'YATOON_Walkins', 'blocks_online' ) ) {
+            return $ctx;
+        }
+        global $wpdb;
+        $staff_id      = (int) ( $ctx['staff_id'] ?? 0 );
+        $sq_to_local   = (array) ( $ctx['sq_to_local_id'] ?? array() );
+        $required      = (array) ( $ctx['staff_required_durations'] ?? array() );
+        $default_mins  = (int) ( $ctx['total_duration'] ?? 0 );
+        if ( $default_mins <= 0 ) {
+            $default_mins = (int) ( $ctx['total_duration_hint'] ?? 0 );
+        }
+        if ( $default_mins <= 0 ) {
+            $default_mins = max( 1, (int) ( $ctx['slot_dur'] ?? 0 ) + (int) ( $ctx['addon_duration'] ?? 0 ) );
+        }
+        $local_for = function ( $square_staff_id ) use ( &$sq_to_local, $wpdb ) {
+            if ( ! isset( $sq_to_local[ $square_staff_id ] ) ) {
+                $sq_to_local[ $square_staff_id ] = (int) yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_staff WHERE square_id = %s LIMIT 1", (string) $square_staff_id ) );
+            }
+            return absint( $sq_to_local[ $square_staff_id ] );
+        };
+        $kept = array();
+        foreach ( $available_times as $slot ) {
+            $free = (array) ( $slot['free_staff_ids'] ?? array() );
+            if ( ! $free || empty( $slot['start_at'] ) ) {
+                $kept[] = $slot;
+                continue;
+            }
+            try {
+                $start_ts = ( new DateTime( $slot['start_at'] ) )->getTimestamp();
+            } catch ( Exception $e ) {
+                $kept[] = $slot;
+                continue;
+            }
+            $selected = '';
+            foreach ( $free as $square_staff_id ) {
+                $mins  = 0 === $staff_id ? (int) ( $required[ $square_staff_id ] ?? $default_mins ) : $default_mins;
+                $local = $local_for( $square_staff_id );
+                if ( ! $local || ! YATOON_Walkins::blocks_online( $local, new DateTimeImmutable( '@' . $start_ts ), new DateTimeImmutable( '@' . ( $start_ts + max( 1, $mins ) * 60 ) ) ) ) {
+                    $selected = $square_staff_id;
+                    break;
+                }
+            }
+            if ( '' === $selected ) {
+                continue; // Everyone who could take it is held for the walk-in line.
+            }
+            if ( 0 === $staff_id ) {
+                $slot['staff_map'] = array( 0 => $selected );
+            }
+            $kept[] = $slot;
+        }
+        return array_merge( $ctx, array( 'available_times' => $kept ) );
+    }
+
+    /**
+     * Square single service: drop starts whose full duration (with add-ons) collides with a live Square booking.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_filter_full_duration( array $ctx ) {
+        $total_duration_hint = $ctx['total_duration_hint'];
+        $slot_dur = $ctx['slot_dur'];
+        $addon_duration = $ctx['addon_duration'];
+        $staff_id = $ctx['staff_id'];
+        $staff_required_durations = $ctx['staff_required_durations'];
+        $available_times = $ctx['available_times'];
+        $requested_location_id = $ctx['requested_location_id'];
+        $date = $ctx['date'];
+        $square_coverage_by_staff = $ctx['square_coverage_by_staff'];
+        $total_duration = null;
 
         // -- Secondary filter: full-duration conflict check using Square live data --
         // Square's availability API only validates the MAIN variation duration.
@@ -1754,6 +2352,30 @@ break; }
             yatoon_safe_log('SBS Addon filter - slots_after=' . count($filtered_times));
             $available_times = $filtered_times;
         }
+        return array_merge(
+            $ctx,
+            array(
+                'available_times' => $available_times,
+                'total_duration' => $total_duration,
+            )
+        );
+    }
+
+    /**
+     * Square single service: apply the closing-time cutoff and send the response.
+     *
+     * @param array $ctx Shared context built by availability_parse_request().
+     * @return array The context, including anything later stages need.
+     */
+    private function availability_square_respond( array $ctx ) {
+        $available_times = $ctx['available_times'];
+        $external_closed_day_message = $ctx['external_closed_day_message'];
+        $total_duration_hint = $ctx['total_duration_hint'];
+        $total_duration = $ctx['total_duration'] ?? null;
+        $staff_id = $ctx['staff_id'];
+        $staff_required_durations = $ctx['staff_required_durations'];
+        $apply_cutoff = $ctx['apply_cutoff'];
+        $date = $ctx['date'];
 
         // Square returned no availability for this date. Keep Square as the
         // source of available slots, but improve the closed-day message.
@@ -1790,6 +2412,7 @@ break; }
             'count' => count($available_times),
             'mode'  => 'square',
         ));
+        return $ctx;
     }
 
         /**
@@ -1812,7 +2435,7 @@ break; }
                     // the pair no longer depends on PHP's default timezone
                     // happening to be UTC. $timestamp came from strtotime()
                     // on the same basis, so behaviour is unchanged.
-                    'display' => gmdate('g:i A', $timestamp),
+                    'display' => gmdate(( class_exists( 'YATOON_Customer_Language' ) ? YATOON_Customer_Language::slot_time_format() : 'g:i A' ), $timestamp),
                     'start_at' => gmdate('Y-m-d\TH:i:s\Z', $timestamp),
                 );
             }
@@ -1825,6 +2448,47 @@ break; }
      * Find next available date (searches forward up to 60 days)
      * Used by the "Go to next available" button
      */
+    /** Preference-aware shortcut. It never advertises unrestricted openings. */
+    private function get_gender_next_available($service_id,$staff_id,$from_date,$location_id,$platform,$preference) {
+        global $wpdb;
+        $ids = !empty($_POST['all_service_ids']) ? json_decode(wp_unslash($_POST['all_service_ids']),true) : array();
+        $staff_ids = !empty($_POST['all_staff_ids']) ? json_decode(wp_unslash($_POST['all_staff_ids']),true) : array();
+        $prefs = YATOON_Gender_Preference::request_list(max(1,count((array)$staff_ids)));
+        if (count((array)$staff_ids)>1 && 'local' !== $platform) {
+            wp_send_json_error(array('message'=>__('Please choose a date to check times for your complete appointment and technician preferences.','yatoon-booking-system')));
+        }
+        $options = !empty($_POST['option_ids']) ? json_decode(wp_unslash($_POST['option_ids']),true) : array();
+        $all_options = !empty($_POST['all_option_ids']) ? json_decode(wp_unslash($_POST['all_option_ids']),true) : array();
+        $labels = !empty($_POST['all_guest_labels']) ? json_decode(wp_unslash($_POST['all_guest_labels']),true) : array();
+        $rows = array();
+        foreach ((array)($ids ?: array($service_id)) as $i=>$sid) {
+            $rows[]=array('service_id'=>absint($sid),'staff_id'=>absint($staff_ids[$i]??$staff_id),'gender_preference'=>$prefs[$i]??$preference,'option_ids'=>(array)($all_options[$i]??$options),'guest_label'=>$labels[$i]??'Me');
+        }
+        $cursor = new DateTime($from_date,yatoon_timezone($location_id?:null)); $cursor->modify('+1 day');
+        if ('local' === $platform) {
+            for ($d=0;$d<60;$d++,$cursor->modify('+1 day')) {
+                $catalog=YATOON_Business_Hours::service_catalog_duration($service_id,(array)$options);
+                $slots=YATOON_Business_Hours::generate_slots($cursor->format('Y-m-d'),$service_id,$staff_id,$catalog,$location_id,(array)$options,$preference);
+                foreach ($slots as $slot) { $diagnostics=array(); if (false!==YATOON_Business_Hours::plan_local_visit($slot['start_at'],$rows,$location_id,array(),$diagnostics)) {
+                    wp_send_json_success(array('date'=>$cursor->format('Y-m-d'),'display'=>$cursor->format('l, F j')));
+                }}
+            }
+        } elseif ('square' === $platform) {
+            $staff = yatoon_db_get_results($wpdb->prepare("SELECT DISTINCT s.* FROM {$wpdb->prefix}yatoon_staff s JOIN {$wpdb->prefix}yatoon_staff_services ss ON ss.staff_id=s.id WHERE ss.service_id=%d AND s.is_active=1 AND s.is_bookable=1",$service_id));
+            $staff=YATOON_Gender_Preference::filter_staff((array)$staff,$preference);
+            $var = $options ? yatoon_db_get_var($wpdb->prepare("SELECT square_id FROM {$wpdb->prefix}yatoon_service_options WHERE id=%d",absint($options[0]))) : yatoon_db_get_var($wpdb->prepare("SELECT square_id FROM {$wpdb->prefix}yatoon_service_options WHERE service_id=%d AND square_id!='' ORDER BY sort_order,id LIMIT 1",$service_id));
+            $end=(clone $cursor)->modify('+29 days'); $earliest=null;
+            foreach($staff as $member) {
+                if (($staff_id && $staff_id!=(int)$member->id) || empty($member->square_id) || !YATOON_Staff_Locations::is_assigned($member->id,$service_id,$location_id)) continue;
+                $response=$this->square_api->search_availability($var,$cursor->format('c'),$end->format('c'),$member->square_id);
+                if(is_wp_error($response)) continue;
+                foreach($response['availabilities']??array() as $slot) { if(!empty($slot['start_at']) && (!$earliest || $slot['start_at']<$earliest)) $earliest=$slot['start_at']; }
+            }
+            if($earliest) { $found=new DateTime($earliest); $found->setTimezone($cursor->getTimezone()); wp_send_json_success(array('date'=>$found->format('Y-m-d'),'display'=>$found->format('l, F j'))); }
+        }
+        wp_send_json_error(array('message'=>YATOON_Gender_Preference::message(),'no_availability'=>true));
+    }
+
     public function get_next_available() {
         check_ajax_referer('yatoon_frontend_nonce', 'nonce');
 
@@ -1840,6 +2504,11 @@ break; }
         $timezone_str = yatoon_timezone_string( $requested_location_id ?: null );
         $tz           = new DateTimeZone($timezone_str);
         $platform     = get_option('yatoon_active_platform', 'local');
+
+        $gender_preference = YATOON_Gender_Preference::request();
+        $posted_gender_list = !empty($_POST['all_gender_preferences']) ? json_decode(wp_unslash($_POST['all_gender_preferences']),true) : array();
+        $restricted = 'any' !== $gender_preference || (is_array($posted_gender_list) && array_diff($posted_gender_list,array('any')));
+        if ( $restricted && 'vagaro' !== $platform ) { $this->get_gender_next_available($service_id,$staff_id,$from_date,$requested_location_id,$platform,$gender_preference); }
 
         // Start searching from tomorrow
         $search_from = new DateTime($from_date, $tz);
@@ -2168,46 +2837,27 @@ break; } // one staff has no avail
             wp_send_json_success(array('date' => $earliest_date, 'display' => $earliest_disp));
         }
 
-        // -- VAGARO MODE: try day-by-day (Vagaro API doesn't support multi-day range) --
-        if ($platform === 'vagaro') {
-            if (!class_exists('YATOON_Vagaro_API')) {
-                require_once SBS_PLUGIN_DIR . 'includes/class-yatoon-vagaro-api.php';
+        if ( 'vagaro' === $platform ) {
+            if ( ! method_exists( 'YATOON_Vagaro_API', 'calendar_day' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Vagaro availability is unavailable. Please contact the salon.', 'yatoon-booking-system' ) ) );
             }
-            $vagaro = new YATOON_Vagaro_API();
-            $svc    = yatoon_db_get_row($wpdb->prepare(
-                "SELECT square_id FROM {$wpdb->prefix}yatoon_services WHERE id = %d", $service_id
-            ));
-            $vagaro_service_id  = $svc ? $svc->square_id : null;
-            $vagaro_employee_id = null;
-            if ($staff_id) {
-                $stf = yatoon_db_get_row($wpdb->prepare(
-                    "SELECT square_id FROM {$wpdb->prefix}yatoon_staff WHERE id = %d", $staff_id
-                ));
-                if ($stf) { $vagaro_employee_id = $stf->square_id;
-                }
-            }
-
-            if (!$vagaro_service_id) {
-                wp_send_json_error(array('message' => __( 'No availability found. Please call us to book.', 'yatoon-booking-system' )));
-            }
-
-            $cursor   = clone $search_from;
-            $max_days = 60;
-            for ($i = 0; $i < $max_days; $i++) {
-                $check_date = $cursor->format('Y-m-d');
-                $resp = $vagaro->get_availability($vagaro_service_id, $vagaro_employee_id, $check_date);
-                if (!is_wp_error($resp)) {
-                    $slots_raw = $resp['slots'] ?? $resp['availabilities'] ?? $resp['times'] ?? array();
-                    if (!empty($slots_raw)) {
-                        wp_send_json_success(array(
-                            'date'    => $check_date,
-                            'display' => $cursor->format('l, F j'),
-                        ));
+            $external = yatoon_db_get_var( $wpdb->prepare( "SELECT square_id FROM {$wpdb->prefix}yatoon_services WHERE id=%d", $service_id ) );
+            $staff = YATOON_Vagaro_API::candidate_staff( $service_id, $staff_id, $gender_preference, $requested_location_id );
+            if ( $external && $staff ) {
+                $api = ( new YATOON_Vagaro_API() )->set_timeout( 5 );
+                $deadline = microtime( true ) + 10;
+                $cursor = clone $search_from;
+                for ( $i = 0; $i < 21 && microtime( true ) < $deadline; ++$i ) {
+                    $date = $cursor->format( 'Y-m-d' );
+                    $times = $api->calendar_day( $external, $service_id, $staff, $date, $requested_location_id );
+                    if ( is_wp_error( $times ) ) {
+                        wp_send_json_error( array( 'message' => __( 'Vagaro availability could not be verified. Please try again shortly.', 'yatoon-booking-system' ), 'error_code' => 'vagaro_availability_unverified' ) );
                     }
+                    if ( $times ) { wp_send_json_success( array( 'date' => $date, 'display' => $cursor->format( 'l, F j' ) ) ); }
+                    $cursor->modify( '+1 day' );
                 }
-                $cursor->modify('+1 day');
             }
-            wp_send_json_error(array('message' => __( 'No availability found in the next 60 days.', 'yatoon-booking-system' )));
+            wp_send_json_error( array( 'message' => __( 'No availability found in the dates checked. Please pick a date on the calendar.', 'yatoon-booking-system' ) ) );
         }
 
         // -- LOCAL MODE: fast - just check business hours + existing bookings --
@@ -2236,9 +2886,13 @@ break; } // one staff has no avail
      * one continuous appointment, reducing stale-slot and concurrent-write risk.
      */
     private function square_segments_available_at( $segments, $requested_start_at, $return_provider_error = false ) {
+        return self::verify_square_segments( $this->square_api, $segments, $requested_start_at, $return_provider_error );
+    }
+    /** Read-only bridge shared by payment and booking preflights. */
+    public static function verify_square_segments( $api, $segments, $requested_start_at, $return_provider_error = true ) {
         // This is a write preflight, not the calendar's reusable search result.
-        if ( method_exists( $this->square_api, 'clear_availability_cache' ) ) {
-            $this->square_api->clear_availability_cache();
+        if ( method_exists( $api, 'clear_availability_cache' ) ) {
+            $api->clear_availability_cache();
         }
         if ( empty( $segments ) || empty( $requested_start_at ) ) {
             return false;
@@ -2271,10 +2925,10 @@ break; } // one staff has no avail
         $end_iso = $window_end->format( 'Y-m-d\TH:i:s\Z' );
 
         if ( count( $availability_segments ) > 1 ) {
-            $response = $this->square_api->search_availability_multi_segment( $availability_segments, $start_iso, $end_iso );
+            $response = $api->search_availability_multi_segment( $availability_segments, $start_iso, $end_iso );
         } else {
             $only = $availability_segments[0];
-            $response = $this->square_api->search_availability( $only['variation_id'], $start_iso, $end_iso, $only['team_member_id'] );
+            $response = $api->search_availability( $only['variation_id'], $start_iso, $end_iso, $only['team_member_id'] );
         }
 
         if ( is_wp_error( $response ) || ! is_array( $response ) || ! empty( $response['errors'] ) ) {
@@ -2372,6 +3026,11 @@ break; } // one staff has no avail
      */
     public function get_availability_density() {
         check_ajax_referer('yatoon_frontend_nonce', 'nonce');
+        $gender_preference = YATOON_Gender_Preference::request();
+        $gender_list = isset($_POST['all_gender_preferences']) ? json_decode(wp_unslash($_POST['all_gender_preferences']), true) : array();
+        if ('any' !== $gender_preference || (is_array($gender_list) && array_diff($gender_list, array('any')))) {
+            wp_send_json_success(array('density'=>array(), 'supported'=>false));
+        }
 
         // Cheap to request, expensive to answer: a 31-day scan touches business
         // hours and bookings for every day, so it is rate limited like the

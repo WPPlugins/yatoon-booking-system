@@ -31,3 +31,11 @@
 .ys-submit{background:#0a7d3b;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:600;cursor:pointer;width:100%}
 .ys-submit:disabled{opacity:0.6;cursor:not-allowed}
 .ys-notice{background:#fffbe6;border:1px solid #f0c36d;padding:10px;border-radius:6px;font-size:0.95em}
+
+/* Purchase recovery stays visible on small screens and with keyboard navigation. */
+.yatoon-storefront [hidden]{display:none!important}
+.yatoon-storefront .ys-modal-inner{max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;box-sizing:border-box}
+.yatoon-storefront .ys-status{white-space:pre-line;overflow-wrap:anywhere}
+.yatoon-storefront .ys-modal-close,.yatoon-storefront .ys-check-status{min-width:44px;min-height:44px}
+.yatoon-storefront .ys-check-status{width:100%;border:1px solid #687078;border-radius:8px;padding:10px 16px;background:#fff;color:#18222c;cursor:pointer}
+.yatoon-storefront :is(button,input):focus-visible{outline:3px solid #2463eb;outline-offset:3px}

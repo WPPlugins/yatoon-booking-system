@@ -121,7 +121,7 @@ class YATOON_Calendar_Links {
         // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         $site_tz      = yatoon_timezone( isset( $booking->location_id ) ? $booking->location_id : null );
-$site_tz_name = $site_tz->getName();
+        $site_tz_name = $site_tz->getName();
         $parse_local_datetime = static function ( $value ) use ( $site_tz ) {
             $dt = DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', (string) $value, $site_tz );
             if ( $dt instanceof DateTimeImmutable ) {
@@ -148,8 +148,23 @@ $site_tz_name = $site_tz->getName();
         $event_end_utc   = $event_end->setTimezone( $utc_tz );
 
         $business_name  = get_option( 'yatoon_business_name', get_bloginfo( 'name' ) );
-        $business_phone = get_option( 'yatoon_contact_phone', '' );
+        $business_phone = get_option( 'yatoon_business_phone', get_option( 'yatoon_contact_phone', '' ) );
         $business_email = get_option( 'yatoon_contact_email', '' );
+        $location_address = get_option( 'yatoon_business_address', get_option( 'sbs_business_address', '' ) );
+        if ( ! empty( $booking->location_id ) ) {
+            // Prefer the address and phone for the location where this appointment is booked.
+            // Square addresses are stored as JSON; local location addresses are plain text.
+            $location = yatoon_db_get_row(
+                $wpdb->prepare(
+                    "SELECT address, phone FROM {$wpdb->prefix}yatoon_locations WHERE id = %d LIMIT 1",
+                    absint( $booking->location_id )
+                )
+            );
+            if ( $location ) {
+                $location_address = $this->format_location_address( $location->address ?? '' ) ?: $location_address;
+                $business_phone   = ! empty( $location->phone ) ? $location->phone : $business_phone;
+            }
+        }
         $summary        = $business_name . ': ' . ( $service_names ? implode( ', ', $service_names ) : __( 'Appointment', 'yatoon-booking-system' ) );
         $description    = array_filter(
             array(
@@ -173,6 +188,7 @@ $site_tz_name = $site_tz->getName();
             'DTSTART:' . $event_start_utc->format( 'Ymd\THis\Z' ),
             'DTEND:' . $event_end_utc->format( 'Ymd\THis\Z' ),
             'SUMMARY:' . $this->escape_ics_text( $summary ),
+            $location_address ? 'LOCATION:' . $this->escape_ics_text( $location_address ) : '',
             'DESCRIPTION:' . $this->escape_ics_text( implode( "\n", $description ) ),
             'END:VEVENT',
             'END:VCALENDAR',
@@ -182,8 +198,26 @@ $site_tz_name = $site_tz->getName();
         header( 'Content-Type: text/calendar; charset=utf-8; method=PUBLISH' );
         header( 'Content-Disposition: inline; filename="yatoon-appointment-' . absint( $booking->id ) . '.ics"' );
         header( 'Content-Transfer-Encoding: binary' );
-        echo implode( "\r\n", $ics ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+        echo implode( "\r\n", array_filter( $ics, 'strlen' ) ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
         exit;
+    }
+
+    /** Convert a stored Square address object to a readable postal address. */
+    private function format_location_address( $address ) {
+        $address = (string) $address;
+        $decoded = json_decode( $address, true );
+        if ( ! is_array( $decoded ) ) {
+            return trim( $address );
+        }
+
+        $parts = array();
+        foreach ( array( 'address_line_1', 'address_line_2', 'locality', 'administrative_district_level_1', 'postal_code', 'country' ) as $key ) {
+            if ( ! empty( $decoded[ $key ] ) ) {
+                $parts[] = trim( (string) $decoded[ $key ] );
+            }
+        }
+
+        return implode( ', ', $parts );
     }
 
     private function escape_ics_text( $text ) {

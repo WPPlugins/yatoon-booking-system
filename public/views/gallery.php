@@ -26,6 +26,7 @@ $booking_page  = get_option('yatoon_booking_page_url', '');
 $primary_color = get_option('yatoon_primary_color', '#C2185B');
 
 // Build query
+$order_pos = ( class_exists( 'YATOON_Gallery_Photos' ) && YATOON_Gallery_Photos::has_order() ) ? '(i.gallery_pos = 0) ASC, i.gallery_pos ASC, ' : '';
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $images_table/$services_table are $wpdb->prefix + fixed suffixes, additionally passed through esc_sql() above; never request input.
 if ($service_id) {
     $images = yatoon_db_get_results($wpdb->prepare(
@@ -33,7 +34,7 @@ if ($service_id) {
          FROM $images_table i
          JOIN $services_table s ON s.id = i.service_id
          WHERE i.service_id = %d AND s.is_active = 1
-         ORDER BY i.sort_order ASC LIMIT %d",
+         ORDER BY {$order_pos}i.sort_order ASC LIMIT %d",
         $service_id, $limit
     ));
 } elseif ($category) {
@@ -42,16 +43,16 @@ if ($service_id) {
          FROM $images_table i
          JOIN $services_table s ON s.id = i.service_id
          WHERE s.category = %s AND s.is_active = 1
-         ORDER BY s.sort_order ASC, i.sort_order ASC LIMIT %d",
+         ORDER BY {$order_pos}s.sort_order ASC, i.sort_order ASC LIMIT %d",
         $category, $limit
     ));
 } else {
     $images = yatoon_db_get_results($wpdb->prepare(
         "SELECT i.*, s.name AS service_name, s.id AS service_id_val, s.category
          FROM $images_table i
-         JOIN $services_table s ON s.id = i.service_id
-         WHERE s.is_active = 1
-         ORDER BY s.is_featured DESC, s.sort_order ASC, i.sort_order ASC LIMIT %d",
+         LEFT JOIN $services_table s ON s.id = i.service_id
+         WHERE (i.service_id = 0 OR s.is_active = 1)
+         ORDER BY {$order_pos}COALESCE(s.is_featured, 0) DESC, COALESCE(s.sort_order, 0) ASC, i.sort_order ASC LIMIT %d",
         $limit
     ));
 }
@@ -72,8 +73,35 @@ if (empty($images)) {
 if (empty($images)) { return '';
 }
 
+// A photo's own caption wins over the service name; photos with no service link have no service id.
+foreach ($images as $img) {
+    $own = isset($img->caption) ? trim((string) $img->caption) : '';
+    if ('' !== $own) { $img->service_name = $own; }
+    if (!isset($img->service_name)) { $img->service_name = ''; }
+}
+$book_url = function ( $img ) use ( $booking_page ) {
+    $sid = intval($img->service_id_val ?? 0);
+    return $sid ? add_query_arg('service_id', $sid, $booking_page) : $booking_page;
+};
+
 $uid = 'yg' . uniqid();
+$gallery_title = trim((string) get_option('yatoon_gallery_title', ''));
+$gallery_subtitle = trim((string) get_option('yatoon_gallery_subtitle', ''));
 ?>
+
+<?php if ($gallery_title !== '' || $gallery_subtitle !== ''): ?>
+<div class="yatoon-gallery-heading">
+    <?php if ($gallery_title !== ''): ?><h2><?php echo esc_html($gallery_title); ?></h2><?php endif; ?>
+    <?php if ($gallery_subtitle !== ''): ?><p><?php echo esc_html($gallery_subtitle); ?></p><?php endif; ?>
+</div>
+<style>
+.yatoon-gallery-heading{display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;margin:0 auto 24px;overflow-wrap:anywhere}
+.yatoon-gallery-heading h2,.yatoon-gallery-heading p{display:block!important;width:max-content!important;max-width:100%;text-align:center!important;margin-inline:auto}
+.yatoon-gallery-heading h2{font-size:clamp(1.6rem,4vw,2.5rem);line-height:1.2;margin:0 0 .35em}
+.yatoon-gallery-heading p{font-size:clamp(.6875rem,2.8vw,1.25rem);line-height:1.5;white-space:nowrap;opacity:.75;margin:0}
+.yatoon-gallery-heading h2:last-child{margin-bottom:0}
+</style>
+<?php endif; ?>
 
 <?php if ($mode === 'grid'): ?>
 <!-- -- GRID MODE ------------------------------------------------------- -->
@@ -87,7 +115,7 @@ $uid = 'yg' . uniqid();
                 <span class="ygg-service"><?php echo esc_html($img->service_name); ?></span>
                 <?php endif; ?>
                 <?php if ($booking_page): ?>
-                <a href="<?php echo esc_url(add_query_arg('service_id', intval($img->service_id_val ?? 0), $booking_page)); ?>" class="ygg-book"><?php echo esc_html($book_label); ?></a>
+                <a href="<?php echo esc_url($book_url($img)); ?>" class="ygg-book"><?php echo esc_html($book_label); ?></a>
                 <?php endif; ?>
             </div>
         </div>
@@ -343,7 +371,7 @@ document.addEventListener('DOMContentLoaded',function(){
                     <span class="yg-caption-text"><?php echo esc_html($img->caption); ?></span>
                     <?php endif; ?>
                     <?php if ($booking_page): ?>
-                    <a href="<?php echo esc_url(add_query_arg('service_id', intval($img->service_id_val ?? 0), $booking_page)); ?>" class="yg-book-btn"><?php echo esc_html($book_label); ?></a>
+                    <a href="<?php echo esc_url($book_url($img)); ?>" class="yg-book-btn"><?php echo esc_html($book_label); ?></a>
                     <?php endif; ?>
                 </div>
                 <?php endif; ?>

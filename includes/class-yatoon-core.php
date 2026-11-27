@@ -70,25 +70,15 @@ function yatoon_calendar_group_staff_bookings( $bookings ) {
 function yatoon_public_staff_record( $member ) {
     $source = (array) $member;
     $allowed = array(
-        'id', 'name', 'bio', 'image_url', 'square_id', 'is_any_staff',
+        'id', 'name', 'bio', 'image_url', 'square_id', 'is_any_staff', 'gender',
         'is_active', 'is_bookable', 'duration_minutes', 'default_duration_minutes',
         'duration_min_minutes', 'duration_max_minutes', 'option_durations',
         'price_override', 'avg_rating', 'review_count', 'booking_count',
     );
+    if (!class_exists('YATOON_Gender_Preference') || !YATOON_Gender_Preference::enabled()) { unset($source['gender']); }
     return (object) array_intersect_key( $source, array_fill_keys( $allowed, true ) );
 }
 
-
-/** Public slot lookups must never advance the booking assignment cursor. */
-function yatoon_advance_assignment_cursor( $booking ) {
-    if ( 'round_robin' !== get_option( 'yatoon_assignment_strategy', 'service_order' ) ) { return; }
-    global $wpdb;
-    $id = absint( is_array( $booking ) ? ( $booking['booking_id'] ?? $booking['id'] ?? 0 ) : ( $booking->booking_id ?? $booking->id ?? 0 ) );
-    if ( ! $id ) { return; }
-    $row = yatoon_db_get_row( $wpdb->prepare( "SELECT staff_id,is_any_staff FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d", $id ) );
-    if ( $row && ! empty( $row->is_any_staff ) ) { update_option( 'yatoon_round_robin_last_staff', absint( $row->staff_id ), false ); }
-}
-add_action( 'yatoon_booking_created', 'yatoon_advance_assignment_cursor', 20 );
 
 /**
  * Return the duration of the appointment that was actually booked.
@@ -162,7 +152,7 @@ function yatoon_square_segment_is_addon( $option, $current_service_id ) {
 function yatoon_reconcile_square_booking_segments( $square_booking, $strict = false ) {
     $write = static function( $method, ...$args ) use ( $strict ) {
         $result = yatoon_db_call( $method, $args );
-        if ( $strict && false === $result ) { throw new RuntimeException( 'square_segment_' . $method ); }
+        if ( $strict && false === $result ) { throw new RuntimeException( 'square_segment_' . $method ); } // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
         return $result;
     };
     global $wpdb;
@@ -346,6 +336,8 @@ break; }
             || isset( $update['group_booking_id'] )
             || isset( $update['status'] ) ) {
             $write( 'update', $bookings_table, $update, array( 'id' => $row->id ) );
+            // A row that just joined a group keeps its order (and invoice) under the group's key.
+            if ( isset( $update['group_booking_id'] ) ) { if ( class_exists( 'YATOON_Commerce' ) && method_exists( 'YATOON_Commerce', 'align_order_key' ) ) { YATOON_Commerce::align_order_key( (int) $row->id ); } }
             ++$changed;
         }
 
@@ -418,7 +410,7 @@ break; }
                 'total_price'       => 0,
                 'group_booking_id'  => $group_booking_id,
                 'service_order'     => $next_order,
-            );
+            ) + YATOON_Service_Pricing::square_import_fields();
             $write( 'insert', $bookings_table, $insert );
             $new_id = $wpdb->insert_id;
             ++$next_order;
@@ -473,7 +465,17 @@ if ( !function_exists( 'yatoon_db_call' ) ) {
                 $wpdb->last_error = 'Yatoon active staff limit reached'; return false;
             }
         }
-        return call_user_func_array( array( $wpdb, $method ), $args );
+        if ( class_exists( 'YATOON_Gender_Preference' ) && ! YATOON_Gender_Preference::guard_write( $method, $args ) ) {
+            $wpdb->last_error = 'The employee does not match the customer technician preference'; return false;
+        }
+        $result = call_user_func_array( array( $wpdb, $method ), $args );
+        // History is cached per customer. Counts/MAX(id) cannot detect an edit,
+        // cancellation or merge, especially several writes in the same second.
+        if ( $write && false !== $result && $result > 0 && class_exists( 'YATOON_Staff_Portal' )
+            && preg_match( '/\b' . preg_quote( $wpdb->prefix, '/' ) . 'yatoon_(?:bookings|clients|client_merges)\b/i', (string) ( $args[0] ?? '' ) ) ) {
+            YATOON_Staff_Portal::invalidate_history_cache();
+        }
+        return $result;
     }
 }
 
@@ -776,6 +778,22 @@ function yatoon_local_datetime_timestamp( $datetime ) {
  * @param mixed $value Candidate date string.
  * @return bool
  */
+if ( ! function_exists( 'yatoon_bump_availability_generation' ) ) {
+    /**
+     * Make every cached "available times" answer stale (4.9.0).
+     *
+     * Availability answers are kept for a short time so the calendar feels
+     * instant. Anything that creates, moves or cancels an appointment calls this,
+     * including Square webhooks for changes made on the Square POS, so those
+     * changes show in the time list on the next request.
+     *
+     * @return void
+     */
+    function yatoon_bump_availability_generation() {
+        update_option( 'yatoon_avail_gen', (int) get_option( 'yatoon_avail_gen', 0 ) + 1, false );
+    }
+}
+
 if ( ! function_exists( 'yatoon_is_valid_date' ) ) {
     function yatoon_is_valid_date( $value ) {
         if ( ! is_string( $value ) && ! is_numeric( $value ) ) {
@@ -846,23 +864,7 @@ if ( ! function_exists( 'yatoon_external_selfservice_notice' ) ) {
     }
 }
 
-require_once __DIR__ . '/class-yatoon-gift-cards.php';
-YATOON_Gift_Cards::init();
-
-/** Return usable credit; validation/settlement callers must handle errors. */
-function yatoon_gift_card_available_amount( $code, $amount_due ) {
-    if ( '' === trim( (string) $code ) || $amount_due <= 0 ) { return 0.0; }
-    $card = YATOON_Gift_Cards::card( $code );
-    return is_wp_error( $card ) ? 0.0 : min( round( (float) $amount_due, 2 ), round( (float) $card->balance, 2 ) );
-}
-
-/** Backward-compatible numeric API; booking creation uses strict settlement. */
-function yatoon_redeem_gift_card( $code, $amount_due, $booking_id, $booking_ids = array() ) {
-    $amount = yatoon_gift_card_available_amount( $code, $amount_due );
-    if ( ! $amount ) { return 0.0; }
-    $result = YATOON_Gift_Cards::settle( $code, $amount, array_merge( array( $booking_id ), $booking_ids ) );
-    return is_wp_error( $result ) ? 0.0 : $result;
-}
+require_once __DIR__ . '/class-yatoon-booking-payment-history.php';
 
 /**
  * Booking statuses that do NOT occupy a slot on a staff member's calendar.
@@ -1044,6 +1046,35 @@ if ( !function_exists( 'yatoon_record_onboarding_milestone' ) ) {
     }
 }
 
+if ( ! function_exists( 'yatoon_is_generic_option_name' ) ) {
+    /**
+     * True when a variation is literally named "Regular" (the Square default).
+     * It carries no information next to the service name, so labels drop it.
+     * Only the exact word matches; "Regular Polish" or a service called
+     * "Regular Pedicure" are never affected.
+     *
+     * @param mixed $name Option/variation name.
+     * @return bool
+     */
+    function yatoon_is_generic_option_name( $name ) {
+        return 'regular' === strtolower( trim( (string) $name ) );
+    }
+}
+
+if ( ! function_exists( 'yatoon_visible_option_names' ) ) {
+    /**
+     * Drops generic option names from a list, keeping order.
+     *
+     * @param array $names Option names.
+     * @return array
+     */
+    function yatoon_visible_option_names( $names ) {
+        return array_values( array_filter( (array) $names, static function ( $name ) {
+            return ! yatoon_is_generic_option_name( $name );
+        } ) );
+    }
+}
+
 if ( ! function_exists( 'yatoon_booking_price_varies' ) ) {
     /**
      * 4.6.3: does this booking's total describe a STARTING price rather than
@@ -1056,17 +1087,8 @@ if ( ! function_exists( 'yatoon_booking_price_varies' ) ) {
      * that is not true. Detecting it lets the total print as "$45.00+", which
      * matches what the booking form now shows on screen.
      *
-     * Three ways in, cheapest first, so a caller that already has the option
-     * names never touches the database:
-     *   1. an option-names string carrying the "price varies" marker,
-     *   2. the same marker on the service name,
-     *   3. the booking's own options, read from yatoon_booking_options.
-     *
-     * Add-ons are stored with absolute_price = price_modifier, so an add-on
-     * with no positive modifier is the same "Price varies" the option card
-     * shows. A MAIN option's price is the service base plus its modifier, so a
-     * zero modifier there means "same price as the service", not "unknown" -
-     * only the name marker counts for those.
+     * Use the checkout pricing rule when the service is known. For older
+     * payloads without a service id, fall back to the available names and options.
      *
      * @param mixed $booking Booking row, booking-data array, or booking ID.
      * @return bool
@@ -1106,7 +1128,7 @@ if ( ! function_exists( 'yatoon_booking_price_varies' ) ) {
         }
 
         static $cache = array();
-        $cache_key = $booking_id . ':' . implode( ',', $option_ids ) . ':' . ( $marker_hint ? 'varies' : 'exact' );
+        $cache_key = get_current_blog_id() . ':' . $booking_id . ':' . absint( $read( 'service_id' ) ) . ':' . implode( ',', $option_ids ) . ':' . ( $marker_hint ? 'varies' : 'exact' );
         if ( isset( $cache[ $cache_key ] ) ) {
             return $cache[ $cache_key ];
         }
@@ -1123,6 +1145,18 @@ if ( ! function_exists( 'yatoon_booking_price_varies' ) ) {
                 $booking_id
             ) );
             $option_ids = array_filter( array_map( 'intval', (array) $rows ) );
+        }
+
+        $service_id = absint( $read( 'service_id' ) );
+        if ( ! $service_id && $booking_id > 0 ) {
+            $service_id = absint( yatoon_db_get_var( $wpdb->prepare(
+                "SELECT service_id FROM {$wpdb->prefix}yatoon_bookings WHERE id=%d",
+                $booking_id
+            ) ) );
+        }
+        if ( $service_id && class_exists( 'YATOON_Service_Pricing' ) ) {
+            $cache[ $cache_key ] = YATOON_Service_Pricing::selection_price_varies( $service_id, $option_ids );
+            return $cache[ $cache_key ];
         }
 
         if ( empty( $option_ids ) ) {
@@ -1174,7 +1208,7 @@ if ( !function_exists( 'yatoon_track_created_booking_milestone' ) ) {
     function yatoon_track_created_booking_milestone( $booking_data ) {
         unset( $booking_data );
         $test_flag = filter_input( INPUT_POST, 'yatoon_test_booking', FILTER_SANITIZE_NUMBER_INT );
-        $is_test = current_user_can( 'manage_options' )
+        $is_test = YATOON_Access::owner()
             && '1' === get_option( 'yatoon_test_booking_mode', '0' )
             && '1' === (string) $test_flag;
         yatoon_record_onboarding_milestone( $is_test ? 'first_test_booking' : 'first_real_booking' );
@@ -1221,4 +1255,50 @@ function yatoon_group_daily_appointments( $bookings ) {
     }
     usort( $result, static fn( $a, $b ) => strcmp( $a->start_time, $b->start_time ) );
     return $result;
+}
+
+if ( ! function_exists( 'yatoon_owner_alert_email' ) ) {
+    /**
+     * 4.9.1: where owner alerts go (new booking, cancel, reschedule, Text us,
+     * waitlist). The contact email option is created empty on activation, so
+     * get_option()'s default never applied and a new site's alerts went to an
+     * empty address. Fall back to the WordPress admin email.
+     *
+     * @return string
+     */
+    function yatoon_owner_alert_email() {
+        $email = sanitize_email( (string) get_option( 'yatoon_contact_email', '' ) );
+        if ( ! is_email( $email ) ) {
+            $email = sanitize_email( (string) get_option( 'admin_email', '' ) );
+        }
+        return is_email( $email ) ? $email : '';
+    }
+}
+
+if ( ! function_exists( 'yatoon_effective_max_guests' ) ) {
+    /**
+     * 4.9.1: everyone in a group appointment starts together, so each person
+     * needs their own professional. With one bookable team member (a typical new
+     * salon) the group option could never find a time, so the guest limit is
+     * capped at bookable team members minus one.
+     *
+     * @return int
+     */
+    function yatoon_effective_max_guests() {
+        static $cached = array();
+        $site_id = get_current_blog_id();
+        if ( isset( $cached[ $site_id ] ) ) {
+            return $cached[ $site_id ];
+        }
+        global $wpdb;
+        $max   = max( 0, min( 10, intval( get_option( 'yatoon_max_guests_together', 2 ) ) ) );
+        // Count only team members who can actually be booked for something.
+        $staff = (int) yatoon_db_get_var(
+            "SELECT COUNT(DISTINCT st.id) FROM {$wpdb->prefix}yatoon_staff st
+             INNER JOIN {$wpdb->prefix}yatoon_staff_services ss ON ss.staff_id=st.id
+             INNER JOIN {$wpdb->prefix}yatoon_services sv ON sv.id=ss.service_id AND sv.is_active=1
+             WHERE st.is_active=1 AND st.is_bookable=1"
+        );
+        return $cached[ $site_id ] = min( $max, max( 0, $staff - 1 ) );
+    }
 }

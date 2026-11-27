@@ -195,17 +195,10 @@ class YATOON_Feature_Modules {
     /**
      * Files each optional module owns, relative to the plugin directory.
      *
-     * 4.6.1: single source of truth for "which class comes from which switch".
-     * Before this, the mapping only existed implicitly in a run of
-     * `if ( enabled( 'x' ) ) require_once ...` lines in the bootstrap, and
-     * every consumer had to remember to guard its own call site. They did not:
-     * YATOON_Salon_Operations::init() was guarded by class_exists( 'YATOON_Insights' )
-     * -- a class that always loads -- which fatally errored every fresh install
-     * whose default profile leaves insights off.
      */
     public static function module_files() {
         return array(
-            'insights'           => array( 'includes/class-yatoon-salon-operations.php', 'includes/class-yatoon-reporting.php', 'includes/class-yatoon-performance.php' ),
+            'insights'           => array( 'includes/class-yatoon-reporting.php', 'includes/class-yatoon-performance.php' ),
             'operations'         => array( 'includes/class-yatoon-operations.php', 'includes/class-yatoon-performance.php' ),
             'commerce'           => array( 'includes/class-yatoon-commerce.php' ),
             'resources'          => array( 'includes/class-yatoon-resources.php' ),
@@ -416,7 +409,7 @@ class YATOON_Feature_Modules {
             return;
         }
         $signature = md5( implode( ',', $off ) );
-        if ( (string) get_user_meta( get_current_user_id(), 'yatoon_module_hint_dismissed', true ) === $signature ) {
+        if ( (string) yatoon_get_user_setting( get_current_user_id(), 'yatoon_module_hint_dismissed' ) === $signature ) {
             return;
         }
 
@@ -443,7 +436,7 @@ class YATOON_Feature_Modules {
         self::authorize();
         check_admin_referer( 'yatoon_dismiss_module_hint' );
         $signature = isset( $_GET['signature'] ) ? sanitize_key( wp_unslash( $_GET['signature'] ) ) : '';
-        update_user_meta( get_current_user_id(), 'yatoon_module_hint_dismissed', $signature );
+        yatoon_update_user_setting( get_current_user_id(), 'yatoon_module_hint_dismissed', $signature );
         wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url( 'admin.php?page=yatoon-booking-system' ) );
         exit;
     // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.

@@ -78,7 +78,7 @@ trait YATOON_Ajax_Notifications {
                     $names_by_id[ (int) $row->id ] = $row->name;
                 }
                 foreach ( $ids as $id ) {
-                    if ( ! empty( $names_by_id[ $id ] ) ) {
+                    if ( ! empty( $names_by_id[ $id ] ) && ! yatoon_is_generic_option_name( $names_by_id[ $id ] ) ) {
                         $names[] = $names_by_id[ $id ];
                         $all_option_names[] = $names_by_id[ $id ];
                     }
@@ -155,8 +155,9 @@ trait YATOON_Ajax_Notifications {
      * Email the business owner about a new booking
      */
     private function notify_admin_new_booking( $booking, $service, $staff ) {
-        $admin_email = get_option('yatoon_contact_email', '');
-        if (empty($admin_email)) { return;
+        $admin_email = yatoon_owner_alert_email();
+        if (empty($admin_email)) {
+            return;
         }
 
         $business_name = get_option('yatoon_business_name', 'Your Business');
@@ -234,7 +235,9 @@ View in admin: ' . admin_url('admin.php?page=sbs-bookings') . '
         $business_phone   = get_option('yatoon_business_phone', get_option('yatoon_contact_phone', ''));
         $business_address = get_option('yatoon_business_address', get_option('sbs_business_address', ''));
         $business_website = get_option('yatoon_business_website', get_option('sbs_business_website', home_url('/')));
-        if ( empty( $business_website ) ) { $business_website = home_url('/'); }
+        if ( empty( $business_website ) ) {
+            $business_website = home_url('/');
+        }
         $business_email   = get_option('yatoon_contact_email', '');
         $primary_color    = get_option('yatoon_primary_color', '#ec4899');
         $service_details  = $this->notification_service_details( $booking, $service );
@@ -244,7 +247,7 @@ View in admin: ' . admin_url('admin.php?page=sbs-bookings') . '
 
         // Get custom template
         $template = get_option('yatoon_email_template',
-'Dear {customer_name},
+        'Dear {customer_name},
 
 Your booking has been confirmed.
 
@@ -254,14 +257,14 @@ Staff:      {staff_name}
 Date:       {date}
 Time:       {time}
 Duration:   {duration} minutes
-Price:      ${total_price}
+Price:      {formatted_total_price}
 
 Payment: Please pay at the salon after your service. Thank you.
 
 Notes: {notes}
 
 Need to reschedule or cancel?
-Use your self-service link (valid 7 days):
+Use your self-service link:
 {manage_link}
 
 Add this appointment to your calendar:
@@ -291,10 +294,11 @@ Best regards,
                     ...$ids
                 ));
                 // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                $option_names = implode(', ', $opts);
+                $option_names = implode(', ', yatoon_visible_option_names($opts));
             }
         }
-        if (empty($option_names)) { $option_names = '-';
+        if (empty($option_names)) {
+            $option_names = '-';
         }
 
         // Replace all variables
@@ -313,6 +317,7 @@ Best regards,
             '{duration}',
             '{end_time}',
             '{total_price}',
+            '{formatted_total_price}',
             '{notes}',
             '{business_name}',
             '{business_phone}',
@@ -321,6 +326,8 @@ Best regards,
             '{business_email}',
             '{manage_link}',
             '{calendar_link}',
+            '{intake_link}',
+            '{rebook_link}',
         );
         $name_parts = explode(' ', $booking['customer_name'], 2);
 
@@ -338,6 +345,9 @@ Best regards,
         if ( ! empty( $booking['booking_id'] ) && ! empty( $booking['manage_token'] ) ) {
             $calendar_link_text = YATOON_Calendar_Links::get_calendar_url( $booking['booking_id'], $booking['manage_token'] );
         }
+        // 4.9.0: pre-visit form and "book again" links.
+        $intake_link_text = class_exists( 'YATOON_Intake' ) ? YATOON_Intake::email_url( (string) ( $booking['manage_token'] ?? '' ) ) : '';
+        $rebook_link_text = class_exists( 'YATOON_Intake' ) ? YATOON_Intake::rebook_url( array( 'service_id' => $service->id ?? ( $booking['service_id'] ?? 0 ), 'staff_id' => $booking['staff_id'] ?? ( $staff->id ?? 0 ), 'is_any_staff' => $booking['is_any_staff'] ?? 0 ) ) : '';
 
         $replacements = array(
             $booking['customer_name'],
@@ -348,11 +358,11 @@ Best regards,
             $option_names,
             $staff_name,
             $staff_first_name,
-            $start_time->format('F j, Y g:i A'),
-            $start_time->format('F j, Y'),
-            $start_time->format('g:i A'),
+            yatoon_format_local( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $booking['start_time'] ),
+            yatoon_format_local( get_option( 'date_format' ), $booking['start_time'] ),
+            yatoon_format_local( get_option( 'time_format' ), $booking['start_time'] ),
             $duration_minutes,
-            $end_time->format('g:i A'),
+            yatoon_format_local( get_option( 'time_format' ), $booking['end_time'] ),
             // 4.6.3: "+" when the visit includes an option priced by design, so
             // the email agrees with the "$45.00+" the booking form showed.
             number_format($booking['total_price'], 2)
@@ -363,6 +373,10 @@ Best regards,
                         'selected_options' => $booking['selected_options'] ?? array(),
                     ) )
                     : '' ),
+            YATOON_Tax::format_money( (float) $booking['total_price'] )
+                . ( function_exists( 'yatoon_price_varies_suffix' )
+                    ? yatoon_price_varies_suffix( array( 'option_names' => $option_names, 'booking_id' => $booking['booking_id'] ?? 0, 'selected_options' => $booking['selected_options'] ?? array() ) )
+                    : '' ),
             $booking['notes'] ?: '-',
             $business_name,
             $business_phone ?: '-',
@@ -371,13 +385,20 @@ Best regards,
             $business_email,
             $manage_link_text,
             $calendar_link_text ?: '-',
+            $intake_link_text,
+            $rebook_link_text,
         );
 
         // Subject replacement
         $subject = str_replace($variables, $replacements, $subject);
         $message_body = str_replace($variables, $replacements, $template);
+        // 4.9.1: self-service links now stay valid until the visit is over, so
+        // the old "(valid 7 days)" wording in saved templates is no longer true.
+        $message_body = str_replace( ' (valid 7 days)', '', $message_body );
+        // Drop empty detail rows from the default layout ("Option: -").
+        $message_body = preg_replace( '/^[ \t]*(?:(?:Option|Notes|Phone):[ \t]*)?-[ \t]*\r?\n/m', '', $message_body );
         if ( (float) ( $booking['gift_card_amount'] ?? 0 ) > 0 ) {
-            $message_body .= "\n" . sprintf( __( 'Gift card payment: -%1$s. Remaining amount due: %2$s.', 'yatoon-booking-system' ), YATOON_Tax::format_money( $booking['gift_card_amount'] ), YATOON_Tax::format_money( $booking['amount_due'] ?? YATOON_Gift_Cards::amount_due( $booking ) ) );
+            $message_body .= "\n" . sprintf( /* translators: 1: gift card amount, 2: amount due */ __( 'Gift card payment: -%1$s. Remaining amount due: %2$s.', 'yatoon-booking-system' ), YATOON_Tax::format_money( $booking['gift_card_amount'] ), YATOON_Tax::format_money( $booking['amount_due'] ?? YATOON_Booking_Payment_History::amount_due( $booking ) ) );
         }
 
         // Keep self-service links visible even when an older custom email template is still saved.
@@ -397,10 +418,13 @@ Best regards,
         if ( $calendar_link_text && strpos( $template, '{calendar_link}' ) === false ) {
             $supplemental_lines[] = 'Add to calendar: ' . $calendar_link_text;
         }
+        if ( $intake_link_text && strpos( $template, '{intake_link}' ) === false ) {
+            $supplemental_lines[] = 'Complete your pre-visit form: ' . $intake_link_text;
+        }
         // WhatsApp link
         if (get_option('yatoon_whatsapp_enabled', '0') === '1') {
             $wa_number = preg_replace('/[^0-9]/', '', get_option('yatoon_whatsapp_number', get_option('yatoon_business_phone', '')));
-        $wa_prefill = get_option('yatoon_whatsapp_prefill', __( 'Hi! I just booked an appointment.', 'yatoon-booking-system' ));
+            $wa_prefill = get_option('yatoon_whatsapp_prefill', __( 'Hi! I just booked an appointment.', 'yatoon-booking-system' ));
             if ($wa_number) {
                 $supplemental_lines[] = 'Message us on WhatsApp: https://wa.me/' . $wa_number . '?text=' . rawurlencode($wa_prefill);
             }
@@ -421,7 +445,7 @@ Best regards,
 
         // Also notify admin if enabled
         if (get_option('yatoon_email_notify_admin', '0') === '1') {
-            $admin_subject = '[New Booking] ' . $booking['customer_name'] . ' - ' . $service->name . ' on ' . $start_time->format('M j, Y g:i A');
+            $admin_subject = '[New Booking] ' . $booking['customer_name'] . ' - ' . $service->name . ' on ' . yatoon_format_local( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $booking['start_time'] );
             $admin_body = "New booking received!\n\n"
                 . 'Customer: ' . $booking['customer_name'] . "\n"
                 . 'Email: ' . $booking['customer_email'] . "\n"
@@ -429,8 +453,8 @@ Best regards,
                 . 'Services: ' . $service_details['service_name'] . "\n"
                 . 'Option: ' . $option_names . "\n"
                 . 'Staff: ' . $staff_name . "\n"
-                . 'Date/Time: ' . $start_time->format('F j, Y g:i A') . "\n"
-                . 'Price: $' . number_format($booking['total_price'], 2) . "\n"
+                . 'Date/Time: ' . yatoon_format_local( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $booking['start_time'] ) . "\n"
+                . 'Price: ' . YATOON_Tax::format_money( (float) $booking['total_price'] ) . "\n"
                 . 'Notes: ' . ( $booking['notes'] ?: '-' ) . "\n";
             $this->send_tracked_notification_email( $business_email, $admin_subject, $admin_body );
         }

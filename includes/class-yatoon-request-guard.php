@@ -230,9 +230,13 @@ class YATOON_Request_Guard {
         if ( wp_using_ext_object_cache() ) {
             $group = 'yatoon_rate_limit';
             for ( $attempt = 0; $attempt < 3; ++$attempt ) {
-                if ( wp_cache_add( $key, 1, $group, $window ) ) { return 1; }
+                if ( wp_cache_add( $key, 1, $group, $window ) ) {
+                    return 1;
+                }
                 $count = wp_cache_incr( $key, 1, $group );
-                if ( false !== $count ) { return (int) $count; }
+                if ( false !== $count ) {
+                    return (int) $count;
+                }
             }
             return PHP_INT_MAX;
         }
@@ -244,12 +248,14 @@ class YATOON_Request_Guard {
         $option = '_transient_' . $key;
         $expiry = '_transient_timeout_' . $key;
         $lock = 'yatoon_rate_' . md5( home_url() . '|' . $key );
-        if ( '1' !== (string) yatoon_db_get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 3)', $lock ) ) ) {
+        if ( true !== YATOON_Booking_Lock::get_lock( $lock, 3 ) ) {
             return PHP_INT_MAX;
         }
         try {
             $expires_at = yatoon_db_get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $expiry ) );
-            if ( ! empty( $wpdb->last_error ) ) { return PHP_INT_MAX; }
+            if ( ! empty( $wpdb->last_error ) ) {
+                return PHP_INT_MAX;
+            }
             wp_cache_delete( $option, 'options' );
             wp_cache_delete( $expiry, 'options' );
             wp_cache_delete( 'notoptions', 'options' );
@@ -264,11 +270,13 @@ class YATOON_Request_Guard {
                 "UPDATE {$wpdb->options} SET option_value = option_value + 1 WHERE option_name = %s", $option
             ) );
             wp_cache_delete( $option, 'options' );
-            if ( 1 !== $updated ) { return PHP_INT_MAX; }
+            if ( 1 !== $updated ) {
+                return PHP_INT_MAX;
+            }
             $count = yatoon_db_get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $option ) );
             return is_numeric( $count ) && (int) $count > 0 ? (int) $count : PHP_INT_MAX;
         } finally {
-            yatoon_db_get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+            YATOON_Booking_Lock::release_lock( $lock );
         }
     }
 

@@ -9,12 +9,14 @@
  *
  * [FREE]
  */
-if ( ! defined( 'ABSPATH' ) ) { exit;
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
 }
 
 class YATOON_Vagaro_API {
 
-    public function __construct( $api_key = '', $business_id = '' ) {}
+    public function __construct( $api_key = '', $business_id = '' ) {
+    }
 
     private function _pro_required( $method ) {
         $upgrade_url = class_exists( 'YATOON_License' ) && method_exists( 'YATOON_License', 'get_upgrade_url' )
@@ -52,7 +54,9 @@ class YATOON_Vagaro_API {
     }
 
     public static function is_configured() {
- return false; }
+        return false;
+    }
     public function is_enabled() {
- return false; }
+        return false;
+    }
 }

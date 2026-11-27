@@ -28,12 +28,11 @@ trait YATOON_Booking_Local {
      * single-service path, and answers the request on every success path.
      *
      * @param array $ctx              handle()'s scope at the branch point (get_defined_vars()).
-     * @param float $gift_card_amount By reference -- shared with the gift-card closures
-     *                                handle() created with `use (&$gift_card_amount)`.
      * @return void
      */
-    private function create_local_booking( array $ctx, &$gift_card_amount ) {
+    private function create_local_booking( array $ctx ) {
         global $wpdb;
+        $gender_preference = $ctx['gender_preference'] ?? 'any';
 
         // State inherited from handle(). Copied name by name, and only when
         // handle() actually holds it, so anything undefined at the call site
@@ -55,8 +54,6 @@ trait YATOON_Booking_Local {
         if ( array_key_exists( 'design_reference_by_service', $ctx ) ) { $design_reference_by_service = $ctx['design_reference_by_service']; }
         if ( array_key_exists( 'design_reference_fields', $ctx ) ) { $design_reference_fields = $ctx['design_reference_fields']; }
         if ( array_key_exists( 'end_time', $ctx ) ) { $end_time = $ctx['end_time']; }
-        if ( array_key_exists( 'gift_card_code', $ctx ) ) { $gift_card_code = $ctx['gift_card_code']; }
-        if ( array_key_exists( 'gift_settle', $ctx ) ) { $gift_settle = $ctx['gift_settle']; }
         if ( array_key_exists( 'guest_label', $ctx ) ) { $guest_label = $ctx['guest_label']; }
         if ( array_key_exists( 'guest_label_field', $ctx ) ) { $guest_label_field = $ctx['guest_label_field']; }
         if ( array_key_exists( 'initial_status', $ctx ) ) { $initial_status = $ctx['initial_status']; }
@@ -88,14 +85,13 @@ trait YATOON_Booking_Local {
             // ------------------------------------------------------------
             $timezone_local  = yatoon_timezone_string( $booking_location_id ?: null );
             $tz_obj_local    = new DateTimeZone($timezone_local);
-            $start_time_obj  = new DateTime($start_at, $tz_obj_local);
 
             $table_options_local = $wpdb->prefix . 'yatoon_service_options';
             $table_ss_local      = $wpdb->prefix . 'yatoon_staff_services';
 
             // Helper: get eligible staff for a service
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table/column name or an internal SQL fragment built from hardcoded strings, never raw request input; wpdb::prepare() cannot parameterize identifiers. Verified safe in the 2026-09 security audit.
-            $get_eligible_local = function ( $svc_id ) use ( $wpdb, $table_staff, $table_ss_local, $start_at, $booking_location_id, $customer_email ) {
+            $get_eligible_local = function ( $svc_id ) use ( $wpdb, $table_staff, $table_ss_local, $booking_location_id ) {
                 $assigned = yatoon_db_get_results($wpdb->prepare(
                     "SELECT s.* FROM $table_staff s
                      INNER JOIN $table_ss_local ss ON s.id = ss.staff_id
@@ -111,7 +107,7 @@ trait YATOON_Booking_Local {
                 if ( class_exists( 'YATOON_Staff_Locations' ) ) {
                     $assigned = YATOON_Staff_Locations::filter_staff( (array) $assigned, $svc_id, $booking_location_id );
                 }
-                return class_exists('YATOON_Salon_Operations') ? YATOON_Salon_Operations::rank_staff((array) $assigned, $svc_id, $start_at, $customer_email) : $assigned;
+                return $assigned;
             };
 
             $services_json_local  = $services_json_input;
@@ -122,7 +118,7 @@ trait YATOON_Booking_Local {
                 $mapped = ! empty( $_POST['local_staff_map_json'] ) ? json_decode( wp_unslash( $_POST['local_staff_map_json'] ), true ) : array();
                 $planning_rows = $multi_services_local;
                 foreach ( $planning_rows as $idx => &$planning_row ) {
-                    if ( empty( $planning_row['staff_id'] ) && ! empty( $mapped[ $idx ] ) ) { $planning_row['staff_id'] = absint( $mapped[ $idx ] ); }
+                    // Preserve Any Staff; the server planner applies the selected strategy.
                     // Client segment timestamps are estimates. The planner owns offsets.
                     unset( $planning_row['start_at'] );
                 }
@@ -154,11 +150,8 @@ trait YATOON_Booking_Local {
                     }
 
                     $stf_row = $assigned_local[ $idx ] ?? null;
-                    if (!$stf_row) {
-                        $fallback = $get_eligible_local($svc_id);
-                        $stf_row  = !empty($fallback) ? $fallback[0] : null;
-                    }
-                    if (!$stf_row) { continue;
+                    if (!$stf_row || !YATOON_Gender_Preference::matches($stf_row->id,YATOON_Gender_Preference::row($svc_data))) {
+                        $booking_error(YATOON_Gender_Preference::message(),'technician_preference_unavailable','choose_time');
                     }
 
                     // Duration from options
@@ -179,14 +172,16 @@ trait YATOON_Booking_Local {
                     // services for different guests run in parallel from the same start time.
                     $guest_label  = isset($svc_data['guest_label']) && $svc_data['guest_label'] !== '' ? $svc_data['guest_label'] : 'Me';
                     $guest_offset = $plan[ $idx ]['offset'];
-                    $svc_start    = clone $start_time_obj;
-                    if ($guest_offset > 0) { $svc_start->modify("+{$guest_offset} minutes");
-                    }
-                    $svc_end = clone $svc_start;
-                    $svc_end->modify("+{$svc_dur} minutes");
+                    // The planner normalizes absolute timestamps to the branch
+                    // timezone. Persist and price exactly the window it checked;
+                    // rebuilding from raw start_at would retain a supplied UTC
+                    // offset and silently save the wrong local wall time.
+                    $svc_start = clone $plan[ $idx ]['start'];
+                    $svc_end   = clone $plan[ $idx ]['end'];
 
                     if ( class_exists( 'YATOON_Dynamic_Pricing' ) ) {
-                        $quote = YATOON_Dynamic_Pricing::quote( $svc_price, array( 'service_id' => $svc_id, 'staff_id' => $stf_row->id, 'location_id' => $booking_location_id, 'start_at' => $svc_start->format( 'Y-m-d H:i:s' ) ) );
+                        // 4.10.2: price with the staff the customer chose (0 = any), exactly as the payment quote does.
+                        $quote = YATOON_Dynamic_Pricing::quote( $svc_price, array( 'service_id' => $svc_id, 'staff_id' => $price_staff_id, 'location_id' => $booking_location_id, 'start_at' => $svc_start->format( 'Y-m-d H:i:s' ) ) );
                         $svc_price = (float) $quote['total'];
                     }
 
@@ -216,7 +211,7 @@ trait YATOON_Booking_Local {
                     // Check existing DB conflicts for this staff
                     $db_booked  = YATOON_Business_Hours::get_booked_slots_public( $date_for_slot, intval($stf_row->id), $tz_obj_local );
                     $stage_rules=YATOON_Business_Hours::get_service_scheduling_rules($svc_id);
-                    $db_conflict=YATOON_Business_Hours::has_conflict($svc_start,$svc_end,$existing_slots,$stage_rules['buffer_before'],$stage_rules['buffer_after'],$svc_id);
+                    $db_conflict=YATOON_Business_Hours::has_conflict($svc_start,$svc_end,$db_booked,$stage_rules['buffer_before'],$stage_rules['buffer_after'],$svc_id);
                     $staff_windows=YATOON_Service_Stages::candidate($svc_id,$svc_start,$svc_end,$stage_rules['buffer_before'],$stage_rules['buffer_after']);
                     $mem_conflict=false;
                     foreach($prepared_bookings as $pb_check) {
@@ -242,8 +237,9 @@ trait YATOON_Booking_Local {
                         'design_image_url'     => null,
                         'design_upload_token'  => '',
                     );
+                    $row_gender_preference = YATOON_Gender_Preference::row($svc_data);
                     $is_any_staff = empty( $svc_data['staff_id'] );
-                    $prepared_bookings[] = compact('is_any_staff', 'svc_row', 'stf_row', 'svc_id', 'svc_opts', 'svc_dur', 'svc_price', 'svc_start', 'svc_end', 'design_fields', 'guest_label');
+                    $prepared_bookings[] = compact('row_gender_preference', 'is_any_staff', 'svc_row', 'stf_row', 'svc_id', 'svc_opts', 'svc_dur', 'svc_price', 'svc_start', 'svc_end', 'design_fields', 'guest_label');
                 }
 
                 if (empty($prepared_bookings)) {
@@ -288,14 +284,14 @@ trait YATOON_Booking_Local {
                             $coupon_discount = YATOON_Growth_Modules::compute_coupon_discount_for($claimed_coupon, $svc_price);
                             if ($coupon_discount > 0) {
                                 $svc_price     = max(0, round($svc_price - $coupon_discount, 2));
-                                $booking_notes = trim($booking_notes . "\n" . sprintf('Coupon %s applied: -$%s', $coupon_code, number_format($coupon_discount, 2)));
+                                $booking_notes = trim($booking_notes . "\n" . sprintf('Coupon %s applied: -%s', $coupon_code, yatoon_money($coupon_discount)));
                             }
                         }
                     }
 
                     $booking_fields_for_row = $consent_booking_fields;
                     if ($service_order_local > 0) {
-                        unset($booking_fields_for_row['deposit_paid'], $booking_fields_for_row['deposit_intent_id'], $booking_fields_for_row['deposit_amount']);
+                        unset($booking_fields_for_row['deposit_paid'], $booking_fields_for_row['deposit_intent_id'], $booking_fields_for_row['deposit_amount'], $booking_fields_for_row['varies_deposit']);
                         $booking_fields_for_row['payment_status'] = ( $consent_booking_fields['payment_status'] ?? '' ) === 'paid' ? 'paid' : 'unpaid';
                     }
                     $insert_result = yatoon_db_insert($table_bookings, array_merge(array(
@@ -317,6 +313,7 @@ trait YATOON_Booking_Local {
                         'group_booking_id'   => $group_booking_id_local,
                         'service_order'      => $service_order_local,
                         'is_any_staff'       => ! empty( $pb['is_any_staff'] ) ? 1 : 0,
+                        'gender_preference' => $pb['row_gender_preference'],
                         // NOTE: slot_guard is a STORED GENERATED column -- MySQL
                         // derives it from staff_id/start_time/status/square_booking_id
                         // on every write, so it must NOT be assigned here.
@@ -386,11 +383,6 @@ trait YATOON_Booking_Local {
 	                    );
 	                }
 
-                if ( ! $gift_settle( array_column( $all_services_info, 'booking_id' ) ) ) {
-                    yatoon_db_query( 'ROLLBACK' );
-                    if ( $claimed_coupon && class_exists( 'YATOON_Growth_Modules' ) ) { YATOON_Growth_Modules::release_coupon( $coupon_code ); }
-                    $booking_error( __( 'Gift card payment failed; no appointments were created. Please retry the same reference.', 'yatoon-booking-system' ), 'gift_card_payment_failed', 'retry', array( 'retry_safe' => true ) );
-                }
 	                if ( false === yatoon_db_query( 'COMMIT' ) ) {
 	                    yatoon_db_query( 'ROLLBACK' );
 	                    $booking_error( __( 'WordPress could not confirm whether the booking was saved. Check Bookings before trying again.', 'yatoon-booking-system' ), 'local_booking_commit_unknown', 'check_booking', array( 'outcome_uncertain' => true ) );
@@ -409,7 +401,6 @@ trait YATOON_Booking_Local {
                     $group_booking_id_local
                 ));
                 // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                $multi_gift_card_amount = $gift_card_amount;
 
 
                 // Manage token for first booking
@@ -431,8 +422,8 @@ trait YATOON_Booking_Local {
                     'start_time'         => $all_services_info[0]['start_time'],
                     'end_time'           => end($all_services_info)['end_time'],
                     'total_price'        => $group_total,
-                    'gift_card_amount' => $gift_card_amount,
-                    'amount_due' => max(0, round($group_total - $gift_card_amount, 2)),
+                    'gift_card_amount' => 0.0,
+                    'amount_due' => max(0, round($group_total, 2)),
                     'tip_amount'         => $tip_amount,
                     'custom_field_values'=> $custom_field_values,
                     'notes'              => $notes,
@@ -469,6 +460,10 @@ trait YATOON_Booking_Local {
                 wp_send_json_success(array(
                     'message'      => __('Booking created successfully!', 'yatoon-booking-system'),
                     'booking_id'   => $first_booking_id,
+                    'confirmed_services' => array_map(static function($item) use ($tz_obj_local) {
+                        $from=new DateTime($item['start_time'],$tz_obj_local); $to=new DateTime($item['end_time'],$tz_obj_local);
+                        return array('service_id'=>(int)$item['service']->id,'staff_id'=>(int)$item['staff']->id,'staff_name'=>(string)$item['staff']->name,'guest_label'=>(string)($item['guest_label']??''),'start_at'=>$from->format('c'),'end_at'=>$to->format('c'),'duration_minutes'=>(int)(($to->getTimestamp()-$from->getTimestamp())/60));
+                    }, $all_services_info),
                     'manage_url'   => $manage_url,
                     'service_name' => $combined_svc_obj->name ?? '',
                     'calendar_url' => $calendar_url,
@@ -483,9 +478,9 @@ trait YATOON_Booking_Local {
 
             // Single-service creation uses the same canonical window check.
             $mapped = ! empty( $_POST['local_staff_map_json'] ) ? json_decode( wp_unslash( $_POST['local_staff_map_json'] ), true ) : array();
-            $planned_staff = absint( $requested_staff_id ) ?: absint( $mapped[0] ?? 0 );
+            $planned_staff = absint( $requested_staff_id );
             $planner_diagnostics = array();
-            $plan = YATOON_Business_Hours::plan_local_visit( $start_at, array( array( 'service_id' => $service_id, 'staff_id' => $planned_staff, 'option_ids' => $selected_options, 'guest_label' => 'Me' ) ), $booking_location_id, array(), $planner_diagnostics, $customer_email );
+            $plan = YATOON_Business_Hours::plan_local_visit( $start_at, array( array( 'service_id' => $service_id, 'staff_id' => $planned_staff, 'gender_preference' => $gender_preference, 'option_ids' => $selected_options, 'guest_label' => 'Me' ) ), $booking_location_id, array(), $planner_diagnostics, $customer_email );
             if ( false === $plan ) {
                 if ( $claimed_coupon && class_exists( 'YATOON_Growth_Modules' ) ) { YATOON_Growth_Modules::release_coupon( $coupon_code ); }
                 $booking_error( __( 'That time is no longer available. Please choose another time.', 'yatoon-booking-system' ), 'slot_unavailable', 'choose_time' );
@@ -508,12 +503,11 @@ trait YATOON_Booking_Local {
                 $coupon_discount = YATOON_Growth_Modules::compute_coupon_discount_for($claimed_coupon, $total_price);
                 if ($coupon_discount > 0) {
                     $total_price   = max(0, round($total_price - $coupon_discount, 2));
-                    $booking_notes = trim($booking_notes . "\n" . sprintf('Coupon %s applied: -$%s', $coupon_code, number_format($coupon_discount, 2)));
+                    $booking_notes = trim($booking_notes . "\n" . sprintf('Coupon %s applied: -%s', $coupon_code, yatoon_money($coupon_discount)));
                 }
             }
 
             $booking_payable  = YATOON_Tax::payable_total($total_price, $service_id) + $tip_amount;
-            $gift_card_amount = yatoon_gift_card_available_amount($gift_card_code, $booking_payable);
             $result = YATOON_Change_Service_Safety::insert_booking_selection(array_merge(array(
                 'square_booking_id'  => null,
                 'customer_name'      => $customer_name,
@@ -534,11 +528,12 @@ trait YATOON_Booking_Local {
                 // above replaces staff_id=0 with the qualified employee who
                 // will perform the service, but that must not erase Any Staff.
                 'is_any_staff'       => ( (int) $requested_staff_id === 0 ) ? 1 : 0,
+                'gender_preference' => $gender_preference,
                 'group_booking_id'   => $booking_group_id ? $booking_group_id : null,
                 // NOTE: slot_guard is a STORED GENERATED column -- MySQL derives
                 // it from staff_id/start_time/status/square_booking_id on every
                 // write, so it must NOT be assigned here.
-            ), $client_reference_fields, $consent_booking_fields, YATOON_Tax::booking_fields($total_price, $service_id)), $selected_options, static function ( $id ) use ( $gift_settle ) { return $gift_settle( array( $id ) ); });
+            ), $client_reference_fields, $consent_booking_fields, YATOON_Tax::booking_fields($total_price, $service_id)), $selected_options);
 
             if ($result === false) {
                 if (class_exists('YATOON_Growth_Modules')) {
@@ -553,22 +548,10 @@ trait YATOON_Booking_Local {
                 if (yatoon_last_error_is_duplicate_key()) {
                     wp_send_json_error(array('message' => __('Sorry, that time slot was just taken. Please choose another time.', 'yatoon-booking-system')));
                 }
-                if ($gift_card_code !== '') {
-                    $booking_error(
-                        __('Gift card payment failed; no appointment was created. Please retry the same booking reference.', 'yatoon-booking-system'),
-                        'gift_card_payment_failed',
-                        'retry',
-                        array('retry_safe' => true)
-                    );
-                }
                 wp_send_json_error(array('message' => __('Failed to create booking. Please try again.', 'yatoon-booking-system')));
             }
 
             $booking_id = $result;
-            if ($gift_card_amount > 0) {
-                $booking_notes = trim($booking_notes . "\n" . sprintf('Gift card %s applied: -%s', $gift_card_code, YATOON_Tax::format_money($gift_card_amount)));
-                yatoon_db_update($table_bookings, array('notes' => $booking_notes), array('id' => $booking_id));
-            }
             if (class_exists('YATOON_Growth_Modules') && !empty($booking_benefit['type'])) {
                 YATOON_Growth_Modules::record_booking_benefit($booking_benefit, $booking_id);
             }
@@ -583,8 +566,8 @@ trait YATOON_Booking_Local {
                 'start_time'     => $start_time->format('Y-m-d H:i:s'),
                 'end_time'       => $end_time->format('Y-m-d H:i:s'),
                 'total_price'    => $booking_payable,
-                'gift_card_amount' => $gift_card_amount,
-                'amount_due' => max(0, round($booking_payable - $gift_card_amount, 2)),
+                'gift_card_amount' => 0.0,
+                'amount_due' => max(0, round($booking_payable, 2)),
                 'notes'          => $booking_notes,
                 'selected_options' => array_values( array_map( 'absint', (array) $selected_options ) ),
                 'manage_token'   => $manage_token,
@@ -628,7 +611,14 @@ trait YATOON_Booking_Local {
             wp_send_json_success(array(
                 'message'      => __('Booking created successfully!', 'yatoon-booking-system'),
                 'booking_id'   => $booking_id,
+                'staff_id' => (int)$staff->id,
+                'staff_name' => (string)$staff->name,
+                'gender_preference' => $gender_preference,
+                'confirmed_services' => array(array('service_id'=>(int)$service_id,'staff_id'=>(int)$staff->id,'staff_name'=>(string)$staff->name,'gender_preference'=>$gender_preference,'guest_label'=>$guest_label ?? '','start_at'=>$start_time->format('c'),'end_at'=>$end_time->format('c'),'duration_minutes'=>(int)$plan[0]['duration'])),
                 'manage_url'   => $booking_data['manage_url'],
+                // 4.9.0: lets the success page offer "repeat this visit" for a
+                // single-service booking (the token is already in manage_url).
+                'manage_token' => '',
                 'calendar_url' => $booking_data['calendar_url'],
                 'service_name' => $service->name ?? '',
                 'square_synced'=> false,

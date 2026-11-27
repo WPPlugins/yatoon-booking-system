@@ -4,6 +4,21 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class YATOON_Frontend {
+
+    /**
+     * URL for a stylesheet or script the booking form loads on demand.
+     * Uses the content-hashed copy (like enqueued assets) so sites that strip
+     * "?ver=" from URLs still receive the updated file after an upgrade; falls
+     * back to the plugin URL with a version parameter.
+     */
+    private static function lazy_asset_url( $relative_path, $version ) {
+        $url = YATOON_Asset_Fingerprint::url( $relative_path );
+        if ( $url === SBS_PLUGIN_URL . $relative_path ) {
+            $file = SBS_PLUGIN_DIR . $relative_path;
+            $url .= '?ver=' . rawurlencode( $version . ( file_exists( $file ) ? '.' . filemtime( $file ) : '' ) );
+        }
+        return esc_url_raw( $url );
+    }
     private static $instance;
 
     public function __construct() {
@@ -88,6 +103,8 @@ class YATOON_Frontend {
         add_filter( 'autoptimize_filter_noptimize', '__return_true' );
         add_filter( 'script_loader_tag', array( $this, 'protect_booking_script_tag' ), 20, 2 );
         add_filter( 'wp_inline_script_attributes', array( $this, 'protect_booking_inline_script' ) );
+        // Page optimizers are switched off above, so do their one safe font job here.
+        add_filter( 'style_loader_tag', array( $this, 'async_font_stylesheet' ), 999, 4 );
         if ( ! headers_sent() ) {
             nocache_headers();
             header( 'Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0', true );
@@ -106,6 +123,31 @@ class YATOON_Frontend {
             $attributes['data-no-optimize'] = '1';
         }
         return $attributes;
+    }
+
+    /**
+     * Web-font stylesheets from a font service (the theme's or page builder's
+     * Google / Bunny Fonts) block the first paint while the browser opens a
+     * connection to another site. Their fonts already use font-display:swap,
+     * so text can show in a system font first: load these stylesheets without
+     * blocking, with a <noscript> copy. Customer pages only (see above).
+     * Filter 'yatoon_async_font_stylesheets' returning false turns this off.
+     */
+    public function async_font_stylesheet( $tag, $handle, $href = '', $media = '' ) {
+        $host = strtolower( (string) wp_parse_url( (string) $href, PHP_URL_HOST ) );
+        $font_hosts = array( 'fonts.googleapis.com', 'fonts.bunny.net' );
+        if ( ! in_array( $host, $font_hosts, true ) || ! apply_filters( 'yatoon_async_font_stylesheets', true, $handle, $href ) ) {
+            return $tag;
+        }
+        if ( false !== stripos( $tag, 'onload=' ) || ! preg_match( '/rel=([\'"])stylesheet\1/i', $tag ) || ( $media && 'all' !== $media && 'screen' !== $media ) ) {
+            return $tag;
+        }
+        $async = preg_replace( '/\smedia=([\'"])[^\'"]*\1/i', '', trim( $tag ), 1 );
+        $async = preg_replace( '/\s*\/?>\s*$/', ' media="print" onload="this.onload=null;this.media=\'all\'" />', $async, 1 );
+        if ( ! is_string( $async ) || false === strpos( $async, 'media="print"' ) ) {
+            return $tag;
+        }
+        return $async . "\n<noscript>" . trim( $tag ) . "</noscript>\n";
     }
 
     /** Preserve booking dependencies when a page optimizer delays scripts. */
@@ -184,7 +226,7 @@ class YATOON_Frontend {
             $base_prices[ $service_id ] = floatval( $service->price );
             $service_uploads[ $service_id ] = ! empty( $service->allow_design_upload ) ? 1 : 0;
             $preloaded[ $service_id ] = array(
-                'group_settings'              => yatoon_option_group_config( $service_id )['groups'],
+                'group_settings'              => yatoon_public_option_groups( $service_id ),
                 'options'                     => array(),
                 'base_price'                  => $base_prices[ $service_id ],
                 'service_allow_design_upload' => $service_uploads[ $service_id ],
@@ -195,7 +237,7 @@ class YATOON_Frontend {
         }
 
         $options = yatoon_db_get_results( "SELECT * FROM {$options_table} ORDER BY service_id ASC, sort_order ASC, id ASC" );
-        foreach ( (array) $options as $option ) {
+        foreach ( yatoon_available_options( $options ) as $option ) {
             $service_id  = intval( $option->service_id );
             $base_price  = isset( $base_prices[ $service_id ] ) ? $base_prices[ $service_id ] : 0;
             $linked_id   = null;
@@ -244,6 +286,22 @@ class YATOON_Frontend {
      * Preload eligible staff from local tables. Time-slot availability still
      * stays real-time, but the staff chooser should not wait on a network call.
      */
+    /**
+     * The signed-in customer's saved gender preference, used as the starting
+     * choice on the technician step. Always "any" for visitors.
+     */
+    private function signed_in_gender_preference() {
+        if ( ! YATOON_Gender_Preference::enabled() || ! class_exists( 'YATOON_Customer_Portal' ) ) { return 'any'; }
+        $portal = YATOON_Customer_Portal::get_instance();
+        if ( ! $portal || ! method_exists( $portal, 'current_gender_preference' ) ) { return 'any'; }
+        $preference = $portal->current_gender_preference();
+        if ( 'any' !== $preference && ! defined( 'DONOTCACHEPAGE' ) ) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Standard cache-plugin interoperability constant.
+            define( 'DONOTCACHEPAGE', true );
+        }
+        return $preference;
+    }
+
     private function get_preloaded_service_staff() {
         global $wpdb;
 
@@ -268,6 +326,7 @@ class YATOON_Frontend {
                 'id'          => intval( $staff->id ),
                 'name'        => (string) $staff->name,
                 'bio'         => isset( $staff->bio ) ? (string) $staff->bio : '',
+                'gender'      => (string) ( $staff->gender ?? 'unspecified' ),
                 'image_url'   => isset( $staff->image_url ) ? (string) $staff->image_url : '',
                 'square_id'   => isset( $staff->square_id ) ? (string) $staff->square_id : '',
                 'is_active'   => 1,
@@ -469,7 +528,7 @@ class YATOON_Frontend {
         // A build identifier is intentionally separate from the public plugin
         // version. Some ZIP installers preserve file mtimes, which previously
         // let mobile Chrome reuse incompatible 4.7.1 CSS/JS after an update.
-        $asset_build       = SBS_VERSION . '.native-full-payments-1';
+        $asset_build       = SBS_VERSION . '.booking-translation-repair-2';
         $frontend_css_ver  = file_exists($frontend_css_file) ? $asset_build . '.' . filemtime($frontend_css_file) : $asset_build;
         $core_css_ver      = file_exists($core_css_file) ? $asset_build . '.' . filemtime($core_css_file) : $asset_build;
         $frontend_js_ver   = file_exists($frontend_js_file) ? $asset_build . '.' . filemtime($frontend_js_file) : $asset_build;
@@ -494,9 +553,21 @@ class YATOON_Frontend {
         // the class of bug that produced a repair file in 4721, another in 4722
         // and a third for the drawer. It resets paint only; layout stays with
         // the component stylesheets.
+        // 4.8.3: production pages load pre-concatenated bundles of the
+        // stylesheets that always arrive back-to-back (same order, same
+        // inline-style positions), cutting the booking page from ten
+        // stylesheet requests to six. SCRIPT_DEBUG keeps the separate files.
+        $core_bundle_rel   = 'assets/css/yatoon-booking-core.bundle.min' . $core_css_suffix . '.css';
+        $layers_bundle_rel = 'assets/css/yatoon-booking-layers.bundle.min' . $core_css_suffix . '.css';
+        $extras_bundle_rel = 'assets/css/yatoon-booking-extras.bundle.min.css';
+        $use_css_bundles   = ! $is_debug && file_exists( $core_css_file )
+            && file_exists( SBS_PLUGIN_DIR . $core_bundle_rel )
+            && file_exists( SBS_PLUGIN_DIR . $layers_bundle_rel )
+            && file_exists( SBS_PLUGIN_DIR . $extras_bundle_rel );
+
         $isolation_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-theme-isolation.css';
         $isolation_dep      = array();
-        if ( file_exists( $isolation_css_file ) ) {
+        if ( ! $use_css_bundles && file_exists( $isolation_css_file ) ) {
             YATOON_Asset_Fingerprint::enqueue_style(
                 'yatoon-theme-isolation',
                 'assets/css/yatoon-theme-isolation.css',
@@ -509,11 +580,19 @@ class YATOON_Frontend {
             $isolation_dep = array( 'yatoon-theme-isolation' );
         }
 
+        wp_register_style( 'yatoon-translation-layout', false, array(), YATOON_VERSION );
+        wp_enqueue_style( 'yatoon-translation-layout' );
+        wp_add_inline_style( 'yatoon-translation-layout', '.sbs-booking-container .sbs-step-2 .sbs-btn-back,.sbs-booking-container .sbs-step-2 .sbs-btn-next{white-space:nowrap!important;min-width:80px!important;flex-shrink:0!important}.sbs-booking-container .sbs-view-toggle{white-space:nowrap!important;min-width:52px!important;writing-mode:horizontal-tb!important;word-break:normal!important}' );
         $final_style_handle = 'yatoon-motion-polish';
         if ( ! $is_debug && file_exists( $core_css_file ) ) {
             // Keep every service-picker layout rule in the first-paint core.
             // Styles for later steps are isolated in the lazy flow chunk.
-            YATOON_Asset_Fingerprint::enqueue_style( 'sbs-frontend-css', 'assets/css/yatoon-booking-core.min' . $core_css_suffix . '.css', $isolation_dep, $core_css_ver );
+            if ( $use_css_bundles ) {
+                // Theme isolation + core, in that order.
+                YATOON_Asset_Fingerprint::enqueue_style( 'sbs-frontend-css', $core_bundle_rel, array(), $core_css_ver . '.' . filemtime( SBS_PLUGIN_DIR . $core_bundle_rel ) );
+            } else {
+                YATOON_Asset_Fingerprint::enqueue_style( 'sbs-frontend-css', 'assets/css/yatoon-booking-core.min' . $core_css_suffix . '.css', $isolation_dep, $core_css_ver );
+            }
             $final_style_handle = 'sbs-frontend-css';
         } else {
             YATOON_Asset_Fingerprint::enqueue_style( 'sbs-frontend-css', 'assets/css/frontend' . $min_css . '.css', $isolation_dep, $frontend_css_ver );
@@ -552,99 +631,128 @@ class YATOON_Frontend {
         );
         $final_style_handle = 'yatoon-booking-final';
 
-        // 4.7.6: a separate, scoped color-scheme layer keeps Light/Dark
-        // concerns out of the three brand templates and their component CSS.
-        $color_scheme_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-color-schemes' . YATOON_ASSET_SUFFIX . '.css';
-        if ( ! file_exists( $color_scheme_css_file ) ) {
-            $color_scheme_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-color-schemes.css';
-        }
-        YATOON_Asset_Fingerprint::enqueue_style(
-            'yatoon-color-schemes',
-            str_replace( SBS_PLUGIN_DIR, '', $color_scheme_css_file ),
-            array( $final_style_handle ),
-            SBS_VERSION . '.' . ( file_exists( $color_scheme_css_file ) ? filemtime( $color_scheme_css_file ) : '0' )
+        // Merchant controls for the booking title and appointment-type cards.
+        $appt_type_layout = get_option( 'yatoon_appt_type_layout', 'stacked' );
+        $appt_type_layout = in_array( $appt_type_layout, array( 'stacked', 'side-by-side' ), true ) ? $appt_type_layout : 'stacked';
+        $appt_type_size = get_option( 'yatoon_appt_type_size', 'compact' );
+        $appt_type_size = in_array( $appt_type_size, array( 'compact', 'standard', 'large' ), true ) ? $appt_type_size : 'compact';
+        $appt_type_title_size = max( 12, min( 24, absint( get_option( 'yatoon_appt_type_title_size', 18 ) ) ) );
+        $appt_type_layout_css = 'side-by-side' === $appt_type_layout
+            ? '.sbs-booking-container .sbs-appt-type-layout-side-by-side .sbs-appt-type-cards{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important}'
+            : '.sbs-booking-container .sbs-appt-type-layout-stacked .sbs-appt-type-cards{display:flex!important;flex-direction:column!important}';
+        $appt_type_sizes_css = array(
+            'compact'  => '.sbs-booking-container .sbs-appt-type-size-compact .sbs-appt-type-card{min-height:56px!important;padding:8px 10px!important}.sbs-booking-container .sbs-appt-type-size-compact .sbs-appt-type-icon{width:28px!important;height:28px!important;font-size:18px!important}',
+            'standard' => '.sbs-booking-container .sbs-appt-type-size-standard .sbs-appt-type-card{min-height:64px!important;padding:10px 12px!important}.sbs-booking-container .sbs-appt-type-size-standard .sbs-appt-type-icon{width:32px!important;height:32px!important;font-size:20px!important}',
+            'large'    => '.sbs-booking-container .sbs-appt-type-size-large .sbs-appt-type-card{min-height:80px!important;padding:12px 14px!important}.sbs-booking-container .sbs-appt-type-size-large .sbs-appt-type-icon{width:40px!important;height:40px!important;font-size:23px!important}',
         );
-        $final_style_handle = 'yatoon-color-schemes';
-
-        // 4.7.1: one final, separately cached image layer prevents older
-        // theme/builder 16:9 and 4:3 rules from making service artwork look
-        // inconsistent. The saved per-service crop point remains respected.
-        $service_image_frame_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-service-image-frame.css';
-        YATOON_Asset_Fingerprint::enqueue_style(
-            'yatoon-service-image-frame',
-            'assets/css/yatoon-service-image-frame.css',
-            array( $final_style_handle ),
-            SBS_VERSION . '.' . ( file_exists( $service_image_frame_file ) ? filemtime( $service_image_frame_file ) : '0' )
-        );
-        $final_style_handle = 'yatoon-service-image-frame';
-
-        // 4.7.2 build 4721: theme armor. Two problems are answered by one file
-        // whose name carries the build number.
-        //
-        // Themes that skin the bare `button` element globally (Astra and most
-        // page builders set background-color, border-radius, padding and
-        // text-transform on it) repainted the mobile cart bar's controls,
-        // because those are plain buttons the flow deliberately leaves
-        // unstyled. Rules that neutralise that already existed in
-        // yatoon-booking-final.css -- but on a site that strips ?ver= from
-        // asset URLs the browser never fetches the updated file, so they never
-        // arrive. This layer is self-sufficient for that reason: it repeats
-        // what it needs rather than assuming the other stylesheets on the page
-        // are the versions that shipped with this release.
-        $armor_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-theme-armor-4723' . YATOON_ASSET_SUFFIX . '.css';
-        if ( ! file_exists( $armor_css_file ) ) {
-            $armor_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-theme-armor-4723.css';
+        // Keep the card title above its description on every screen width.
+        // Reduce empty space, never constrain the height of translated descriptions.
+        // Keep geometry here so bundled, unbundled and RTL assets share the settings.
+        $appt_type_css = '.sbs-booking-container .sbs-form-step .sbs-appt-type-wrap{padding:12px!important}'
+            . '.sbs-booking-container .sbs-appt-type-wrap .sbs-appt-type-label{margin-bottom:8px!important}'
+            . '.sbs-booking-container .sbs-appt-type-wrap .sbs-appt-type-cards{gap:8px!important}'
+            . '.sbs-booking-container .sbs-appt-type-wrap .sbs-appt-type-card{height:auto!important;gap:10px!important;text-align:start!important;min-width:0!important}'
+            . '.sbs-booking-container .sbs-appt-type-wrap .sbs-appt-type-text{display:flex!important;flex:1 1 auto!important;flex-direction:column!important;gap:2px!important;min-width:0!important;white-space:normal!important;overflow-wrap:anywhere}'
+            . '.sbs-booking-container .sbs-appt-type-wrap .sbs-appt-type-sub{font-size:12px!important;line-height:1.4!important;white-space:normal!important}'
+            . '.sbs-booking-container .sbs-appt-type-wrap .sbs-appt-type-check{width:18px!important;height:18px!important;flex:0 0 18px!important}'
+            . $appt_type_layout_css
+            . $appt_type_sizes_css[ $appt_type_size ]
+            . '.sbs-booking-container .sbs-appt-type-wrap .sbs-appt-type-title{font-size:' . $appt_type_title_size . 'px!important}';
+        if ( 'side-by-side' === $appt_type_layout ) {
+            $appt_type_css .= '@media(max-width:640px){.sbs-booking-container .sbs-appt-type-layout-side-by-side .sbs-appt-type-cards{grid-template-columns:minmax(0,1fr)!important}}';
         }
-        if ( file_exists( $armor_css_file ) ) {
+        wp_add_inline_style( $final_style_handle, $appt_type_css );
+
+        if ( $use_css_bundles ) {
+            // Color schemes + service image frame + theme armor + responsive
+            // layout, in that order, as one cached file.
             YATOON_Asset_Fingerprint::enqueue_style(
-                'yatoon-theme-armor',
-                str_replace( SBS_PLUGIN_DIR, '', $armor_css_file ),
+                'yatoon-booking-responsive',
+                $layers_bundle_rel,
                 array( $final_style_handle ),
-                SBS_VERSION . '.' . filemtime( $armor_css_file )
+                SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $layers_bundle_rel )
             );
-            $final_style_handle = 'yatoon-theme-armor';
-        }
+            $final_style_handle = 'yatoon-booking-responsive';
+        } else {
+            // 4.7.6: a separate, scoped color-scheme layer keeps Light/Dark
+            // concerns out of the three brand templates and their component CSS.
+            $color_scheme_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-color-schemes' . YATOON_ASSET_SUFFIX . '.css';
+            if ( ! file_exists( $color_scheme_css_file ) ) {
+                $color_scheme_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-color-schemes.css';
+            }
+            YATOON_Asset_Fingerprint::enqueue_style(
+                'yatoon-color-schemes',
+                str_replace( SBS_PLUGIN_DIR, '', $color_scheme_css_file ),
+                array( $final_style_handle ),
+                SBS_VERSION . '.' . ( file_exists( $color_scheme_css_file ) ? filemtime( $color_scheme_css_file ) : '0' )
+            );
+            $final_style_handle = 'yatoon-color-schemes';
 
-        // Tablet layouts need a full-width booking column; ordering the sidebar
-        // separately also prevents old rail rules from swapping grid widths.
-        $responsive_css_rel = 'assets/css/yatoon-booking-responsive' . YATOON_ASSET_SUFFIX . $final_css_rtl . '.css';
-        YATOON_Asset_Fingerprint::enqueue_style(
-            'yatoon-booking-responsive',
-            $responsive_css_rel,
-            array( $final_style_handle ),
-            SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $responsive_css_rel )
-        );
-        $final_style_handle = 'yatoon-booking-responsive';
+            // 4.7.1: one final, separately cached image layer prevents older
+            // theme/builder 16:9 and 4:3 rules from making service artwork look
+            // inconsistent. The saved per-service crop point remains respected.
+            $service_image_frame_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-service-image-frame.css';
+            YATOON_Asset_Fingerprint::enqueue_style(
+                'yatoon-service-image-frame',
+                'assets/css/yatoon-service-image-frame.css',
+                array( $final_style_handle ),
+                SBS_VERSION . '.' . ( file_exists( $service_image_frame_file ) ? filemtime( $service_image_frame_file ) : '0' )
+            );
+            $final_style_handle = 'yatoon-service-image-frame';
+
+            // 4.7.2 build 4721: theme armor. Two problems are answered by one file
+            // whose name carries the build number.
+            //
+            // Themes that skin the bare `button` element globally (Astra and most
+            // page builders set background-color, border-radius, padding and
+            // text-transform on it) repainted the mobile cart bar's controls,
+            // because those are plain buttons the flow deliberately leaves
+            // unstyled. Rules that neutralise that already existed in
+            // yatoon-booking-final.css -- but on a site that strips ?ver= from
+            // asset URLs the browser never fetches the updated file, so they never
+            // arrive. This layer is self-sufficient for that reason: it repeats
+            // what it needs rather than assuming the other stylesheets on the page
+            // are the versions that shipped with this release.
+            $armor_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-theme-armor-4723' . YATOON_ASSET_SUFFIX . '.css';
+            if ( ! file_exists( $armor_css_file ) ) {
+                $armor_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-theme-armor-4723.css';
+            }
+            if ( file_exists( $armor_css_file ) ) {
+                YATOON_Asset_Fingerprint::enqueue_style(
+                    'yatoon-theme-armor',
+                    str_replace( SBS_PLUGIN_DIR, '', $armor_css_file ),
+                    array( $final_style_handle ),
+                    SBS_VERSION . '.' . filemtime( $armor_css_file )
+                );
+                $final_style_handle = 'yatoon-theme-armor';
+            }
+
+            // Tablet layouts need a full-width booking column; ordering the sidebar
+            // separately also prevents old rail rules from swapping grid widths.
+            $responsive_css_rel = 'assets/css/yatoon-booking-responsive' . YATOON_ASSET_SUFFIX . $final_css_rtl . '.css';
+            YATOON_Asset_Fingerprint::enqueue_style(
+                'yatoon-booking-responsive',
+                $responsive_css_rel,
+                array( $final_style_handle ),
+                SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $responsive_css_rel )
+            );
+            $final_style_handle = 'yatoon-booking-responsive';
+        }
 
         // Keep the AI helper hierarchy and result-card spacing consistent in
         // wide layouts too; this is intentionally inline so minified assets
         // and theme/page-builder styles cannot restore the old flex layout.
-        wp_add_inline_style( $final_style_handle, '.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header{display:block!important;position:relative!important;padding:0 40px 0 0!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header strong{display:block!important;line-height:1.3!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header>span{display:block!important;margin-top:6px!important;line-height:1.45!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse{display:inline-flex!important;align-items:center!important;justify-content:center!important;top:0!important;right:0!important;left:auto!important;width:30px!important;height:30px!important;min-width:30px!important;padding:0!important;border:1px solid #e2e8f0!important;border-radius:10px!important;background:#f8fafc!important;color:#64748b!important;box-shadow:0 2px 6px rgba(15,23,42,.06)!important;font-size:0!important;line-height:1!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse::before{content:"⌃";font-size:18px!important;font-weight:700!important;line-height:1!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse:hover{border-color:#cbd5e1!important;background:#eef2f7!important;color:#334155!important}.sbs-booking-container .sbs-services-list{margin-top:28px!important}' );
+        wp_add_inline_style( $final_style_handle, '.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header{display:block!important;position:relative!important;padding:0 40px 0 0!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header strong{display:block!important;line-height:1.3!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-helper-header>span{display:block!important;margin-top:6px!important;line-height:1.45!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse{display:inline-flex!important;align-items:center!important;justify-content:center!important;top:0!important;right:0!important;left:auto!important;width:30px!important;height:30px!important;min-width:30px!important;padding:0!important;border:1px solid #e2e8f0!important;border-radius:10px!important;background:#f8fafc!important;color:#64748b!important;box-shadow:0 2px 6px rgba(15,23,42,.06)!important;font-size:0!important;line-height:1!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse::before{content:"⌃";font-size:18px!important;font-weight:700!important;line-height:1!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse:hover{border-color:#cbd5e1!important;background:#eef2f7!important;color:#334155!important}.sbs-booking-container .sbs-services-list{margin-top:14px!important}' );
 
         // Apply the collapsed state globally as well; the original state rules
         // were scoped to mobile and allowed the blue close button to leak into
         // wide layouts when the helper started collapsed.
         wp_add_inline_style( $final_style_handle, '.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-helper-header,.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-helper-body,.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-toggle{display:none!important}.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-collapse{display:none!important}.sbs-booking-container .yatoon-ai-helper.is-collapsed .yatoon-ai-toggle{display:flex!important;align-items:center!important;justify-content:space-between!important;width:100%!important;min-height:44px!important;margin:0!important;padding:11px 14px!important;box-sizing:border-box!important;border:1px solid #e2e8f0!important;border-radius:14px!important;background:#f8fafc!important;color:#334155!important;box-shadow:0 2px 8px rgba(15,23,42,.05)!important}.sbs-booking-container .yatoon-ai-helper:not(.is-collapsed) .yatoon-ai-collapse{position:absolute!important}' );
 
-        // 4.6.1: card on file. Stripe.js has to come from Stripe's own domain --
-        // PCI rules forbid self-hosting it, and a stale local copy would be a
-        // security problem rather than a performance win. Both files load only
-        // when the salon has actually switched the feature on.
-        if ( class_exists( 'YATOON_Card_On_File' ) && YATOON_Card_On_File::is_enabled() ) {
-            // Fall back to the unminified file rather than 404ing if a build
-            // step was skipped -- a missing card script means the customer
-            // cannot save a card at all.
-            $cof_suffix = ( $min_js && file_exists( SBS_PLUGIN_DIR . 'assets/js/yatoon-card-on-file' . $min_js . '.js' ) ) ? $min_js : '';
-            $cof_file   = SBS_PLUGIN_DIR . 'assets/js/yatoon-card-on-file' . $cof_suffix . '.js';
-            $cof_ver    = file_exists( $cof_file ) ? SBS_VERSION . '.' . filemtime( $cof_file ) : SBS_VERSION;
-            wp_enqueue_script( 'stripe-js', 'https://js.stripe.com/v3/', array(), null, true ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
-            wp_enqueue_script( 'yatoon-card-on-file', SBS_PLUGIN_URL . 'assets/js/yatoon-card-on-file' . $cof_suffix . '.js', array( 'jquery', 'stripe-js' ), $cof_ver, true );
-            wp_localize_script( 'yatoon-card-on-file', 'yatoonCof', array(
-                'ajaxUrl'        => admin_url( 'admin-ajax.php' ),
-                'nonce'          => wp_create_nonce( 'yatoon_frontend_nonce' ),
-                'publishableKey' => YATOON_Card_On_File::publishable_key(),
-                'required'       => 'required' === YATOON_Card_On_File::capture_mode() ? 1 : 0,
-            ) );
+        // 4.6.1 card on file (Stripe), 4.11.0 also Square. The class enqueues
+        // its own processor SDK, so this shared file names no payment host.
+        if ( class_exists( 'YATOON_Card_On_File' ) && method_exists( 'YATOON_Card_On_File', 'enqueue_assets' ) ) {
+            YATOON_Card_On_File::enqueue_assets( $min_js );
         }
 
         // Keep navigation and booking logic as separate cacheable files. The
@@ -654,19 +762,53 @@ class YATOON_Frontend {
         YATOON_Share_Booking::enqueue_assets( $final_style_handle );
         // Loaded after the production core and final theme layers. The fresh filename
         // also bypasses caches that strip query-string version parameters.
-        $seasonal_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-seasonal-viewport-4781.css';
-        YATOON_Asset_Fingerprint::enqueue_style(
-            'yatoon-seasonal-viewport-4781',
-            'assets/css/yatoon-seasonal-viewport-4781.css',
-            array( $final_style_handle ),
-            SBS_VERSION . '.' . filemtime( $seasonal_css_file )
-        );
-        YATOON_Asset_Fingerprint::enqueue_style(
-            'yatoon-booking-discovery', 'assets/css/yatoon-booking-discovery.css',
-            array( 'yatoon-seasonal-viewport-4781' ), YATOON_INTERNAL_BUILD
-        );
+        if ( $use_css_bundles ) {
+            // Seasonal viewport layer + discovery styles, in that order.
+            YATOON_Asset_Fingerprint::enqueue_style(
+                'yatoon-seasonal-viewport-4781',
+                $extras_bundle_rel,
+                array( $final_style_handle ),
+                SBS_VERSION . '.' . filemtime( SBS_PLUGIN_DIR . $extras_bundle_rel )
+            );
+        } else {
+            $seasonal_css_file = SBS_PLUGIN_DIR . 'assets/css/yatoon-seasonal-viewport-4781.css';
+            YATOON_Asset_Fingerprint::enqueue_style(
+                'yatoon-seasonal-viewport-4781',
+                'assets/css/yatoon-seasonal-viewport-4781.css',
+                array( $final_style_handle ),
+                SBS_VERSION . '.' . filemtime( $seasonal_css_file )
+            );
+            YATOON_Asset_Fingerprint::enqueue_style(
+                'yatoon-booking-discovery', 'assets/css/yatoon-booking-discovery.css',
+                array( 'yatoon-seasonal-viewport-4781' ), YATOON_INTERNAL_BUILD
+            );
+        }
         YATOON_Asset_Fingerprint::enqueue_script( 'yatoon-category-bar-423', 'assets/js/' . $category_slug . $category_min_js . '.js', array( 'jquery' ), $category_bar_js_ver, true );
-        YATOON_Asset_Fingerprint::enqueue_script( 'sbs-frontend-js', 'assets/js/frontend' . $min_js . '.js', array( 'jquery', 'yatoon-category-bar-423', 'yatoon-share-booking' ), $frontend_js_ver, true );
+        // 4.8.5: the booking form ships as four ordered files -- the core
+        // (frontend.js, which carries yatoonData and translations), two
+        // feature files that add methods to the form, and frontend-boot.js,
+        // which starts the form only after every part has loaded. Production
+        // loads them as one pre-joined file; SCRIPT_DEBUG loads each source.
+        $frontend_bundle_rel  = 'assets/js/frontend.bundle.min.js';
+        $frontend_bundle_file = SBS_PLUGIN_DIR . $frontend_bundle_rel;
+        $use_js_bundle        = ! $is_debug && file_exists( $frontend_bundle_file );
+        if ( $use_js_bundle ) {
+            YATOON_Asset_Fingerprint::enqueue_script( 'sbs-frontend-js', $frontend_bundle_rel, array( 'jquery', 'yatoon-category-bar-423', 'yatoon-share-booking' ), $asset_build . '.' . filemtime( $frontend_bundle_file ), true );
+        } else {
+            YATOON_Asset_Fingerprint::enqueue_script( 'sbs-frontend-js', 'assets/js/frontend' . $min_js . '.js', array( 'jquery', 'yatoon-category-bar-423', 'yatoon-share-booking' ), $frontend_js_ver, true );
+        }
+        YATOON_Asset_Fingerprint::enqueue_style( 'yatoon-gender-preference', 'assets/css/gender-preference.css', array(), YATOON_INTERNAL_BUILD );
+        $yatoon_part_dep = 'sbs-frontend-js';
+        foreach ( $use_js_bundle ? array() : array( 'flow', 'cart', 'boot' ) as $yatoon_part ) {
+            $yatoon_part_rel  = 'assets/js/frontend-' . $yatoon_part . $min_js . '.js';
+            $yatoon_part_file = SBS_PLUGIN_DIR . $yatoon_part_rel;
+            if ( ! file_exists( $yatoon_part_file ) ) {
+                $yatoon_part_rel  = 'assets/js/frontend-' . $yatoon_part . '.js';
+                $yatoon_part_file = SBS_PLUGIN_DIR . $yatoon_part_rel;
+            }
+            YATOON_Asset_Fingerprint::enqueue_script( 'sbs-frontend-' . $yatoon_part, $yatoon_part_rel, array( $yatoon_part_dep ), $asset_build . '.' . ( file_exists( $yatoon_part_file ) ? filemtime( $yatoon_part_file ) : '0' ), true );
+            $yatoon_part_dep = 'sbs-frontend-' . $yatoon_part;
+        }
         // Seasonal decorations live at the document level so transformed or clipped page-builder wrappers
         // cannot confine them to the booking widget's first viewport.
         wp_add_inline_script( 'sbs-frontend-js', '(function(){function mount(){if(!document.body)return;document.querySelectorAll(".yatoon-snowfall-layer,.yatoon-bat-layer,.yatoon-pumpkin-layer,.yatoon-leaf-layer").forEach(function(layer){if(layer.dataset.yatoonViewportLayer)return;var root=layer.closest(".sbs-booking-container");if(!root)return;var theme=(root.className.match(/yatoon-template-[a-z0-9-]+/)||[])[0]||"";layer.dataset.yatoonTemplate=theme.replace("yatoon-template-","");layer.dataset.yatoonColorScheme=root.getAttribute("data-yatoon-color-scheme")||"follow-system";layer.classList.add("yatoon-effect-viewport-layer");layer.dataset.yatoonViewportLayer="1";document.body.appendChild(layer);});}if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount,{once:true});else mount();})();', 'after' );
@@ -738,6 +880,17 @@ class YATOON_Frontend {
             $heading_color  = get_option('sbs_heading_color', get_option('yatoon_heading_color', $heading_color));
         }
 
+        // 4.13.2: the Text Us button follows the booking theme unless the owner picked
+        // its own colours. A stored pink/white pair is the old default, not a choice.
+        $textus_bg_set   = strtolower( (string) get_option( 'yatoon_textus_bg_color', '' ) );
+        $textus_text_set = strtolower( (string) get_option( 'yatoon_textus_text_color', '' ) );
+        if ( ! isset( $template_palettes[ $booking_template ] ) && ( '' === $textus_bg_set || '#ec4899' === $textus_bg_set ) ) {
+            $textus_bg = $primary;
+        }
+        if ( '' === $textus_text_set || '#ffffff' === $textus_text_set ) {
+            $textus_text = yatoon_readable_text_color( $textus_bg );
+        }
+
         // -- Button fonts (per-button, falls back to shared sbs_btn_font) --------
         $btn_font_key        = get_option('yatoon_btn_font',          'system');
         $add_btn_font_key    = get_option('yatoon_add_btn_font',      $btn_font_key);
@@ -804,7 +957,7 @@ class YATOON_Frontend {
         $add_guest_btn_color  = get_option('sbs_add_guest_btn_text_color',  '#16a34a');
         $add_guest_btn_bg     = get_option('sbs_add_guest_btn_bg_color',    '#f0fdf4');
         $add_guest_btn_radius = intval(get_option('sbs_add_guest_btn_radius', 20));
-        $max_guests_together  = max(0, min(10, intval(get_option('yatoon_max_guests_together', 2))));
+        $max_guests_together  = yatoon_effective_max_guests();
 
         $conf_btn_has_custom_color = $is_custom_template;
         $conf_btn_label   = get_option('sbs_confirm_btn_label',      'Confirm All Bookings');
@@ -1309,6 +1462,10 @@ class YATOON_Frontend {
             'confirm'        => sanitize_text_field($conf_btn_label) ?: 'Confirm All Bookings',
             'confirm_single' => sanitize_text_field($conf_single_btn_label) ?: 'Confirm Booking',
         );
+        foreach ( $btn_labels as $btn_key => $btn_label ) {
+            if ( 'add_for_person' === $btn_key ) { continue; }
+            $btn_labels[ $btn_key ] = YATOON_Customer_Language::customer_button_label( $btn_label );
+        }
 
         // Get logged-in user's display name/initial for the guest review screen
         $current_user      = wp_get_current_user();
@@ -1338,16 +1495,15 @@ class YATOON_Frontend {
             'components' => 'buttons',
             'intent'     => 'capture',
         ), 'https://www.paypal.com/sdk/js') : '';
-        $square_sdk = $square_payments_active
-            ? ( get_option('yatoon_square_environment', 'production') === 'sandbox'
-                ? 'https://sandbox.web.squarecdn.com/v1/square.js'
-                : 'https://web.squarecdn.com/v1/square.js' )
+        $square_sdk = ( $square_payments_active && class_exists( 'Yatoon_Square_Payments' ) && method_exists( 'Yatoon_Square_Payments', 'sdk_url' ) )
+            ? Yatoon_Square_Payments::sdk_url()
             : '';
         wp_localize_script('sbs-frontend-js', 'yatoonData', array(
             'ajax_url'          => admin_url('admin-ajax.php'),
             'nonce'             => wp_create_nonce('yatoon_frontend_nonce'),
             'turnstileEnabled'  => get_option('yatoon_turnstile_enabled', '0') === '1' && !empty(get_option('yatoon_turnstile_site_key')),
             'turnstileSiteKey'  => get_option('yatoon_turnstile_site_key', ''),
+            'turnstileFailClosed' => get_option('yatoon_turnstile_fail_closed', '0') === '1',
             'siteTimezone'      => $booking_timezone->getName(),
             // 4.4.3: tax so the summary can show what the customer will
             // actually be charged. Without this the panel showed the net price
@@ -1379,23 +1535,28 @@ class YATOON_Frontend {
             'clientInitial'     => sanitize_text_field( $client_initial ),
             'btnLabels'         => $btn_labels,
             'portalUrl'         => esc_url_raw(get_option('yatoon_portal_url', '')),
-            'portalLabel'       => sanitize_text_field(get_option('yatoon_portal_label', 'My Appointments')),
+            'portalLabel'       => YATOON_Customer_Language::customer_button_label( sanitize_text_field(get_option('yatoon_portal_label', 'My Appointments')) ),
+            'customerLocale' => str_replace( '_', '-', YATOON_Customer_Language::language() ),
             'bookNewUrl'        => esc_url_raw(get_option('yatoon_book_new_url', '')),
             'headerOffset'      => intval(get_option('yatoon_header_offset', 0)),
             'multiApptEnabled'  => get_option('yatoon_multi_appointment', '1') === '1',
             'maxGuestsTogether' => $max_guests_together,
             'maxAdvanceDays'     => max( 1, min( 730, (int) get_option( 'yatoon_max_advance_days', 90 ) ) ),
             'featureChunks'      => array(
-                'recovery' => esc_url_raw( SBS_PLUGIN_URL . 'assets/js/frontend-recovery' . ( $is_debug ? '' : '.min' ) . '.js?ver=' . rawurlencode( $asset_build . '.' . filemtime(SBS_PLUGIN_DIR.'assets/js/frontend-recovery' . ( $is_debug ? '' : '.min' ) . '.js') ) ),
-                'checkout' => esc_url_raw( SBS_PLUGIN_URL . 'assets/js/frontend-checkout' . ( $is_debug ? '' : '.min' ) . '.js?ver=' . rawurlencode( $asset_build . '.' . filemtime(SBS_PLUGIN_DIR.'assets/js/frontend-checkout' . ( $is_debug ? '' : '.min' ) . '.js') ) ),
-                'payments' => esc_url_raw( SBS_PLUGIN_URL . 'assets/js/frontend-payments' . $payment_min_js . '.js?ver=' . rawurlencode( $payment_js_ver ) ),
+                // 4.8.5: steps 2-5 methods (production only; SCRIPT_DEBUG loads them eagerly).
+                'steps' => ( ! $is_debug && file_exists( SBS_PLUGIN_DIR . 'assets/js/frontend-steps.min.js' ) )
+                    ? self::lazy_asset_url( 'assets/js/frontend-steps.min.js', $asset_build )
+                    : '',
+                'recovery' => self::lazy_asset_url( 'assets/js/frontend-recovery' . ( $is_debug ? '' : '.min' ) . '.js', $asset_build ),
+                'checkout' => self::lazy_asset_url( 'assets/js/frontend-checkout' . ( $is_debug ? '' : '.min' ) . '.js', $asset_build ),
+                'payments' => self::lazy_asset_url( 'assets/js/frontend-payments' . $payment_min_js . '.js', $payment_js_ver ),
                 'availability' => ( ! $is_debug && file_exists( $availability_js_file ) )
-                    ? esc_url_raw( SBS_PLUGIN_URL . 'assets/js/frontend-availability.min.js?ver=' . rawurlencode( $availability_js_ver ) )
+                    ? self::lazy_asset_url( 'assets/js/frontend-availability.min.js', $availability_js_ver )
                     : '',
             ),
             'featureStyles'      => array(
                 'bookingFlow' => ( ! $is_debug && file_exists( SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-flow.min' . $core_css_suffix . '.css' ) )
-                    ? esc_url_raw( SBS_PLUGIN_URL . 'assets/css/yatoon-booking-flow.min' . $core_css_suffix . '.css?ver=' . rawurlencode( $asset_build . '.' . filemtime( SBS_PLUGIN_DIR . 'assets/css/yatoon-booking-flow.min' . $core_css_suffix . '.css' ) ) )
+                    ? self::lazy_asset_url( 'assets/css/yatoon-booking-flow.min' . $core_css_suffix . '.css', $asset_build )
                     : '',
             ),
             'virtualServiceIds'  => array_values( array_unique( array_merge(
@@ -1405,24 +1566,27 @@ class YATOON_Frontend {
             'immersiveMode'     => get_option('yatoon_booking_immersive_mode', '1') === '1',
             'serviceOptions'     => $this->get_preloaded_service_options(),
             'serviceStaff'       => $this->get_preloaded_service_staff(),
+            'genderPreferenceEnabled' => YATOON_Gender_Preference::enabled(),
+            'customerGenderPreference' => $this->signed_in_gender_preference(),
             'bookingLabels'       => array(
-                'servicePopular'    => sanitize_text_field(get_option('yatoon_service_popular_label', 'Popular')),
+                'staffTitle'        => YATOON_Staff_Terminology::config(),
+                'servicePopular'    => YATOON_Customer_Language::customer_default_label( sanitize_text_field(get_option('yatoon_service_popular_label', 'Popular')), 'Popular' ),
                 'customizeKicker'   => sanitize_text_field(get_option('yatoon_option_customize_kicker', 'Customize your service')),
                 'relatedEyebrow'    => sanitize_text_field(get_option('yatoon_option_related_eyebrow', 'Related choices')),
                 'relatedTitle'      => sanitize_text_field(get_option('yatoon_option_related_title', 'Choose what fits your visit')),
                 'relatedHint'       => sanitize_text_field(get_option('yatoon_option_related_hint', 'Tap to select')),
-                'mainGroupLabel'    => sanitize_text_field(get_option('yatoon_option_main_group_label', 'Choose one option')),
+                'mainGroupLabel'    => YATOON_Customer_Language::customer_default_label( sanitize_text_field(get_option('yatoon_option_main_group_label', 'Choose one option')), 'Choose one option' ),
             'mainGroupHelp'     => sanitize_text_field(get_option('yatoon_option_main_group_help', __( 'Pick the main style or variation for this service.', 'yatoon-booking-system' ))),
-                'addonGroupLabel'   => sanitize_text_field(get_option('yatoon_option_addon_group_label', 'Recommended add-ons')),
+                'addonGroupLabel'   => YATOON_Customer_Language::customer_default_label( sanitize_text_field(get_option('yatoon_option_addon_group_label', 'Recommended add-ons')), 'Recommended add-ons' ),
             'addonGroupHelp'    => sanitize_text_field(get_option('yatoon_option_addon_group_help', __( 'Optional extras you can add to this appointment.', 'yatoon-booking-system' ))),
-                'recommendedBadge'  => sanitize_text_field(get_option('yatoon_option_recommended_badge_label', 'Recommended')),
-                'popularBadge'      => sanitize_text_field(get_option('yatoon_option_popular_badge_label', 'Popular')),
-                'addonBadge'        => sanitize_text_field(get_option('yatoon_option_addon_badge_label', 'Add-on')),
+                'recommendedBadge'  => YATOON_Customer_Language::customer_default_label( sanitize_text_field(get_option('yatoon_option_recommended_badge_label', 'Recommended')), 'Recommended' ),
+                'popularBadge'      => YATOON_Customer_Language::customer_default_label( sanitize_text_field(get_option('yatoon_option_popular_badge_label', 'Popular')), 'Popular' ),
+                'addonBadge'        => YATOON_Customer_Language::customer_default_label( sanitize_text_field(get_option('yatoon_option_addon_badge_label', 'Add-on')), 'Add-on' ),
+                'anyStaffNote'      => sanitize_text_field(YATOON_Gender_Preference::note()),
             ),
             'policyEnabled'     => get_option('yatoon_policy_enabled', '0') === '1',
             'policyRequireAck'  => get_option('yatoon_policy_require_ack', '1') === '1',
             'consentEnabled'    => get_option('yatoon_consent_enabled', '0') === '1',
-            'couponsEnabled'    => yatoon_is_pro() && get_option('yatoon_enable_coupons', '0') === '1',
             'dynamicPricingEnabled' => yatoon_is_pro() && class_exists( 'YATOON_Dynamic_Pricing' ) && get_option( 'yatoon_dynamic_pricing_enabled', '0' ) === '1',
             'depositEnabled'    => $deposit_active,
             'nativePaymentMode' => $native_payment_active && class_exists( 'Yatoon_Stripe' ) ? Yatoon_Stripe::booking_payment_mode() : 'deposit',
@@ -1438,7 +1602,11 @@ class YATOON_Frontend {
             'depositType'       => $native_payment_active ? sanitize_key( (string) get_option( 'yatoon_deposit_type', 'fixed' ) ) : '',
             'depositAmount'     => $native_payment_active ? (float) get_option( 'yatoon_deposit_amount', 20 ) : 0,
             'depositMinimum'    => $native_payment_active ? $yatoon_deposit_minimum : 0,
+            // Added to the amount due now for each "price varies" service (see YATOON_Service_Pricing::request_varies_deposit()).
+            'variesDeposit'     => $native_payment_active ? YATOON_Service_Pricing::varies_deposit_amount() : 0,
             'stripePublishableKey' => sanitize_text_field(get_option('yatoon_deposit_stripe_key', '')),
+            'paymentStylesUrl'  => ( $deposit_active || $paypal_active || $square_payments_active ) ? self::lazy_asset_url( 'assets/css/yatoon-payments' . ( $is_debug ? '' : '.min' ) . '.css', $asset_build ) : '',
+            'stripeTestMode'    => ( $deposit_active && class_exists( 'Yatoon_Stripe' ) && Yatoon_Stripe::is_test_mode() ) ? '1' : '',
             'stripeSdkUrl'      => $deposit_active ? 'https://js.stripe.com/v3/' : '',
             'paypalPaymentsEnabled' => $paypal_active,
             'paypalSdkUrl'      => esc_url_raw( $paypal_sdk ),
@@ -1447,25 +1615,27 @@ class YATOON_Frontend {
             'squarePaymentMode'  => class_exists('Yatoon_Square_Payments') ? Yatoon_Square_Payments::payment_mode() : 'deposit',
             'squarePaymentMethods' => class_exists('Yatoon_Square_Payments') ? Yatoon_Square_Payments::enabled_methods() : array('card'),
             'squareApplicationId'=> sanitize_text_field(get_option('yatoon_square_application_id', '')),
-            'squareLocationId'   => sanitize_text_field( yatoon_external_location_id() ),
+            // Payment location follows the Square payment API, independently of the scheduling platform.
+            'squareLocationId'   => sanitize_text_field( get_option( 'yatoon_square_location_id', '' ) ),
             'squareEnvironment'  => sanitize_key(get_option('yatoon_square_environment', 'production')),
             'squareCountryCode'  => strtoupper(sanitize_text_field(get_option('yatoon_square_country_code', 'US'))),
             'currency'           => strtoupper(sanitize_text_field(get_option('yatoon_currency', 'USD'))),
             'waitlistEnabled'   => get_option('yatoon_waitlist_enabled', '1') === '1',
             'ajaxUrl'           => admin_url('admin-ajax.php'),
             'verifyEmailOtp'    => get_option('yatoon_verify_email_otp', '0'),
-            'verifySmsOtp'      => get_option('yatoon_verify_sms_otp', '0'),
+            'verifySmsOtp'      => YATOON_Phone::sms_otp_required() ? '1' : '0',
             'phoneMode'         => get_option('yatoon_phone_mode', 'us_only'),
+            'phoneProfile'      => YATOON_Phone::phone_profile(),
             'useIpGeo'          => get_option('yatoon_use_ip_geo_phone_detect', '0') === '1',
             'textUsEnabled'     => get_option('yatoon_text_us_enabled', '1') === '1',
             'whatsappEnabled'   => get_option('yatoon_whatsapp_enabled', '0') === '1',
             'whatsappNumber'    => preg_replace('/[^0-9]/', '', get_option('yatoon_whatsapp_number', get_option('yatoon_business_phone', ''))),
             'whatsappLabel'     => sanitize_text_field(get_option('yatoon_whatsapp_label', 'Message us on WhatsApp')),
-            'successNote'       => sanitize_text_field(get_option('yatoon_success_action_note', __( 'Your booking is confirmed. You can add it to your calendar, manage changes, or book another visit.', 'yatoon-booking-system' ))),
+            'successNote'       => YATOON_Customer_Language::customer_default_label( sanitize_text_field(get_option('yatoon_success_action_note', 'Your booking is confirmed. You can add it to your calendar, manage changes, or book another visit.')), 'Your booking is confirmed. You can add it to your calendar, manage changes, or book another visit.' ),
             'isPro'             => yatoon_is_pro(),
             'rebookingNudgeText'=> sanitize_text_field(get_option('yatoon_rebooking_nudge_text', __( 'Most clients rebook every 2-3 weeks. Want us to remind you?', 'yatoon-booking-system' ))),
             'rebookingNudgeBtn' => sanitize_text_field(get_option('yatoon_rebooking_nudge_btn', 'Book next visit')),
-            'availabilityHelp'  => sanitize_text_field(get_option('yatoon_availability_help_text', __( 'Try another date or choose a different professional.', 'yatoon-booking-system' ))),
+            'availabilityHelp'  => sanitize_text_field(get_option('yatoon_availability_help_text', sprintf( /* translators: %s: singular staff title. */ __( 'Try another date or choose a different %s.', 'yatoon-booking-system' ), YATOON_Staff_Terminology::config()['singular'] ))),
             'ai'                => array(
                 'serviceHelperEnabled' => ( ! class_exists( 'YATOON_Feature_Modules' ) || YATOON_Feature_Modules::enabled( 'ai' ) ) && get_option('yatoon_ai_service_helper_enabled', '0') === '1',
                 'available'             => class_exists('YATOON_AI') && YATOON_AI::is_text_available(),
@@ -1599,7 +1769,7 @@ YATOON_FUNNEL_JS
             $offer_row = strlen( $offer_token ) >= 32 ? yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_waitlist WHERE claim_token=%s AND status='active' AND claim_status IN ('offered','clicked') AND claim_expires_at>UTC_TIMESTAMP() LIMIT 1", $offer_token ) ) : null;
             if ( $offer_row ) {
                 nocache_headers();
-                $label = sprintf( __( '%1$s at %2$s. This time is confirmed only when you finish booking.', 'yatoon-booking-system' ), sanitize_text_field( $offer_row->matched_date ), sanitize_text_field( $offer_row->matched_time ) );
+                $label = sprintf( /* translators: 1: matched date, 2: matched time */ __( '%1$s at %2$s. This time is confirmed only when you finish booking.', 'yatoon-booking-system' ), sanitize_text_field( $offer_row->matched_date ), sanitize_text_field( $offer_row->matched_time ) );
                 $html = '<div class="sbs-waitlist-offer-context" role="status"><strong>' . esc_html__( 'An opening was found for your request', 'yatoon-booking-system' ) . '</strong><p>' . esc_html( $label ) . '</p></div>' . $html;
                 $visit = get_option( 'yatoon_waitlist_visit_' . absint( $offer_row->id ), array() );
                 $service_ids = is_array( $visit ) && ! empty( $visit['service_ids'] ) ? $visit['service_ids'] : array( absint( $offer_row->service_id ) );
@@ -1630,7 +1800,7 @@ YATOON_FUNNEL_JS
         $atts = shortcode_atts(array(
             'service_id' => 0,
             'category'   => '',
-            'limit'      => 50,
+            'limit'      => max( 1, min( 200, (int) get_option( 'yatoon_gallery_limit', 50 ) ) ),
             'mode'       => get_option('yatoon_gallery_mode', 'grid'),
             'cols'       => get_option('yatoon_gallery_cols', 5),
             'gap'        => get_option('yatoon_gallery_gap', 6),
@@ -1660,7 +1830,7 @@ YATOON_FUNNEL_JS
             'locationId'       => $location_id,
             'siteTimezone'     => $timezone->getName(),
             'siteUtcOffsetMin' => (int) round( $timezone->getOffset( new DateTime( 'now', new DateTimeZone( 'UTC' ) ) ) / 60 ),
-            'squareLocationId' => sanitize_text_field( yatoon_external_location_id( $location_id ?: null ) ),
+            'squareLocationId' => sanitize_text_field( get_option( 'yatoon_square_location_id', '' ) ),
         );
         wp_add_inline_script(
             'sbs-frontend-js',
@@ -1734,5 +1904,31 @@ if ( ! function_exists( 'yatoon_btn_glow' ) ) {
         $g = hexdec( substr( $hex, 2, 2 ) );
         $b = hexdec( substr( $hex, 4, 2 ) );
         return "box-shadow: 0 4px 14px rgba({$r},{$g},{$b},.25) !important;";
+    }
+}
+
+// 4.13.2: white or near-black text, whichever reads better on a hex background.
+if ( ! function_exists( 'yatoon_readable_text_color' ) ) {
+    /**
+     * White or near-black text, whichever is easier to read on the given hex background.
+     *
+     * @param string $bg Background colour.
+     * @return string Hex colour.
+     */
+    function yatoon_readable_text_color( $bg ) {
+        $hex = sanitize_hex_color( $bg );
+        if ( ! $hex ) {
+            return '#ffffff';
+        }
+        $hex = ltrim( $hex, '#' );
+        if ( 3 === strlen( $hex ) ) {
+            $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+        }
+        $lin = static function ( $v ) {
+            $v = $v / 255;
+            return $v <= 0.03928 ? $v / 12.92 : pow( ( $v + 0.055 ) / 1.055, 2.4 );
+        };
+        $lum = 0.2126 * $lin( hexdec( substr( $hex, 0, 2 ) ) ) + 0.7152 * $lin( hexdec( substr( $hex, 2, 2 ) ) ) + 0.0722 * $lin( hexdec( substr( $hex, 4, 2 ) ) );
+        return $lum > 0.4 ? '#111827' : '#ffffff';
     }
 }

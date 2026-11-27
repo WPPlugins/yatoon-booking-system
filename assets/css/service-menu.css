@@ -564,3 +564,14 @@ body #yatoon-svc-wrap .ysm-cat-tab.active {
   border-color: #111827 !important;
   color: #fff !important;
 }
+
+/* Show a whole number of featured services at every screen width. */
+#yatoon-svc-wrap .ysm-featured-track{scroll-snap-type:x mandatory!important;--ysm-visible:3}
+#yatoon-svc-wrap .ysm-feat-card{flex:0 0 calc((100% - (var(--ysm-visible) - 1) * 14px) / var(--ysm-visible))!important;width:calc((100% - (var(--ysm-visible) - 1) * 14px) / var(--ysm-visible))!important;min-width:0!important;scroll-snap-align:start}
+#yatoon-svc-wrap .ysm-feat-img-wrap,#yatoon-svc-wrap .ysm-feat-img,#yatoon-svc-wrap .ysm-feat-no-img{width:100%!important}
+@media(max-width:640px){#yatoon-svc-wrap .ysm-featured-track{--ysm-visible:2}}
+
+/* Give the full Service Menu more of the available page width. */
+#yatoon-svc-wrap{max-width:1600px!important;padding-inline:13px!important}
+#yatoon-svc-wrap .ysm-inner{padding-inline:20px!important}
+@media(max-width:640px){#yatoon-svc-wrap{padding-inline:7px!important}#yatoon-svc-wrap .ysm-inner{padding-inline:9px!important}}

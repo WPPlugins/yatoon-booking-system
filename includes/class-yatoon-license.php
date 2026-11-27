@@ -3,7 +3,8 @@
  * Yatoon Booking System - License (Pro Edition)
  * All features unlocked via Freemius license.
  */
-if ( ! defined( 'ABSPATH' ) ) { exit;
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
 }
 
 class YATOON_License {
@@ -34,9 +35,15 @@ class YATOON_License {
         return self::is_pro();
     }
 
-    public static function cache_clear() {}
+    public static function cache_clear() {
+    }
     public static function domain() {
- return isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : ''; }
+        return isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : '';
+    }
+
+    public static function has_feature( $feature ) {
+        return self::is_pro();
+    }
 
     public static function free_limit( $type ) {
         $type = sanitize_key( $type );
@@ -63,11 +70,27 @@ class YATOON_License {
             return true;
         }
 
+        // Staff who are already active keep working. The limit only stops a new
+        // team member, or an inactive one, from taking another seat.
+        $exclude_id = absint( $exclude_id );
+        if ( $exclude_id ) {
+            global $wpdb;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- live license boundary must use the current row.
+            $already_active = (int) yatoon_db_get_var( $wpdb->prepare( 'SELECT is_active FROM ' . $wpdb->prefix . 'yatoon_staff WHERE id = %d', $exclude_id ) );
+            if ( $already_active ) {
+                return true;
+            }
+        }
+
         // Held through the request, covering count + insert in AJAX, REST and import paths.
-        static $seat_lock = '';
-        if ( ! $seat_lock ) {
-            $seat_lock = YATOON_Reliability::lock( 'staff-seats' );
-            if ( is_wp_error( $seat_lock ) ) { $seat_lock = ''; return false; }
+        static $seat_locks = array();
+        $site_id = get_current_blog_id();
+        if ( ! isset( $seat_locks[ $site_id ] ) ) {
+            $lock = YATOON_Reliability::lock( 'staff-seats' );
+            if ( is_wp_error( $lock ) ) {
+                return false;
+            }
+            $seat_locks[ $site_id ] = $lock;
         }
         global $wpdb;
         $table      = $wpdb->prefix . 'yatoon_staff';
@@ -78,8 +101,6 @@ class YATOON_License {
             : (int) yatoon_db_get_var( "SELECT COUNT(*) FROM {$table} WHERE is_active = 1" );
         return ! $wpdb->last_error && self::check_limit( 'staff', $active_staff + 1 );
     }
-    public static function has_feature( $feature ) {
- return self::is_pro(); }
 
     public static function get_upgrade_url() {
         return defined( 'YBS_UPGRADE_URL' ) ? YBS_UPGRADE_URL : 'https://checkout.freemius.com/plugin/24668/plan/40958/';
@@ -125,7 +146,7 @@ class YATOON_License {
         }
 
         return sprintf(
-            /* translators: %s is the premium feature name. */ __( 'The %s feature requires an active Pro license. Activate your license key in Freemius to unlock it.', 'yatoon-booking-system' ),
+            /* translators: %s is the premium feature name. */ __( 'The %s feature requires an active Pro license. Available in the separate Pro plugin.', 'yatoon-booking-system' ),
             $type
         );
     }

@@ -8,41 +8,54 @@
  *
  * [FREE]
  */
-if ( ! defined( 'ABSPATH' ) ) { exit;
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
 }
 
 class YATOON_Google_Calendar {
 
-    public function __construct() {}
+    public function __construct() {
+    }
 
     /**
      * Core code consults is_enabled() before attempting any calendar work,
      * so returning false here disables the entire pipeline.
      */
     public static function is_enabled() {
- return false; }
+        return false;
+    }
     public static function is_configured() {
- return false; }
+        return false;
+    }
 
     /** Catch-all for any other Google Calendar method the core code may call. */
     public function __call( $name, $args ) {
- return false; }
+        return false;
+    }
     public static function __callStatic( $name, $args ) {
- return false; }
+        return false;
+    }
 
     /** Common methods called by core code - all no-ops in free. */
     public static function get_auth_url() {
- return ''; }
+        return '';
+    }
     public static function exchange_code( $code ) {
- return false; }
+        return false;
+    }
     public static function verify_oauth_state( $state ) {
- return false; }
+        return false;
+    }
     public static function get_access_token() {
- return false; }
+        return false;
+    }
     public static function add_event( $booking, $service = null, $staff = null ) {
- return false; }
+        return false;
+    }
     public static function delete_event( $event_id ) {
- return false; }
+        return false;
+    }
     public static function sync_event( $booking ) {
- return false; }
+        return false;
+    }
 }

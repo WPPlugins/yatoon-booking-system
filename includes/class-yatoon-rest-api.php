@@ -219,7 +219,8 @@ class YATOON_REST_API {
             // WordPress zone. Returning wp_timezone_string() here labelled every
             // start time with the wrong offset on a site whose store sits in a
             // different zone from its host.
-            'timezone' => function_exists( 'yatoon_timezone_string' ) ? yatoon_timezone_string() : wp_timezone_string(),
+            'timezone' => $location_tz->getName(),
+            'location_id' => $location_id,
             'days'     => $out,
         ) );
     // phpcs:disable WordPress.WP.Capabilities.Unknown -- custom plugin capability (yatoon_*), always OR'd with current_user_can('manage_options') as a fallback; WPCS only recognizes WordPress core capabilities.

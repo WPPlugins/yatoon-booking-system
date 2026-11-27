@@ -16,6 +16,25 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 trait YATOON_Portal_Identity {
 
+    /** Create a local customer profile for a verified social identity that has no booking record yet. */
+    private function ensure_customer_profile_for_verified_identity( string $email, string $name = '', string $phone = '' ) {
+        global $wpdb;
+        $email = sanitize_email( $email );
+        if ( ! $email ) { return 0; }
+        $matches = (array) yatoon_db_get_results( $wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id LIMIT 2",
+            $email
+        ) );
+        if ( 1 === count( $matches ) ) { return absint( $matches[0]->id ?? 0 ); }
+        if ( $matches ) { return 0; } // Never merge a social identity into ambiguous duplicate customer records.
+        $inserted = yatoon_db_insert( $wpdb->prefix . 'yatoon_clients', array(
+            'customer_name' => sanitize_text_field( $name ) ?: __( 'New Customer', 'yatoon-booking-system' ),
+            'customer_email' => $email,
+            'customer_phone' => sanitize_text_field( $phone ),
+        ) );
+        return false === $inserted ? 0 : absint( $wpdb->insert_id );
+    }
+
     /**
      * Establish a customer session from a validated Google OIDC assertion.
      * Google identity remains local; Square customer IDs are business records.
@@ -35,6 +54,7 @@ trait YATOON_Portal_Identity {
         $local = null;
         if ( $local_client_id ) {
             $local = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d LIMIT 1", $local_client_id ) );
+            if ( ! $this->social_profile_matches_verified_contact( $local, 'google', sanitize_text_field( $claims['sub'] ), $email ) ) { $local = null; $local_client_id = 0; }
         } else {
             // A verified Google email may prefill an existing record only when
             // the match is unambiguous. Duplicate emails are never auto-merged.
@@ -50,7 +70,7 @@ trait YATOON_Portal_Identity {
             $linked_square_id = sanitize_text_field( $identity_link->external_account_id ?? '' );
             if ( $linked_square_id ) {
                 $linked_customer = $this->square_api->get_customer( $linked_square_id );
-                if ( is_array( $linked_customer ) && ! empty( $linked_customer['id'] ) ) {
+                if ( is_array( $linked_customer ) && ! empty( $linked_customer['id'] ) && $this->social_profile_matches_verified_contact( (object) array( 'customer_email' => $linked_customer['email_address'] ?? '', 'customer_phone' => $linked_customer['phone_number'] ?? '' ), 'google', sanitize_text_field( $claims['sub'] ), $email ) ) {
                     $square_ids[] = $linked_customer['id'];
                     $square_customer = $linked_customer;
                 }
@@ -61,6 +81,10 @@ trait YATOON_Portal_Identity {
                 if ( ! empty( $candidate['id'] ) ) { $square_ids[] = sanitize_text_field( $candidate['id'] ); }
             }
             if ( ! $square_customer ) { $square_customer = $customers[0] ?? null; }
+        }
+        if ( ! $local_client_id && ! $square_ids ) {
+            $local_client_id = $this->ensure_customer_profile_for_verified_identity( $email, sanitize_text_field( $claims['name'] ?? '' ) );
+            if ( $local_client_id ) { $local = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d LIMIT 1", $local_client_id ) ); }
         }
         $customer = array(
             'name' => sanitize_text_field( $local->customer_name ?? $claims['name'] ?? 'Valued Customer' ),
@@ -74,13 +98,14 @@ trait YATOON_Portal_Identity {
             'identity_sub' => sanitize_text_field( $claims['sub'] ),
             'picture' => esc_url_raw( $claims['picture'] ?? '' ),
             'local_mode' => $this->is_local_only_mode(),
-            'needs_square_link' => ! $this->is_local_only_mode() && empty( $square_ids ),
+            'needs_square_link' => ! $this->is_local_only_mode() && empty( $square_ids ) && empty( $local_client_id ),
             'needs_account_link' => empty( $local_client_id ) && empty( $square_ids ),
         );
         // 4.6.2: was start_session() + session_regenerate_id( true ) -- see
         // rotate_portal_session() for how fixation protection survives the
         // removal of PHP sessions.
         $this->rotate_portal_session();
+        $customer = $this->finish_social_identity( $customer );
         $this->set_customer_session( $customer );
         return $customer;
     }
@@ -95,10 +120,11 @@ trait YATOON_Portal_Identity {
             "SELECT account_id,external_account_id,verified_email FROM {$wpdb->prefix}yatoon_identity_links WHERE account_type='customer' AND provider='apple' AND provider_subject=%s LIMIT 1",
             $subject
         ) );
-        if ( ! $email ) { $email = sanitize_email( $identity_link->verified_email ?? '' ); }
+        $email = $this->social_verified_email( 'apple', $subject, $email );
         $local_client_id = absint( $identity_link->account_id ?? 0 );
         $local_client_id = YATOON_Client_Merge::canonical($local_client_id);
         $local = $local_client_id ? yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d LIMIT 1", $local_client_id ) ) : null;
+        if ( $local && ! $this->social_profile_matches_verified_contact( $local, 'apple', $subject, $email ) ) { $local = null; $local_client_id = 0; }
         if ( ! $local && $email ) {
             $matches = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 2", $email ) );
             if ( 1 === count( $matches ) ) { $local = $matches[0]; $local_client_id = absint( $local->id ); }
@@ -109,7 +135,7 @@ trait YATOON_Portal_Identity {
             $linked_square_id = sanitize_text_field( $identity_link->external_account_id ?? '' );
             if ( $linked_square_id ) {
                 $linked = $this->square_api->get_customer( $linked_square_id );
-                if ( is_array( $linked ) && ! empty( $linked['id'] ) ) { $square_customer = $linked; $square_ids[] = sanitize_text_field( $linked['id'] ); }
+                if ( is_array( $linked ) && ! empty( $linked['id'] ) && $this->social_profile_matches_verified_contact( (object) array( 'customer_email' => $linked['email_address'] ?? '', 'customer_phone' => $linked['phone_number'] ?? '' ), 'apple', $subject, $email ) ) { $square_customer = $linked; $square_ids[] = sanitize_text_field( $linked['id'] ); }
             }
             if ( $email && ! $square_customer ) {
                 $result = $this->square_api->search_customers( $email, null );
@@ -117,6 +143,10 @@ trait YATOON_Portal_Identity {
                 foreach ( $matches as $match ) { if ( ! empty( $match['id'] ) ) { $square_ids[] = sanitize_text_field( $match['id'] ); } }
                 $square_customer = $matches[0] ?? null;
             }
+        }
+        if ( ! $local_client_id && ! $square_ids ) {
+            $local_client_id = $this->ensure_customer_profile_for_verified_identity( $email, sanitize_text_field( $claims['name'] ?? '' ) );
+            if ( $local_client_id ) { $local = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d LIMIT 1", $local_client_id ) ); }
         }
         $customer = array(
             'name' => sanitize_text_field( $local->customer_name ?? $claims['name'] ?? 'Valued Customer' ),
@@ -129,7 +159,7 @@ trait YATOON_Portal_Identity {
             'identity_provider' => 'apple',
             'identity_sub' => $subject,
             'local_mode' => $this->is_local_only_mode(),
-            'needs_square_link' => ! $this->is_local_only_mode() && empty( $square_ids ),
+            'needs_square_link' => ! $this->is_local_only_mode() && empty( $square_ids ) && empty( $local_client_id ),
             'needs_account_link' => empty( $local_client_id ) && empty( $square_ids ),
             'private_email' => ! empty( $claims['is_private_email'] ),
         );
@@ -137,6 +167,9 @@ trait YATOON_Portal_Identity {
         // rotate_portal_session() for how fixation protection survives the
         // removal of PHP sessions.
         $this->rotate_portal_session();
+        $customer['_social_verified_email'] = $email;
+        if ( ! $email && $local ) { $customer['email'] = sanitize_email( $local->customer_email ?? '' ); }
+        $customer = $this->finish_social_identity( $customer );
         $this->set_customer_session( $customer );
         return $customer;
     }
@@ -150,10 +183,11 @@ trait YATOON_Portal_Identity {
         $identity_link = yatoon_db_get_row( $wpdb->prepare(
             "SELECT account_id,external_account_id,verified_email FROM {$wpdb->prefix}yatoon_identity_links WHERE account_type='customer' AND provider='facebook' AND provider_subject=%s LIMIT 1", $subject
         ) );
-        if ( ! $email ) { $email = sanitize_email( $identity_link->verified_email ?? '' ); }
+        $email = $this->social_verified_email( 'facebook', $subject, $email );
         $local_client_id = absint( $identity_link->account_id ?? 0 );
         $local_client_id = YATOON_Client_Merge::canonical($local_client_id);
         $local = $local_client_id ? yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d LIMIT 1", $local_client_id ) ) : null;
+        if ( $local && ! $this->social_profile_matches_verified_contact( $local, 'facebook', $subject, $email ) ) { $local = null; $local_client_id = 0; }
         if ( ! $local && $email ) {
             $matches = yatoon_db_get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id DESC LIMIT 2", $email ) );
             if ( 1 === count( $matches ) ) { $local = $matches[0]; $local_client_id = absint( $local->id ); }
@@ -161,18 +195,25 @@ trait YATOON_Portal_Identity {
         $square_ids = array(); $square_customer = null;
         if ( ! $this->is_local_only_mode() ) {
             $linked_square_id = sanitize_text_field( $identity_link->external_account_id ?? '' );
-            if ( $linked_square_id ) { $linked = $this->square_api->get_customer( $linked_square_id ); if ( is_array( $linked ) && ! empty( $linked['id'] ) ) { $square_customer = $linked; $square_ids[] = sanitize_text_field( $linked['id'] ); } }
+            if ( $linked_square_id ) { $linked = $this->square_api->get_customer( $linked_square_id ); if ( is_array( $linked ) && ! empty( $linked['id'] ) && $this->social_profile_matches_verified_contact( (object) array( 'customer_email' => $linked['email_address'] ?? '', 'customer_phone' => $linked['phone_number'] ?? '' ), 'facebook', $subject, $email ) ) { $square_customer = $linked; $square_ids[] = sanitize_text_field( $linked['id'] ); } }
             if ( $email && ! $square_customer ) { $result = $this->square_api->search_customers( $email, null ); $matches = ! is_wp_error( $result ) ? (array) ( $result['customers'] ?? array() ) : array(); foreach ( $matches as $match ) { if ( ! empty( $match['id'] ) ) { $square_ids[] = sanitize_text_field( $match['id'] ); } } $square_customer = $matches[0] ?? null; }
+        }
+        if ( ! $local_client_id && ! $square_ids ) {
+            $local_client_id = $this->ensure_customer_profile_for_verified_identity( $email, sanitize_text_field( $claims['name'] ?? '' ) );
+            if ( $local_client_id ) { $local = yatoon_db_get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}yatoon_clients WHERE id=%d LIMIT 1", $local_client_id ) ); }
         }
         $customer = array(
             'name' => sanitize_text_field( $local->customer_name ?? $claims['name'] ?? 'Valued Customer' ), 'email' => $email,
             'phone' => sanitize_text_field( $local->customer_phone ?? $square_customer['phone_number'] ?? '' ), 'square_id' => sanitize_text_field( $square_customer['id'] ?? '' ),
             'all_square_ids' => array_values( array_unique( $square_ids ) ), 'local_client_id' => $local_client_id,
             'facebook_sub' => $subject, 'identity_provider' => 'facebook', 'identity_sub' => $subject,
-            'local_mode' => $this->is_local_only_mode(), 'needs_square_link' => ! $this->is_local_only_mode() && empty( $square_ids ),
+            'local_mode' => $this->is_local_only_mode(), 'needs_square_link' => ! $this->is_local_only_mode() && empty( $square_ids ) && empty( $local_client_id ),
             'needs_account_link' => empty( $local_client_id ) && empty( $square_ids ),
         );
         // 4.6.2: was start_session() + session_regenerate_id( true ).
+        $customer['_social_verified_email'] = $email;
+        if ( ! $email && $local ) { $customer['email'] = sanitize_email( $local->customer_email ?? '' ); }
+        $customer = $this->finish_social_identity( $customer );
         $this->rotate_portal_session(); $this->set_customer_session( $customer ); return $customer;
     }
 
@@ -189,7 +230,21 @@ trait YATOON_Portal_Identity {
         $purpose = sanitize_key( wp_unslash( $_POST['purpose'] ?? 'login' ) );
         $identifier = trim( sanitize_text_field( wp_unslash( $_POST['identifier'] ?? $_POST['phone'] ?? '' ) ) );
         if ( ! in_array( $channel, array( 'email', 'sms' ), true ) ) { $channel = 'email'; }
-        if ( ! in_array( $purpose, array( 'login', 'link' ), true ) ) { $purpose = 'login'; }
+        if ( ! in_array( $purpose, array( 'login', 'link', 'register', 'profile' ), true ) ) { $purpose = 'login'; }
+        $previous = $this->pending_login_state()['pending_auth'] ?? array();
+        $sms_registration_required = in_array( $purpose, array( 'register', 'profile' ), true ) && $this->registration_sms_enabled();
+        if ( $sms_registration_required ) {
+            $channel = 'sms';
+            $identifier = trim( sanitize_text_field( wp_unslash( $_POST['phone'] ?? $identifier ) ) );
+        } elseif ( in_array( $purpose, array( 'register', 'profile' ), true ) ) {
+            $channel = 'email';
+            $identifier = trim( sanitize_text_field( wp_unslash( $_POST['email'] ?? $identifier ) ) );
+        }
+        if ( ! isset( $_POST['name'] ) && in_array( $purpose, array( 'register', 'profile' ), true )
+            && $purpose === ( $previous['purpose'] ?? '' ) && $channel === ( $previous['channel'] ?? '' )
+            && ( 'sms' === $channel ? $this->phones_match( $previous['identifier'] ?? '', $identifier ) : strtolower( $previous['identifier'] ?? '' ) === strtolower( $identifier ) ) ) {
+            foreach ( array( 'name', 'email', 'phone' ) as $field ) { $_POST[$field] = $previous['customer'][$field] ?? ''; }
+        }
 
         /*
          * Treat the identifier as the source of truth. Older cached portal
@@ -198,18 +253,18 @@ trait YATOON_Portal_Identity {
          * Server-side detection makes the endpoint correct even while a CDN
          * or optimisation plugin is still replacing an old browser asset.
          */
-        if ( is_email( $identifier ) ) {
+        if ( in_array( $purpose, array( 'login', 'link' ), true ) && is_email( $identifier ) ) {
             $channel = 'email';
-        } elseif ( false === strpos( $identifier, '@' ) && $this->normalize_phone( $identifier ) ) {
+        } elseif ( in_array( $purpose, array( 'login', 'link' ), true ) && false === strpos( $identifier, '@' ) && $this->normalize_phone( $identifier ) ) {
             $channel = 'sms';
         }
         if ( 'email' === $channel && '1' !== (string) get_option( 'yatoon_portal_email_login_enabled', '1' ) ) { wp_send_json_error( array( 'message' => __( 'Email sign-in is disabled.', 'yatoon-booking-system' ) ) ); }
-        if ( 'sms' === $channel && '1' !== (string) get_option( 'yatoon_portal_sms_login_enabled', '1' ) ) { wp_send_json_error( array( 'message' => __( 'Text-message sign-in is disabled.', 'yatoon-booking-system' ) ) ); }
+        if ( 'sms' === $channel && ! $sms_registration_required && '1' !== (string) get_option( 'yatoon_portal_sms_login_enabled', '1' ) ) { wp_send_json_error( array( 'message' => __( 'Text-message sign-in is disabled.', 'yatoon-booking-system' ) ) ); }
 
         $existing = $this->get_customer_session();
         $existing_provider = sanitize_key( $existing['identity_provider'] ?? ( ! empty( $existing['google_sub'] ) ? 'google' : '' ) );
         $existing_subject = sanitize_text_field( $existing['identity_sub'] ?? $existing['google_sub'] ?? '' );
-        if ( 'link' === $purpose && ( ! in_array( $existing_provider, array( 'apple', 'google' ), true ) || ! $existing_subject ) ) {
+        if ( 'link' === $purpose && ( ! in_array( $existing_provider, array( 'apple', 'google', 'facebook' ), true ) || ! $existing_subject ) ) {
             wp_send_json_error( array( 'message' => __( 'Sign in with Apple or Google before linking an appointment account.', 'yatoon-booking-system' ) ) );
         }
 
@@ -235,7 +290,41 @@ trait YATOON_Portal_Identity {
         set_transient( $ip_rate_key, $ip_rate_count + 1, self::OTP_TTL );
 
         $customer = null;
-        if ( $this->is_local_only_mode() ) {
+        if ( 'profile' === $purpose ) {
+            if ( ! $existing || ! in_array( $existing_provider, array( 'google', 'apple', 'facebook' ), true ) || ! $existing_subject ) { wp_send_json_error( array( 'code' => 'not_logged_in' ) ); }
+            $name = sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) );
+            $email = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
+            $phone = $this->validate_profile_fields( $name, $email, sanitize_text_field( wp_unslash( $_POST['phone'] ?? '' ) ) );
+            $expected = 'sms' === $channel ? $phone : $email;
+            if ( $identifier !== $expected ) { wp_send_json_error( array( 'message' => __( 'Please verify your contact details with a code.', 'yatoon-booking-system' ) ) ); }
+            $customer = array_merge( $existing, array( 'name' => $name, 'email' => $email, 'phone' => $phone ) );
+        } elseif ( 'register' === $purpose ) {
+            if ( 'email' === $channel && '1' !== (string) get_option( 'yatoon_portal_email_login_enabled', '1' ) ) {
+                wp_send_json_error( array( 'message' => __( 'Email verification is disabled.', 'yatoon-booking-system' ) ) );
+            }
+            $previous = $this->pending_login_state()['pending_auth'] ?? array();
+            $same_pending_registration = is_array( $previous ) && 'register' === ( $previous['purpose'] ?? '' ) && sanitize_key( $previous['channel'] ?? '' ) === $channel && ( 'email' === $channel ? sanitize_email( $previous['customer']['email'] ?? '' ) === sanitize_email( $_POST['email'] ?? $identifier ) : $this->phones_match( $previous['customer']['phone'] ?? '', $identifier ) );
+            $name = sanitize_text_field( wp_unslash( $_POST['name'] ?? ( $same_pending_registration ? ( $previous['customer']['name'] ?? '' ) : '' ) ) );
+            $email = sanitize_email( wp_unslash( $_POST['email'] ?? ( $same_pending_registration ? ( $previous['customer']['email'] ?? '' ) : ( 'email' === $channel ? $identifier : '' ) ) ) );
+            $phone_raw = sanitize_text_field( wp_unslash( $_POST['phone'] ?? ( $same_pending_registration ? ( $previous['customer']['phone'] ?? '' ) : ( 'sms' === $channel ? $identifier : '' ) ) ) );
+            $phone = $this->normalize_phone( $phone_raw );
+            $phone_required = '1' === (string) get_option( 'yatoon_portal_registration_phone_required', '1' ) || $sms_registration_required;
+            $name_length = function_exists( 'mb_strlen' ) ? mb_strlen( $name ) : strlen( $name );
+            if ( $name_length < 2 ) { wp_send_json_error( array( 'message' => __( 'Please enter your name.', 'yatoon-booking-system' ) ) ); }
+            if ( ! is_email( $email ) ) { wp_send_json_error( array( 'message' => __( 'Please enter a valid email address.', 'yatoon-booking-system' ) ) ); }
+            if ( '' !== trim( $phone_raw ) && ! $phone ) { wp_send_json_error( array( 'message' => __( 'Please enter a valid phone number.', 'yatoon-booking-system' ) ) ); }
+            if ( ! $phone && ( $phone_required || 'sms' === $channel ) ) { wp_send_json_error( array( 'message' => __( 'A valid phone number is required for this registration method.', 'yatoon-booking-system' ) ) ); }
+            global $wpdb;
+            $existing = yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id LIMIT 1", $email ) );
+            if ( ! $existing && ! $this->is_local_only_mode() ) {
+                $square_matches = $this->square_api->search_customers( $email, null );
+                if ( ! is_wp_error( $square_matches ) && ! empty( $square_matches['customers'] ) ) { $existing = true; }
+            }
+            if ( $existing ) { wp_send_json_error( array( 'message' => __( 'An account already uses this email. Please sign in instead.', 'yatoon-booking-system' ) ) ); }
+            $existing_phone = $phone ? $this->get_local_customer_by_phone( $phone ) : null;
+            if ( $existing_phone || $this->phone_client_conflict( $phone ) ) { wp_send_json_error( array( 'message' => __( 'An account already uses this phone number. Please sign in or use another number.', 'yatoon-booking-system' ) ) ); }
+            $customer = array( 'name' => $name, 'email' => $email, 'phone' => $phone, 'square_id' => '', 'all_square_ids' => array(), 'local_mode' => $this->is_local_only_mode(), 'registration' => true );
+        } elseif ( $this->is_local_only_mode() ) {
             $customer = 'email' === $channel ? $this->get_local_customer_by_email( $identifier ) : $this->get_local_customer_by_phone( $identifier );
         } else {
             $response = 'email' === $channel
@@ -252,7 +341,7 @@ trait YATOON_Portal_Identity {
                 $ids = array_values( array_unique( array_filter( array_map( static function ( $item ) {
                     return sanitize_text_field( $item['id'] ?? '' );
                 }, $matches ) ) ) );
-                $customer = array(
+                $square_customer = array(
                     'phone'          => sanitize_text_field( $first['phone_number'] ?? ( 'sms' === $channel ? $identifier : '' ) ),
                     'email'          => sanitize_email( $first['email_address'] ?? ( 'email' === $channel ? $identifier : '' ) ),
                     'square_id'      => sanitize_text_field( $first['id'] ?? '' ),
@@ -260,6 +349,10 @@ trait YATOON_Portal_Identity {
                     'name'           => trim( sanitize_text_field( ( $first['given_name'] ?? '' ) . ' ' . ( $first['family_name'] ?? '' ) ) ) ?: 'Valued Customer',
                     'local_mode'     => false,
                 );
+                $customer = 'email' === $channel ? $this->get_local_customer_by_email( $identifier ) : null;
+                $customer = $customer ? array_merge( $square_customer, $customer, array( 'square_id' => $square_customer['square_id'], 'all_square_ids' => $ids, 'local_mode' => false ) ) : $square_customer;
+            } else {
+                $customer = 'email' === $channel ? $this->get_local_customer_by_email( $identifier ) : $this->get_local_customer_by_phone( $identifier );
             }
         }
 
@@ -282,7 +375,8 @@ trait YATOON_Portal_Identity {
         $this->update_pending_login( array(
             'pending_auth' => array(
                 'challenge' => $challenge, 'channel' => $channel, 'purpose' => $purpose,
-                'identifier' => $identifier, 'customer' => $customer, 'attempts' => 0,
+                'identifier' => $identifier, 'destination' => $destination, 'customer' => $customer, 'attempts' => 0,
+                'profile_subject' => 'profile' === $purpose ? $existing_provider . ':' . $existing_subject : '',
             ),
         ) );
 
@@ -434,7 +528,7 @@ trait YATOON_Portal_Identity {
         // yields no pending state, which lands on the same "Session expired"
         // message the customer used to get from a dropped PHP session.
         $pending = $this->pending_login_state()['pending_auth'] ?? null;
-        $code = preg_replace( '/\D/', '', (string) ( $_POST['code'] ?? '' ) );
+        $code = preg_replace( '/\D/', '', sanitize_text_field( wp_unslash( (string) ( $_POST['code'] ?? '' ) ) ) );
         if ( ! is_array( $pending ) || empty( $pending['challenge'] ) || strlen( $code ) !== 6 ) {
             wp_send_json_error( array( 'message' => __( 'Session expired. Please request a new code.', 'yatoon-booking-system' ) ) );
         }
@@ -461,20 +555,62 @@ trait YATOON_Portal_Identity {
             wp_send_json_error( array( 'message' => __( 'Invalid or expired code. Please try again.', 'yatoon-booking-system' ) ) );
         }
         delete_transient( $otp_key );
-        $verified = (array) ( $pending['customer'] ?? array() );
+        $verified = $this->stamp_verified_contact( (array) ( $pending['customer'] ?? array() ), $pending['channel'] ?? 'email', $pending['destination'] ?? $pending['identifier'] ?? '' );
+        if ( 'profile' === ( $pending['purpose'] ?? '' ) ) {
+            $current = $this->get_customer_session();
+            $subject = ( $current['identity_provider'] ?? '' ) . ':' . ( $current['identity_sub'] ?? '' );
+            if ( ! $current || $subject !== ( $pending['profile_subject'] ?? '' ) ) { $this->clear_pending_login(); wp_send_json_error( array( 'code' => 'not_logged_in' ) ); }
+            if ( 'sms' === ( $pending['channel'] ?? '' ) && strtolower( $verified['email'] ) === strtolower( $current['verified_email'] ?? '' ) ) { $verified['verified_email'] = $current['verified_email']; }
+            $customer = $this->save_completed_profile( $current, $verified );
+            $this->clear_pending_login();
+            wp_send_json_success( array( 'customer' => $customer ) );
+        }
+
+        if ( 'register' === ( $pending['purpose'] ?? '' ) ) {
+            $email = sanitize_email( $verified['email'] ?? $pending['identifier'] ?? '' );
+            if ( ! is_email( $email ) || empty( $verified['registration'] ) ) {
+                $this->clear_pending_login();
+                wp_send_json_error( array( 'message' => __( 'Registration expired. Please start again.', 'yatoon-booking-system' ) ) );
+            }
+            $lock = YATOON_Reliability::lock( 'portal-registration' );
+            if ( is_wp_error( $lock ) ) { wp_send_json_error( array( 'message' => $lock->get_error_message() ) ); }
+            global $wpdb;
+            if ( ! empty( $verified['phone'] ) && ( $this->phone_client_conflict( $verified['phone'] ) || $this->get_local_customer_by_phone( $verified['phone'] ) ) ) { wp_send_json_error( array( 'message' => __( 'An account already uses this phone number. Please sign in or use another number.', 'yatoon-booking-system' ) ) ); }
+            $existing_id = absint( yatoon_db_get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}yatoon_clients WHERE LOWER(customer_email)=LOWER(%s) ORDER BY id LIMIT 1", $email ) ) );
+            if ( $existing_id ) {
+                $this->clear_pending_login();
+                wp_send_json_error( array( 'message' => __( 'An account already uses this email. Please sign in instead.', 'yatoon-booking-system' ) ) );
+            }
+            $inserted = yatoon_db_insert( $wpdb->prefix . 'yatoon_clients', array(
+                'customer_name' => sanitize_text_field( $verified['name'] ?? '' ),
+                'customer_email' => $email,
+                'customer_phone' => sanitize_text_field( $verified['phone'] ?? '' ),
+            ) );
+            if ( false === $inserted || empty( $wpdb->insert_id ) ) {
+                $this->clear_pending_login();
+                wp_send_json_error( array( 'message' => __( 'Your account could not be created. Please try again.', 'yatoon-booking-system' ) ) );
+            }
+            $verified['local_client_id'] = absint( $wpdb->insert_id );
+            $verified['email'] = $email;
+            $verified['local_mode'] = $this->is_local_only_mode();
+            $verified['needs_square_link'] = false;
+            $verified['needs_account_link'] = false;
+            unset( $verified['registration'] );
+            YATOON_Reliability::unlock( $lock );
+        }
 
         if ( 'link' === ( $pending['purpose'] ?? 'login' ) ) {
             $current = $this->get_customer_session();
             $provider = sanitize_key( $current['identity_provider'] ?? ( ! empty( $current['google_sub'] ) ? 'google' : '' ) );
             $subject = sanitize_text_field( $current['identity_sub'] ?? $current['google_sub'] ?? '' );
-            if ( ! in_array( $provider, array( 'apple', 'google' ), true ) || ! $subject ) {
+            if ( ! in_array( $provider, array( 'apple', 'google', 'facebook' ), true ) || ! $subject ) {
                 $this->clear_pending_login();
                 wp_send_json_error( array( 'message' => __( 'The secure link could not be completed. Please sign in again.', 'yatoon-booking-system' ) ) );
             }
             global $wpdb;
             yatoon_db_update(
                 $wpdb->prefix . 'yatoon_identity_links',
-                array( 'verified_email' => sanitize_email( $verified['email'] ?? $current['email'] ?? '' ), 'external_account_id' => sanitize_text_field( $verified['square_id'] ?? '' ), 'last_login_at' => current_time( 'mysql', true ) ),
+                array( 'verified_email' => 'email' === ( $pending['channel'] ?? '' ) ? sanitize_email( $verified['email'] ?? '' ) : sanitize_email( $current['verified_email'] ?? '' ), 'external_account_id' => sanitize_text_field( $verified['square_id'] ?? '' ), 'last_login_at' => current_time( 'mysql', true ) ),
                 array( 'account_type' => 'customer', 'provider' => $provider, 'provider_subject' => $subject ),
                 array( '%s', '%s', '%s' ), array( '%s', '%s', '%s' )
             );
@@ -485,7 +621,7 @@ trait YATOON_Portal_Identity {
             $current['name'] = sanitize_text_field( $verified['name'] ?? $current['name'] ?? 'Valued Customer' );
             $current['needs_square_link'] = false;
             $current['needs_account_link'] = false;
-            $customer = $current;
+            $customer = $this->stamp_verified_contact( $current, $pending['channel'], $pending['destination'] ?? $pending['identifier'] );
         } else {
             $customer = $verified;
         }
@@ -579,7 +715,7 @@ trait YATOON_Portal_Identity {
     public function handle_logout() {
         check_ajax_referer('yatoon_portal_nonce', 'nonce');
         $this->clear_session();
-        wp_send_json_success();
+        wp_send_json_success( array( 'logged_out' => true ) );
     }
 
     /** Sign out from the booking-page banner, then return to that same page. */

@@ -262,7 +262,7 @@
                     $table.wrap('<div class="yatoon-admin-table-scroll"></div>');
                 }
 
-                const storageKey = 'yatoon-admin-table-widths:' + location.pathname + ':' + (new URLSearchParams(location.search).get('page') || 'page') + ':' + ($table.attr('id') || tableIndex);
+                const storageKey = 'yatoon-admin-table-widths:v2:' + location.pathname + ':' + (new URLSearchParams(location.search).get('page') || 'page') + ':' + ($table.attr('id') || tableIndex);
                 let savedWidths = {};
                 try {
                     savedWidths = JSON.parse(localStorage.getItem(storageKey) || '{}');
@@ -270,11 +270,13 @@
                     savedWidths = {};
                 }
 
-                $table.find('thead th').each(function(colIndex) {
+                $table.find('thead th').each(function() {
                     const $th = $(this);
                     if ($th.attr('colspan')) {
                         return;
                     }
+                    // Real cell position in the row (a leading checkbox <td> counts).
+                    const colIndex = $th.index();
                     const minWidth = getColumnMinWidth($table, colIndex);
                     const saved = parseInt(savedWidths[colIndex], 10);
                     const defaultWidth = getColumnDefaultWidth($table, colIndex);
@@ -334,7 +336,7 @@
                 total += Math.max(44, Math.round($(this).outerWidth()));
             });
             if (total > 0) {
-                $table.css('min-width', Math.max(total, 1180) + 'px');
+                $table.css('min-width', Math.max(total, $table.attr('id') === 'sbs-bookings-table' ? 0 : 1180) + 'px');
             }
             syncTableScrollbar($table);
         }
@@ -391,11 +393,20 @@
             if ($table.attr('id') === 'sbs-staff-table') {
                 // Services & Duration is a primary staff action. Keep its
                 // label visible even when another visit saved narrow columns.
-                return colIndex === 8 ? 220 : 0;
+                // Checkbox, ID, Photo, Name, Priority, Email, Status, Show Online,
+                // Services, Time Off, Portal Access, PIN, Actions.
+                const staffDefaults = [36, 40, 56, 130, 64, 120, 70, 110, 220, 90, 120, 90, 120];
+                return staffDefaults[colIndex] || 0;
             }
             if ($table.attr('id') === 'sbs-services-table') {
                 const defaults = [44, 34, 76, 0, 520, 90, 88, 0, 0, 86, 0];
                 return defaults[colIndex] || 0;
+            }
+            if ($table.attr('id') === 'sbs-bookings-table') {
+                // Checkbox, ID, Customer, Service, Staff, Date, Price, Status, Payment, Sync, Actions:
+                // sized so Status, Payment and Actions fit without sideways scrolling.
+                const bookingDefaults = [36, 60, 150, 130, 100, 130, 70, 120, 120, 80, 100];
+                return bookingDefaults[colIndex] || 0;
             }
             return 0;
         }

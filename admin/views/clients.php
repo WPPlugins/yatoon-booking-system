@@ -57,8 +57,8 @@ $offset    = ( $page - 1 ) * $per_page;
 // yatoon_db_get_results() returned an empty array, and the page rendered
 // "No clients yet" directly underneath a heading that said "262 total".
 // Repeating the aggregate expression is what MySQL actually supports.
-$last_visit_expr  = 'MAX(CASE WHEN b.start_time < NOW() THEN b.start_time ELSE NULL END)';
-$total_spent_expr = 'SUM(b.total_price)';
+$last_visit_expr  = 'v.last_visit';
+$total_spent_expr = 'v.total_spent';
 
 // loyalty_points arrives via yatoon_clients_loyalty_points_migration(); a site
 // that has not run it yet must not be handed a query naming a missing column.
@@ -69,7 +69,7 @@ if ( 'loyalty' === $orderby && ! $has_loyalty_column ) {
 
 $order_expressions = array(
     'name'       => "SUBSTRING_INDEX(TRIM(c.customer_name), ' ', 1)",
-    'visits'     => 'COUNT(b.id)',
+    'visits'     => 'COALESCE(v.visit_count, 0)',
     'last_visit' => $last_visit_expr,
     'spent'      => 'COALESCE(' . $total_spent_expr . ', 0)',
     'loyalty'    => 'COALESCE(c.loyalty_points, 0)',
@@ -83,19 +83,34 @@ if ( 'last_visit' === $orderby ) {
 }
 $order_sql .= ', c.customer_name ASC, c.id ASC';
 
-$merge_match = YATOON_Client_Merge::booking_match_sql();
+// Visit totals are worked out once per booking (owned_bookings_sql) and
+// joined by customer. The old join compared every booking with every
+// customer and took tens of seconds on a busy salon.
+$owned_bookings = YATOON_Client_Merge::owned_bookings_sql(
+    array( 'id', 'start_time', 'status', 'total_price', 'payment_status' ),
+    "b.status NOT IN ('cancelled','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED')"
+);
 $select_sql = "SELECT c.*,
-    COUNT(b.id)      AS visit_count,
-    MAX(CASE WHEN b.start_time < NOW() THEN b.start_time ELSE NULL END) AS last_visit,
-    SUM(b.total_price) AS total_spent,
-    SUM(CASE WHEN b.status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
-    SUM(CASE WHEN b.payment_status IS NULL OR b.payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
-    SUM(CASE WHEN b.start_time >= NOW() AND b.status NOT IN ('cancelled','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show','NO_SHOW') THEN 1 ELSE 0 END) AS upcoming_count
+    COALESCE(v.visit_count, 0)    AS visit_count,
+    v.last_visit                  AS last_visit,
+    v.total_spent                 AS total_spent,
+    COALESCE(v.no_show_count, 0)  AS no_show_count,
+    COALESCE(v.unpaid_count, 0)   AS unpaid_count,
+    COALESCE(v.upcoming_count, 0) AS upcoming_count
 FROM $table c
-LEFT JOIN $bookings b ON {$merge_match}
-    AND b.status NOT IN ('cancelled','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED')
+LEFT JOIN (
+    SELECT o.owner_id,
+        COUNT(*) AS visit_count,
+        MAX(CASE WHEN o.start_time < NOW() THEN o.start_time ELSE NULL END) AS last_visit,
+        SUM(o.total_price) AS total_spent,
+        SUM(CASE WHEN o.status IN ('no_show','NO_SHOW') THEN 1 ELSE 0 END) AS no_show_count,
+        SUM(CASE WHEN o.payment_status IS NULL OR o.payment_status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
+        SUM(CASE WHEN o.start_time >= NOW() AND o.status NOT IN ('cancelled','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SELLER','DECLINED','no_show','NO_SHOW') THEN 1 ELSE 0 END) AS upcoming_count
+    FROM ({$owned_bookings}) o
+    WHERE o.owner_id IS NOT NULL
+    GROUP BY o.owner_id
+) v ON v.owner_id = c.id
 $where
-GROUP BY c.id
 ORDER BY $order_sql
 LIMIT %d OFFSET %d";
 
@@ -111,6 +126,7 @@ if ( $clients_query_error && $total > 0 ) {
 }
 
 $nonce = wp_create_nonce( 'yatoon_client_nonce' );
+$vip_threshold = max( 0, (float) get_option( 'yatoon_client_vip_threshold', 500 ) );
 wp_enqueue_script( 'yatoon-client-merge-ui', YATOON_PLUGIN_URL . 'assets/js/client-merge-ui.js', array(), YATOON_INTERNAL_BUILD, true );
 wp_enqueue_style( 'yatoon-client-merge-ui', YATOON_PLUGIN_URL . 'assets/css/client-merge-ui.css', array(), YATOON_INTERNAL_BUILD );
 // Handed to assets/js/admin-clients.js rather than printed into the page.
@@ -118,7 +134,13 @@ wp_enqueue_style( 'yatoon-client-merge-ui', YATOON_PLUGIN_URL . 'assets/css/clie
 // still lands ahead of it.
 wp_localize_script( 'yatoon-admin-clients', 'yatoonClientsData', array(
 	'nonce' => $nonce,
+    'vipThreshold' => $vip_threshold,
     'loyaltyAvailable' => class_exists('YATOON_Loyalty'),
+    'pointsLabels' => array(
+        'columns' => array( __( 'Time', 'yatoon-booking-system' ), __( 'Source', 'yatoon-booking-system' ), __( 'Points change', 'yatoon-booking-system' ), __( 'Balance after', 'yatoon-booking-system' ) ),
+        'unknown' => __( 'Not recorded', 'yatoon-booking-system' ),
+        'empty' => __( 'No recorded points activity.', 'yatoon-booking-system' ),
+    ),
 ) );
 $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortable_columns ) {
     $next_order = $sortable_columns[ $column ]['default_order'];
@@ -140,9 +162,18 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
 <div class="wrap" id="yatoon-clients-wrap">
 <h1 style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
     <span style="font-size:24px;">👤</span> <?php esc_html_e( 'Clients', 'yatoon-booking-system' ); ?>
-    <span style="font-size:14px;color:#888;font-weight:400;margin-left:4px;"><?php echo esc_html( sprintf( __( '%s customers', 'yatoon-booking-system' ), number_format_i18n( $total ) ) ); ?></span>
+    <span style="font-size:14px;color:#888;font-weight:400;margin-left:4px;"><?php echo esc_html( sprintf( /* translators: %s: total. */ __( '%s customers', 'yatoon-booking-system' ), number_format_i18n( $total ) ) ); ?></span>
 </h1>
 <p style="color:#666;margin-top:0;"><?php esc_html_e( 'Client profiles are automatically created when a booking is made. Add notes, allergies, and preferences here.', 'yatoon-booking-system' ); ?></p>
+<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 18px;padding:12px 14px;background:#fff;border:1px solid #dcdcde;border-radius:6px;">
+    <?php wp_nonce_field( 'yatoon_save_client_vip_threshold' ); ?>
+    <input type="hidden" name="action" value="yatoon_save_client_vip_threshold">
+    <label for="yatoon-client-vip-threshold"><strong><?php esc_html_e( 'Automatic VIP threshold', 'yatoon-booking-system' ); ?></strong> (<?php echo esc_html( get_option( 'yatoon_currency', 'USD' ) ); ?>)</label>
+    <input id="yatoon-client-vip-threshold" name="vip_threshold" type="number" min="0" max="100000000" step="0.01" value="<?php echo esc_attr( number_format( $vip_threshold, 2, '.', '' ) ); ?>" style="width:130px;">
+    <button type="submit" class="button"><?php esc_html_e( 'Save threshold', 'yatoon-booking-system' ); ?></button>
+    <span class="description"><?php esc_html_e( 'Clients reach VIP automatically when lifetime spend meets this amount. Set 0 to turn off automatic VIP status. You can override each client in their profile.', 'yatoon-booking-system' ); ?></span>
+    <?php if ( isset( $_GET['vip_saved'] ) && '1' === sanitize_text_field( wp_unslash( $_GET['vip_saved'] ) ) ) : ?><span role="status" style="color:#16803c;"><?php esc_html_e( 'Saved.', 'yatoon-booking-system' ); ?></span><?php endif; ?>
+</form>
 
 
 <!-- Search bar -->
@@ -220,7 +251,9 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
         $unpaid_count = (int) ( $c->unpaid_count ?? 0 );
         $upcoming_count = (int) ( $c->upcoming_count ?? 0 );
         $total_spent = (float) ( $c->total_spent ?? 0 );
-        $client_level = $total_spent >= 500 ? 'VIP' : ( $visit_count >= 5 ? 'Regular' : '' );
+        $vip_override = in_array( (string) ( $c->vip_override ?? 'auto' ), array( 'auto', 'vip', 'not_vip' ), true ) ? (string) ( $c->vip_override ?? 'auto' ) : 'auto';
+        $is_vip = 'vip' === $vip_override || ( 'auto' === $vip_override && $vip_threshold > 0 && $total_spent >= $vip_threshold );
+        $client_level = $is_vip ? 'VIP' : ( $visit_count >= 5 ? 'Regular' : '' );
     ?>
         <tr data-client-id="<?php echo intval($c->id); ?>">
             <td class="yc-col-check">
@@ -230,8 +263,8 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
                 <strong><?php echo esc_html( $c->customer_name ?: '-' ); ?></strong>
                 <?php if ( $client_level ) : ?><small><?php echo esc_html($client_level); ?> client</small><?php endif; ?>
             </td>
-            <td><?php echo esc_html( $c->customer_phone ?: '-' ); ?></td>
-            <td style="font-size:13px;color:#555;"><?php echo esc_html( $c->customer_email ?: '-' ); ?></td>
+            <td class="yc-client-phone-cell"><?php echo esc_html( $c->customer_phone ?: '-' ); ?></td>
+            <td class="yc-client-email-cell" style="font-size:13px;color:#555;"><?php echo esc_html( $c->customer_email ?: '-' ); ?></td>
             <td style="text-align:center;">
                 <button type="button" class="yc-visits-btn yc-open-modal" data-id="<?php echo intval($c->id); ?>" title="<?php echo esc_attr__( 'View visit history', 'yatoon-booking-system' ); ?>"><?php echo esc_html( $visit_count ); ?></button>
                 <div>
@@ -314,13 +347,19 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
 						<div><strong id="yc-wallet-points">0</strong><span><?php esc_html_e( 'Loyalty points', 'yatoon-booking-system' ); ?></span></div>
 					</div>
 					<div id="yc-wallet-assets" class="yc-wallet-assets"></div>
+                    <details><summary><?php esc_html_e( 'Points activity', 'yatoon-booking-system' ); ?></summary><p><?php esc_html_e( 'Historical balances are shown only when recorded. Unknown balances are not reconstructed.', 'yatoon-booking-system' ); ?></p><div id="yc-points-history" style="overflow-x:auto"></div></details>
 				</section>
+
+                <section class="yc-records-section" aria-labelledby="yc-records-title">
+                    <h3 id="yc-records-title"><?php esc_html_e( 'Forms & design photos', 'yatoon-booking-system' ); ?></h3>
+                    <p class="description"><?php esc_html_e( 'Signed consent forms, completed pre-visit forms and the inspiration photos this client attached when booking.', 'yatoon-booking-system' ); ?></p>
+                    <div id="yc-records"></div>
+                </section>
 
                 <!-- Look history -->
                 <div class="yc-looks-section">
                     <div class="yc-looks-head">
-                        <h3><?php esc_html_e( 'ð
- Look History', 'yatoon-booking-system' ); ?></h3>
+                        <h3><?php esc_html_e( 'Look History', 'yatoon-booking-system' ); ?></h3>
                         <button type="button" class="button button-small" id="yc-add-look-btn"><?php esc_html_e( '+ Log this visit', 'yatoon-booking-system' ); ?></button>
                     </div>
                     <p class="description" style="margin:2px 0 10px;"><?php esc_html_e( 'What this client asked for, and what you actually did -- so next time nobody has to guess.', 'yatoon-booking-system' ); ?></p>
@@ -367,11 +406,11 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
                     </div>
                     <div class="yc-form-row" style="margin:0;">
                         <label><?php esc_html_e( 'Phone', 'yatoon-booking-system' ); ?></label>
-                        <input type="text" id="yc-client-phone" disabled style="background:#f9f9f9;color:#888;">
+                        <input type="tel" id="yc-client-phone" autocomplete="tel">
                     </div>
                     <div class="yc-form-row" style="margin:0;grid-column:1/-1;">
                         <label><?php esc_html_e( 'Email', 'yatoon-booking-system' ); ?></label>
-                        <input type="text" id="yc-client-email" disabled style="background:#f9f9f9;color:#888;">
+                        <input type="email" id="yc-client-email" autocomplete="email">
                     </div>
                 </div>
 
@@ -388,13 +427,33 @@ $sort_url = static function ( $column ) use ( $orderby, $order, $search, $sortab
                 </div>
 
                 <div class="yc-form-row">
+                    <label for="yc-client-gender"><?php echo esc_html( sprintf( /* translators: %s: singular staff title, for example nail technician. */ __( 'Preferred %s gender', 'yatoon-booking-system' ), YATOON_Staff_Terminology::config()['singular'] ) ); ?></label>
+                    <select id="yc-client-gender">
+                        <option value="any"><?php esc_html_e( 'No preference', 'yatoon-booking-system' ); ?></option>
+                        <option value="female"><?php esc_html_e( 'Female only', 'yatoon-booking-system' ); ?></option>
+                        <option value="male"><?php esc_html_e( 'Male only', 'yatoon-booking-system' ); ?></option>
+                    </select>
+                    <p class="description" style="margin:4px 0 0;color:#666;"><?php esc_html_e( 'Applied automatically when this client books while signed in. Takes effect only when the gender preference option is on for your booking form.', 'yatoon-booking-system' ); ?></p>
+                </div>
+
+                <div class="yc-form-row">
                     <label><?php esc_html_e( '* Client Preferences', 'yatoon-booking-system' ); ?></label>
                     <textarea id="yc-client-preferences" rows="3" placeholder="<?php echo esc_attr__( 'Favorite colors, usual shape, likes/dislikes, drink preference, service notes...', 'yatoon-booking-system' ); ?>"></textarea>
                 </div>
 
                 <div class="yc-form-row">
-                    <label><?php esc_html_e( '🏷️ Tags', 'yatoon-booking-system' ); ?> <span style="font-weight:400;color:#888;"><?php esc_html_e( '(comma separated, e.g. VIP, Regular, Nail Art)', 'yatoon-booking-system' ); ?></span></label>
-                    <input type="text" id="yc-client-tags" placeholder="<?php echo esc_attr__( 'VIP, Regular, Gel only...', 'yatoon-booking-system' ); ?>">
+                    <label><?php esc_html_e( '🏷️ Tags', 'yatoon-booking-system' ); ?> <span style="font-weight:400;color:#888;"><?php esc_html_e( '(comma separated, e.g. Nail Art, Gel only)', 'yatoon-booking-system' ); ?></span></label>
+                    <input type="text" id="yc-client-tags" placeholder="<?php echo esc_attr__( 'Nail Art, Gel only...', 'yatoon-booking-system' ); ?>">
+                </div>
+
+                <div class="yc-form-row">
+                    <label for="yc-client-vip-override"><?php esc_html_e( 'VIP status', 'yatoon-booking-system' ); ?></label>
+                    <select id="yc-client-vip-override">
+                        <option value="auto"><?php esc_html_e( 'Automatic — based on spending threshold', 'yatoon-booking-system' ); ?></option>
+                        <option value="vip"><?php esc_html_e( 'Always VIP', 'yatoon-booking-system' ); ?></option>
+                        <option value="not_vip"><?php esc_html_e( 'Never VIP', 'yatoon-booking-system' ); ?></option>
+                    </select>
+                    <p class="description"><?php esc_html_e( 'This setting controls the VIP badge. Tags are separate labels.', 'yatoon-booking-system' ); ?></p>
                 </div>
 
                 <div class="yc-form-row">

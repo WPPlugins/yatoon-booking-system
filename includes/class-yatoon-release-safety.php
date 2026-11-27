@@ -129,7 +129,7 @@ class YATOON_Release_Safety {
                 continue;
             }
             $name = substr( $table, strlen( $wpdb->prefix ) );
-            if ( preg_match( '/^yatoon_[a-z0-9_]+$/', $name ) ) {
+            if ( 'yatoon_locks' !== $name && preg_match( '/^yatoon_[a-z0-9_]+$/', $name ) ) {
                 $short[] = $name;
             }
         }
@@ -160,13 +160,13 @@ class YATOON_Release_Safety {
                 if ( strlen( $backup ) > 64 || false === $wpdb->query( "CREATE TABLE `{$backup}` LIKE `{$source}`" ) ) { throw new RuntimeException( __( 'The backup tables could not be created.', 'yatoon-booking-system' ) ); }
                 $manifest['tables'][ $short ] = $backup;
                 $columns = self::writable_columns( $source );
-                if ( ! $columns ) { throw new RuntimeException( __( 'The backup columns could not be checked.', 'yatoon-booking-system' ) ); }
+                if ( ! $columns ) { throw new RuntimeException( sprintf( /* translators: %s: database table name. */ __( 'The backup columns could not be checked for table %s.', 'yatoon-booking-system' ), $source ) ); }
                 $copy[] = array( $source, $backup, '`' . implode( '`,`', $columns ) . '`' );
                 $clauses[] = "`{$source}` READ"; $clauses[] = "`{$backup}` WRITE";
             }
             // Freeze the entire table group, including callers that do not use application locks.
             if ( false === $wpdb->query( 'SET autocommit=0' ) ) { throw new RuntimeException( __( 'The backup transaction could not start.', 'yatoon-booking-system' ) ); }
-            if ( false === $wpdb->query( 'LOCK TABLES ' . implode( ',', $clauses ) ) ) { throw new RuntimeException( __( 'The database did not allow a consistent backup. Ask your host to enable LOCK TABLES.', 'yatoon-booking-system' ) ); }
+            if ( false === $wpdb->query( 'LOCK TABLES ' . implode( ',', $clauses ) ) ) { throw new RuntimeException( __( 'The database did not allow a consistent backup. Ask your host to enable LOCK TABLES.', 'yatoon-booking-system' ) ); } // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
             $locked = true; $in_transaction = true;
             foreach ( $copy as $item ) {
                 list( $source, $backup, $columns ) = $item;
@@ -176,7 +176,7 @@ class YATOON_Release_Safety {
             if ( false === $wpdb->query( 'COMMIT' ) ) { throw new RuntimeException( __( 'The backup could not be committed.', 'yatoon-booking-system' ) ); }
             $in_transaction = false;
             $wpdb->query( 'UNLOCK TABLES' ); $locked = false;
-            $wpdb->query( 'SET autocommit=' . $autocommit );
+            $wpdb->query( 'SET autocommit=' . $autocommit ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
             $backups = (array) get_option( self::BACKUPS_OPTION, array() );
             $backups[ $stamp ] = $manifest;
             if ( 'before-restore' !== $reason ) {
@@ -190,7 +190,7 @@ class YATOON_Release_Safety {
         } finally {
             if ( $in_transaction ) { $wpdb->query( 'ROLLBACK' ); }
             if ( $locked ) { $wpdb->query( 'UNLOCK TABLES' ); }
-            $wpdb->query( 'SET autocommit=' . $autocommit );
+            $wpdb->query( 'SET autocommit=' . $autocommit ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
             if ( ! $success ) { self::drop_manifest_tables( $manifest ); }
             if ( ! $owned_lock ) { YATOON_Reliability::unlock( $lock ); }
         }
@@ -229,7 +229,11 @@ class YATOON_Release_Safety {
             return array();
         }
         $columns = array();
-        foreach ( (array) yatoon_db_get_results( "SHOW FULL COLUMNS FROM `{$table}`" ) as $column ) {
+        // Field and Extra are part of SHOW COLUMNS on MySQL/MariaDB. Avoid
+        // SHOW FULL COLUMNS here: some managed database proxies suppress its
+        // result set even though plain column metadata is available.
+        $rows = yatoon_db_get_results( "SHOW COLUMNS FROM `{$table}`" );
+        foreach ( (array) $rows as $column ) {
             $name  = sanitize_key( $column->Field ?? '' );
             $extra = strtoupper( (string) ( $column->Extra ?? '' ) );
             if ( $name && false === strpos( $extra, 'GENERATED' ) ) {
@@ -275,11 +279,11 @@ class YATOON_Release_Safety {
     private static function table_digest( $table, $where = '' ) {
         global $wpdb;
         $columns = self::writable_columns( $table );
-        if ( ! $columns ) { throw new RuntimeException( __( 'A backup could not be checked.', 'yatoon-booking-system' ) ); }
+        if ( ! $columns ) { throw new RuntimeException( __( 'A backup could not be checked.', 'yatoon-booking-system' ) ); } // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
         $hash = hash_init( 'sha256' );
         for ( $offset = 0; ; $offset += 100 ) {
             $rows = $wpdb->get_results( "SELECT * FROM `{$table}` {$where} ORDER BY `{$columns[0]}` LIMIT 100 OFFSET {$offset}", ARRAY_A );
-            if ( $wpdb->last_error ) { throw new RuntimeException( __( 'A backup could not be read.', 'yatoon-booking-system' ) ); }
+            if ( $wpdb->last_error ) { throw new RuntimeException( __( 'A backup could not be read.', 'yatoon-booking-system' ) ); } // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal exception; the message is escaped wherever it is displayed.
             foreach ( (array) $rows as $row ) { hash_update( $hash, wp_json_encode( $row ) . "\n" ); }
             if ( count( (array) $rows ) < 100 ) { break; }
         }
@@ -295,6 +299,9 @@ class YATOON_Release_Safety {
         try {
             $backups = (array) get_option( self::BACKUPS_OPTION, array() );
             $manifest = $backups[ $id ] ?? array();
+            // Locks are live coordination state, never business data. Older
+            // snapshots may contain them; ignore that entry when restoring.
+            unset( $manifest['tables']['yatoon_locks'] );
             $tables = self::core_tables();
             $keys = array_keys( (array) ( $manifest['tables'] ?? array() ) ); sort( $keys );
             if ( ! $tables || $keys !== $tables ) { throw new RuntimeException( __( 'This backup does not contain the complete current table group. Restore a full site backup or use the migration tools.', 'yatoon-booking-system' ) ); }
@@ -315,7 +322,7 @@ class YATOON_Release_Safety {
             YATOON_Reliability::$maintenance_owner = true;
             $safety = self::create_backup( 'before-restore', $lock );
             if ( is_wp_error( $safety ) ) { throw new RuntimeException( $safety->get_error_message() ); }
-            if ( false === $wpdb->query( 'SET autocommit=0' ) || false === $wpdb->query( 'LOCK TABLES ' . implode( ',', $clauses ) ) ) { throw new RuntimeException( __( 'The database did not allow an atomic restore. No records were replaced.', 'yatoon-booking-system' ) ); }
+            if ( false === $wpdb->query( 'SET autocommit=0' ) || false === $wpdb->query( 'LOCK TABLES ' . implode( ',', $clauses ) ) ) { throw new RuntimeException( __( 'The database did not allow an atomic restore. No records were replaced.', 'yatoon-booking-system' ) ); } // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
             $locked = true; $in_transaction = true;
             // Financial journals cannot be rolled back to an older provider history.
             foreach ( $copy as $item ) {
@@ -342,14 +349,14 @@ class YATOON_Release_Safety {
             if ( false === $wpdb->query( 'COMMIT' ) ) { throw new RuntimeException( __( 'The restore could not be committed.', 'yatoon-booking-system' ) ); }
             $in_transaction = false;
             $wpdb->query( 'UNLOCK TABLES' ); $locked = false;
-            $wpdb->query( 'SET autocommit=' . $autocommit );
+            $wpdb->query( 'SET autocommit=' . $autocommit ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
             update_option( self::STATUS_OPTION, array( 'status' => 'restored', 'backup' => $id, 'safety_backup' => $safety, 'completed' => current_time( 'mysql' ) ), false );
             return true;
         } catch ( Throwable $exception ) { return new WP_Error( 'restore_failed', $exception->getMessage() ); }
         finally {
             if ( $in_transaction ) { $wpdb->query( 'ROLLBACK' ); }
             if ( $locked ) { $wpdb->query( 'UNLOCK TABLES' ); }
-            $wpdb->query( 'SET autocommit=' . $autocommit );
+            $wpdb->query( 'SET autocommit=' . $autocommit ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Dynamic SQL is assembled only from fixed fragments, internal table names, integer-cast IDs and bound placeholders; no request input is concatenated.
             delete_option( 'yatoon_restore_maintenance' );
             YATOON_Reliability::$maintenance_owner = false;
             YATOON_Reliability::unlock( $lock );

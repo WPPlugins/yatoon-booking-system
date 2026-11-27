@@ -327,7 +327,7 @@ trait YATOON_Admin_Catalog {
             'SELECT ' . implode(', ', $select) . ' FROM ' . /* phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from $wpdb->prefix and a fixed suffix. */ $services_table . ' ' . $where . ' ORDER BY ' . implode(', ', $order)
         ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
         if ($wpdb->last_error) {
-            wp_send_json_error(array('message' => sprintf( __( 'Could not load services: %s', 'yatoon-booking-system' ), $wpdb->last_error )));
+            wp_send_json_error(array('message' => sprintf( /* translators: %s: last error. */ __( 'Could not load services: %s', 'yatoon-booking-system' ), $wpdb->last_error )));
         }
 
         $assigned_ids       = array();
@@ -518,6 +518,9 @@ trait YATOON_Admin_Catalog {
 	        $estimated_cost = isset( $_POST['estimated_cost'] ) ? max( 0, (float) $_POST['estimated_cost'] ) : 0; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         $category = sanitize_text_field( wp_unslash( $_POST['category'] ?? '' ) );
         $image_url = isset($_POST['image_url']) ? esc_url_raw( wp_unslash( $_POST['image_url'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+        if ( '' !== $image_url && class_exists( 'YATOON_Image_Optimizer' ) ) {
+            $image_url = YATOON_Image_Optimizer::service_image_url( $image_url ); // WebP copy; the original upload stays.
+        }
         $image_crop = array(
             'x'    => isset( $_POST['image_crop_x'] ) ? (float) $_POST['image_crop_x'] : 50, // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
             'y'    => isset( $_POST['image_crop_y'] ) ? (float) $_POST['image_crop_y'] : 50, // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
@@ -535,6 +538,7 @@ trait YATOON_Admin_Catalog {
         $processing_time_min = isset($_POST['processing_time_min']) ? max(0, intval($_POST['processing_time_min'])) : 0;
         $cleanup_time_min = isset($_POST['cleanup_time_min']) ? max(0, intval($_POST['cleanup_time_min'])) : 0;
         $min_lead_time_min = isset($_POST['min_lead_time_min']) ? max(0, intval($_POST['min_lead_time_min'])) : 0;
+        $calendar_color = YATOON_Client_Badges::color( isset( $_POST['calendar_color'] ) ? sanitize_text_field( wp_unslash( $_POST['calendar_color'] ) ) : '' );
 
         if (empty($name) || $duration <= 0 || $price < 0) {
             wp_send_json_error(__( 'Invalid data: name, duration, and price are required', 'yatoon-booking-system' ));
@@ -573,6 +577,22 @@ trait YATOON_Admin_Catalog {
             'min_lead_time_min' => $min_lead_time_min,
             'updated_at' => current_time('mysql'),
         );
+        if ( yatoon_db_get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'calendar_color' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name built from $wpdb->prefix.
+            $data['calendar_color'] = $calendar_color;
+        }
+        // One format per column, looked up by name so adding a column can never
+        // shift the formats of the columns after it.
+        $service_formats = array(
+            'duration_minutes' => '%d', 'price' => '%f', 'tax_rate' => '%f', 'estimated_cost' => '%f',
+            'is_active' => '%d', 'is_addon_only' => '%d', 'require_policy' => '%d', 'require_consent' => '%d',
+            'allow_staff_select' => '%d', 'allow_design_upload' => '%d', 'is_featured' => '%d',
+            'buffer_before_min' => '%d', 'buffer_after_min' => '%d', 'processing_time_min' => '%d',
+            'cleanup_time_min' => '%d', 'min_lead_time_min' => '%d',
+        );
+        $data_formats = array();
+        foreach ( array_keys( $data ) as $column ) {
+            $data_formats[] = $service_formats[ $column ] ?? '%s';
+        }
 
         if ($id > 0) {
             // Update existing service
@@ -580,7 +600,7 @@ trait YATOON_Admin_Catalog {
                 $table,
                 $data,
                 array('id' => $id),
-	                array('%s', '%s', '%d', '%f', '%f', '%f', '%s', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%s'),
+                $data_formats,
                 array('%d')
             ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             $message = 'Service updated successfully';
